@@ -11,405 +11,563 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-30 |
+| Updated | 2026-12-31 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Split on 2026-12-30 out of `spec-bgp-graceful-restart-rfc-defects` ("the parent"). The
-parent found these seven defects, and none of its phases covers them. Each one needs a
-design of its own.
-
-They have one thing in common: what a neighbor holds and what Ze holds are not the same,
-and nothing in Ze puts it right later. The word "client" means a neighbor that `bgp-rs` or
-`bgp-rr` serves, unless a defect says otherwise.
-
-All seven were found by reading the code. None was run. The code was read again on
-2026-12-30, and all seven are still there. The first step of the design is a red test for
-each one.
-
-| # | Defect | What the neighbor ends up with |
-|---|--------|--------------------------------|
-| G-1 | A stale mark set by an operator is not known when a client connects later | A stale route, sent as a fresh one |
-| G-2 | A route refused because an export filter gave no answer is not offered again | No route |
-| G-3 | A new route, refused at the loss of its source, is not offered while Ze retains it | No route |
-| G-4 | An ADD-PATH client is not sent the last change of a route whose source was lost | Old attributes |
-| G-5 | The L3VPN resend to a neighbor that came up can overtake a withdrawal | A route that is gone |
-| G-6 | With TACACS+ authorization, the question before a replay does not fit | No stored route, and a wait of 150 seconds |
-| G-7 | A restarted `bgp-rib` does not know the configured and direct routes that Ze sent before | None of these routes, after the next refresh |
-
-### G-1: an operator's stale mark and a client that connects later
-
-**Who meets it.** An operator who marks the routes of a neighbor by hand, on a router
-that runs `bgp-rr` or `bgp-rs`.
-
-**The sequence.**
-
-1. The operator runs `request bgp rib mark-stale <peer> <restart-time> 2`.
-2. `markStaleCommand` (`internal/component/bgp/plugins/rib/rib_commands.go`) marks the
-   routes that `bgp-rib` holds and the copies it recorded as sent.
-3. A new client connects. `bgp-rr` or `bgp-rs` replays the routes to it from
-   `bgp-adj-rib-in`, which knows nothing of the mark.
-
-**What is wrong.** The client gets the routes without LLGR_STALE, and a client without
-LLGR gets them at all. RFC 9494 Section 4.3 treats a route at the long-lived level
-differently in both cases. The clients that were connected before the command are right.
-
-**What the parent decided.** The export filter `llgr-egress` asks a record of `bgp-gr`
-that names each source in its long-lived period (D21). `bgp-gr` fills it from its own
-period alone, so an operator's mark is not in it. The journal row proposes that `bgp-rib`
-tells `bgp-gr` about the mark and its removal. That is a proposal, not a decision.
-`docs/guide/graceful-restart.md` ("Readvertising a Stale Route") now states the late client
-as an exception.
-
-**Open questions.**
-
-- Must a mark set by hand reach a late client, or is the exception in the guide enough? No
-  source has a long-lived period there, so the RFC does not name this case.
-- If it must, who holds the fact, and how does it end: at `purge-stale`, at
-  `release-routes`, when a route is received again, or when the neighbor is back?
-- What does a mark for one family, or at a level other than 2, mean for the record?
-- How does it work when `bgp-gr` does not run, or runs in its own process?
-
-### G-2: a route refused because a filter gave no answer
-
-**Who meets it.** An operator whose export chain asks a plugin, with `on-error reject`.
-The filter `llgr-egress` is such a filter on every router with a `long-lived` neighbor.
-
-**The sequence.**
-
-1. The plugin of the filter stops, or misses its time limit once.
-2. Ze refuses each route it would send, as `on-error reject` orders. At an election the
-   client is sent the withdrawal, and its session stays up.
-3. The plugin runs again, or the filter answers the next question.
-
-**What is wrong.** Nothing offers the refused prefixes again. The neighbor lacks each one
-until the prefix changes or an operator acts. This is so at an election, at a live forward,
-and for a filter that failed once while its plugin ran on. The design must cover all three.
-
-**What the parent decided.** It keeps this as a stated limit (its D22, D26 and R-50):
-
-- An election takes a filter that gives no answer as a refusal, and does not keep the
-  prefix owed. To keep it owed was set aside: `request quiesce` waits for owed prefixes,
-  Ze refuses a resend of an owed prefix, and no signal says that a filter answers again.
-- One election round has one allowance of 5 seconds for questions without an answer.
-- A refresh with such a filter sends no End-of-RIB marker of the refresh (EoRR), names the
-  filter, and does not try again by itself.
-- `llgr-egress` must not accept a route when it cannot answer. A long-lived stale route
-  would leave without its mark, which RFC 9494 Section 4.3 forbids.
-
-The repair by hand, read and not run, once the filter answers (after a stop:
-`request plugin restart <plugin>`):
-
-| The client | Command |
-|------------|---------|
-| Of `bgp-rr` or `bgp-rs`, and the source is up and sent the Route Refresh capability | `request peer <source> refresh <family>` |
-| Of `bgp-rr`, or of `bgp-rs` while `bgp-adj-rib-in` runs, and the row above does not apply | `request peer <client> teardown 4` |
-| Of `bgp-rs` without `bgp-adj-rib-in`, and the source is down | None until the source is back |
-| One that `bgp-rib` itself feeds | `clear bgp rib out <client>` |
-
-**Open questions.**
-
-- What tells Ze that a filter answers again: the start of its plugin, its next answer, or
-  both?
-- What does Ze remember of a refusal: each prefix, or that a neighbor and a family owe a
-  resend? A full table can be refused, so the memory needs a limit.
-- Which existing resend carries the repair for each kind of client, and does it reach a
-  route that Ze only retains?
-- How does a filter that fails again and again not cause a resend each time?
-
-### G-3: a new route refused at the loss of its source
-
-**Who meets it.** A client that reads slowly, behind a neighbor with graceful restart that
-is lost just after it announced a new prefix.
-
-**The sequence.**
-
-1. The neighbor announces a prefix that it did not announce before.
-2. Its session is lost before the client is sent the route.
-3. Ze refuses the forward, because the session is over, and retains the route.
-
-**What is wrong.** `endedWithdrawals`
-(`internal/component/bgp/reactor/ended_source_withdrawal.go`) owes an election only for a
-prefix that the client already holds. The client holds none here, so no election runs. The
-client can lack the route until the neighbor is back and announces it. Other clients have it.
-RFC 4724 Section 4.2 has Ze keep the route in use.
-
-**What the parent decided.** When the client holds an earlier version, an election sends
-the retained route, another neighbor's route, or the withdrawal (`8ac2dce559`). An election
-may choose a retained route (D22). The journal row proposes to owe the prefix also where the
-client holds nothing.
-
-**Open questions.**
-
-- How is the prefix owed for a client that has no entry for it, and what does an election
-  write when it finds no route: nothing, or a withdrawal that the client does not need?
-- What happens when no process answers elections for this source?
-- What does an ADD-PATH client get? No election runs for it (G-4).
-
-### G-4: an ADD-PATH client and a route changed just before the loss
-
-**Who meets it.** A client of `bgp-rs` or `bgp-rr` that negotiated ADD-PATH and reads
-slowly.
-
-**The sequence.**
-
-1. The neighbor changes the attributes of a route, and its session is lost before the
-   client is sent the change.
-2. Ze refuses the forward and retains the new version.
-3. No election runs for an ADD-PATH client, so `endedWithdrawals` leaves the path as it is.
-
-**What is wrong.** The client keeps the replaced attributes until the neighbor announces or
-withdraws the route, or until the retention ends. The resend at the start of the long-lived
-period reads the row of what was sent, so it repeats the old attributes.
-`docs/guide/graceful-restart.md` ("A neighbor changes a route and is lost at once") states
-this today.
-
-**What the parent decided.** A withdrawal is not the answer, because Ze can still retain
-the path. The journal row proposes to send the retained version under the same Path
-Identifier.
-
-**Open questions.**
-
-- Who sends the retained version, and under which right to send a route of an ended
-  session? D22 gives that right to an election alone.
-- Must the resend at the start of the long-lived period read the retained route in place of
-  the sent row?
-- Does a client with a PATHS-LIMIT, which has elections, need anything here?
-- Can one mechanism repair G-3 and G-4 for an ADD-PATH client?
-
-### G-5: the L3VPN resend and a withdrawal
-
-**Who meets it.** A PE neighbor, or a CE neighbor in a VRF, that comes up while a customer
-route is withdrawn or changed. It is more likely with a large table.
-
-**The sequence.**
-
-1. The neighbor comes up. `handlePeerUpResync`
-   (`internal/component/bgp/plugins/rib/rib_l3vpn_export.go`), or
-   `resyncVRFCEOriginations` (`rib_l3vpn_import.go`) for a CE, copies every route under the
-   lock.
-2. It releases the lock and sends the copies one by one, on a worker of its own.
-3. A route is withdrawn during the loop. The best-path change sends the withdrawal at once,
-   on another goroutine.
-4. The loop reaches the copy of that route and sends it.
-
-**What is wrong.** The neighbor keeps a route that is gone until that route changes. A
-changed route can go back to its old attributes in the same way. A copy that was not
-originated yet when it was taken goes through `exportCustomerRoute`, which announces it to
-every PE and records it as originated. A copy for a CE that was not sent yet goes to every
-CE of the VRF. So the defect is not always limited to the neighbor that came up.
-
-**What the parent decided.** Nothing. The journal row proposes to take the route again
-before each send and to leave it out when it is gone or changed. The change itself reaches
-the new neighbor.
-
-**Open questions.**
-
-- A check before the send leaves a gap between the check and the write. What puts the two
-  in order, given that the lock is not held during a send?
-- Does the same order hold for the other loops of this file that copy first and send later,
-  such as the export evaluation after a reload?
-
-### G-6: TACACS+ and the list of sources before a replay
-
-**Who meets it.** An operator with TACACS+ command authorization on a router that runs
-`bgp-rs` or `bgp-rr` with three or more sources.
-
-**The sequence.**
-
-1. A client comes up. Before the replay, `askReplaySourceBatch`
-   (`internal/core/bgp/ribevents/replay_sources.go`) asks the store about up to 1024 sources
-   in one JSON argument.
-2. Ze asks the TACACS+ server whether the plugin may run this command. An argument on that
-   wire has at most 255 bytes, which is a limit of RFC 8907.
-3. The argument does not fit, so Ze refuses the command, whatever the server allows.
-
-**What is wrong.** The replay fails. The client gets no stored route, and its End-of-RIB and
-live changes wait 150 seconds. `bgp-rpki` asks in the same way, and starts validation
-unconfirmed after 2 seconds.
-
-**What the parent decided.** Nothing. It waited for an answer of Thomas.
-`docs/guide/tacacs.md` ("Commands of Ze's own plugins") says today that the server is asked
-about these commands, and states this limit.
-
-**The question for Thomas (open).** Does the TACACS+ server judge the commands that Ze's own
-plugins send to each other?
-
-| Choice | What follows |
-|--------|--------------|
-| (a) No. The profile that Ze compiles from the bus filter of the plugin decides alone | G-6 ends with no change to the question. An operator needs no server policy for Ze's plugins, and the server can no longer delay an End-of-RIB. The section of the guide goes |
-| (b) Yes, as today | The argument is cut into pieces that fit. The operator keeps the server policy that the guide lists |
-
-What is on record: the decision of 2026-11-23 in `docs/architecture/api/process-protocol.md`
-("Design decisions") says that "a plugin identity is authorized by a profile compiled from
-its filter". It forbids the authorization of a plugin by prefix. It does not name TACACS+,
-and its source spec left the TACACS+ code as it was. So it points to (a) and does not settle
-the question.
-
-**Open questions, whatever the answer.**
-
-- Is a program that Ze did not ship judged like Ze's own plugins?
-- Does accounting go on for these commands? Accounting cuts a long argument and does not
-  refuse it.
-- With (b): which other command of a plugin can exceed 255 bytes?
-
-### G-7: a restarted `bgp-rib` and the routes that Ze itself sent
-
-**Who meets it.** An operator who restarts `bgp-rib`, on a router with configured or direct
-routes toward a neighbor for which `bgp-rib` chooses the routes. The restart is the fix that
-Ze names for a stopped plugin. The neighbor has enhanced route refresh.
-
-**The sequence.**
-
-1. The reactor writes the configured and direct routes to the neighbor. `bgp-rib` learns of
-   each one from its sent event, and records a row.
-2. `bgp-rib` is started again while the session stays up: by `request plugin restart
-   bgp-rib`, or by a reload that starts a stopped one. The new process has no rows.
-3. `attachReplacedProcess`
-   (`internal/component/bgp/reactor/register_process_replacement.go`) tells it that the
-   session is up and asks the neighbor for the routes that the neighbor sends. It calls
-   `feedDirectionsCatchUp` for the received routes alone, so nothing tells `bgp-rib` what Ze
-   sent.
-4. The neighbor sends a ROUTE-REFRESH. `bgp-rib` answers with BoRR, the selected routes and
-   EoRR. Its Configured phase (`replayConfiguredSent`,
-   `internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go`) reads the rows
-   and finds none.
-
-**What is wrong.** At the EoRR the neighbor removes every configured and direct route of the
-family (RFC 7313 Section 4). It lacks each one until the reactor writes it again or the
-session restarts. `clear bgp rib out` does the same for a family with a selected route,
-because it queues the same refresh (`requestLocalRefresh`). For a family without one it
-sends nothing, because it knows of no route there.
-
-A reload that newly gives `bgp-rib` the sent routes is right: the reactor cannot catch up on
-them (`feedCatchUpImpossible`), so it restarts the session.
-
-**What the parent decided.** Nothing. In the parent a refresh at the start of a session
-waits for the sent events, because an EoRR must not leave before `bgp-rib` knows these
-routes. That wait does not apply to a session that was up before `bgp-rib` joined it.
-
-**Open questions.**
-
-- Does the engine publish the sent rows again to a replacement, or does the reactor write
-  the configured and direct routes again after it told the replacement of the session?
-- For the second: is `runOrdinaryReadvertisePass`
-  (`internal/component/bgp/reactor/reactor_readvertise.go`) a base? It writes the configured,
-  default and direct routes of a family, waits until `bgp-rib` applied the events, and then
-  asks for the refresh.
-- What does a refresh do until then: wait, or leave out the EoRR?
-- A neighbor for which `bgp-rib` does not choose the routes is answered from the same rows.
-  What does it lose?
+Split on 2026-12-30 out of `spec-bgp-graceful-restart-rfc-defects` ("the parent"). The parent found these seven defects, and none of its phases covers them. Each one has a distinct root cause across client-copy synchronization, Graceful Restart retention recovery, L3VPN origination concurrency, and `bgp-rib` process replacement.
+
+They share one operational symptom: what a neighbor holds and what Ze holds diverge, and nothing in Ze puts it right automatically. The word "client" means a neighbor that `bgp-rs` or `bgp-rr` serves, unless a defect says otherwise.
+
+### Live HEAD Reconciliation (2026-12-31)
+
+Every defect G-1 through G-7 was re-verified against live HEAD (`internal/component/bgp/`, `internal/component/tacacs/`, `internal/core/bgp/ribevents/`, `docs/guide/`, and `plan/records/`):
+
+| # | Defect | HEAD Status (2026-12-31) | Verified Evidence / Notes |
+|---|--------|--------------------------|---------------------------|
+| G-1 | A stale mark set by an operator is not known when a client connects later | **STILL PRESENT** | `markStaleCommand` (`internal/component/bgp/plugins/rib/rib_commands.go`) updates `r.bgpPeers[owner]`, `r.ribOut`, `r.markPendingOwnerStaleLocked`, and `r.grState[owner]`, calling `reelectAdvertiseStale`; it never notifies `bgp-gr`. `evaluateLLGREgress` (`internal/component/bgp/plugins/gr/gr_filter.go`) calls `session.fromLongLivedSource` -> `longLivedInInstance` -> `grStateManager.longLivedStale` (`internal/component/bgp/plugins/gr/gr_state.go`), which reads `m.longLived` populated only by `recordLongLivedLocked` on a GR->LLGR session drop. `docs/guide/graceful-restart.md` ("Readvertising a Stale Route") still documents the late client as an exception. |
+| G-2 | A route refused because an export filter gave no answer is not offered again | **STILL PRESENT** | `evaluateLibraryChain` (`internal/component/bgp/reactor/filter_library.go`) logs `logMemberFailures`, records `filterMemberFailed` on `intent.owner`, and calls `intent.allowance.noteUnanswered` (`internal/component/bgp/reactor/filter_allowance.go`), which records unanswered state only on `a.refresh` (`internal/component/bgp/types/replay_filters.go`) for refreshes and is a no-op for live forwards and elections. `queueRecoveryOutcome` (`internal/component/bgp/reactor/relay_recovery.go`) treats `!recoveryStagedAnnouncement(...)` as refusal and settles/removes the owed key; `decideStaleReadvertiseWithMeta` (`internal/component/bgp/reactor/reactor_api_batch.go`) returns `staleFilterFailed` and withholds without retry. |
+| G-3 | A new route, refused at the loss of its source, is not offered while Ze retains it | **STILL PRESENT** | `endedWithdrawals` (`internal/component/bgp/reactor/ended_source_withdrawal.go`) skips every prefix where `a.routes[key] == nil`, so a brand-new prefix dropped before forwarding to a slow client never owes an election. Existing `adjOutWrite.allow` (`internal/component/bgp/reactor/session_ownership.go`, `case adjOutRecovery`, withdrawal branch) already returns `false, nil` when `entry == nil`, so an election finding no sendable survivor writes no spurious withdrawal. |
+| G-4 | An ADD-PATH client is not sent the last change of a route whose source was lost | **STILL PRESENT** | `endedWithdrawals` skips ALL `key.addPath` entries when `paths[i].announced` is true (`if key.addPath { continue }`), affecting both plain ADD-PATH and `PATHS-LIMIT` clients. Additionally, `planPathsLimitElection` (`internal/component/bgp/reactor/session_paths_limit_elect.go`) calls `pathsLimitHeldIndex`, which matches `(sourceOwner, PathID, addPath)` without checking `held[j].owner.message < survivors[i].MessageID`, leaving outdated attributes marked `kept[j] = true`; and `readvertiseRoute` (`internal/component/bgp/plugins/rib/rib_source_readvertise.go`) rebuilds from `rebuildExcludedRowLocked` (old `r.ribOut`) rather than newer retained `r.bgpPeers[source.owner]`. `docs/guide/graceful-restart.md` ("A neighbor changes a route and is lost at once") documents this limit today. |
+| G-5 | The L3VPN resend to a neighbor that came up can overtake a withdrawal | **STILL PRESENT** | Three concurrent writers call `sink.UpdateRoute` without mutual exclusion across check + RPC: best-path snapshot dispatcher (`dispatchL3VPNSnapshot` -> `applyVRFUnicastBestSnapshot` in `internal/component/bgp/plugins/rib/rib_l3vpn_export.go`), `runNonBGPWorker` (`internal/component/bgp/plugins/rib/rib_l3vpn_nonbgp.go` -> `handlePeerUpResync`, `resyncVRFCEOriginations`, `reevaluateLocalExports`), and reload `reconcileConfig` (`internal/component/bgp/plugins/rib/rib_l3vpn_pe.go` -> `teardownRemovedVRF`, `withdrawVRFOriginations`). Both `handlePeerUpResync` and `resyncVRFCEOriginations` copy entries under `ctrl.mu`, drop `ctrl.mu`, and send `UpdateRoute` unsynchronized (`!it.orig` / `!it.state.sent` even broadcast `"*"`). |
+| G-6 | With TACACS+ authorization, the question before a replay (`askReplaySourceBatch`) does not fit 255 bytes | **RESOLVED BY RULING (pending sibling commit cleanup)** | `plan/records/ruling-internal-commands-stay-off-tacacs.md` (2026-12-31): Thomas ruled option (a) that nothing goes to TACACS+ (neither authorization nor accounting) for commands sent by Ze's own plugins or internal RPC caller (`aaa.IsInternalCaller`). Already implemented in working tree (`internal/component/tacacs/authorizer.go`, `internal/component/tacacs/accounting.go`, `internal/component/tacacs/internal_caller_test.go`, `docs/guide/tacacs.md`, `docs/architecture/aaa-tacacs.md`). Zero TACACS+/AAA code changes owed by this spec; only verify/mark fixed the stale journal row once landed. |
+| G-7 | A restarted `bgp-rib` does not know the configured and direct routes that Ze sent before | **STILL PRESENT (with monotonic-ID EoRR defect on HEAD)** | `attachReplacedProcess` (`internal/component/bgp/reactor/register_process_replacement.go`) discards the `sent` direction (`received, _ := receiveTokensRouteDirections(tokens)`) and passes `sent = false` to `feedDirectionsCatchUp`. `816a3c21ba` added partial mitigation (`noteAttached` and `endUnrecordedRefresh` in `rib_selected_first.go`; `sentUpdateAppliedLocked` in `rib_refresh_sent_order.go`), which withholds EoRR while zero post-restart UPDATEs arrive. **Remaining gaps:** (1) any single post-restart UPDATE (`id = 2`) sets `r.postponed.applied[dest] = 2`, so `sentUpdateAppliedLocked` returns `true` even though pre-restart SENT events (`id = 1`) were never delivered, causing `replayConfiguredSent` to send an EoRR with missing configured/direct routes and deleting them at the peer; (2) before that, `ROUTE-REFRESH` hangs 10 s and permanently fails with no EoRR (`attached == true` skips `oweRefresh`); (3) non-ordinary (`bgp-rr`/`bgp-rs`) `r.ribOut` also lacks pre-restart forwarded rows after `bgp-rib` restart. |
+
+### Per-Defect Design Summary and Answers to Open Questions
+
+#### G-1: Operator `mark-stale` and Late Clients
+- **Must a manual mark reach a late client?** Yes (C-1(a)). `docs/guide/graceful-restart.md` already promises that `request bgp rib mark-stale` at level 2 takes the same Section 4.3 treatment, and leaving late clients unexempted creates silent non-LLGR stale leaks across `bgp-adj-rib-in` replays.
+- **Ownership and process split:** `bgp-rib` propagates manual level >= 2 (`llgrStaleLevel`) transitions and their clearance to `bgp-gr` across the process boundary (`request bgp gr mark-operator-llgr` / internal bus notification carrying `(instance, owner, connection-id, family-or-all, active)`). `bgp-gr` stores an `operatorLongLived` table separate from `grStateManager.peers` so manual marks do not synthesize fake GR timers or interfere with real session-down retention.
+- **Lifecycle and end conditions:** Only level >= 2 enters the record (level 1 is conventional GR, which RFC 9494 Section 4.3 does not govern; a lower mark removes any prior level-2 entry). The record clears when: (1) `purge-stale` or `autoExpireStale` leaves zero level >= 2 stale routes for `(owner, family)` (note: `markStaleCommand` only receives peer address and affects every live `owner` at that address; `clear-on-owner` matches `endOperatorCycleLocked`), (2) `release-routes` removes the peer, (3) fresh updates replace all level >= 2 stale routes for `(owner, family)` (preserving RFC 9494 per-family granularity when a family is named, or clearing all families of `owner` when empty), or (4) the source connection ends and is replaced without retaining the mark.
+- **When `bgp-gr` does not run or no peer enables `long-lived`:** If `bgp-gr` is not loaded or no peer in the instance configures `graceful-restart long-lived`, `llgr-egress` is not in the export chain (the documented first exception in `docs/guide/graceful-restart.md` stands).
+
+#### G-2: Export Filter Refusal on Timeout or Stopped Plugin
+- **Recovery signals (C-2(a)):** Both filter-plugin replacement (`RegisterProcessGenerationReady` -> `processReplaced` in `internal/component/bgp/reactor/register_process_replacement.go`) and the first subsequent successful evaluation of the same filter member clear the "filter unhealthy" latch and schedule repair.
+- **Bounded debt state:** Never store per-prefix lists (which could grow to 1.3M+ entries on a full table). Track a bounded map on each `Peer` / `Session` keyed by `(family, filterMember)` (plus a `localRefused` boolean noting whether local/static/default/plugin routes were affected), capped by registered families x export chain members.
+- **`request quiesce` safety:** Unanswered export-filter debt is explicitly excluded from `bgp-peer-sync` quiesce barriers so D22's hang risk (indefinite `request quiesce` blocking when a plugin stays stopped) never recurs.
+- **Repair rails and retention:** Existing destination reconciliation rails carry the repair: `Peer.reconcileSelectedExport` (`policy_final_kinds.go`) for `bgp-rib`-selected destinations, and `Peer.replayNonSelectedRoutes` (`policy_reload.go` -> `policyReloadWalk`, which already replays both live and retained sources via `policyReloadRetained`, plus FlowSpec) for `bgp-rr`/`bgp-rs` destinations, plus local/static/direct re-offer if `localRefused` is set. When `bgp-adj-rib-in` is absent for an auxiliary client (`requireReceiveStore == false`), emit the existing structured diagnostic naming `request peer <source> refresh <family>` rather than silent loss.
+- **Anti-flap pacing:** Each `(peer, family)` repair pass runs behind a per-peer cooldown/exponential backoff (e.g., 1 s -> 2 s -> ... capped at 30 s, reset on a clean zero-refusal pass) so a filter that flaps repeatedly cannot trigger continuous full-table resends.
+
+#### G-3 & G-4: Refused New Routes and ADD-PATH Attribute Changes at Source Loss
+- **Zero spurious withdrawals for G-3:** In `internal/component/bgp/reactor/session_ownership.go::adjOutWrite.allow` (`case adjOutRecovery`, withdrawal branch), `if entry == nil { return false, nil }` is already implemented. Thus owing a prefix where `a.routes[key] == nil` emits zero wire UPDATE if the election finds no sendable candidate.
+- **Preserving D22 election authority (C-3(a)):** D22 restricts `sourceReceipts.beginElection` write tokens to `recoveryAdmission` / `recoveryWorker`. Instead of pushing retained routes directly from `endedWithdrawals` or `bgp-rib`, both G-3 and G-4 go through `recoveryWorker` / `recoveryAdmission`:
+  - **Non-ADD-PATH G-3:** `endedWithdrawals` preserves the destination-framed announcement NLRI bytes (`endedPath.raw`), owes `(key, session, fam, raw)` when `paths[i].announced` is true, `entry == nil`, `!key.addPath`, and `session.recoveryOwedFor(update.source)`, and wakes `recoveryWorker`. If no recovery owner serves the source, nothing is owed.
+  - **`PATHS-LIMIT` G-3 + G-4:** `endedWithdrawals` drops the `if key.addPath { continue }` blanket skip and owes the per-prefix (`received: 0`, `addPath: true`) key whenever `session.pathsLimitBound(fam)` reports limited AND `session.recoveryOwedFor(update.source)`. In `session_paths_limit_elect.go::planPathsLimitElection`, when `pathsLimitHeldIndex` matches a held path `j` whose `held[j].owner.message < survivors[i].MessageID`, mark `kept[j] = true` (do not withdraw) AND append `i` to `plan.announce` (or re-offer via a dedicated `plan.refresh` list) so `bindSourcePath` reuses the existing outgoing Path ID with the retained attributes.
+  - **Plain ADD-PATH G-3 + G-4:** When `!limited` and `key.addPath` and `paths[i].announced`:
+    - If `entry != nil` (G-4, `entry.owner.message < update.message` and same source path): owe a per-source-path ADD-PATH recovery record carrying `(sourceOwner, sourcePathID, entryPathID)` in `a.owed` (keyed so it cannot collide with non-ADD-PATH keys or `received: 0` `PATHS-LIMIT` keys).
+    - If `entry == nil` (G-3, new prefix from GR source refused at loss): owe the same per-source-path ADD-PATH recovery record (`sourceOwner`, `sourcePathID`, `entryPathID = fwdPathIDUnassigned`) when `session.recoveryOwedFor(update.source)`.
+    - In `recoveryWorker` -> `queueRecoveryOutcome`: for a per-source-path ADD-PATH record, match `survivor` in `outcome.Survivors` with `survivor.SourceOwner == record.sourceOwner && survivor.PathID == record.sourcePathID`. If present and current (`sourcePolicyCurrent`), acquire `takeToken`, run the ordinary export chain (reusing existing `entryPathID` via `bindSourcePath` for G-4, or minting a new ID for G-3), and settle. If absent (source not retained / purged / export denied) and `entryPathID != fwdPathIDUnassigned`, withdraw `entryPathID`; if absent and `entryPathID == fwdPathIDUnassigned`, emit nothing (`adjOutWrite.allow` skips nil entry).
+  - **LLGR readvertise consistency (`rib_source_readvertise.go`):** In `readvertiseRoute`, when `r.bgpPeers[source.owner]` holds a retained received route matching `(entry.SourcePath, entry.SourceAddPath)` with a newer `MessageID` or newer attributes/level than `r.ribOut`, rebuild `route` from that retained received route's attributes and original export input before calling `executeReplayTransition` so LLGR readvertisement never repeats stale G-4 attributes.
+
+#### G-5: L3VPN Resync / Reload / Best-Path Serialization
+- Verified concurrency hazard across three paths (`dispatchL3VPNSnapshot`, `runNonBGPWorker`, and `reconcileConfig`) calling `sink.UpdateRoute`.
+- Checking `localBest` / `originatedCE` before sending leaves an interleaving window between unlocking `ctrl.mu` and `sink.UpdateRoute` completing on the hub/reactor.
+- **Design (C-4(a)):** Serialize ALL `l3vpnPEController` route originations, withdrawals, same-PE updates, peer-up resyncs, reload re-evaluations, and VRF teardowns under a dedicated controller serialization lock `ctrl.sendMu` (or single ordered origination worker fed by best-path, peer-up, and reload events, distinct from `ctrl.mu`, never held during `locrib` callbacks). Each resync/reload loop (`handlePeerUpResync`, `resyncVRFCEOriginations`, `reevaluateLocalExports`, `withdrawVRFOriginations`, `clearVRFCEOriginations`) snapshots only map keys (`localCustomerKey` / `originatedCEKey`), acquires `ctrl.sendMu` per item (or holds a send token across live state read + `UpdateRoute`), re-reads current `ctrl.localBest[k]` / `ctrl.originatedVPN[k]` / `ctrl.originatedCE[k]` under `ctrl.mu`, skips withdrawn/superseded keys, updates state atomically after send, and never broadcasts `PeerSelector: "*"` from targeted resync loops for already-known state races.
+
+#### G-6: TACACS+ `askReplaySourceBatch`: Resolved
+- Settled by `plan/records/ruling-internal-commands-stay-off-tacacs.md` (2026-12-31): `aaa.IsInternalCaller` bypasses remote TACACS+ authorization and accounting completely and is judged by local compiled bus profiles alone. No further design or code edits needed in this spec.
+
+#### G-7: Restarted `bgp-rib` Sent Routes Catch-Up and EoRR Gate
+- **Why existing mitigation is insufficient:** `sentUpdateAppliedLocked` compares `id <= r.postponed.applied[destination]`. Any post-restart UPDATE (`id = 2`) makes `sentUpdateAppliedLocked` pass even though pre-restart updates (`id = 1`) were lost when the old `bgp-rib` died. Additionally, `attached == true` blocks `oweRefresh`, leaving `ROUTE-REFRESH` failing with a 10 s timeout until session restart.
+- **Authoritative inventory already in reactor:** `adjRIBOutRoute` holds ownership signatures (`origin`, `owner`, `revision`), not wire payloads, while the reactor already holds the reconstructible inventories for:
+  1. `originSlotStatic`: `p.staticRoutes()` (`Peer.deliverStaticRouteDelta` / `readvertiseStaticRoutesForFamily`).
+  2. `originSlotDefault`: `default-originate` (`Peer.sendDefaultOriginateRoutesForFamily`).
+  3. `originSlotPlugin`: peer-configured plugin routes (`Peer.sendPluginRoutesVia` / stored registrations).
+  4. `originSlotParticipant`: tracked bus participant direct routes (`p.reactor.directOrigins.snapshotPeer(p, fam)`).
+- **Ad-hoc operator limit (`originSlotOperator`):** Ad-hoc `update route` commands with no tracked participant carry no payload in the reactor's origin store. Whenever `adjOut` holds an `originSlotOperator` row for `(session, fam)` that predates replacement, the reactor records `unrecoverableSent[fam] = true` on that replacement binding so `bgp-rib` is notified and withholds EoRR (RFC 7313 Section 4) for that family rather than letting the peer delete the unrecoverable operator route.
+- **Catch-up mechanism (C-5(a)):** Extend `attachReplacedProcess` when `sent == true` (the replaced process is fed `update` direction `sent`, i.e., `bgp-rib` or equivalent sentinel) to:
+  1. Compute whether `p.session` previously advertised any sent route (`s.advertised.Load()`).
+  2. Tell the replacement process `attach.sentResyncPending` alongside `rpc.ReasonAttached` before admitting ordinary `refresh` / EoRR markers for that session.
+  3. Re-emit targeted synthetic `bgp:update` (`direction=sent`) events carrying the exact currently held `(originSlotStatic, originSlotDefault, originSlotPlugin, originSlotParticipant)` routes and their live `adjOut` receipt IDs / attributes without writing duplicate UPDATEs onto the TCP wire (or if an unrecoverable `originSlotOperator` row exists for a family, flag that family unrecoverable on the session binding).
+  4. For non-ordinary (`bgp-rr`/`bgp-rs`) sessions where forwarded `adjOutForwarded` rows exist, reconcile/re-populate `r.ribOut` via `bgp-adj-rib-in` stored routes where present (`resendFamilyBracketed` safety) or withhold EoRR if `bgp-adj-rib-in` is absent/incomplete.
+  5. Record per-`(session, family)` catch-up completion only after all catch-up SENT events have been acknowledged (`drainProcessEventsApplied`) AND no unrecoverable pre-restart rows remain; `sentEventOwed` / `configuredRecorded` checks `preRestartSentCaughtUp` in addition to monotonic `id <= applied[dest]`, eliminating both the 10 s hang and the monotonic-ID EoRR deletion bug.
 
 ## Required Reading
 
-- `ai/doors/system.md`, `internal/component/bgp/README.md`; for G-6 also
-  `internal/component/aaa/README.md`
-- `docs/architecture/plugin/rib-storage-design.md`, `docs/architecture/update-building.md`,
-  `docs/architecture/bgp/structural-forwarding.md`
-- `docs/guide/graceful-restart.md`; for G-6 `docs/architecture/aaa-tacacs.md` and
-  `docs/guide/tacacs.md`
-- `standards/rfc/short/rfc4724.md`, `rfc9494.md` and `rfc7911.md` in the same directory
-- The parent, in git history once it is closed: "D22: the design" and "D26: the design"
+- `ai/doors/system.md`
+- `internal/component/bgp/README.md`
+- `docs/architecture/bgp/README.md`, `docs/architecture/update-building.md`, `docs/architecture/bgp/structural-forwarding.md`
+- `docs/architecture/plugin/rib-storage-design.md`, `docs/architecture/plugin/plugin-system.md`, `docs/architecture/api/process-protocol.md`
+- `docs/guide/graceful-restart.md`
+- `standards/rfc/short/rfc2918.md`, `standards/rfc/short/rfc4724.md`, `standards/rfc/short/rfc7313.md`, `standards/rfc/short/rfc7911.md`, `standards/rfc/short/rfc9494.md`
+- `plan/records/ruling-internal-commands-stay-off-tacacs.md` (documents G-6 closure)
 
 ## Current Behavior (MANDATORY)
 
-The sequences above say what the code does. Files read on 2026-12-30:
+Verified against HEAD on 2026-12-31:
 
-- [ ] `internal/component/bgp/plugins/rib/rib_commands.go` - G-1, `markStaleCommand`
-- [ ] `internal/component/bgp/plugins/gr/gr_filter.go` - G-1, the record that `llgr-egress` asks
-- [ ] `internal/component/bgp/reactor/ended_source_withdrawal.go` - G-3 and G-4, `endedWithdrawals`
-- [ ] `internal/component/bgp/plugins/rib/rib_l3vpn_export.go` - G-5, `handlePeerUpResync`, `exportCustomerRoute`
-- [ ] `internal/component/bgp/plugins/rib/rib_l3vpn_import.go` - G-5, `resyncVRFCEOriginations`
-- [ ] `internal/core/bgp/ribevents/replay_sources.go` - G-6, `askReplaySourceBatch`
-- [ ] `internal/component/tacacs/authorizer.go` - G-6, `AuthorizeCommandArgs`
-
-- [ ] `internal/component/bgp/reactor/filter_library.go` - G-2, `logMemberFailures` logs a filter that gave no answer, and records no debt for the route
-- [ ] `internal/component/bgp/reactor/filter_allowance.go` - G-2, the 5 seconds of one election round
-- [ ] `internal/component/bgp/reactor/register_process_replacement.go` - G-7, `attachReplacedProcess`
-- [ ] `internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go` - G-7, `replayConfiguredSent`
+- [ ] `internal/component/bgp/plugins/rib/rib_commands.go` (`markStaleCommand`, `purgeStaleCommand`, `releaseRetainedRoutes`, `autoExpireStale`) -- G-1: updates local `bgpPeers`, `ribOut`, `replayPending`, and `grState` only; never propagates operator level-2 marks or clears to `bgp-gr`.
+- [ ] `internal/component/bgp/plugins/gr/gr_filter.go` (`evaluateLLGREgress`, `fromLongLivedSource`) and `internal/component/bgp/plugins/gr/gr_state.go` (`recordLongLivedLocked`, `longLivedStale`) -- G-1: `longLived` is populated solely from `grStateManager` session-down transitions.
+- [ ] `internal/component/bgp/reactor/filter_library.go` (`evaluateLibraryChain`) and `internal/component/bgp/reactor/filter_allowance.go` (`filterAllowance.noteUnanswered`) -- G-2: records unanswered export filter verdicts only on `ReplayFilters` for refresh offers; live forwards (`reactor_api_forward_batch.go`), stale readvertise (`decideStaleReadvertiseWithMeta`), and recovery elections (`queueRecoveryOutcome`) drop/withdraw refused prefixes and forget the unanswered filter.
+- [ ] `internal/component/bgp/reactor/ended_source_withdrawal.go` (`endedWithdrawals`, `writeEndedWithdrawals`, `endedPathsOf`) -- G-3 & G-4: skips `entry == nil` (no election owed for new prefixes refused at source loss) and skips all `key.addPath` announcements (`if key.addPath { continue }`).
+- [ ] `internal/component/bgp/reactor/session_ownership.go` (`adjOutWrite.allow`) -- G-3: `case adjOutRecovery` withdrawal branch already returns `false, nil` when `entry == nil`.
+- [ ] `internal/component/bgp/reactor/session_paths_limit_elect.go` (`planPathsLimitElection`, `pathsLimitHeldIndex`) -- G-4: matches held path by `(SourceOwner, PathID, AddPath)` without comparing `held[j].owner.message < survivors[i].MessageID`.
+- [ ] `internal/component/bgp/plugins/rib/rib_source_readvertise.go` (`readvertiseRoute`) and `internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go` (`rebuildExcludedRowLocked`) -- G-4: rebuilds from `r.ribOut` SENT copy rather than newer retained `r.bgpPeers[source.owner]` version.
+- [ ] `internal/component/bgp/plugins/rib/rib_l3vpn_export.go` (`handlePeerUpResync`, `exportCustomerRoute`, `reevaluateLocalExports`, `withdrawVRFOriginations`, `withdrawCustomerRoute`), `rib_l3vpn_import.go` (`resyncVRFCEOriginations`, `clearVRFCEOriginations`, `syncCEOrigination`), `rib_l3vpn_nonbgp.go` (`runNonBGPWorker`), and `rib_l3vpn_pe.go` (`reconcileConfig`, `dispatchL3VPNSnapshot`) -- G-5: copies maps under `ctrl.mu` and sends `sink.UpdateRoute` without mutual exclusion against concurrent best-path withdrawals or reloads.
+- [ ] `internal/core/bgp/ribevents/replay_sources.go` (`askReplaySourceBatch`), `internal/component/tacacs/authorizer.go` (`tacacsAuthorizer.authorize`), `internal/component/tacacs/accounting.go` (`TacacsAccountant.commandStart`, `commandStop`), and `internal/component/tacacs/internal_caller_test.go` -- G-6: already fixed by `plan/records/ruling-internal-commands-stay-off-tacacs.md` (needs zero edits here).
+- [ ] `internal/component/bgp/reactor/register_process_replacement.go` (`attachReplacedProcess`), `internal/component/bgp/reactor/peer_derived_bindings.go` (`feedDirectionsCatchUp`), `internal/component/bgp/plugins/rib/rib_selected_first.go` (`noteAttached`, `sentEventOwed`, `endUnrecordedRefresh`), `internal/component/bgp/plugins/rib/rib_refresh_sent_order.go` (`recordSentApplied`, `sentUpdateAppliedLocked`), and `internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go` (`replayConfiguredSent`) -- G-7: `sent` catch-up is skipped, `attached` blocks `oweRefresh`, and any post-restart UPDATE `id` satisfies `sentUpdateAppliedLocked` for all pre-restart IDs.
 
 ## Existing Mechanisms (MANDATORY)
 
-To be completed at design. Known today:
+| Mechanism | Where | How this spec uses it |
+|-----------|-------|----------------------|
+| Election worker & admission fence | `internal/component/bgp/reactor/recovery_owed.go`, `relay_recovery.go` (`recoveryWorker`, `recoveryAdmission`, `admitRecovery`) | Reused for G-3 (non-ADD-PATH `entry == nil`) and G-4 (`PATHS-LIMIT` + targeted per-source-path ADD-PATH recovery), preserving D22's election-only `sourceReceipts.beginElection` write token rule |
+| Retained-entry recovery guard | `internal/component/bgp/reactor/session_ownership.go` (`adjOutWrite.allow`, `case adjOutRecovery`) | Already skips withdrawal when `entry == nil`, preventing spurious withdrawals for G-3 when no survivor is sendable |
+| PATHS-LIMIT planner | `internal/component/bgp/reactor/session_paths_limit_elect.go` (`planPathsLimitElection`) | Extended to re-announce kept paths whose `held[j].owner.message < survivors[i].MessageID` |
+| LLGR long-lived source lookup | `internal/component/bgp/plugins/gr/gr_filter.go` (`evaluateLLGREgress`), `gr_state.go` (`grStateManager.longLivedStale`) | Extended in `bgp-gr` with an explicit operator-mark table fed across the bus/command boundary by `bgp-rib` (`markStaleCommand`, `purgeStaleRoutes`, `autoExpireStale`, `releaseRetainedRoutes`, fresh overwrite) |
+| Post-policy / config reconciliation rails | `internal/component/bgp/reactor/policy_final_kinds.go` (`reconcileSelectedExport`), `policy_reload.go` (`replayNonSelectedRoutes`), `policy_reload_relay.go` (`policyReloadWalk`) | Reused by G-2 to re-offer refused routes once an export filter recovers, including retained sources (`policyReloadRetained`) and FlowSpec |
+| Process replacement hook | `internal/component/bgp/reactor/register_process_replacement.go` (`processReplaced`, `attachReplacedProcess`) | Reused for G-2 (signal filter-plugin recovery), G-7 (re-feed reactor-held origin inventories and set explicit sent-catch-up completion state on attached replacement) |
+| Direct / static / default / plugin origin inventories | `internal/component/bgp/reactor/direct_origins.go`, `origin_direct.go`, `peer_static_wire.go`, `reactor_readvertise.go` | Reused by G-7 (C-5(a)) to re-emit SENT catch-up events for `originSlotStatic`, `originSlotDefault`, `originSlotPlugin`, and `originSlotParticipant` |
+| Selected refresh sent-event gate | `internal/component/bgp/plugins/rib/rib_selected_first.go`, `rib_refresh_sent_order.go`, `rib_selected_refresh_configured.go` | Fixed in G-7 so `attached` sessions gate EoRR on explicit pre-restart sent-catch-up completion rather than monotonic `lastUpdate <= applied` |
+| L3VPN PE controller & queue | `internal/component/bgp/plugins/rib/rib_l3vpn_pe.go`, `rib_l3vpn_export.go`, `rib_l3vpn_import.go`, `rib_l3vpn_nonbgp.go` | Serialized in G-5 (`sendMu` / ordered worker + key-only snapshot + live state re-check) |
+| Internal caller TACACS+ exemption | `internal/component/tacacs/authorizer.go`, `accounting.go`, `internal/component/aaa/reserved.go` (`IsInternalCaller`) | Already fixes G-6 per `plan/records/ruling-internal-commands-stay-off-tacacs.md` |
 
-| Mechanism | Where | This spec |
-|-----------|-------|-----------|
-| Election for a client without ADD-PATH, or with a PATHS-LIMIT | `internal/component/bgp/reactor/recovery_owed.go` | To be decided for G-2 and G-3 |
-| Record of the sources in their long-lived period | `internal/component/bgp/plugins/gr/gr_filter.go`, `fromLongLivedSource` | To be decided for G-1 |
-| Resend at the start of the long-lived period | `readvertiseLLGR` (`plugins/gr/gr_consecutive.go`), `plugins/rib/rib_source_readvertise.go` | To be decided for G-4 |
-| Profile of a plugin, compiled from its bus filter | `internal/component/plugin/server/bus_op_gate.go`, `lookupPluginCommandProfile` | To be decided for G-6 |
+Two specs change code beside this one. `spec-bgp-rs-replay-reaches-the-cut` owns when the replay of `bgp-rs` may start and what happens when it fails. `spec-bgp-selected-path-replay-ordering` owns the order of a replay of one path. Neither covers G-1..G-5 or G-7, and both depend on G-6's already-settled internal-caller rule.
 
-Two specs change code beside this one. `spec-bgp-rs-replay-reaches-the-cut` owns when the
-replay of `bgp-rs` may start and what happens when it fails, and it uses the question of G-6.
-`spec-bgp-selected-path-replay-ordering` owns the order of a replay of one path. Neither
-covers a defect listed here.
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `ai/doors/system.md` | The core knows nothing, and everything registers | covering door (`pkg cmd internal`) | "Always-on code MUST NOT import a gated package." | agrees | `bgp-rib`, `bgp/reactor`, and `tacacs` stay isolated behind plugin/event interfaces with zero gated imports |
+| `standards/rfc/short/rfc2918.md` | Compliance Checklist | `standards/rfc/short/rfc2918.md` | "[RFC2918-4-3] [MUST] Otherwise, the BGP speaker shall re- advertise to that peer the Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its outbound route filtering policy." | agrees | G-2 and G-7 close the route-refresh replay and EoRR completion gaps so Adj-RIB-Out re-advertisement completes cleanly after filter recovery and `bgp-rib` restart |
+| `standards/rfc/short/rfc7313.md` | Compliance Checklist | `standards/rfc/short/rfc7313.md` | "[RFC7313-4-2] [MUST] After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer, it MUST send an EoRR message." | agrees | G-7 gates EoRR emission on explicit per-origin catch-up readiness after `bgp-rib` replacement instead of assuming monotonic `lastUpdate <= applied` order |
+| `standards/rfc/short/rfc7313.md` | Compliance Checklist | `standards/rfc/short/rfc7313.md` | "[RFC7313-4-4] [MUST] When a BGP speaker receives a BoRR message from a peer, it MUST mark all the routes with the given Address Family Identifier" | agrees | Preserves enhanced route-refresh stale marking across `bgp-rib` and session state |
+| `standards/rfc/short/rfc7313.md` | Compliance Checklist | `standards/rfc/short/rfc7313.md` | "[RFC7313-4-5] [MUST] When a BGP speaker receives an EoRR message from a peer, it MUST immediately remove any routes from the peer that are still marked as stale" | agrees | Preserves EoRR stale cleanup while G-1 fixes manual `mark-stale` client purge/release/re-advertise propagation |
+| `standards/rfc/short/rfc4724.md` | Compliance Checklist | `standards/rfc/short/rfc4724.md` | "[RFC4724-4.1-1] [MUST] When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB (Section 4.1)" | agrees | Preserves GR forwarding-state procedures across G-1..G-5 and G-7 |
+| `docs/architecture/plugin/rib-storage-design.md` | Design decisions | docs/architecture/plugin/rib-storage-design.md (2026-12-04) | "The RIB owes no order between different prefixes it sends together: selected output to one" | agrees | Design preserves existing rib-storage-design.md decisions without change |
+| `docs/architecture/update-building.md` | Design decisions | docs/architecture/update-building.md (2026-11-23) | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit per-sessi" | agrees | Design preserves existing update-building.md decisions without change |
+| `docs/architecture/update-building.md` | Design decisions | docs/architecture/update-building.md (2026-11-30) | "A condition-flip rebuild of a direct row (`refeed-local`) is a same-session write that car" | agrees | Design preserves existing update-building.md decisions without change |
+| `docs/architecture/update-building.md` | Design decisions | docs/architecture/update-building.md (2026-10-14) | "Preserve LLGR_STALE on every further advertisement of a route whose received COMMUNITIES c" | agrees | Design preserves existing update-building.md decisions without change |
+| `docs/architecture/update-building.md` | Design decisions | docs/architecture/update-building.md (2026-10-14) | "Toward an IBGP neighbour without LLGR whose `send-community` suppresses standard communiti" | agrees | Design preserves existing update-building.md decisions without change |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | docs/architecture/bgp/structural-forwarding.md (2026-12-01) | "Record the exact count, latest reason and time for each peer and route refusal class. Upda" | agrees | Design preserves existing structural-forwarding.md decisions without change |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | docs/architecture/bgp/structural-forwarding.md (2026-12-29) | "When next-hop self resolves to an IPv6 address for an IPv4 nlri add route, the BGP reactor" | agrees | Design preserves existing structural-forwarding.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-11-23) | "A commit fails when it configures a feature that programs only the Linux kernel, or that r" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-11-23) | "A configuration that holds such a mismatch is refused at daemon start as well as at commit" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-11-23) | "The VPP firewall verifier, not a YANG annotation, decides whether `connection-state`" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-11-23) | "Every data-plane selector names the plane it programs, `kernel` or `vpp`" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-11-23) | "BGP egress next-hop rewriting belongs exclusively in the export filter chain, not under se" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-12-04) | "Egress export chains configure next-hop rewriting through one underlyi" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-11-23) | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps c" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-11-23) | "Within an export chain, explicit next-hop sets (`self`, `unchanged`, `auto`, or an IP addr" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-12-04) | "Explicit next-hop addresses in `policy { statement <name> { rule <name> { set { next-hop <ip>; } } } }`" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-11-23) | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and preserves the" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-11-23) | "is published through one queryable implied-filter seam carrying direction, position, reference" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-11-26) | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse t" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-11-26) | "The rule of 2026-11-23 above, that a configuration which holds a feature that programs onl" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-11-29) | "The two rows of 2026-11-26 above hold for the additional services only. The essential serv" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-11-30) | "Each plugin registers its own implied entry in `plugin { mandatory { } }`. The operator's" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-11-30) | "When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the management" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-12-14) | "Keep existing plugin failure handling. This supersedes both plugin proposals of 2026-11-30" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-11-30) | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-12-18) | "The two reactor commands that write to a peer's session under the reac" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-12-01) | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cann" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-12-01) | "An accepted configuration commit retries every BGP neighbour whose effective definition re" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-12-04) | "A firewall term's `source-address` and `destination-address` are leaf-lists, so the config" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-11-28) | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib` in the hybrid router model" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-12-09) | "Ze provides the built-in `admin` and `read-only` authorization profile" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-12-11) | "A BGP prefix-list entry may name an address group (`policy address-group`) in place of its" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-12-22) | "Ze accepts by default a second BGP session whose neighbor presents a router-id that anothe" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-12-23) | "Ze never starts with a policy route (`policy route`) left out because its configuration wa" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-12-24) | "The two 2026-11-26 and 2026-11-29 rows above stand with the earlier-configuration start pa" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/core-design.md` | Design decisions | docs/architecture/core-design.md (2026-12-27) | "By default a long-lived stale route is to be withheld from every BGP neighbor that did not" | agrees | Design preserves existing core-design.md decisions without change |
+| `docs/architecture/route-selection.md` | Design decisions | docs/architecture/route-selection.md (2026-11-28) | "The BGP RIB resolves next hops against directly connected networks without the operator wr" | agrees | Design preserves existing route-selection.md decisions without change |
+| `docs/architecture/api/architecture.md` | Design decisions | docs/architecture/api/architecture.md (2026-11-23) | "When `\| implied` modifies an existing config line (such as inserting automatic members in" | agrees | Design preserves existing architecture.md decisions without change |
+| `docs/architecture/api/architecture.md` | Design decisions | docs/architecture/api/architecture.md (2026-11-23) | "Everything on the bus is a participant named by its configuration path. A participant regi" | agrees | Design preserves existing architecture.md decisions without change |
+| `docs/architecture/api/architecture.md` | Design decisions | docs/architecture/api/architecture.md (2026-11-23) | "A `send > to` list written on a participant replaces the destinations its messages have by" | agrees | Design preserves existing architecture.md decisions without change |
+| `docs/architecture/api/architecture.md` | Design decisions | docs/architecture/api/architecture.md (2026-11-23) | "A `receive > from` list limits who may address a participant. Absent means everybody; pres" | agrees | Design preserves existing architecture.md decisions without change |
+| `docs/architecture/api/architecture.md` | Design decisions | docs/architecture/api/architecture.md (2026-11-23) | "A send and a receive allow-list of message names (`send > allow`, `receive > allow`) exist" | agrees | Design preserves existing architecture.md decisions without change |
+| `docs/architecture/api/architecture.md` | Design decisions | docs/architecture/api/architecture.md (2026-11-23) | "What is written on the participant and what is written in the `bus` section compile into o" | agrees | Design preserves existing architecture.md decisions without change |
+| `docs/architecture/api/architecture.md` | Design decisions | docs/architecture/api/architecture.md (2026-11-23) | "The bus does not arbitrate between participants: no exclusive-role rule, no commit refusal" | agrees | Design preserves existing architecture.md decisions without change |
+| `docs/architecture/api/architecture.md` | Design decisions | docs/architecture/api/architecture.md (2026-11-23) | "One display shows every registered default beside what the operator wrote, the defaults a" | agrees | Design preserves existing architecture.md decisions without change |
+| `docs/architecture/api/architecture.md` | Design decisions | docs/architecture/api/architecture.md (2026-11-24) | "Keep allowing plaintext gNMI on loopback (127.0.0.1 / ::1) only, while continuing to requi" | agrees | Design preserves existing architecture.md decisions without change |
+| `docs/architecture/api/architecture.md` | Design decisions | docs/architecture/api/architecture.md (2026-12-22) | "REST, gRPC and gNMI give no access to a caller that did not log in, on loopback too, as MC" | agrees | Design preserves existing architecture.md decisions without change |
+| `docs/architecture/api/architecture.md` | Design decisions | docs/architecture/api/architecture.md (2026-12-04) | "Route distribution that is not normal BGP distribution is controlled on the bus only, neve" | agrees | Design preserves existing architecture.md decisions without change |
+| `docs/architecture/api/architecture.md` | Design decisions | docs/architecture/api/architecture.md (2026-12-08) | "An origin NLRI that carries an explicit `path-information` (Path Identifier 0 included) go" | agrees | Design preserves existing architecture.md decisions without change |
+| `docs/architecture/api/architecture.md` | Design decisions | docs/architecture/api/architecture.md (2026-12-08) | "The dissemination role graph is compiled once per input generation (the published node set" | agrees | Design preserves existing architecture.md decisions without change |
+| `docs/architecture/api/architecture.md` | Design decisions | docs/architecture/api/architecture.md (2026-12-14) | "An API config session (REST, gRPC, gNMI) commits its recorded changes (delta against its s" | agrees | Design preserves existing architecture.md decisions without change |
+| `docs/architecture/api/process-protocol.md` | Design decisions | docs/architecture/api/process-protocol.md (2026-11-23) | "Every engine operation names the message it carries or `none` with a reason, and a plugin" | agrees | Design preserves existing process-protocol.md decisions without change |
+| `docs/architecture/api/process-protocol.md` | Design decisions | docs/architecture/api/process-protocol.md (2026-11-25) | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect eve" | agrees | Design preserves existing process-protocol.md decisions without change |
+| `docs/architecture/api/process-protocol.md` | Design decisions | docs/architecture/api/process-protocol.md (2026-11-28) | "At boot, a plugin that only an optional dependency edge loads (one the config does not nam" | agrees | Design preserves existing process-protocol.md decisions without change |
+| `docs/architecture/api/process-protocol.md` | Design decisions | docs/architecture/api/process-protocol.md (2026-12-06) | "Narrow exception to the 2026-11-23 bus-filter profile rule: `process.NewProcess` mints one" | agrees | Design preserves existing process-protocol.md decisions without change |
+| `docs/architecture/behavior/peer-lifecycle.md` | Design decisions | docs/architecture/behavior/peer-lifecycle.md (2026-09-18) | "we should treat process creating routes like peers when looking at the EOR marker. We wil" | agrees | Design preserves existing peer-lifecycle.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-08-21) | "The pipe wins: a command path names the subject and stops; scope, presentation and format" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-11-30) | "A pipe operation works on the answer of the command before it. It may narrow that answer," | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-01) | "When BGP graceful restart is enabled, reserve storage for its restart marker before it is" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-06) | "In `\| text` and `\| table` output, a record holding scalar keys beside a nested list rend" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-08) | "`show bgp peer` and `show bgp family` are retired into `show bgp` (`\| limit peer <sel>`," | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-06) | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are decl" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-08) | "The shell commands `ze interface up`, `down`, `mtu` and `mac` stay: they change the machin" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-07) | "Each operational subject owns one rich, logically nested data tree. Its bare default print" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-07) | "`\| status` and `\| summary` are standard pipe commands across subjects. Server-side index" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-07) | "Human rendering (`\| text` and `\| table`) fits the terminal horizontally. Ze uses horizon" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-08) | "Identity-keyed maps no longer exist in `show bgp*` or anywhere in Ze. Every operational an" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-11-24) | "`peer` vs `address` field names across all five `show bgp` peer-row commands: Carry both f" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-17) | "Uniform route payload shape and pipe lookup: every BGP route row, `\| best` included, is o" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-09) | "Every command that has `\| limit` keys declares one default selector: " | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-09) | "When the one word typed after a command names a view that command registers (one of its pi" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-09) | "A word left over after a command's declared grammar, and after the view-word or default-se" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-10) | "Every command declares, for each of its `\| limit` keys, the type of the key's value, and" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-10) | "On `show bgp` and `show bgp rib`, whose `\| limit family` key has the BGP address family a" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-13) | "Before the first release Ze owes no backward compatibility to its own earlier command spel" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-10) | "A command may not register a view (a pipe operation or a pipe alias of that command) whose" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-11) | "A configured object whose name is the word of a child command, below a command that select" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-12) | "The one word typed after `show bgp rib` is an IP form and only an IP form, as on other rou" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-12) | "`\| limit` is pre-processing: it narrows the command's own data, in the daemon or the plug" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-14) | "The BGP peers are their own subject, `show bgp peer`, singular as every command is: one wo" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-14) | "`show bgp peer` answers the peer rows themselves, a list, not the overview record, so pipe" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-14) | "`show bgp \| summary` answers the BGP summary as the summary command of the other NOSes do" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-14) | "In `\| text` and `\| table`, the state cell of each peer of `show bgp \| summary` takes th" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-15) | "A transition row of `show bgp peer \| history` names the configured pe" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-17) | "Every operational JSON key and every displayed CLI table heading is plain English, lowerca" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-19) | "On `show bgp peer`, the default key is `name`. `show bgp peer Check` m" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-19) | "Thomas said (voice-transcribed) “we also want to be able to filter per the destination ip" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-19) | "On `show bgp peer`, `\| limit asn 65001` selects peers in remote AS 65" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-19) | "On `show bgp peer`, `name` selects a configured name only. A remote address, list or addre" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/api/commands.md` | Design decisions | docs/architecture/api/commands.md (2026-12-21) | "A named commit holds announcements through its own action, `request commit announce <name> peer <selector> text <update text>`" | agrees | Design preserves existing commands.md decisions without change |
+| `docs/architecture/config/syntax.md` | Design decisions | docs/architecture/config/syntax.md (2026-12-04) | "The short form at the edge of the tree is a screen display only. On a screen an operator r" | agrees | Design preserves existing syntax.md decisions without change |
+| `docs/architecture/config/syntax.md` | Design decisions | docs/architecture/config/syntax.md (2026-12-04) | "A list the printer groups into one multi-entry block prints its entry on the list's own li" | agrees | Design preserves existing syntax.md decisions without change |
+| `docs/architecture/config/syntax.md` | Design decisions | docs/architecture/config/syntax.md (2026-12-05) | "A validation hint whose line is the line that opens a context (`peer edge {`, for a missin" | agrees | Design preserves existing syntax.md decisions without change |
+| `docs/architecture/config/syntax.md` | Design decisions | docs/architecture/config/syntax.md (2026-12-05) | "A deactivated list entry never shares its key with another entry of the same list. Every e" | agrees | Design preserves existing syntax.md decisions without change |
+| `docs/architecture/config/syntax.md` | Design decisions | docs/architecture/config/syntax.md (2026-12-08) | "`ze config edit -f` refuses a config name the folder's store holds as a stored config, bef" | agrees | Design preserves existing syntax.md decisions without change |
+| `docs/architecture/config/syntax.md` | Design decisions | docs/architecture/config/syntax.md (2026-12-18) | "`connection md5` of a BGP peer, a group and a dynamic group holds `password` alone. The pa" | agrees | Design preserves existing syntax.md decisions without change |
+| `docs/architecture/config/syntax.md` | Design decisions | docs/architecture/config/syntax.md (2026-12-23) | "A BGP configuration where the address of a single peer is inside the `range` of a dynamic" | agrees | Design preserves existing syntax.md decisions without change |
+| `docs/architecture/config/syntax.md` | Design decisions | docs/architecture/config/syntax.md (2026-12-25) | "A duplicate watchdog route, or a watchdog route of an address family Ze does not know, in" | agrees | Design preserves existing syntax.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-01) | "we should use/store the hash of the yang we pre-compiled and check against it to prevent t" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-01) | "A fresh download generates the built-in YANG cache on its first build. Git tracks the sour" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-02) | "The interactive CLI and config editor follow shell key conventions: Ctrl+C cancels active" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-10-12) | "The settings a client gives feature X (the BFD timers or the BFD profile a BGP peer uses)" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-11-24) | "BGP BFD leaves (`strict`, `hold-down`, `hold-time`): Move them together with BGP BFD into" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-11-24) | "BFD client grammar across BGP, OSPFv2/OSPFv3, and static routes: Standardize all BFD clien" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-08) | "A session editor (SSH, attached console) offers adoption when it opens: it lists the other" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-08) | "The adoption offer is by identity (account and origin). It does not check whether the earl" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-08) | "Adopting requires the `config set` permission, the one typing the same changes needs; a us" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-08) | "Only the sessions of the same user and the same origin are offered for adoption or can be" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-09) | "The config editor's session verbs are verb first: `show sessions` lists the editing sessio" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-11) | "The allow and deny source lists of a service are checked by the service itself, on the con" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-11) | "WireGuard, whose socket the kernel holds, offers the same allow and deny source lists, and" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-11) | "`policy { address-group <name> }` is Ze's one named list of addresses and prefixes. Every" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-11) | "Refuse the commit: a deny, drop or reject rule that names an empty address group is refuse" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-11) | "One keyword, `none`, may stand alone in any address list and means nob" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-11) | "A deny, drop or reject rule whose own address list is the literal `[ none ]` is accepted a" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-11) | "The row above that begins "One keyword, `none`" is superseded where it refuses a blocking" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-12) | "Every named definition a config references by `@name` lives under `policy`, and the firewa" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-12) | "An address group names each source of its members by the form of its e" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-12) | "A list may name a defined empty group alongside other members. With `policy { address-group standby { } }`" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-12) | "Keep `address-group` with `cidr`, `port-group` with `port`, `interface-group`" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-12) | "A nonempty group with no address of the table’s family is refused even beside usable liter" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-12) | "The longest matching prefix wins across service `allow-from` and `deny-from`. A host allow" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-12) | "Equal-length matches on both service lists deny access. This applies to literals and expan" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-12) | "A management access change that would lock out the committing session requires a confirmed" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-12) | "Protect the entire `policy` root against data-plane pruning at startup. Refuse startup if" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-12) | "Investigate chained set lookups and XFRM marks before setting any expansion limit on local" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-12) | "An address group has at most one membership source among `cidr`, `dns`, `url`, `country` a" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-12) | "An address group `url` accepts HTTP and HTTPS without a scheme warning. HTTPS verifies the" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-12) | "Use the group-level `invert yes` modifier for the complement of membership. The default is" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-12) | "`invert yes` applies to `cidr`, `dns`, `url`, `country` and `dynamic`. Refuse inversion on" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-14) | "The 2026-12-12 row above is narrowed under the Linux `nf_tables` limit" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-18) | "Add `policy { address-pair-group <name> { pair <id> { source <cidr\|host>; destination <cidr\|host>; } } }`" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-18) | "Add `external` as a 6th mutually exclusive firewall-augmented membersh" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-20) | "The two 2026-12-18 rows above are superseded where they add `policy address-pair-group`" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-21) | "When the same YANG structure or type is needed in two places, factor it into a reusable gr" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-21) | "Use `tcp-mss` for the fixed MSS in firewall and policy routing rules, and `key-chain` for" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-22) | "Every service that contacts a configured server states the source address of its packets:" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-22) | "The source address of the row above is set on each server, not once for the service, and i" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-22) | "Ze has no built-in server. It contacts no outside service, a DNS or whois server for examp" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-22) | "An IPsec peer that Ze connects to follows the source address rule of a" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-22) | "Completion lists the well-known public DNS servers (Google, Cloudflare and others) and the" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-24) | "On a service that binds its own listeners (`service dns-resolver`, `environment mcp`" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-24) | "The 2026-12-12 `policy` root protection row above stands with the earlier-configuration st" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-27) | "The shared draft of the session editor keeps the full text of every saved change, and is r" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-27) | "Pending changes carry no numbers: a change is new when its line is not in the draft yet. T" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-27) | "When Ze cannot tell what the operator meant, or a commit would override something a collea" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-27) | "An entry renamed, saved, and renamed again shows as two pending changes. Asked whether it" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-27) | "When you delete an entry in which a colleague had saved an edit, their edit stays pending," | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-27) | "`discard saved all` clears a shared draft that Ze cannot read. It names the users who woul" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-27) | "`discard force <path>` confirms a discard that Ze stopped. Thomas answered "LGTM" to it, a" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | docs/architecture/config/yang-config-design.md (2026-12-27) | "Resuming a session that clashes with the current one saves the deletes and renames of both" | agrees | Design preserves existing yang-config-design.md decisions without change |
+| `docs/architecture/meta/role.md` | Design decisions | docs/architecture/meta/role.md (2026-12-07) | "Follow the RFC, BIRD and FRR for a private-ASN OTC at the Internet edge: the route is with" | agrees | Design preserves existing role.md decisions without change |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | docs/architecture/exabgp-bridge.md (2026-12-04) | "A peer with `rib from disable` answers a route refresh the way ExaBGP does: Ze re-sends th" | agrees | Design preserves existing exabgp-bridge.md decisions without change |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | docs/architecture/exabgp-bridge.md (2026-12-03) | "Use the 5.0 format for API 4 neighbor inspection." | agrees | Design preserves existing exabgp-bridge.md decisions without change |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | docs/architecture/exabgp-bridge.md (2026-11-23) | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper; the bridge config sect" | agrees | Design preserves existing exabgp-bridge.md decisions without change |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | docs/architecture/exabgp-bridge.md (2026-12-05) | "The routes of a migrated ExaBGP script skip the RIB, and the switch is on the bus, never o" | agrees | Design preserves existing exabgp-bridge.md decisions without change |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | docs/architecture/exabgp-bridge.md (2026-11-27) | "ExaBGP wrapper endpoints request `base64` (`plugin.FormatBase64`) UPDATE delivery at Stage" | agrees | Design preserves existing exabgp-bridge.md decisions without change |
+| `docs/guide/graceful-restart.md` | Design decisions | docs/guide/graceful-restart.md (2026-11-22) | "Graceful Restart and Long-Lived Graceful Restart use symmetric `short-lived`" | agrees | Design preserves existing graceful-restart.md decisions without change |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | docs/architecture/plugin/plugin-system.md (2026-12-01) | "With no daemon running, a command that parses a config starts each declared external progr" | agrees | Design preserves existing plugin-system.md decisions without change |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | docs/architecture/plugin/plugin-system.md (2026-12-25) | "Every Ze routing plugin (`bgp`, `bgp-rib`, `bgp-rpki`, `bgp-adj-rib-in`" | agrees | Design preserves existing plugin-system.md decisions without change |
+| `docs/architecture/bgp/filter-irr.md` | Design decisions | docs/architecture/bgp/filter-irr.md (2026-12-22) | "A peer filtered by IRR does not start until its list is downloaded. On a listen range, whe" | agrees | Design preserves existing filter-irr.md decisions without change |
+| `docs/architecture/bgp/filter-irr.md` | Design decisions | docs/architecture/bgp/filter-irr.md (2026-12-22) | "Lists refresh at the configured interval. A refresh that fails keeps the stored list, and" | agrees | Design preserves existing filter-irr.md decisions without change |
+| `docs/architecture/aaa-tacacs.md` | Design decisions | docs/architecture/aaa-tacacs.md (2026-12-22) | "A RADIUS or TACACS+ server that stops answering is handled as Nokia SR OS handles it, with" | agrees | Design preserves existing aaa-tacacs.md decisions without change |
+| `docs/architecture/aaa-tacacs.md` | Design decisions | docs/architecture/aaa-tacacs.md (2026-12-31) | "Nothing goes to a TACACS+ server for a command that no operator gave: neither an authoriza" | agrees | Design preserves existing aaa-tacacs.md decisions without change |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | docs/architecture/bgp/interface-event-reactions.md (2026-12-02) | "Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support. This supersedes" | agrees | Design preserves existing interface-event-reactions.md decisions without change |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | docs/architecture/bgp/interface-event-reactions.md (2026-11-22) | "Interface and neighbor change re-advertisement runs the first flip immediately, then coale" | agrees | Design preserves existing interface-event-reactions.md decisions without change |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | docs/architecture/bgp/interface-event-reactions.md (2026-11-30) | "The unit of an interface or neighbor change re-advertisement is the candidate family towar" | agrees | Design preserves existing interface-event-reactions.md decisions without change |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | docs/architecture/bgp/interface-event-reactions.md (2026-11-30) | "A peer's link scope is published by the watch fan-out, the configuration reload and the es" | agrees | Design preserves existing interface-event-reactions.md decisions without change |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | docs/architecture/bgp/interface-event-reactions.md (2026-12-24) | "A commit that removes an address BGP uses is refused. When the address goes away in anothe" | agrees | Design preserves existing interface-event-reactions.md decisions without change |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | docs/architecture/bgp/interface-event-reactions.md (2026-12-24) | "The loss of its local address does not stop an established session. When the session leave" | agrees | Design preserves existing interface-event-reactions.md decisions without change |
+| `docs/architecture/hub-architecture.md` | Design decisions | docs/architecture/hub-architecture.md (2026-12-13) | "Start interfaces first, then configured SSH independently of BGP, then routing protocols i" | agrees | Design preserves existing hub-architecture.md decisions without change |
+| `docs/architecture/hub-architecture.md` | Design decisions | docs/architecture/hub-architecture.md (2026-12-13) | "Start eligible routing protocols in ascending order of configured `rib distance`." | agrees | Design preserves existing hub-architecture.md decisions without change |
+| `docs/architecture/hub-architecture.md` | Design decisions | docs/architecture/hub-architecture.md (2026-12-13) | "Start configured SSH without waiting for VPP firewall programming. Enforce service access" | agrees | Design preserves existing hub-architecture.md decisions without change |
+| `docs/architecture/hub-architecture.md` | Design decisions | docs/architecture/hub-architecture.md (2026-12-13) | "Stagger eligible routing protocol starts by one second, starting the first immediately." | agrees | Design preserves existing hub-architecture.md decisions without change |
+| `docs/architecture/hub-architecture.md` | Design decisions | docs/architecture/hub-architecture.md (2026-12-14) | "The three ordering decisions of 2026-12-13 govern configuration apply order on boot, recov" | agrees | Design preserves existing hub-architecture.md decisions without change |
+| `docs/architecture/hub-architecture.md` | Design decisions | docs/architecture/hub-architecture.md (2026-12-14) | "Order BGP in the routing configuration apply sequence by `rib distance ebgp` (default 20)" | agrees | Design preserves existing hub-architecture.md decisions without change |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | docs/architecture/diagnostics/production-diagnostics.md (2026-12-31) | "Proactive dataplane drift sweep interval is configured by YANG leaf `system { diagnostics { drift-interval <0..86400>; } }`" | agrees | Design preserves existing production-diagnostics.md decisions without change |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | docs/architecture/diagnostics/production-diagnostics.md (2026-12-31) | "`fib-kernel` `AF_MPLS` and `fib-vpp` (IP + MPLS) drift checks compare `missing`, `extra`," | agrees | Design preserves existing production-diagnostics.md decisions without change |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | docs/architecture/diagnostics/production-diagnostics.md (2026-12-31) | "Dataplane drift checks use one subsystem name per dataplane owner (`fib-kernel`, `fib-vpp`" | agrees | Design preserves existing production-diagnostics.md decisions without change |
+| `docs/architecture/config/environment.md` | Design decisions | docs/architecture/config/environment.md (2026-12-24) | "Whenever a setting has an environment variable, precedence is strictly: (1) command-line o" | agrees | Design preserves existing environment.md decisions without change |
+| `docs/architecture/config/environment.md` | Design decisions | docs/architecture/config/environment.md (2026-12-24) | "Configuration settings remain in their own configuration blocks rather than being placed u" | agrees | Design preserves existing environment.md decisions without change |
+| `docs/architecture/config/environment.md` | Design decisions | docs/architecture/config/environment.md (2026-12-24) | "The precedence order in the first 2026-12-24 row above is superseded: precedence is strict" | agrees | Design preserves existing environment.md decisions without change |
+| `docs/architecture/config/environment.md` | Design decisions | docs/architecture/config/environment.md (2026-12-24) | "An environment-only bootstrap variable (with its automatic matching command-line option un" | agrees | Design preserves existing environment.md decisions without change |
+| `docs/architecture/config/environment.md` | Design decisions | docs/architecture/config/environment.md (2026-12-24) | "Syslog accepts hostnames as well as addresses (resolving them through Ze's own DNS client" | agrees | Design preserves existing environment.md decisions without change |
+| `docs/architecture/config/environment.md` | Design decisions | docs/architecture/config/environment.md (2026-12-24) | "Logging configuration lives under `system { log { ... } }` (outside `environment { ... }`)" | agrees | Design preserves existing environment.md decisions without change |
+| `docs/architecture/config/environment.md` | Design decisions | docs/architecture/config/environment.md (2026-12-24) | "`system { log { syslog { ... } } }` supports multiple syslog hosts (each with its own addr" | agrees | Design preserves existing environment.md decisions without change |
+| `docs/architecture/rib/unified-locrib.md` | Design decisions | docs/architecture/rib/unified-locrib.md (2026-12-16) | "Thomas said (voice-transcribed): "The RIB code the reactor code are based on the same comm" | agrees | Design preserves existing unified-locrib.md decisions without change |
+| `docs/architecture/testing/interop.md` | Design decisions | docs/architecture/testing/interop.md (2026-11-23) | "Each Docker interop suite and scenario checks only the kernel capabilities it actually req" | agrees | Design preserves existing interop.md decisions without change |
+| `docs/architecture/testing/interop.md` | Design decisions | docs/architecture/testing/interop.md (2026-11-30) | "End the historical 4.2 api-flow comparison when the first route has been added back after" | agrees | Design preserves existing interop.md decisions without change |
+| `docs/architecture/testing/interop.md` | Design decisions | docs/architecture/testing/interop.md (2026-11-30) | "Repair the scoped VPN helper startup race in spec #4. Thomas chose “Fix it within #4”." | agrees | Design preserves existing interop.md decisions without change |
+| `docs/architecture/storage-backends.md` | Design decisions | docs/architecture/storage-backends.md (2026-12-01) | "Configuration restore uses the active saved filter records in an existing backup. If a req" | agrees | Design preserves existing storage-backends.md decisions without change |
+| `docs/architecture/storage-backends.md` | Design decisions | docs/architecture/storage-backends.md (2026-12-01) | "During a live configuration restore, stage the selected configuration with its filter inpu" | agrees | Design preserves existing storage-backends.md decisions without change |
+| `docs/architecture/storage-backends.md` | Design decisions | docs/architecture/storage-backends.md (2026-12-01) | "Keep the BGP graceful-restart marker beside the database: a private host-local record the" | agrees | Design preserves existing storage-backends.md decisions without change |
+| `docs/architecture/fleet-config.md` | Design decisions | docs/architecture/fleet-config.md (2026-11-23) | "A reload that changes the certificate a serving hub's managed listener presents installs i" | agrees | Design preserves existing fleet-config.md decisions without change |
+| `docs/architecture/fleet-config.md` | Design decisions | docs/architecture/fleet-config.md (2026-11-25) | "Thomas chose “Allow first provisioning and later edits from the device’s web Config tab”." | agrees | Design preserves existing fleet-config.md decisions without change |
+| `docs/architecture/web-interface.md` | Design decisions | docs/architecture/web-interface.md (2026-11-24) | "No default: refuse to start Looking Glass unless auth-mode (open, token, or user) is expli" | agrees | Design preserves existing web-interface.md decisions without change |
+| `docs/architecture/web-interface.md` | Design decisions | docs/architecture/web-interface.md (2026-11-24) | "Login form + session cookie (matching the web UI), plus header auth for scripts/programs." | agrees | Design preserves existing web-interface.md decisions without change |
+| `docs/architecture/web-interface.md` | Design decisions | docs/architecture/web-interface.md (2026-11-24) | "Gate the JSON API under the same per-user authentication as HTML pages." | agrees | Design preserves existing web-interface.md decisions without change |
+| `docs/architecture/web-interface.md` | Design decisions | docs/architecture/web-interface.md (2026-11-24) | "Enforce each authenticated user's RBAC profile against the underlying show commands Lookin" | agrees | Design preserves existing web-interface.md decisions without change |
+| `docs/architecture/web-interface.md` | Design decisions | docs/architecture/web-interface.md (2026-11-30) | "A browser that presents no credential to the web UI, or to a looking glass in `user` mode," | agrees | Design preserves existing web-interface.md decisions without change |
+| `docs/architecture/web-interface.md` | Design decisions | docs/architecture/web-interface.md (2026-11-30) | "The shared-secret authentication mode, and the leaf that holds its val" | agrees | Design preserves existing web-interface.md decisions without change |
+| `docs/architecture/web-interface.md` | Design decisions | docs/architecture/web-interface.md (2026-11-30) | "The looking glass is a public service that needs neither TLS nor authentication. In `open`" | agrees | Design preserves existing web-interface.md decisions without change |
+| `docs/architecture/web-interface.md` | Design decisions | docs/architecture/web-interface.md (2026-11-30) | "The RFC 8522 API follows the same rule as the rest of the looking glass: in `open` mode it" | agrees | Design preserves existing web-interface.md decisions without change |
+| `docs/architecture/web-interface.md` | Design decisions | docs/architecture/web-interface.md (2026-12-29) | "The daemon's own web editor passes on the audit text of a discard (`TakeDiscardAudit`), so" | agrees | Design preserves existing web-interface.md decisions without change |
+| `docs/architecture/web-interface.md` | Design decisions | docs/architecture/web-interface.md (2026-12-29) | "`discard session <id>` writes an audit row, forced or not. Asked whether it does, Thomas a" | agrees | Design preserves existing web-interface.md decisions without change |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-Step 1 of each sequence above.
+- **G-1:** Operator runs `request bgp rib mark-stale <peer> <restart-time> 2 [family]` (or later `purge-stale`, `release-routes`, fresh UPDATE replacement, or timer expiry).
+- **G-2:** Export filter chain (`evaluateLibraryChain` / `decideStaleReadvertiseWithMeta`) encounters an unanswered filter (`outcome.Failed == true` / `rpc.ErrExportFilterUnanswered`).
+- **G-3 / G-4:** Source UPDATE arrives or changes attributes (`wire` forward queued in `fwdPool`), then source TCP session closes before slow client's `writeUpdate` / `writeEndedWithdrawals` executes; retained route sits in `bgp-rib`.
+- **G-5:** L3VPN peer-up (`notifyL3VPNPeerUp` -> `handlePeerUpResync` / `resyncVRFCEOriginations`) or config reload (`reconcileConfig` -> `reevaluateLocalExports` / `withdrawVRFOriginations`) runs concurrently with best-path change (`dispatchL3VPNSnapshot` -> `applyVRFUnicastBestSnapshot`).
+- **G-6 (already resolved):** `askReplaySourceBatch` dispatches `request bgp rib replay-routes ... source-progress` as an internal bus plugin caller (`aaa.IsInternalCaller`).
+- **G-7:** `bgp-rib` process restarts while BGP sessions remain `Established` (`processReplaced` -> `attachReplacedProcess`), followed later by peer `ROUTE-REFRESH` or `clear bgp rib out` (`replayConfiguredSent` / `resendFamiliesBracketed`).
 
 ### Transformation Path
-To be written at design.
+- **G-1:** `RIBManager.markStaleCommand` (and clear paths `purgeStaleRoutes`, `autoExpireStale`, `releaseRetainedRoutes`, fresh UPDATE clearing last level-2 route) -> cross-process command/event to `bgp-gr` carrying `(networkInstance, owner, connectionID, family, active)` -> `bgp-gr` updates `operatorLongLived` table -> `evaluateLLGREgress` reads `session.fromLongLivedSource` (which checks both `longLivedStale` and `operatorLongLived`) for rebuilt routes relayed to late clients -> emits `LLGR_STALE` + Section 4.3/4.6 handling.
+- **G-2:** `evaluateLibraryChain` / `decideStaleReadvertiseWithMeta` records bounded `(family, filterMember)` debt on destination `Peer` (and `localRefused` when local/originated) without failing `request quiesce` -> upon `processReplaced(filterPlugin)` OR next healthy `CallFilter` answer from `filterMember` -> scheduled through per-peer cooldown/backoff worker -> runs `reconcileSelectedExport` (selected destinations) or `replayNonSelectedRoutes` (non-selected destinations walking `bgp-adj-rib-in` + FlowSpec) + local static/default/direct re-offer -> clears debt if zero unanswered refusals occur, else backs off and keeps debt.
+- **G-3 / G-4:** `endedWithdrawals` detects `paths[i].announced`: (a) non-ADD-PATH `entry == nil` owes prefix key; (b) ADD-PATH `PATHS-LIMIT` owes prefix key; (c) plain ADD-PATH owes targeted `(sourceOwner, sourcePathID, entryPathID)` key when `entry == nil` (G-3) or `entry.owner.message < update.message` (G-4) -> `recoveryWorker.decide` queries `lookupRecovery` -> `queueRecoveryOutcome` acquires `sourceReceipts.beginElection` write token -> stages ordinary export chain (preserving existing outgoing Path ID for G-4, allocating Path ID for G-3, or re-announcing kept `PATHS-LIMIT` slot when revision grew) -> `writeSlotWithdrawals` / `adjOutWrite.allow` skips nil withdrawal if no survivor is permitted; `readvertiseRoute` uses newer `r.bgpPeers[source.owner]` revision if newer than `r.ribOut`.
+- **G-5:** Best-path, peer-up resync, and reload paths acquire `ctrl.sendMu` (or single ordered worker queue) -> resync/reload loops iterate snapshotted keys only -> inside `ctrl.sendMu`, lock `ctrl.mu` to re-read live `localBest` / `originatedVPN` / `originatedCE`, confirm route still present and target scope still wanted -> release `ctrl.mu`, execute `sink.UpdateRoute` while holding `ctrl.sendMu` -> update `originatedVPN`/`originatedCE` under `ctrl.mu`.
+- **G-7:** `attachReplacedProcess` inspects `sent` direction + `s.advertised.Load()` -> emits synthetic SENT catch-up events for reactor-held `(originSlotStatic, originSlotDefault, originSlotPlugin, originSlotParticipant)` entries matching live `adjOut` receipts (marking `unrecoverableSent[fam]` if `originSlotOperator` predates restart) -> drains `drainProcessEventsApplied` -> clears catch-up barrier for ordinary sessions (or leaves EoRR gated until resolved/repopulated for non-ordinary `bgp-rr`/`bgp-rs` `ribOut` via `bgp-adj-rib-in`); `sentEventOwed` / `configuredRecorded` requires explicit catch-up completion on `attached` sessions before emitting EoRR.
 
 ### Boundaries Crossed
-To be written at design.
+- Engine (`internal/component/bgp/reactor`) <-> plugin process boundary (`bgp-rib`, `bgp-gr`, filter plugins, `bgp-adj-rib-in`) via registered RPC/event bus (`ForwardToPlugin`, `RegisterProcessGenerationReady`, `UpdateRoute`, `Dispatch`). Works identically when plugins run in-process or forked over TLS RPC.
+- `bgp-rib` <-> `bgp-gr` across plugin process boundary (zero direct Go package imports between `plugins/rib` and `plugins/gr`; crosses via bus command/event carrying explicit owner/connection/family fields).
+- L3VPN PE controller inside `bgp-rib` <-> engine `UpdateRoute` RPC sink (`l3vpnUpdateSink`).
 
 ### Integration Points
-To be written at design.
+- `internal/component/bgp/reactor`: `ended_source_withdrawal.go`, `recovery_owed.go`, `relay_recovery.go`, `session_paths_limit_elect.go`, `filter_library.go`, `register_process_replacement.go`, `policy_final_kinds.go`, `policy_reload.go`, `peer_derived_bindings.go`, `adj_rib_out.go`.
+- `internal/component/bgp/plugins/rib`: `rib_commands.go`, `rib_purge_retained.go`, `rib_source_readvertise.go`, `rib_l3vpn_export.go`, `rib_l3vpn_import.go`, `rib_l3vpn_nonbgp.go`, `rib_l3vpn_pe.go`, `rib_selected_first.go`, `rib_refresh_sent_order.go`.
+- `internal/component/bgp/plugins/gr`: `gr_state.go`, `gr_filter.go`, `gr.go` (command/event registration for operator marks).
+- `internal/core/bgp/ribevents`: shared command/event contract across reactor <-> `bgp-rib` <-> `bgp-gr`.
+- `docs/guide/graceful-restart.md`: update G-1 late-client exception, G-2 automatic recovery behavior, G-4 ADD-PATH recovery behavior, and G-7 known-defect paragraph.
+
+## Changed-Wire Census
+
+| Plane | Change |
+|-------|--------|
+| Wire UPDATE (`bgp`) | G-1: late `bgp-rr`/`bgp-rs` clients receive `LLGR_STALE` (or Section 4.3 withdrawal / Section 4.6 `NO_EXPORT` + `LOCAL_PREF 0`) matching early clients. G-2: previously refused routes are advertised once export filter recovers. G-3: slow non-ADD-PATH & ADD-PATH clients receive missed new prefix from retained GR route (and NO spurious withdrawal when none survives). G-4: slow ADD-PATH & `PATHS-LIMIT` clients receive updated retained attributes under same Path ID. G-5: withdrawn L3VPN PE/CE route is never re-sent after withdrawal. G-7: `ROUTE-REFRESH` / `clear bgp rib out` after `bgp-rib` restart preserves pre-restart configured/direct/forwarded routes and withholds EoRR whenever an unrecoverable slot would be omitted. G-6: already clean (no `TACACS+` packets for internal callers). |
+| Kernel / VPP / CLI / Config | No schema or forwarding plane change. |
+
+## Architectural Verification
+
+- **Cross-process parity:** G-1 notification (`bgp-rib` -> `bgp-gr`), G-2 recovery triggers (`processReplaced` / `CallFilter`), G-3/G-4 `lookupRecovery`, and G-7 catch-up work identically with `bgp-rib`, `bgp-gr`, `bgp-adj-rib-in`, and third-party filter plugins forked externally (`ze-bgp-external`).
+- **Lock ordering:** Reactor `r.mu` -> `p.mu` -> `writeMu` -> `adjOut.mu`; L3VPN `ctrl.sendMu` outside `ctrl.mu` and never under `locrib` shard locks (`runNonBGPWorker` / `dispatchL3VPNSnapshot`).
+- **Quiesce liveness:** G-2 debt does not block `request quiesce`; G-5 `ctrl.sendMu` drains under existing `bgp-rib` quiesce.
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
-| Entry Point | → | Feature Code | Test |
-|-------------|---|--------------|------|
-| To be designed | → | To be designed | To be designed |
+| Defect | Entry Point | -> | Feature Code | Red-First Test |
+|--------|-------------|----|--------------|----------------|
+| G-1 | `RIBManager.markStaleCommand` -> `bgp-gr` operator mark handler | -> | `grStateManager.operatorLongLived` / `evaluateLLGREgress` | `TestOperatorMarkStaleReachesLateAdjRIBInClient` (unit in `plugins/gr` + integration across `rib`/`gr`) |
+| G-2 | `evaluateLibraryChain` / `decideStaleReadvertiseWithMeta` unanswered refusal | -> | `Peer` bounded filter debt + `processReplaced` / healthy-answer trigger -> `reconcileSelectedExport` / `replayNonSelectedRoutes` | `TestUnansweredExportFilterReoffersPrefixesOnRecovery` (reactor unit, red on HEAD) |
+| G-3 | `writeEndedWithdrawals` / `endedWithdrawals` on `entry == nil` announcement | -> | `adjOut.owe` + `recoveryWorker` | `TestNewRouteRefusedAtSourceLossReachesSlowClient` (reactor unit, red on HEAD) |
+| G-4 | `endedWithdrawals` (`addPath: true`) / `planPathsLimitElection` / `readvertiseRoute` | -> | targeted ADD-PATH `recoveryAdmission` + `PATHS-LIMIT` message comparison + retained rebuild | `TestAddPathReplacedAttributesAtSourceLossReachesSlowClient`, `TestPathsLimitReplacedAttributesAtSourceLoss` (reactor units, red on HEAD) |
+| G-5 | `handlePeerUpResync` / `resyncVRFCEOriginations` / `reevaluateLocalExports` vs `withdrawCustomerRoute` | -> | `ctrl.sendMu` serialization + live re-check before `sink.UpdateRoute` | `TestL3VPNPeerUpResyncDoesNotOvertakeConcurrentWithdraw`, `TestL3VPNCEResyncDoesNotOvertakeConcurrentWithdraw` (`plugins/rib`, red on HEAD) |
+| G-6 | `askReplaySourceBatch` -> dispatcher -> `tacacsAuthorizer.authorize` | -> | `aaa.IsInternalCaller` bypass | Already green in working tree: `TestInternalCallerIsJudgedLocallyAlone`, `TestInternalCallerLeavesNoAccountingRecord` |
+| G-7 | `processReplaced` -> `attachReplacedProcess` -> `replayConfiguredSent` / `sentEventOwed` | -> | synthetic SENT catch-up + explicit `attachedCaughtUp` EoRR gate | `TestRestartedRIBCatchesUpConfiguredAndDirectSentRoutesBeforeEoRR`, `TestAttachedSessionAfterPostRestartUpdateStillWithholdsUnsafeEoRR` (`reactor` + `plugins/rib`, red on HEAD) |
 
 ## Acceptance Criteria
 
-To be written at design, at least one for each of G-1 to G-7.
+- **AC-1 (G-1):** Running `request bgp rib mark-stale <peer> <restart-time> 2 [family]` causes a `bgp-rr` or `bgp-rs` client connecting afterward to receive rebuilt routes from `bgp-adj-rib-in` with `LLGR_STALE` (or withheld / Section 4.6 modified per client LLGR capability). Subsequent `purge-stale`, `release-routes`, timer expiry, or fresh replacement of all level-2 routes clears the `bgp-gr` operator mark. Works identically with `bgp-gr` running forked. Level-1 marks do not set the LLGR record.
+- **AC-2 (G-2, C-2(a)):** When an export chain member with `on-error reject` (including `llgr-egress` or external filter) stops responding or misses `FilterUpdateTimeout` during live forward, stale readvertise, or recovery election, the destination records bounded `(family, filterMember)` debt (excluding `request quiesce` hang). When the filter plugin restarts (`processReplaced`) OR answers a subsequent filter call, Ze automatically re-offers that family via `reconcileSelectedExport` / `replayNonSelectedRoutes` + local route re-offer behind per-peer backoff/cooldown, restoring withheld routes without operator action. When `bgp-adj-rib-in` is absent on `bgp-rs`, Ze raises an actionable warning naming `request peer <source> refresh <family>`.
+- **AC-3 (G-3):** When a GR-capable source announces a brand-new prefix (`entry == nil` at slow client) and disconnects before the client's forward completes, and `recoveryOwedFor(source)` is true, Ze owes the prefix and delivers the retained route (or better alternative) to both non-ADD-PATH and ADD-PATH slow clients once elected. When no survivor is sendable (`!recoveryOwedFor` or all exported denied), zero spurious withdrawal is sent for an unadvertised prefix.
+- **AC-4 (G-4):** When a GR-capable source replaces attributes of an advertised route and disconnects before a slow ADD-PATH or `PATHS-LIMIT` client receives the change, Ze sends the retained updated revision under the client's existing Path Identifier rather than keeping old attributes; `readvertiseLLGR` / `readvertiseRoute` also uses the newer retained received attributes if `r.ribOut` lags.
+- **AC-5 (G-5):** Concurrent `notifyL3VPNPeerUp` (`handlePeerUpResync`, `resyncVRFCEOriginations`) or config reload (`reevaluateLocalExports`, `withdrawVRFOriginations`) never sends a stale route or `*` broadcast after a concurrent `withdrawCustomerRoute` / `syncCEOrigination(present=false)` / best-path change has removed or updated that key. All `UpdateRoute` origination/withdrawal calls on `l3vpnPEController` execute in causal order per key.
+- **AC-6 (G-6 verification):** Confirm sibling TACACS+ commit (`plan/records/ruling-internal-commands-stay-off-tacacs.md`) lands cleanly; run `TestInternalCallerIsJudgedLocallyAlone`, `TestInternalCallerLeavesNoAccountingRecord`, and verify `askReplaySourceBatch` with 100+ sources succeeds under `tacacs { authorization true; }` without 150 s timeout; close stale `plan/journal/bound-too-small-for-its-own-burst.md` row.
+- **AC-7 (G-7):** When `bgp-rib` restarts while sessions remain Established, `attachReplacedProcess` re-feeds static, default-originate, plugin, and tracked participant direct routes (`originSlotParticipant`) to the restarted `bgp-rib` without duplicating TCP wire UPDATEs, and records any unrecoverable `originSlotOperator` family. Subsequent `ROUTE-REFRESH` or `clear bgp rib out` (including after later post-restart UPDATEs advance monotonic message IDs) sends all pre-restart configured/direct routes between BoRR and EoRR and never allows a post-restart `id` to bypass pre-restart EoRR safety.
+- **AC-8 (Functional .ci proofs):** New or updated `.ci` functional tests under `test/` (drafted and proved under load per `ze-test`) cover G-1 late LLGR client, G-2 filter recovery after plugin restart/timeout, G-3/G-4 slow ADD-PATH client at source loss, and G-7 `bgp-rib` restart + `ROUTE-REFRESH` configured/direct survival.
+- **AC-9 (Docs & Journal closeout):** `docs/guide/graceful-restart.md` updated to remove solved exceptions/defects (G-1 late client, G-4 ADD-PATH, G-7 known defect) and document `originSlotOperator` / no-`bgp-adj-rib-in` boundaries honestly; all 7 rows in `plan/journal/announced-state-never-replayed.md` and `plan/journal/bound-too-small-for-its-own-burst.md` updated with exact fixing commits and test names.
+
+## End-to-End User Stories
+
+| Story | Trigger | Outcome |
+|-------|---------|---------|
+| Operator marks peer LLGR-stale manually (G-1) | `ze request bgp rib mark-stale 192.0.2.1 120 2` -> new RR client connects | Client receives rebuilt routes carrying `LLGR_STALE` (or withheld/Section 4.6 modified if non-LLGR) identically to connected clients. |
+| Forked policy/GR filter plugin restarts mid-update (G-2) | Forked filter times out / restarts during egress -> recovers | Routes rejected with `on-error reject` during outage are automatically re-evaluated and sent to affected peers behind backoff. |
+| Slow client falls behind fast GR peer flap (G-3, G-4) | Fast source sends new prefix + attribute update, disconnects immediately; slow ADD-PATH client drains later | Slow client receives both the new prefix and updated attributes cleanly without waiting for peer reconnect. |
+| PE comes up during VPN churn (G-5) | BGP PE or VRF CE session comes UP during 10k customer route withdrawal burst | Withdrawn routes never re-appear on the peering session after withdrawal. |
+| Operator restarts `bgp-rib` while peers stay up (G-7) | `ze request plugin restart bgp-rib` -> later UPDATE -> peer sends `ROUTE-REFRESH` | Peer retains all static, default, and participant-direct routes across BoRR/EoRR. |
 
 ## Risks & Assumptions
 
-To be written at design. The design also decides whether the seven stay in one spec. G-5,
-G-6 and G-7 share no mechanism with the others.
+- **Decomposition choice (C-6):** G-5 (L3VPN concurrency) and G-7 (`bgp-rib` sent catch-up) share no mechanism with G-1..G-4. Keeping all active defects in one multi-phase spec avoids exceeding the `./le spec wip` cap while keeping each phase independently reviewable and testable.
+- **Bounded memory for G-2 & G-7:** G-2 debt is strictly O(peers x families x chain members), never per-prefix; backoff prevents infinite resend loops if an external filter fails deterministically on every invocation. G-7 tracks at most O(peers x families) unrecoverable `originSlotOperator` flags.
+- **`originSlotOperator` boundary on G-7:** Ad-hoc CLI `update route` injections without a registered bus participant store no payload in reactor (`adjRIBOutRoute` holds ownership signatures only). Withholding EoRR for any family carrying a pre-restart `originSlotOperator` entry prevents silent RFC 7313 deletion while honoring the `bufpool`/`adjOut` memory budget.
+- **G-5 lock discipline:** `ctrl.sendMu` must NEVER be acquired under `ctrl.mu` or `locrib` shard locks (`dispatchL3VPNSnapshot` runs after `bestPrev` and `peerMu` unlock). Existing L3VPN `quiesce` barriers must wait on any active resync iteration.
+- **No direct inter-plugin imports:** `bgp-rib` and `bgp-gr` remain decoupled through bus commands/events and `ribevents` contracts so external process splits keep working (`ai/doors/system.md`).
+
+## Blast Radius
+
+| Surface | Files Touched at Implementation | Invariants Preserved |
+|---------|---------------------------------|----------------------|
+| Reactor recovery & ended withdrawals | `ended_source_withdrawal.go`, `recovery_owed.go`, `relay_recovery.go`, `session_paths_limit_elect.go`, `adj_rib_out.go` | D22 election-only `beginElection` lease; zero writes without survivor |
+| Reactor filter debt & process attach | `filter_library.go`, `filter_allowance.go`, `register_process_replacement.go`, `peer_derived_bindings.go`, `policy_reload.go`, `policy_final_kinds.go` | `request quiesce` never blocks on filter debt; existing reload/attached safety intact |
+| `bgp-rib` GR/refresh/L3VPN | `rib_commands.go`, `rib_purge_retained.go`, `rib_source_readvertise.go`, `rib_selected_first.go`, `rib_refresh_sent_order.go`, `rib_l3vpn_*.go` | `peerMu` -> `bestPrev` / `selectedDispatch` lock order unchanged |
+| `bgp-gr` operator mark state | `gr.go`, `gr_state.go`, `gr_filter.go` | Real GR/LLST timers unaffected by operator marks |
+| Operator docs & journals | `docs/guide/graceful-restart.md`, `plan/journal/*.md` | Honest boundaries documented |
 
 ## 🧪 TDD Test Plan
 
-Each defect owes a test that is red on today's code.
+Each active defect owes a unit test written RED first (failing on HEAD before the fix commit) and functional `.ci` coverage where cross-process/wire timing matters.
 
 ### Unit Tests
 
-| Test | Validates | Status |
-|------|-----------|--------|
-| To be designed | To be designed | |
+| Test | Package | Validates & Red-First Mutation/Break | Status |
+|------|---------|--------------------------------------|--------|
+| `TestOperatorMarkStaleReachesLateAdjRIBInClient` | `internal/component/bgp/plugins/gr`, `plugins/rib` | G-1: `mark-stale` level 2 sets `operatorLongLived` across bus/RPC, late `bgp-adj-rib-in` rebuilt route gets `LLGR_STALE` (or Section 4.3 withdraw); `purge-stale`/fresh replacement clears it | pending |
+| `TestOperatorMarkStaleLevel1DoesNotSetLLGR` | `internal/component/bgp/plugins/gr` | G-1: level 1 mark does not enter `operatorLongLived` | pending |
+| `TestUnansweredExportFilterReoffersPrefixesOnRecovery` | `internal/component/bgp/reactor` | G-2: stopped/timed-out `on-error reject` filter during forward, stale readvertise, and election records bounded debt; restart (`processReplaced`) and next healthy answer re-offer via backoff without blocking `request quiesce` | pending |
+| `TestNewRouteRefusedAtSourceLossReachesSlowClient` | `internal/component/bgp/reactor` | G-3: new prefix announced then source dropped before slow client receives forward owes election and delivers retained route; emits nothing if policy denies all survivors | pending |
+| `TestAddPathReplacedAttributesAtSourceLossReachesSlowClient` | `internal/component/bgp/reactor` | G-4: ADD-PATH slow client receives updated retained attributes under same outgoing Path ID after source loss; G-3 new prefix allocates Path ID | pending |
+| `TestPathsLimitReplacedAttributesAtSourceLoss` | `internal/component/bgp/reactor` | G-4: `PATHS-LIMIT` client re-announces kept slot when retained `MessageID > entry.owner.message`; `readvertiseRoute` uses newer retained `r.bgpPeers` attributes | pending |
+| `TestL3VPNPeerUpResyncDoesNotOvertakeConcurrentWithdraw` | `internal/component/bgp/plugins/rib` | G-5: `handlePeerUpResync` interleaved with `withdrawCustomerRoute` + `reevaluateLocalExports` never emits withdrawn route after withdrawal | pending |
+| `TestL3VPNCEResyncDoesNotOvertakeConcurrentWithdraw` | `internal/component/bgp/plugins/rib` | G-5: `resyncVRFCEOriginations` + `clearVRFCEOriginations` interleaved with `syncCEOrigination(false)` never emits withdrawn route or `*` broadcast after withdrawal | pending |
+| `TestInternalCallerIsJudgedLocallyAlone` | `internal/component/tacacs` | G-6: already implemented in working tree (`plan/records/ruling-internal-commands-stay-off-tacacs.md`); verify green after sibling commit | pending verification |
+| `TestRestartedRIBCatchesUpConfiguredAndDirectSentRoutesBeforeEoRR` | `internal/component/bgp/reactor`, `plugins/rib` | G-7: `attachReplacedProcess` re-feeds static, default, plugin, and `directOrigins` without wire duplicates; subsequent `ROUTE-REFRESH` includes all in `replayConfiguredSent` before EoRR | pending |
+| `TestAttachedSessionAfterPostRestartUpdateStillWithholdsUnsafeEoRR` | `internal/component/bgp/plugins/rib` | G-7: `attached` session receiving new post-restart UPDATE `id=2` still withholds EoRR unless pre-restart catch-up completed and zero `originSlotOperator` unrecoverable rows exist | pending |
 
 ### Functional Tests
 
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| To be designed | To be designed | To be designed | |
+| `bgp-llgr-operator-mark-late-client.ci` | `test/bgp/` (draft outside `test/` first per `ze-test`) | Operator runs `mark-stale 2`, late `bgp-rs` client connects with `bgp-adj-rib-in` and receives `LLGR_STALE` / Section 4.3 enforcement | pending |
+| `bgp-filter-unanswered-auto-repair.ci` | `test/bgp/` (draft outside `test/` first per `ze-test`) | Forked filter times out / restarts mid-convergence, recovers, and client receives previously refused prefixes | pending |
+| `bgp-gr-addpath-slow-client-change.ci` | `test/bgp/` (draft outside `test/` first per `ze-test`) | GR source updates prefix attributes and drops before slow ADD-PATH client reads; client receives retained revision | pending |
+| `bgp-rib-restart-configured-refresh.ci` | `test/bgp/` (draft outside `test/` first per `ze-test`) | Restart `bgp-rib` with static/default/participant routes up, exchange post-restart UPDATE + `ROUTE-REFRESH`, confirm peer retains configured/direct routes | pending |
 
 ## Subsystems changed
 
-To be decided at design.
+- `internal/component/bgp/reactor`
+- `internal/component/bgp/plugins/rib`
+- `internal/component/bgp/plugins/gr`
+- `internal/core/bgp/ribevents`
+- `docs/guide/graceful-restart.md`
+- `plan/journal/announced-state-never-replayed.md`
+- `plan/journal/bound-too-small-for-its-own-burst.md`
+
+## Integration Checklist
+
+- [ ] Cross-process parity verified (`ze-bgp-external` mode for `bgp-rib` and `bgp-gr` operator marks, `lookupRecovery`, and filter-plugin recovery)
+- [ ] `request quiesce` verified non-blocking under permanent filter failure (G-2) and drained cleanly under L3VPN serialization (G-5)
+- [ ] No direct package import added between `plugins/rib` and `plugins/gr` (`./le arch tier check`, `./le plugin boundary check`)
+
+## Documentation Update Checklist
+
+- [ ] Update `docs/guide/graceful-restart.md`: remove late-client exception under "Readvertising a Stale Route" (keep no-`long-lived` exception); remove ADD-PATH replaced-attribute limit under "A neighbor changes a route and is lost at once"; document automatic filter-recovery backoff under export failure (G-2); replace the `bgp-rib`-restart known defect paragraph with exact catch-up + `originSlotOperator` behavior (G-7)
+- [ ] Update `plan/journal/announced-state-never-replayed.md` and `plan/journal/bound-too-small-for-its-own-burst.md` with commits and proving tests
+
+## Public Pages
+
+`docs/guide/graceful-restart.md`
+
+## Design presentation
+
+### What changes
+
+This spec closes six active client-copy and replay defects across `bgp-reactor`, `bgp-rib`, and `bgp-gr` (`G-1` through `G-5` plus `G-7`, while verifying sibling TACACS+ settlement of `G-6`). `G-1` propagates manual level-2 operator marks across `bgp-rib` and `bgp-gr` so late-connecting `bgp-rr`/`bgp-rs` clients reconstruct `LLGR_STALE` state from `bgp-adj-rib-in`. `G-2` records bounded per-`(peer, family, filterMember)` debt when an `on-error reject` export filter stops answering and replays affected peers behind per-peer backoff on plugin restart or recovery without blocking `request quiesce`. `G-3` and `G-4` close slow-client source-loss holes across plain ADD-PATH, `PATHS-LIMIT`, and `readvertiseRoute` retained lag without violating D22's election-only write lease. `G-5` serializes `l3vpnPEController` resync/reload loops with concurrent withdrawals under `sendMu` and live state re-checks. `G-7` replaces the broken monotonic-ID EoRR heuristic on restarted `bgp-rib` sessions with targeted reactor origin catch-up (`originSlotStatic`, `originSlotDefault`, `originSlotPlugin`, `originSlotParticipant`) plus an explicit catch-up completion gate and `originSlotOperator` protection.
+
+### Before and after
+
+1. **Late `bgp-rr`/`bgp-rs` client after manual `mark-stale ... 2` (G-1):**
+   - Before: Only already-connected clients received `LLGR_STALE`; a client connecting afterward received normal routes or missed Section 4.3 modification.
+   - After: `bgp-gr` holds the active `operatorLongLived` entry across process boundaries, clearing automatically on purge/release/expiry/replacement/disconnect.
+2. **Unanswered `on-error reject` export filter during live forward, stale readvertise, or recovery election (G-2):**
+   - Before: Refused prefixes were lost until manual operator intervention.
+   - After: Bounded per-member debt auto-repairs on filter plugin restart (`processReplaced`) and next healthy filter answer behind cooldown/backoff, while `request quiesce` never blocks.
+3. **Slow ADD-PATH / `PATHS-LIMIT` client during GR source loss & L3VPN concurrent withdraw (G-3, G-4, G-5):**
+   - Before: Newly announced or attribute-updated paths fell behind `endedWithdrawals`, `readvertiseRoute` read lagging `r.ribOut`, and L3VPN resync loops raced with withdrawals.
+   - After: `recoveryWorker` delivers newly owed/updated paths under proper Path IDs, `readvertiseRoute` consults fresher retained `r.bgpPeers` entries, and `ctrl.sendMu` serializes L3VPN origination loops cleanly.
+4. **Restarted `bgp-rib` + `ROUTE-REFRESH` after a later UPDATE (G-7):**
+   - Before: A post-restart UPDATE (`id=2`) fooled `sentUpdateAppliedLocked` into emitting premature EoRR, deleting pre-restart configured/direct routes on the neighbor.
+   - After: `attachReplacedProcess` re-feeds reactor-held static/default/plugin/direct SENT inventories without wire duplicates, flags `originSlotOperator` families, and gates EoRR on explicit catch-up completion.
+
+### Alternatives set aside
+
+| Alternative set aside | Why set aside |
+|----------------------|--------------|
+| Store unbounded per-prefix refusal sets for G-2 or block `request quiesce` on unanswered export filters | A full table (1.3M IPv4 + 250k IPv6) can be refused while a plugin is stopped, blowing memory limits, and blocking `request quiesce` reproduces the D22 operator hang when a filter stays stopped |
+| Trigger G-2 resend only from `bgp-rib` / `clear bgp rib out` | Fails for `bgp-rs` / `bgp-rr` forwarding and misses live-forward / recovery-election refusals before any operator intervention |
+| Have `bgp-rib` push retained routes directly to slow ADD-PATH clients on `retain-routes` (bypassing `recoveryWorker`) | Violates D22 (only elections acquire `sourceReceipts.beginElection` write tokens) and races with `endedWithdrawals` / `adjOut` slot ownership |
+| Serialize G-5 across `handlePeerUpResync` and `withdrawCustomerRoute` solely by re-checking `ctrl.localBest` before `sink.UpdateRoute` without locking | Leaves an unprotected race window between dropping `ctrl.mu` and `sink.UpdateRoute` entering the hub/reactor |
+| Rely on monotonic `sentUpdateAppliedLocked` IDs alone for G-7 on `attached` sessions | A single post-restart UPDATE (`id = 2`) tricks `sentUpdateAppliedLocked` into returning `true` while pre-restart SENT events (`id = 1`) are missing, causing EoRR deletion |
+| Re-write static/default/plugin/direct routes on the TCP wire by default on `bgp-rib` restart | Duplicates wire UPDATE churn on every healthy neighbor during an internal plugin restart (still presented as C-5(b) for Thomas if single-rail simplicity is preferred over synthetic SENT catch-up) |
+
+### Documents departed from
+
+none
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-1 | G-1: Visibility of manual `request bgp rib mark-stale ... 2` to late `bgp-rr`/`bgp-rs` clients | `(a) (Recommended)` Propagate level >= 2 (`llgrStaleLevel`) marks and clears from `bgp-rib` to `bgp-gr` across the process boundary (`(instance, owner, connection-id, family-or-all)`), cleared on `purge-stale`, `autoExpireStale`, `release-routes`, fresh replacement leaving zero level-2 routes, or session disconnect; remove the late-client exception from `docs/guide/graceful-restart.md` (keeping the no-`long-lived` exception); `(b)` Keep the late-client exception in `docs/guide/graceful-restart.md` and do not propagate manual marks to `bgp-gr` | pending Thomas |
+| C-2 | G-2: Automatic repair when an export filter (`on-error reject`) stops answering | `(a) (Recommended)` Track bounded per-`(peer, session, family, filter-member)` debt (excluded from `request quiesce`), and trigger per-destination resend (`reconcileSelectedExport` / `replayNonSelectedRoutes` + local re-offer) on BOTH filter-plugin restart (`processReplaced`) AND the filter's next healthy answer, paced by per-`(peer, family)` cooldown + exponential backoff (raise actionable warning naming `request peer <source> refresh <family>` if `bgp-adj-rib-in` is absent on `bgp-rs`); `(b)` Trigger automatic repair on `processReplaced` restart alone; `(c)` Keep D22/D26 manual-only repair and drop G-2 automatic repair | pending Thomas |
+| C-3 | G-3 + G-4: Retaining/updating slow ADD-PATH and `PATHS-LIMIT` clients at source loss | `(a) (Recommended)` Extend `recoveryWorker` / `recoveryAdmission` (preserving D22's election-only `sourceReceipts.beginElection` right) with targeted per-source-path ADD-PATH recovery covering both G-3 (missing retained path -> allocate Path ID) and G-4 (outdated held path -> announce retained attributes under existing Path ID), add `endedWithdrawals` + `MessageID` comparison in `planPathsLimitElection` for `PATHS-LIMIT`, and rebuild `readvertiseRoute` from newer retained `r.bgpPeers` when `r.ribOut` lags; `(b)` Keep plain ADD-PATH out of `recoveryWorker` and push lagging retained routes from `bgp-rib` | pending Thomas |
+| C-4 | G-5: Serializing L3VPN PE/CE resync and reload loops against concurrent best-path withdrawals | `(a) (Recommended)` Serialize all `l3vpnPEController` `UpdateRoute` origination/withdrawal/resync/reload sends under one controller serialization lock (`ctrl.sendMu` / ordered worker, drained by `quiesce`), snapshot keys only, and re-read live `localBest`/`originatedCE` right before each send; `(b)` Keep concurrent goroutines with per-key mutex striping across re-check + `UpdateRoute` | pending Thomas |
+| C-5 | G-7: Catching up a restarted `bgp-rib` on routes Ze sent before the restart | `(a) (Recommended)` In `attachReplacedProcess` (when replacement receives `sent` route events), re-feed reactor-held origin inventories (`originSlotStatic`, `originSlotDefault`, `originSlotPlugin`, `originSlotParticipant`) via targeted synthetic SENT events without duplicate TCP wire UPDATEs, populate non-ordinary `ribOut` from `bgp-adj-rib-in` when present, flag unrecoverable pre-restart `originSlotOperator` families, and fix `sentUpdateAppliedLocked` / `sentEventOwed` so `attached` sessions gate EoRR on explicit catch-up completion rather than monotonic `lastUpdate`; `(b)` Re-send static/default/plugin/direct routes on the TCP wire (`runOrdinaryReadvertisePass`-style) while fixing the EoRR gate; `(c)` Bounce/restart sessions whose `sent` routes the replacement missed | pending Thomas |
+| C-6 | Spec decomposition (`Risks & Assumptions`) | `(a) (Recommended)` Retire G-6 (settled by `plan/records/ruling-internal-commands-stay-off-tacacs.md`) and keep G-1, G-2, G-3, G-4, G-5, G-7 in this single spec across 5 independent phases (keeping `./le spec wip` unchanged); `(b)` Split G-5 (L3VPN) and G-7 (`bgp-rib` restart) into two separate release fix specs once WIP slots open | pending Thomas |
 
 ## Implementation Steps
 
-To be decided at design.
+1. **Phase 1: G-3 & G-4 Retained Route Recovery for Non-ADD-PATH, `PATHS-LIMIT`, and ADD-PATH (MANDATORY FIRST)**
+   - Write failing unit tests for G-3 (new route) and G-4 (ADD-PATH & `PATHS-LIMIT` replaced attributes + `readvertiseRoute` lag).
+   - Extend `endedWithdrawals`, `recoveryWorker`/`recoveryAdmission`, `planPathsLimitElection`, and `readvertiseRoute`, proving red -> green.
+2. **Phase 2: G-1 Manual `mark-stale` Propagation to `bgp-gr`**
+   - Write failing unit test for late `bgp-adj-rib-in` client after `mark-stale ... 2` (in-process and forked `bgp-gr`).
+   - Add `operatorLongLived` state and bus command/event propagation (`mark-stale`, `purge-stale`, `autoExpireStale`, `release-routes`, fresh replacement, session end), proving red -> green.
+3. **Phase 3: G-2 Bounded Export-Filter Recovery**
+   - Write failing unit test covering live forward, recovery election, and stale readvertise unanswered refusals plus `request quiesce` non-blocking.
+   - Add bounded per-`(peer, family, filterMember)` debt + `processReplaced` / healthy-answer trigger behind cooldown/backoff invoking `reconcileSelectedExport` / `replayNonSelectedRoutes`, proving red -> green.
+4. **Phase 4: G-5 L3VPN Resync & Reload Serialization**
+   - Write failing concurrency/race unit tests (`-race`) for `handlePeerUpResync`, `resyncVRFCEOriginations`, and `reevaluateLocalExports` vs `withdrawCustomerRoute` / `syncCEOrigination(false)`.
+   - Add `ctrl.sendMu` serialization + key-only snapshots + live state re-check across all L3VPN origination/withdrawal loops, proving red -> green under `-race`.
+5. **Phase 5: G-7 Restarted `bgp-rib` Sent-Route Catch-Up & EoRR Gate**
+   - Write failing unit tests for configured/direct route preservation across `bgp-rib` restart + post-restart UPDATE + `ROUTE-REFRESH` (`EoRR` gate + catch-up).
+   - Wire `attachReplacedProcess` synthetic SENT catch-up, `originSlotOperator` unrecoverable tracking, non-ordinary `ribOut` recovery from `bgp-adj-rib-in`, and explicit `attachedCaughtUp` gate in `rib_refresh_sent_order.go` / `rib_selected_first.go`, proving red -> green.
+6. **Phase 6: Functional `.ci` Tests, G-6 Verification, Docs & Journal Closeout**
+   - Draft and promote `.ci` functional tests (`ze-test`), verify G-6 sibling tests green, update `docs/guide/graceful-restart.md` and `plan/journal/*.md`, and close via `/ze-close`.
 
 ## Owned journal rows
 
-| Class file | Date | Surface (short) |
-|------------|------|-----------------|
-| `announced-state-never-replayed.md` | 2026-12-27 | G-1: `markStaleCommand`, an operator's mark and a client that connects later |
-| `announced-state-never-replayed.md` | 2026-12-28 | G-2: prefixes refused while an export filter gave no answer |
-| `announced-state-never-replayed.md` | 2026-12-30 | G-3: `endedWithdrawals`, a new route refused at the loss of its source |
-| `announced-state-never-replayed.md` | 2026-12-30 | G-4: `endedWithdrawals`, an ADD-PATH client keeps replaced attributes |
-| `announced-state-never-replayed.md` | 2026-12-30 | G-5: `handlePeerUpResync`, `resyncVRFCEOriginations`, a resend after the withdrawal |
-| `bound-too-small-for-its-own-burst.md` | 2026-12-30 | G-6: `askReplaySourceBatch` with TACACS+ authorization |
-| `announced-state-never-replayed.md` | 2026-12-30 | G-7: `attachReplacedProcess`, `replayConfiguredSent`, a restarted `bgp-rib` and the routes that Ze itself sent |
+| Class file | Date | Surface (short) | Status at HEAD (2026-12-31) |
+|------------|------|-----------------|-----------------------------|
+| `announced-state-never-replayed.md` | 2026-12-27 | G-1: `markStaleCommand`, an operator's mark and a client that connects later | open (Phase 2) |
+| `announced-state-never-replayed.md` | 2026-12-28 | G-2: prefixes refused while an export filter gave no answer | open (Phase 3) |
+| `announced-state-never-replayed.md` | 2026-12-30 | G-3: `endedWithdrawals`, a new route refused at the loss of its source | open (Phase 1) |
+| `announced-state-never-replayed.md` | 2026-12-30 | G-4: `endedWithdrawals`, an ADD-PATH client keeps replaced attributes | open (Phase 1) |
+| `announced-state-never-replayed.md` | 2026-12-30 | G-5: `handlePeerUpResync`, `resyncVRFCEOriginations`, a resend after the withdrawal | open (Phase 4) |
+| `bound-too-small-for-its-own-burst.md` | 2026-12-30 | G-6: `askReplaySourceBatch` with TACACS+ authorization | resolved by `plan/records/ruling-internal-commands-stay-off-tacacs.md` (close journal row once sibling commit lands) |
+| `announced-state-never-replayed.md` | 2026-12-30 | G-7: `attachReplacedProcess`, `replayConfiguredSent`, a restarted `bgp-rib` and the routes that Ze itself sent | open (Phase 5) |
 
 ## Checklist
 
