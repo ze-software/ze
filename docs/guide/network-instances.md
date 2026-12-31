@@ -724,6 +724,23 @@ cross-instance imports under `network { instance <name> { import { ... } } }` to
 instance, or under `network { import { ... } }` to leak into `default`:
 
 ```ze
+policy {
+    statement FROM-RED {
+        rule red-range {
+            when { prefix 198.51.100.0/24; }
+            action accept;
+        }
+        default deny;
+    }
+    statement DEFAULT-V6 {
+        rule shared-range {
+            when { prefix 2001:db8:100::/48; }
+            action accept;
+        }
+        default deny;
+    }
+}
+
 network {
     import {
         from red {

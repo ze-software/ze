@@ -133,6 +133,11 @@ route. RPKI origin validation is not a chain member: configure it under
 Default filters can be deactivated per-peer using the inline `inactive:` prefix:
 
 ```ze
+policy {
+    loop-detection no-self-as {
+    }
+}
+
 bgp {
     router-id 192.0.2.1
     session {
@@ -141,6 +146,19 @@ bgp {
         }
     }
     peer special {
+        connection {
+            local {
+                ip 192.0.2.1
+            }
+            remote {
+                ip 192.0.2.2
+            }
+        }
+        session {
+            asn {
+                remote 65001
+            }
+        }
         filter {
             import {
                 filters [ inactive:no-self-as ];
@@ -253,6 +271,19 @@ bgp {
         }
     }
     peer customer {
+        connection {
+            local {
+                ip 192.0.2.254
+            }
+            remote {
+                ip 192.0.2.2
+            }
+        }
+        session {
+            asn {
+                remote 65001
+            }
+        }
         filter {
             import {
                 filters [ blackhole-to-discard ];
@@ -703,6 +734,16 @@ table. To leak routes across routing tables, configure an `import` block under
 `network { instance <name> }` (importing into that instance's table):
 
 ```ze
+policy {
+    statement ALLOW-V4 {
+        rule customer-range {
+            when { prefix 198.51.100.0/24; }
+            action accept;
+        }
+        default deny;
+    }
+}
+
 network {
     import {
         from red {

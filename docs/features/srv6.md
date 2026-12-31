@@ -49,7 +49,18 @@ bgp {
         }
     }
     peer pe1 {
+        connection {
+            local {
+                ip 192.0.2.1
+            }
+            remote {
+                ip 192.0.2.2
+            }
+        }
         session {
+            asn {
+                remote 65001
+            }
             accept-srv6-prefix-sid true
             propagate-srv6-prefix-sid true
         }
@@ -176,6 +187,19 @@ bgp {
             }
         }
         peer pe1 {
+            connection {
+                local {
+                    ip 192.0.2.1
+                }
+                remote {
+                    ip 192.0.2.2
+                }
+            }
+            session {
+                asn {
+                    remote 65001
+                }
+            }
             srv6-sid-resolvability {
                 family ipv4/mpls-vpn {
                     ignore true;
@@ -249,6 +273,19 @@ bgp {
         }
     }
     peer pe1 {
+        connection {
+            local {
+                ip 192.0.2.1
+            }
+            remote {
+                ip 192.0.2.2
+            }
+        }
+        session {
+            asn {
+                remote 65001
+            }
+        }
         filter {
             export {
                 filters [ export-service-20 ];

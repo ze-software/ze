@@ -111,10 +111,9 @@ cleaning orphaned `<old-release>/vpp` directories (leaving old VPP files intact
 if the upgrade or new VPP service start fails), and survive interrupted-transaction
 retries. Removing the package
 (`apt remove ze` / `dnf remove ze`) stops `ze.service` and any active
-`ze-vpp@*.service` instance while keeping `/etc/ze`
-and removes VPP runtime directories (`/run/ze-vpp`, `/var/log/ze-vpp`,
-`/run/ze-vpp-cards`) and `/usr/lib/ze`.
-and user `ze`; only `dpkg --purge ze` / `apt purge ze` removes `/etc/ze` and
+`ze-vpp@*.service` instance, and removes the VPP runtime directories
+(`/run/ze-vpp`, `/var/log/ze-vpp`, `/run/ze-vpp-cards`) and `/usr/lib/ze`. It keeps
+`/etc/ze` and the user `ze`; only `dpkg --purge ze` / `apt purge ze` removes `/etc/ze` and
 `/var/lib/ze-package`. Because the package manager owns binary upgrades,
 `system { update-check { auto-apply true; } }` emits
 `doctor-update-package-managed` and `update system firmware` refuses in-place
@@ -461,8 +460,8 @@ the version it started with until it restarts, when the launcher runs the new
 latest version. When `ze install release` replaces the version the service runs
 with a build of the same number, `ze show version list` prints `unknown` for the
 daemon until you restart the service. The listing and its JSON output also report
-each installed release's embedded VPP bundle (`vpp-bundle`: `none`, `error`, or
-`<vpp-version> (<source-commit>, patch <digest>)`) and whether unpacked VPP
+each installed release's embedded VPP bundle (`vpp-bundle`: `none`, or
+`<vpp-version> commit=<source-commit> patches=<digest>`) and whether unpacked VPP
 files sit under `<prefix>/lib/ze/<release>/vpp` (`vpp-on-disk`), and
 `ze uninstall version <release>` deletes `<release>/vpp/` along with `ze`
 while leaving all other versions intact. Configuration and credentials in `/etc/ze` are untouched.

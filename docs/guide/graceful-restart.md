@@ -1534,9 +1534,17 @@ advertise LLGR, internal ones included. The neighbor then uses another path, or
 none. RFC 9494 Section 4.6 allows an exception inside an AS, for a network where
 some routers have LLGR and others do not yet. Turn it on for a peer or for a group:
 
-```ze-routing-session
-session {
-    advertise-llgr-stale enable;
+```ze
+bgp {
+    router-id 192.0.2.1;
+    session { asn { local 65000; } }
+    peer core-b {
+        connection { local { ip 192.0.2.1; } remote { ip 192.0.2.2; } }
+        session {
+            asn { remote 65000; }
+            advertise-llgr-stale enable;
+        }
+    }
 }
 ```
 
