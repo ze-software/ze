@@ -532,6 +532,14 @@ one slow neighbor does not cost the traffic of a route that comes back late. Ze
 does not record the routes in VPP and does not put them back into its RIB. Until BGP has
 chosen, an OSPF, IS-IS or static route for the same prefix therefore replaces the BGP
 route in VPP.
+
+That is different when the kernel FIB runs beside the VPP FIB. Ze then puts back the routes
+that the kernel kept, and an OSPF, IS-IS or static route for the same prefix waits until BGP
+has chosen. A VPP that kept running still has its old route. A VPP that stopped with Ze, as
+on the appliance or in a container, has no route for that prefix until then: 120 seconds at
+most by default.
+<!-- source: internal/component/plugin/registry/forwarding_held.go -- ForwardingStateHeld -->
+<!-- source: internal/component/sysrib/stale_winner.go -- retainedByKernel -->
 <!-- source: internal/component/sysrib/stalesweep/schedule.go -- ReplayWait, replayComplete -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- newSweepSchedule -->
 <!-- test: internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go TestVPPStaleRouteOutlivesTheSelectionDeferral, TestVPPStaleSweepIsBounded, TestVPPSweepsEachInstanceAlone -->

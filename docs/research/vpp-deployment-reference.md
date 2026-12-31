@@ -868,7 +868,8 @@ at a time), 256 = saturated (processing full vectors). Production typically 4-16
 
 The row of 2026-11-28 that begins "VPP is post-release" no longer holds. The decision of
 2026-12-30 in `docs/architecture/cli/plugin-modes.md` supersedes it: the first release
-supports VPP beside the Linux kernel.
+supports VPP beside the Linux kernel. So work on VPP, its tests and its evidence belong to
+the first release, and the rows about Ze's own VPP build hold for that release too.
 
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
