@@ -11,7 +11,7 @@
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/yang, internal/component/command/node.go, internal/component/cli/model_keys.go, pkg/plugin/rpc/types.go |
-| Real-path tests | test/ui/help-command-json-two-fields.ci, test/ui/help-command-json-summary-only.ci, test/ui/help-command-json-argument-texts.ci, test/ui/help-ai-json-rpc-leaf-texts.ci, test/ui/help-parent-node.ci, test/plugin/plugin-command-two-texts.ci |
+| Real-path tests | test/ui/help-command-json-two-fields.ci, test/ui/help-command-json-argument-texts.ci, test/ui/help-ai-json-rpc-leaf-texts.ci, test/ui/help-parent-node.ci, test/plugin/plugin-command-two-texts.ci |
 | Docs | docs/features/introspection.md |
 | Doc review | 2026-11-28: Matched the introspection page to handleTab and revealExplanation in internal/component/cli/model_keys.go and extractEntryLeaves in config/yang/rpc.go. RPC leaves keep the short help separate from their YANG description. |
 | Defect review | 2026-10-07: open: plan/journal/declared-summary-without-its-explanation.md row 11 |
