@@ -192,12 +192,16 @@ func TestGoEmbedReadsTheOverlay(t *testing.T) {
 	if err := appliance.WriteVPPOverlay(overlay, entry); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), "go", "run", "-overlay", overlay, "./internal/component/vpp")
-	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod")
-	out, err := cmd.CombinedOutput()
+	program := filepath.Join(cache, "program")
+	build := exec.CommandContext(t.Context(), "go", "build", "-overlay", overlay, "-o", program, "./internal/component/vpp")
+	build.Dir = root
+	build.Env = append(os.Environ(), "GOFLAGS=-mod=mod")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	out, err := exec.CommandContext(t.Context(), program).CombinedOutput()
 	if err != nil {
-		t.Fatalf("go run: %v\n%s", err, out)
+		t.Fatalf("the program: %v\n%s", err, out)
 	}
 	if string(out) != "manifest-bytes archive-bytes" {
 		t.Errorf("the program embeds %q", out)
