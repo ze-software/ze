@@ -265,12 +265,116 @@ func (r *resolver) publish(name string, entry cachedBinding, changes uint64) {
 	}
 }
 
-func (r *resolver) addresses(name string) ([]AddrInfo, error) {
-	info, err := r.osDeviceFor(name, GetInterface)
+const addrFamilyIPv6 = "ipv6"
+
+// readLinuxControlLinkLocals reads IPv6 link-local addresses directly from the
+// Linux control-plane device so callers using Addresses() on non-kernel backends
+// (such as VPP LCP TAPs, whose auto-generated fe80:: VPP's IPAddressDump
+// omits) still see the interface's link-local source. Overridden in unit tests.
+var readLinuxControlLinkLocals = defaultLinuxControlLinkLocals
+
+func hasIPv6LinkLocal(addrs []AddrInfo) bool {
+	for i := range addrs {
+		if addrs[i].LinkLocal {
+			return true
+		}
+	}
+	return false
+}
+
+func defaultLinuxControlLinkLocals(index int) ([]AddrInfo, error) {
+	ifi, err := net.InterfaceByIndex(index)
 	if err != nil {
 		return nil, err
 	}
-	return classifyAddresses(info.Addresses), nil
+	rawAddrs, err := ifi.Addrs()
+	if err != nil {
+		return nil, err
+	}
+	var out []AddrInfo
+	for _, a := range rawAddrs {
+		ipNet, ok := a.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		addr, ok := netip.AddrFromSlice(ipNet.IP)
+		if !ok {
+			continue
+		}
+		addr = addr.Unmap()
+		if !addr.Is6() {
+			continue
+		}
+		if !addr.IsLinkLocalUnicast() {
+			continue
+		}
+		ones, _ := ipNet.Mask.Size()
+		out = append(out, AddrInfo{
+			Address:      addr.String(),
+			PrefixLength: ones,
+			Family:       addrFamilyIPv6,
+			LinkLocal:    true,
+		})
+	}
+	return out, nil
+}
+
+// supplementLinuxControlLinkLocals returns any IPv6 link-local addresses found
+// on backend's Linux control device for infoIndex. Non-kernel backends (such as
+// VPP before LCP TAPs settle or with LCP disabled) still report valid IPv4 and
+// global IPv6 addresses, so absent or unreadable Linux control devices yield
+// nil here rather than failing resolver.addresses while link-local callers stay
+// pending until LCP appears.
+func supplementLinuxControlLinkLocals(backend Backend, infoIndex int) []AddrInfo {
+	cb, ok := backend.(LinuxControlBackend)
+	// refuse-by-default: guards resolver.addresses -- non-kernel backends without LinuxControlBackend still serve data-plane addresses intact.
+	if !ok {
+		return nil
+	}
+	dev, err := cb.LinuxControlDevice(infoIndex)
+	// refuse-by-default: guards resolver.addresses -- LCP disabled or not settled yet leaves data-plane addresses intact.
+	if err != nil {
+		return nil
+	}
+	if dev.Index <= 0 {
+		return nil
+	}
+	extra, err := readLinuxControlLinkLocals(dev.Index)
+	// refuse-by-default: guards resolver.addresses -- unreadable Linux control device leaves data-plane addresses intact.
+	if err != nil {
+		return nil
+	}
+	return extra
+}
+
+func (r *resolver) addresses(name string) ([]AddrInfo, error) {
+	backend, backendName, generation, err := captureActiveBackend()
+	if err != nil {
+		return nil, err
+	}
+	info, err := r.selectedDeviceFor(name, backend.GetInterface, backend.ListInterfaces)
+	if err != nil {
+		return nil, err
+	}
+	if info == nil {
+		return nil, fmt.Errorf("iface: backend %q returned no interface readback for %q", backendName, name)
+	}
+	if backendGenerationChanged(generation) {
+		return nil, fmt.Errorf("iface: backend %q changed while reading addresses for %q; retry after interface reload completes", backendName, name)
+	}
+	r.recordBinding(name, info.OsName)
+	addrs := classifyAddresses(info.Addresses)
+	if backendName == kernelBackendName {
+		return addrs, nil
+	}
+	if hasIPv6LinkLocal(addrs) {
+		return addrs, nil
+	}
+	extra := supplementLinuxControlLinkLocals(backend, info.Index)
+	if len(extra) == 0 {
+		return addrs, nil
+	}
+	return append(addrs, extra...), nil
 }
 
 // osDeviceFor resolves a logical name to its kernel device InterfaceInfo. The
