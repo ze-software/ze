@@ -204,7 +204,7 @@ name and a `device` field with the device that asked for it.
 
 | Log message | The `fix` it names |
 |-------------|--------------------|
-| `a kernel driver module did not load, so the device that needs it has no driver` | `read the module's own reason in the kernel log: show system kernel-log \| limit level warning` |
+| `a kernel driver module did not load, so the device that needs it has no driver` | `read the module's own reason in the kernel log: show system kernel log \| limit level warning` |
 | `a kernel driver module was not loaded because a module it needs did not load` | The same. The `needs` field names the module that failed first |
 | `a present device needs a kernel module the module index does not hold, so the device has no driver` | `on the build machine, rebuild the appliance image so its /lib/modules tree is whole and push it: ./bin/ze-host appliance build <name> then ./bin/ze-host appliance push <name>` |
 | `the kernel module index cannot be read, so no driver module is loaded for the devices present` | The same rebuild |
@@ -214,7 +214,7 @@ For the first two, run this on the appliance. The kernel prints why it refused
 the module:
 
 ```
-show system kernel-log | limit level warning
+show system kernel log | limit level warning
 ```
 
 For the others, rebuild the image on the build machine and push it:
@@ -586,7 +586,18 @@ the device's disk identities and persistent configuration. `--testboot` asks
 gokrazy for a temporary boot of the new root, with the previous root selected
 for a subsequent reboot. It does not verify routing health. Use `--no-reboot`
 to schedule the restart separately.
+
+After `--no-reboot`, the device refuses another push until it reboots, because
+the next boot already starts the root slot that push would write. A push whose
+switch or testboot step failed has the same effect. You cannot replace a pushed
+image before the device has booted it. Reboot the device, wait until it answers,
+then push again:
+
+```bash
+ssh -p <ssh-port> <username>@<device-address> "request reboot"
+```
 <!-- source: internal/appliance/cmd_push.go -- runPush, doPushUpdater -->
+<!-- source: third_party/gokrazy/patches/signed-update.patch -- rebootFirstRefusal, handleCommit -->
 <!-- source: internal/appliance/push_image.go -- readPushImage -->
 
 The two root slots protect the previous root filesystem. The boot filesystem

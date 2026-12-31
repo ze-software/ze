@@ -26,9 +26,12 @@ the previous image.
 | Write only the first 440 MBR bytes | boot code must match the new FAT layout; the target disk signature, partition table, GPT and persistent partition must remain intact. On a relocated shared-disk device the device's `/update/mbr` handler (`signed_update.go` `handleMBR`) re-targets the two 32-bit LBA fields by the boot partition's shift from `deviceconfig.DefaultBootPartitionStartLBA` (8192) after signature verification and writes only the first 440 bytes, keeping bytes 440..511 unchanged and answering the digest of the received signed payload (`internal/core/bootcode` provides the matching re-target helper for install paths). A relocated device takes only images built from this work on |
 | Refuse HTTP redirects and bound the update to 30 minutes | update credentials must not travel to a redirected destination, and an unreachable target must not wait forever |
 | `--testboot` uses the updater's testboot path rather than switch | the device reverts on its own when the new root fails to boot |
-| `--no-reboot` streams and switches without rebooting | batch updates decide their own reboot order |
+| `--no-reboot` streams and switches without rebooting | batch updates decide their own reboot order. A second push before the reboot is refused at its statement, before any payload is sent (`rebootFirstRefusal`) |
+| The device refuses every update request from the moment a switch or testboot starts until it reboots (`signedUpdateVerifier.commitStarted`) | the next boot can already start the root slot an update writes, and `/update/root` writes before it can check the digest. The refusal starts before the boot command line is edited, not on success: the edit covers two files, so one that failed can have changed the next boot. The flag and every write share one mutex, so no request races the commit. It is held in memory, and `/reboot` never reads it |
 | Updater errors are mapped back onto the existing protocol-error type | the "unreachable versus protocol error" distinction survives the library change. A refused device certificate is neither, and prints its own cause (`remote-operations.md`) |
 | The push itself is an injectable function variable | tests drive the full protocol against a mock, with no device |
+
+<!-- source: third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go -- signedUpdateVerifier, rebootFirstRefusal, handleCommit -->
 
 The A/B guarantee applies to the root filesystem. The boot filesystem is shared
 by both root slots, so an interrupted boot write still requires recovery media.
@@ -90,6 +93,12 @@ have mode `0600` and are removed when the builder returns. Secrets
 are not command arguments and the checked-in instance is not changed.
 <!-- source: internal/appliance/build_update.go -- readGokUpdate, writeGokUpdate -->
 <!-- source: internal/appliance/cmd_build.go -- buildOne, runGokBuild -->
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| An appliance that has accepted an update refuses another one until it reboots. Asked "Should an appliance that has accepted an update refuse another one until it reboots?", Thomas answered (voice-transcribed): "First question to refuse an update? Yes." | A device that writes to a root slot, the boot partition or the MBR for a further update between an accepted one and the reboot, whichever of switch or testboot accepted it, and an option that skips the refusal. | plan/records/ruling-appliance-update-refused-until-reboot.md | 2026-12-31 |
 
 ## Related
 

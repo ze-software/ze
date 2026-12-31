@@ -246,6 +246,7 @@ same way before it reads its stage list:
 | `linux-modules-extra-$(uname -r)` installed when the archive publishes one, then `sudo modprobe` of every module an enrolled kernel capability declares (`kernelcap.Capability.Modules`) | `ze config validate`, a daemon start and a reload refuse a configuration whose kernel capability is absent, and the tests run ze unprivileged, so it cannot load a module itself. With only the L2TP modules loaded, eleven functional tests failed for `act_police`, `cls_matchall`, `sch_tbf` and seven others. `TestVerifyLoadsEveryEnrolledKernelModule` compares the step's list with the enrolments, on Linux, where they register. The module list also covers network devices, tunnels and the nftables expressions selected by the configuration. Up to 6.17 the azure kernel ships some only in `linux-modules-extra`; from 7.0 Ubuntu publishes no extra package for it, so the install is skipped there rather than failing every shard at setup. Every module the image lacks is named, and the job fails |
 | Ubuntu's `llvm` package, in the "Install system packages" step | `TestNightlySiteLayout`, `TestNightlyZeRefusesWithoutStrip` and `TestNightlyZeRefusesAnAlteredStrip`, untagged tests of `internal/le/site`, run `nightly.py publish-ze`, which strips the router lab's copy of the arm64 binary with the `llvm-strip` in the `--bindir` of the `llvm-config` on `PATH`. The package installs `/usr/bin/llvm-config` and `/usr/bin/llvm-strip`; without them the tests fail rather than skip. Any LLVM's `llvm-strip` writes the same file as the pinned 22.1.8 the nightly strips with (`third_party/unkernel/README.md`, Facts) |
 | `go install -mod=vendor` of golangci-lint, staticcheck and govulncheck | All three build from `vendor/`, so CI runs the release `go.mod` requires (`govulncheck.yml` installs govulncheck the same way). An `@version` pin is a second copy of that fact, and it drifted twice: golangci-lint v2.13.1 against `go.mod`'s v2.14.0 cannot read Go 1.27 export data, and govulncheck v1.4.0 against v1.7.0 panicked in its x/tools v0.46.0 SSA builder (`ForEachElement called on type containing *types.TypeParam`, run 40867375691) |
+| `./le setup appliance-modules` | `TestPatchedGokrazyRuntimeTestsPass` and the other tests of `internal/appliance/instance` that compile the patched gokrazy runtime do it with `GOPROXY=off` over `third_party/gokrazy/modcache`, and git holds only module source there. Under `ZE_VERIFY_MODE=1` the first one fails on an empty cache. The modules are downloaded on every run and never saved |
 
 The race pass is three stages and the cached pass two (`verify-freshness-scope.md`),
 because neither finished undivided: the race pass outran what was then a
@@ -300,8 +301,9 @@ The repository may hold 10 GB, and the caches are sized to stay inside it:
 | The nightly kernel, CodeQL and setup-go caches | about 0.9 GB |
 | Total | 8.8 GB |
 
-The trim is shell in the workflow, not `./le scratch clean`: verify.yml runs no
-native action but `verify list` (`TestVerifyWorkflowIsTheFastMergeGate`).
+The trim is shell in the workflow, not `./le scratch clean`: beside the stages
+of its list, verify.yml names no native action but `setup appliance-modules`,
+`verify scope` and `verify list` (`TestVerifyWorkflowIsTheFastMergeGate`).
 <!-- source: .github/workflows/verify.yml -- Restore the Staticcheck matrix cache, Restore le's Go build cache, Restore the golangci-lint cache, Decide which caches this shard keeps, Measure the build caches against the save limit, Remove this shard's previous cache entries -->
 <!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyKeepsCachesOfTheShardsThatEarnThem -->
 <!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyMeasuresWhatTheShardSaves -->
@@ -492,7 +494,8 @@ Each nightly therefore also declares `workflow_dispatch`, which is the re-arm.
 
 `internal/le/workflowcheck/workflowcheck_test.go` pins the shape of these files.
 It asserts that `verify.yml` stays a push and pull_request gate whose only
-direct native action is `verify list`, that a shard splits each listed stage
+direct native actions are `setup appliance-modules`, `verify scope` and
+`verify list`, that a shard splits each listed stage
 name on spaces and slashes into exactly the command words and arguments the
 stage declares (a multi-word command such as `go lint` handed over as one word
 is an unknown command to le), that every verify shard lifts the

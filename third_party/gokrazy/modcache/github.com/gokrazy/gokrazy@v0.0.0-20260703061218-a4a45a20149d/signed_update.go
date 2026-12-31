@@ -68,10 +68,12 @@ type signedUpdateSession struct {
 
 // signedUpdateVerifier gates every gokrazy /update/* write and slot switch
 // behind an OpenSSH SSHSIG-verified ImageStatement trusted by the running root
-// filesystem and strictly newer than the persisted downgrade floor.
+// filesystem and strictly newer than the persisted downgrade floor. Once a
+// switch or testboot starts, it refuses every further update until the reboot.
 // Safe for concurrent use.
 type signedUpdateVerifier struct {
 	mu               sync.Mutex
+	commitStarted    bool // guarded by mu; set before a commit writes, cleared only by a reboot
 	keysPath         string
 	floorPath        string
 	buildManifest    string
@@ -104,6 +106,14 @@ func noStatementRefusal(part string) string {
 	return "The device refused " + part + ": no accepted signed image statement\n" +
 		"The device installs only signed images\n" +
 		"ze appliance push <name>"
+}
+
+// rebootFirstRefusal is worded to hold for a commit that failed too: it can
+// have changed the boot command line before its error.
+func rebootFirstRefusal(part string) string {
+	return "The device refused " + part + ": an earlier update already reached the step that selects the next boot, and the device has not rebooted since\n" +
+		"Another update writes to the root slot that boot can start before its bytes are verified, so push it after the reboot\n" +
+		"ssh -p <ssh-port> <username>@<device-address> \"request reboot\""
 }
 
 func digestMismatchRefusal(part string) string {
@@ -157,6 +167,10 @@ func (v *signedUpdateVerifier) handleStatement(w http.ResponseWriter, r *http.Re
 
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.commitStarted {
+		http.Error(w, rebootFirstRefusal("the image statement"), http.StatusForbidden)
+		return
+	}
 	v.pending = nil
 
 	trustedKeys, err := v.loadTrustedKeys()
@@ -315,6 +329,10 @@ func (v *signedUpdateVerifier) handleRoot(dest string) http.HandlerFunc {
 		v.mu.Lock()
 		defer v.mu.Unlock()
 
+		if v.commitStarted {
+			http.Error(w, rebootFirstRefusal("root"), http.StatusForbidden)
+			return
+		}
 		if v.pending == nil {
 			http.Error(w, noStatementRefusal("root"), http.StatusForbidden)
 			return
@@ -401,6 +419,10 @@ func (v *signedUpdateVerifier) handleBoot(dest string, bootOnly bool) http.Handl
 		v.mu.Lock()
 		defer v.mu.Unlock()
 
+		if v.commitStarted {
+			http.Error(w, rebootFirstRefusal(partName), http.StatusForbidden)
+			return
+		}
 		if v.pending == nil {
 			http.Error(w, noStatementRefusal(partName), http.StatusForbidden)
 			return
@@ -463,6 +485,10 @@ func (v *signedUpdateVerifier) handleMBR(dest string) http.HandlerFunc {
 		v.mu.Lock()
 		defer v.mu.Unlock()
 
+		if v.commitStarted {
+			http.Error(w, rebootFirstRefusal("mbr"), http.StatusForbidden)
+			return
+		}
 		if v.pending == nil {
 			http.Error(w, noStatementRefusal("mbr"), http.StatusForbidden)
 			return
@@ -597,6 +623,10 @@ func (v *signedUpdateVerifier) handleCommit(w http.ResponseWriter, r *http.Reque
 	v.mu.Lock()
 	defer v.mu.Unlock()
 
+	if v.commitStarted {
+		http.Error(w, rebootFirstRefusal(op), http.StatusForbidden)
+		return
+	}
 	if v.pending == nil {
 		http.Error(w, noStatementRefusal(op), http.StatusForbidden)
 		return
@@ -622,6 +652,9 @@ func (v *signedUpdateVerifier) handleCommit(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// commitFn edits two files in place, so an error can leave the next boot
+	// already changed. The refusal therefore starts here, not on success.
+	v.commitStarted = true
 	if err := commitFn(); err != nil {
 		slog.Error("signed update commit failed", "op", op, "error", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)

@@ -441,8 +441,8 @@ func TestVerifyWorkflowIsTheFastMergeGate(t *testing.T) {
 		t.Error("verify.yml must not be scheduled")
 	}
 	actions := nativeActions(t, "verify.yml")
-	if !slices.Equal(actions, []string{"verify/scope", "verify/list"}) {
-		t.Fatalf("verify.yml native actions = %v, want [verify/scope verify/list]", actions)
+	if !slices.Equal(actions, []string{"setup/appliance-modules", "verify/scope", "verify/list"}) {
+		t.Fatalf("verify.yml native actions = %v, want [setup/appliance-modules verify/scope verify/list]", actions)
 	}
 	source := workflowSource(t, "verify.yml")
 	if !strings.Contains(source, "./le verify list full") {

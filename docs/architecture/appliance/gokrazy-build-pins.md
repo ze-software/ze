@@ -117,8 +117,9 @@ The pinned runtime source carries three reviewed patches under `third_party/gokr
   buffers and verifies `/update/boot`, `/update/bootonly`, and `/update/mbr`
   before disk write, refuses `/update/switch` and `/update/testboot` until every
   listed payload has matched (atomically persisting `/perm/ze/image-statement.json`
-  on commit), and disables `/divert` and `/uploadtemp/` with HTTP 403. It
-  removes the `/update/device-specific/<name>` handlers. Upstream registers one
+  on commit), refuses every update request from the moment a switch or testboot
+  starts until the device reboots, and disables `/divert` and `/uploadtemp/`
+  with HTTP 403. It removes the `/update/device-specific/<name>` handlers. Upstream registers one
   for each raw-disk bootloader file of the board it runs on (Odroid HC1,
   Rock64, NanoPi Neo), chosen by the model the device reports rather than by
   the image's config, and each wrote the request body to the disk with no
@@ -155,6 +156,13 @@ compares the patched `gpt` reader's entry bounds with `internal/core/gptdisk/gpt
 with `vendor/github.com/gokrazy/internal/deviceconfig/config.go`, and
 `TestRetargetAgreesWithTheRuntimePatch` verifies both copies of `retarget-vectors.txt`
 match byte for byte.
+
+The patches carry tests of the runtime package itself, which compiles for Linux
+only and is outside the root module. `TestPatchedGokrazyRuntimeTestsPass` runs
+all of them on a Linux host, offline in a prepared builddir, and requires a pass
+from each declared test. It needs the module cache filled: with an empty one it
+fails under `ZE_VERIFY_MODE=1`, as in CI, and skips otherwise.
+<!-- test: internal/appliance/instance/runtime_test_linux_test.go TestPatchedGokrazyRuntimeTestsPass -->
 <!-- source: third_party/gokrazy/patches/reboot-ack.patch -- pinned runtime reboot and testboot change -->
 <!-- source: third_party/gokrazy/patches/signed-update.patch -- device-side signed OTA verification and /divert refusal -->
 <!-- source: third_party/gokrazy/patches/relative-partitions-update.patch -- MBR boot-code sector re-targeting in handleMBR -->

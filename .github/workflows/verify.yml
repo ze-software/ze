@@ -397,6 +397,15 @@ jobs:
       - name: Prepare compiled YANG
         run: CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure
 
+      # Tests of internal/appliance/instance compile and run the patched gokrazy
+      # runtime with GOPROXY=off over third_party/gokrazy/modcache, and git
+      # holds only module source there. The unit and race passes that reach that
+      # package can land on any shard, so every shard fills the cache. It is
+      # downloaded on every run and not saved: the repository's 10 GB are sized
+      # for the caches above.
+      - name: Fill the gokrazy module cache
+        run: ./le setup appliance-modules
+
       # Three bounds, each inside the next. The loop gives its stages 150
       # minutes: it stops the one still running then, says so, and prints its
       # table. The step ends at 160 and the job at 180. A job that reaches its

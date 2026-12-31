@@ -85,6 +85,21 @@ func newSignedTestFixture(t *testing.T) *signedTestFixture {
 	return fx
 }
 
+// reboot replaces the verifier with the one a new boot creates: the same files,
+// and nothing the previous process held in memory.
+func (fx *signedTestFixture) reboot() {
+	old := fx.verifier
+	fx.verifier = &signedUpdateVerifier{
+		keysPath:         old.keysPath,
+		floorPath:        old.floorPath,
+		buildManifest:    old.buildManifest,
+		arch:             old.arch,
+		switchRootFn:     old.switchRootFn,
+		enableTestbootFn: old.enableTestbootFn,
+		activeRootFn:     old.activeRootFn,
+	}
+}
+
 func sha256HexBytes(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
@@ -199,7 +214,11 @@ func TestSignedUpdateAcceptsValidPushAndPersistsFloor(t *testing.T) {
 		t.Fatalf("persisted floor differs from accepted raw statement")
 	}
 
-	// Session must be cleared after commit so a second switch cannot replay it.
+	// The accepted session is dropped, and a second switch is refused. The
+	// refusal alone does not show the drop: commitStarted answers it first.
+	if fx.verifier.pending != nil {
+		t.Errorf("accepted update still holds its session: %+v", fx.verifier.pending.statement)
+	}
 	rec = doSignedRequest(fx.verifier.handleSwitch(3), http.MethodPost, "/update/switch", nil, "")
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("second switch without fresh statement = %d, want 403", rec.Code)
@@ -334,6 +353,9 @@ func TestSignedUpdateEnforcesIssuedFloorAndAllowsResignedRollback(t *testing.T) 
 		t.Fatalf("initial switch = %d: %s", rec.Code, rec.Body.String())
 	}
 
+	// The floor is judged after the reboot: before it, every statement is refused.
+	fx.reboot()
+
 	// Replaying the equal timestamp T1 must be refused, naming both timestamps.
 	rec := doSignedRequest(fx.verifier.handleStatement, http.MethodPut, "/update/ze-statement", envT1, "")
 	if rec.Code != http.StatusForbidden {
@@ -359,6 +381,219 @@ func TestSignedUpdateEnforcesIssuedFloorAndAllowsResignedRollback(t *testing.T) 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("freshly re-signed rollback = %d: %s", rec.Code, rec.Body.String())
 	}
+}
+
+// uploadSignedUpdate sends a signed statement issued at issued and the payloads
+// it lists, and leaves the update ready to commit.
+func uploadSignedUpdate(t *testing.T, fx *signedTestFixture, issued time.Time) {
+	t.Helper()
+	rootBytes, bootBytes, mbrBytes := []byte("first-root"), []byte("first-boot"), []byte("first-mbr")
+	_, envelope := buildSignedImageEnvelope(t, fx.priv, updatesig.NamespaceImage, "edge1", runtime.GOARCH, issued, rootBytes, bootBytes, mbrBytes)
+	for _, step := range []struct {
+		path    string
+		handler http.HandlerFunc
+		body    []byte
+	}{
+		{"/update/ze-statement", fx.verifier.handleStatement, envelope},
+		{"/update/root", fx.verifier.handleRoot(fx.rootPath), rootBytes},
+		{"/update/bootonly", fx.verifier.handleBoot(fx.bootPath, true), bootBytes},
+		{"/update/mbr", fx.verifier.handleMBR(fx.mbrPath), mbrBytes},
+	} {
+		if rec := doSignedRequest(step.handler, http.MethodPut, step.path, step.body, ""); rec.Code != http.StatusOK {
+			t.Fatalf("PUT %s = %d: %s", step.path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// targetBytes reads what the root slot, the boot partition and the MBR hold.
+func (fx *signedTestFixture) targetBytes(t *testing.T) map[string]string {
+	t.Helper()
+	held := make(map[string]string)
+	for name, path := range map[string]string{"root": fx.rootPath, "boot": fx.bootPath, "mbr": fx.mbrPath} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held[name] = string(data)
+	}
+	return held
+}
+
+func assertRebootFirst(t *testing.T, step string, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("%s = %d, want 403: %s", step, rec.Code, rec.Body.String())
+	}
+	for _, want := range []string{"has not rebooted since", "request reboot"} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s refusal lacks %q: %q", step, want, rec.Body.String())
+		}
+	}
+}
+
+// VALIDATES: after a switch or a testboot, one that failed included, a newer
+// signed statement, every payload and every further commit are refused, and the
+// root slot, the boot partition and the MBR keep their bytes.
+// PREVENTS: unverified bytes in the root slot the next boot starts.
+func TestSignedUpdateRefusesSecondUpdateUntilReboot(t *testing.T) {
+	issued := time.Date(2026, 12, 2, 18, 0, 0, 0, time.UTC)
+	for _, scenario := range []struct {
+		name       string
+		commitPath string
+		breakIt    func(*testing.T, *signedTestFixture)
+		wantCommit int
+	}{
+		{"switch accepted", "/update/switch", nil, http.StatusOK},
+		{"testboot accepted", "/update/testboot", nil, http.StatusOK},
+		{"switch failed", "/update/switch", func(_ *testing.T, fx *signedTestFixture) {
+			fx.verifier.switchRootFn = func(int) error { return os.ErrInvalid }
+		}, http.StatusInternalServerError},
+		{"testboot failed", "/update/testboot", func(_ *testing.T, fx *signedTestFixture) {
+			fx.verifier.enableTestbootFn = func() error { return os.ErrInvalid }
+		}, http.StatusInternalServerError},
+		{"floor write failed", "/update/switch", func(t *testing.T, fx *signedTestFixture) {
+			// A file where the floor's directory belongs makes the write fail.
+			if err := os.WriteFile(filepath.Dir(fx.verifier.floorPath), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, http.StatusInternalServerError},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			fx := newSignedTestFixture(t)
+			uploadSignedUpdate(t, fx, issued)
+			if scenario.breakIt != nil {
+				scenario.breakIt(t, fx)
+			}
+			commit := fx.verifier.handleSwitch(3)
+			if scenario.commitPath == "/update/testboot" {
+				commit = fx.verifier.handleTestboot(3)
+			}
+			if rec := doSignedRequest(commit, http.MethodPost, scenario.commitPath, nil, ""); rec.Code != scenario.wantCommit {
+				t.Fatalf("POST %s = %d, want %d: %s", scenario.commitPath, rec.Code, scenario.wantCommit, rec.Body.String())
+			}
+			held := fx.targetBytes(t)
+			switches, testboots := len(fx.switchedTo), fx.testbootCalls
+
+			// The root payload does not match its statement: a verifier that
+			// writes it first leaves it in the slot the next boot starts. Boot
+			// and MBR match, because only matching ones are ever written.
+			bootBytes, mbrBytes := []byte("second-boot"), []byte("second-mbr")
+			_, envelope := buildSignedImageEnvelope(t, fx.priv, updatesig.NamespaceImage, "edge1", runtime.GOARCH, issued.Add(time.Hour), []byte("second-root"), bootBytes, mbrBytes)
+			for _, step := range []struct {
+				method  string
+				path    string
+				handler http.HandlerFunc
+				body    []byte
+			}{
+				{http.MethodPut, "/update/ze-statement", fx.verifier.handleStatement, envelope},
+				{http.MethodPut, "/update/root", fx.verifier.handleRoot(fx.rootPath), []byte("not-the-signed-root")},
+				{http.MethodPut, "/update/boot", fx.verifier.handleBoot(fx.bootPath, false), bootBytes},
+				{http.MethodPut, "/update/bootonly", fx.verifier.handleBoot(fx.bootPath, true), bootBytes},
+				{http.MethodPut, "/update/mbr", fx.verifier.handleMBR(fx.mbrPath), mbrBytes},
+				{http.MethodPost, "/update/switch", fx.verifier.handleSwitch(3), nil},
+				{http.MethodPost, "/update/testboot", fx.verifier.handleTestboot(3), nil},
+			} {
+				assertRebootFirst(t, step.path, doSignedRequest(step.handler, step.method, step.path, step.body, ""))
+			}
+			for name, now := range fx.targetBytes(t) {
+				if now != held[name] {
+					t.Errorf("refused update changed %s from %q to %q", name, held[name], now)
+				}
+			}
+			if len(fx.switchedTo) != switches {
+				t.Errorf("refused update selected a root slot: %v", fx.switchedTo[switches:])
+			}
+			if fx.testbootCalls != testboots {
+				t.Errorf("refused update marked a testboot %d time(s)", fx.testbootCalls-testboots)
+			}
+		})
+	}
+}
+
+// waitForStatementAtLock returns once a goroutine is inside handleStatement's
+// call to Lock. It reads the goroutine stacks, because a mutex does not tell
+// who waits for it.
+func waitForStatementAtLock(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	stacks := make([]byte, 1<<20)
+	for time.Now().Before(deadline) {
+		dump := string(stacks[:runtime.Stack(stacks, true)])
+		for _, goroutine := range strings.Split(dump, "\n\n") {
+			if strings.Contains(goroutine, ".handleStatement(") && strings.Contains(goroutine, "(*Mutex).Lock(") {
+				return
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("the statement never reached the lock the commit holds")
+}
+
+// VALIDATES: a statement already waiting for the lock while a commit runs is
+// refused once the commit ends.
+// PREVENTS: a request that raced the commit opening a second update.
+func TestSignedUpdateRefusesStatementRacingCommit(t *testing.T) {
+	fx := newSignedTestFixture(t)
+	issued := time.Date(2026, 12, 2, 18, 0, 0, 0, time.UTC)
+	uploadSignedUpdate(t, fx, issued)
+	_, envelope := buildSignedImageEnvelope(t, fx.priv, updatesig.NamespaceImage, "edge1", runtime.GOARCH, issued.Add(time.Hour), []byte("r"), []byte("b"), []byte("m"))
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	fx.verifier.enableTestbootFn = func() error {
+		close(entered)
+		<-release
+		return nil
+	}
+	committed := make(chan *httptest.ResponseRecorder, 1)
+	answered := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		committed <- doSignedRequest(fx.verifier.handleTestboot(3), http.MethodPost, "/update/testboot", nil, "")
+	}()
+	select {
+	case <-entered:
+	case rec := <-committed:
+		t.Fatalf("testboot answered %d before it reached the command line: %s", rec.Code, rec.Body.String())
+	}
+	go func() {
+		answered <- doSignedRequest(fx.verifier.handleStatement, http.MethodPut, "/update/ze-statement", envelope, "")
+	}()
+	waitForStatementAtLock(t)
+	close(release)
+	if rec := <-committed; rec.Code != http.StatusOK {
+		t.Fatalf("testboot = %d: %s", rec.Code, rec.Body.String())
+	}
+	assertRebootFirst(t, "racing statement", <-answered)
+}
+
+// VALIDATES: a reboot request is accepted after a commit, and the verifier of
+// the next boot accepts a new update.
+// PREVENTS: a refusal the operator has no way out of.
+func TestSignedUpdateRebootEndsTheRefusal(t *testing.T) {
+	fx := newSignedTestFixture(t)
+	issued := time.Date(2026, 12, 2, 18, 0, 0, 0, time.UTC)
+	uploadSignedUpdate(t, fx, issued)
+	if rec := doSignedRequest(fx.verifier.handleSwitch(3), http.MethodPost, "/update/switch", nil, ""); rec.Code != http.StatusOK {
+		t.Fatalf("switch = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	powered := make(chan struct{})
+	rec := doSignedRequest(func(w http.ResponseWriter, r *http.Request) {
+		powerHandlerWithShutdown(w, r, "reboot", "Rebooting", func() error {
+			close(powered)
+			return nil
+		}, func(time.Duration) {})
+	}, http.MethodPost, "/reboot", nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /reboot = %d: %s", rec.Code, rec.Body.String())
+	}
+	select {
+	case <-powered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the accepted reboot never reached the power operation")
+	}
+
+	fx.reboot()
+	uploadSignedUpdate(t, fx, issued.Add(time.Hour))
 }
 
 // VALIDATES: AC-17, AC-18 -- missing/empty trusted keys, wrong namespace,

@@ -12,7 +12,7 @@ Design: docs/architecture/appliance/ota-push.md and
 docs/architecture/appliance/gokrazy-build-pins.md.
 
 diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go
-index d1c5f37890..ed96f66e7f 100644
+index 80b577b43b..6bbed3753b 100644
 --- a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go
 +++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go
 @@ -4,39 +4,48 @@ import (
@@ -64,7 +64,7 @@ index d1c5f37890..ed96f66e7f 100644
  
  	// divertDisabledMessage is the operator refusal for /divert and /uploadtemp/.
  	divertDisabledMessage = "gokrazy run and divert are disabled on Ze images\n" +
-@@ -70,18 +79,20 @@ type signedUpdateVerifier struct {
+@@ -72,18 +81,20 @@ type signedUpdateVerifier struct {
  	switchRootFn     func(newRootPartition int) error
  	enableTestbootFn func() error
  	activeRootFn     func() int
@@ -85,7 +85,7 @@ index d1c5f37890..ed96f66e7f 100644
  	}
  }
  
-@@ -479,17 +490,78 @@ func (v *signedUpdateVerifier) handleMBR(dest string) http.HandlerFunc {
+@@ -505,17 +516,78 @@ func (v *signedUpdateVerifier) handleMBR(dest string) http.HandlerFunc {
  			return
  		}
  
