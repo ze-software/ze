@@ -23,7 +23,8 @@ import (
 )
 
 const (
-	prePolicyConfigRoot   = "bgp/pre-policy-rib"
+	prePolicyConfigKey    = "pre-policy-rib"
+	prePolicyConfigRoot   = "bgp/" + prePolicyConfigKey
 	prePolicyDefaultPaths = 32768
 	prePolicyDefaultBytes = 33554432
 )
@@ -109,7 +110,7 @@ func parseInstancePrePolicySection(section sdk.ConfigSection) (instance string, 
 	if !ok {
 		return inst, nil, false, nil
 	}
-	preMap, ok := bgpMap["pre-policy-rib"].(map[string]any)
+	preMap, ok := bgpMap[prePolicyConfigKey].(map[string]any)
 	if !ok {
 		return inst, nil, false, nil
 	}

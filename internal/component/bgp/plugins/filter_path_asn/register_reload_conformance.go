@@ -79,7 +79,7 @@ func pathASNConformanceTrees() (treeA, treeB map[string]any) {
 		"bgp": map[string]any{
 			"router-id": "192.0.2.1",
 			"session": map[string]any{
-				"asn": map[string]any{
+				columnASN: map[string]any{
 					"local": "65000",
 				},
 			},
@@ -89,10 +89,10 @@ func pathASNConformanceTrees() (treeA, treeB map[string]any) {
 		"policy": map[string]any{
 			"reject-asn": map[string]any{
 				"no-transit-b": map[string]any{
-					"direct": []string{"65001"},
+					positionKeyDirect: []string{"65001"},
 					"nth": map[string]any{
 						"2": map[string]any{
-							"asn": []string{"2914"},
+							columnASN: []string{"2914"},
 						},
 					},
 				},
@@ -101,7 +101,7 @@ func pathASNConformanceTrees() (treeA, treeB map[string]any) {
 		"bgp": map[string]any{
 			"router-id": "192.0.2.1",
 			"session": map[string]any{
-				"asn": map[string]any{
+				columnASN: map[string]any{
 					"local": "65000",
 				},
 			},

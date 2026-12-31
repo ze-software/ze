@@ -52,6 +52,9 @@ const (
 	// maxNameLen bounds a reject-asn list name, matching the YANG length.
 	maxNameLen = 256
 
+	// positionKeyDirect names the leaf-list for directly-adjacent peer ASNs.
+	positionKeyDirect = "direct"
+
 	// positionKeyRegex names the one leaf-list of a reject-asn list whose values
 	// are patterns rather than ASNs. No position applies to them, which is why it
 	// sits beside the position leaves instead of modifying them.
@@ -100,7 +103,7 @@ const (
 func (p position) String() string {
 	switch p {
 	case positionDirect:
-		return "direct"
+		return positionKeyDirect
 	case positionTransit:
 		return "transit"
 	case positionOrigin:
@@ -145,11 +148,11 @@ func (s positionSet) holds(p position) bool {
 // applies to it. An nth index is a NUMBER, so it names a position this fixed
 // bitmask cannot hold. parseOneList reads both on its own, after this table.
 var positionsByKey = map[string]positionSet{
-	"direct":   setDirect,
-	"transit":  setTransit,
-	"origin":   setOrigin,
-	"indirect": setTransit | setOrigin,
-	"anywhere": setDirect | setTransit | setOrigin,
+	positionKeyDirect: setDirect,
+	"transit":         setTransit,
+	"origin":          setOrigin,
+	"indirect":        setTransit | setOrigin,
+	"anywhere":        setDirect | setTransit | setOrigin,
 }
 
 // rejectList is one resolved reject-asn list, ready for the hot path.
@@ -295,7 +298,7 @@ func (l *rejectList) addNth(entry configvalue.ListEntry) error {
 			l.name, nthIndexMax, entry.Key)
 	}
 
-	values := configvalue.LeafList(entry.Fields["asn"])
+	values := configvalue.LeafList(entry.Fields[columnASN])
 	if len(values) == 0 {
 		return fmt.Errorf(
 			"reject-asn %q: nth %s holds no asn: a position that names no ASN rejects nothing, "+

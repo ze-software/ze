@@ -98,7 +98,7 @@ func init() {
 	}
 	requireRegistered(registry.Register(reg))
 	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
-		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, protocolNameBGP, "pre-policy-rib"},
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, protocolNameBGP, prePolicyConfigKey},
 		Value:     registry.AnyValue,
 		Providers: []string{adjRIBInPluginName},
 	}); err != nil {

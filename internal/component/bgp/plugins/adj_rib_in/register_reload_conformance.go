@@ -70,7 +70,7 @@ type adjRIBInConformanceHarness struct {
 func adjRIBInConformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		"bgp": map[string]any{
-			"pre-policy-rib": map[string]any{
+			prePolicyConfigKey: map[string]any{
 				"maximum-paths":      "100",
 				"maximum-wire-bytes": "1048576",
 				"peer": map[string]any{
@@ -83,7 +83,7 @@ func adjRIBInConformanceTrees() (treeA, treeB map[string]any) {
 	}
 	treeB = map[string]any{
 		"bgp": map[string]any{
-			"pre-policy-rib": map[string]any{
+			prePolicyConfigKey: map[string]any{
 				"maximum-paths":      "200",
 				"maximum-wire-bytes": "2097152",
 				"peer": map[string]any{
