@@ -67,6 +67,16 @@ of the peers, and every prefix imported by an import rule or by a route target
 every unicast election and every ended session calls too, so it asks the same question
 for each FlowSpec family. A rule of a held family has no verdict until the release.
 
+The release opens the family before it elects the stored prefixes, so an UPDATE that
+arrives meanwhile elects and publishes at once. The release therefore publishes each
+change as soon as its election answers, and not all of them at the end. Otherwise the
+Withdraw of such an UPDATE could reach redistribution, BMP and flow export before the
+older Add of the same prefix, and they would keep a route that BGP lost. Nothing orders
+the two between an election and its own publish, so that window is one route long and is
+not zero. A forked `bgp-rib` joins the changes in election order, at most 1024 of them.
+The family is announced after its last change.
+<!-- test: internal/component/bgp/plugins/rib/rib_pass_publish_order_test.go TestReleasedFamilyPublishesEachRouteAsItIsElected -->
+
 A new wait starts with one event, `bgp:deferral-bound`, and with nothing else
 (`deferSelection`). The reactor sends it once for each start of BGP, before its
 first peer starts, with the bound of every network instance. `bgp-rib` does not read
@@ -977,7 +987,7 @@ downstream work is done.
 | Phase | `bgp-rib` | `bgp-adj-rib-in` |
 |-------|-----------|------------------|
 | Prepare | Refuses a source whose session is down, a token older than a path it already holds (a stored epoch above `policy-epoch`), and a source another open transaction holds. Pins the identity of every stored path: family, NLRI, received message ID and attribute fingerprint | Same refusals. Pins the `RawRoute` pointers of the source's installed and validation-pending routes |
-| Apply | Records the denial bound on the source's `PeerRIB`, keeping the bound it held before: every path stored at or below the captured epoch leaves candidacy (`candidateAdmitted`) and FlowSpec authorization, in place. Withdraws the forwarded copies those paths own at every destination and holds their sent entries, a copy of an older version included, because the change that replaced it can still wait in the client's forward queue, then re-elects each pinned route and emits the best changes, one batch per family, before the receipt | Records the bound, keeping the previous one; `routeEligible`, replay and `replay path` exclude the paths, VPN and the other families keyed by NLRI included |
+| Apply | Records the denial bound on the source's `PeerRIB`, keeping the bound it held before: every path stored at or below the captured epoch leaves candidacy (`candidateAdmitted`) and FlowSpec authorization, in place. Withdraws the forwarded copies those paths own at every destination and holds their sent entries, a copy of an older version included, because the change that replaced it can still wait in the client's forward queue, then re-elects each pinned route and emits each best change as soon as its election answers, all before the receipt | Records the bound, keeping the previous one; `routeEligible`, replay and `replay path` exclude the paths, VPN and the other families keyed by NLRI included |
 | Abort | With target zero (prepared, never applied) only releases the pins: no restamp, no re-election, no write; a zero target after apply is refused. Otherwise restamps each pinned path still stored with the same identity to `next-policy-epoch`. After an apply it also drops every other denied path, puts back the bound from before the apply, returns the held copies of restored paths to the sent inventory under the new epoch and announces them again, but for a copy of an older version, whose replacement the forward queue still holds. A held copy whose key another owner now holds at that destination (the survivor a recovery round wrote) is announced again too and stays out of the inventory: the destination owes it to its recovery election, which chooses between the restored path and the survivor and writes the winner. It then re-elects and emits. No Route Refresh and no import evaluation | Restamps the pinned pointers still stored; after an apply, drops the rest and puts back the previous bound |
 | Finalize | Admitted only after apply: abort closes a transaction that was not applied. Removes the denied paths, so no denied state is retained for a later recovery, and releases the held sent entries. The bound stays | Same, without sent entries |
 
@@ -997,10 +1007,9 @@ the FlowSpec provider `ribevents.RouteEligible` asks first, `bgp-rib`, which
 applies the denial to FlowSpec authorization. For every other family a query
 for a route the store does not hold is answered ineligible.
 
-Best-change publication is the bus emit. An engine subscriber has run when
-the emit returns, but a plugin-process subscriber such as
-`bgp-redistribute-egress`, which feeds destination writes, has the batch
-queued and not yet applied. The event bus offers no emit-and-wait, so the
+Best-change publication is the bus emit. A subscriber in the daemon has run
+when the emit returns, redistribution included, but a subscriber in a process
+of its own has the change queued and not yet applied. The event bus offers no emit-and-wait, so the
 owner's receipt does not prove those consumers settled; the coordinator owns
 that barrier after the owner call, beside the destination writers it already
 joins. It drains the plugin-process subscribers of `bgp-rib/validation-change`
@@ -1086,6 +1095,7 @@ replay runs out first, the replay is owed and is repeated.
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go -- routeEligible, validationRouteKey -->
 <!-- source: internal/core/bgp/sourcepolicy/ledger.go -- Owner.Admit, Owner.Reprepare, Ledger.Record -->
 <!-- source: internal/component/bgp/plugins/rib/source_policy.go -- restoreSentLocked, reelectSourcePolicy, dropSourcePolicyLocked -->
+<!-- test: internal/component/bgp/plugins/rib/rib_pass_publish_order_test.go TestSourcePolicyPublishesEachRouteAsItIsElected -->
 <!-- source: internal/component/bgp/plugins/rs/server.go -- routeServerRegistration -->
 <!-- source: internal/component/bgp/reactor/source_policy_reload.go -- requireSentOwner, drainValidation, settleDownstream -->
 <!-- source: internal/component/plugin/server/source_policy.go -- orderSourcePolicyOwners -->

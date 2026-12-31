@@ -895,10 +895,18 @@ func (r *RIBManager) stopsSelecting() bool {
 }
 
 // reselectDeferredFamily runs best-path selection over every stored prefix in
-// fam after selection deferral releases and publishes the resulting BestChange
-// batch to sysrib and Loc-RIB. It covers the routes of the peers and the ones
-// imported from another instance, by an import rule or by a route target:
-// electRoute refused all of them while the family was deferred.
+// fam after selection deferral releases, and publishes every change before it
+// returns, so its caller can announce the family next (selectionDeferral.settle).
+// It covers the routes of the peers and the ones imported from another instance,
+// by an import rule or by a route target: electRoute refused all of them while
+// the family was deferred.
+//
+// The family is released already, so an UPDATE that arrives meanwhile elects and
+// publishes at once. Each change is therefore published as soon as its election
+// answers, for the reason emitPurgedWithdraws gives: held until the last election,
+// the Add of a route could follow the Withdraw of that UPDATE. Nothing orders the two
+// between an election and its own publish, so this makes that window one route long and
+// does not remove it. A forked bgp-rib joins the changes in order (publishElected).
 func (r *RIBManager) reselectDeferredFamily(fam family.Family) {
 	var keys []affectedPrefix
 	elected := make(map[reselectKey]struct{})
@@ -960,7 +968,6 @@ func (r *RIBManager) reselectDeferredFamily(fam family.Family) {
 	if len(keys) == 0 {
 		return
 	}
-	changes := make([]bestChangeEntry, 0, len(keys))
 	batch := r.beginForkedBatch()
 	defer batch.end()
 	pass := r.beginAggregateReselection()
@@ -971,11 +978,8 @@ func (r *RIBManager) reselectDeferredFamily(fam family.Family) {
 		}
 		change, changed := r.electRoute(key.fam, key.nlriBytes, key.addPath, false, nil, pass)
 		if changed {
-			changes = append(changes, change)
+			r.publishElected([]bestChangeEntry{change}, fam)
 		}
-	}
-	if len(changes) > 0 {
-		r.publishBestChanges(changes, fam)
 	}
 }
 

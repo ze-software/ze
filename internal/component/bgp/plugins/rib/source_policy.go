@@ -450,22 +450,22 @@ func (r *RIBManager) finalizeSourcePolicy(peer netip.Addr, input rpc.SourcePolic
 }
 
 // reelectSourcePolicy re-runs the election of every route keys names and
-// publishes the changes, one batch per family, before returning. Publication
-// is the bus emit: an engine subscriber has run when it returns, while a
-// plugin-process subscriber (redistribution, which feeds destination writes)
-// has the batch queued, not applied. MUST NOT hold peerMu.
+// publishes every change before returning. Publication is the bus emit: a
+// subscriber in the daemon has run when it returns, redistribution included, while a
+// subscriber in a process of its own has the change queued, not applied. MUST NOT
+// hold peerMu.
+//
+// Each change is published as soon as its election answers, for the reason
+// emitPurgedWithdraws gives: other peers go on sending UPDATEs, and a change
+// held until the last election could follow a newer one for the same route.
 func (r *RIBManager) reelectSourcePolicy(keys map[family.Family]map[string]sourcePolicyPin, addPath map[family.Family]bool) {
 	batch := r.beginForkedBatch()
 	defer batch.end()
 	for fam, pins := range keys {
-		var changes []bestChangeEntry
 		for raw := range pins {
 			if change, changed := r.checkBestPathChange(fam, []byte(raw), addPath[fam], nil); changed {
-				changes = append(changes, change)
+				r.publishElected([]bestChangeEntry{change}, fam)
 			}
-		}
-		if len(changes) > 0 {
-			r.publishBestChanges(changes, fam)
 		}
 	}
 	r.reconcileFlowSpecs()
