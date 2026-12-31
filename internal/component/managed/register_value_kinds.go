@@ -39,6 +39,12 @@ const (
 	valueKindSampleFigure = "sample-figure"
 	// valueKindFleetLabel is one `key=value` managed device label.
 	valueKindFleetLabel = "fleet-label"
+	// valueKindFleetTaskID is a fleet task identifier (`task-<n>` or `task-x<32 hex>`).
+	valueKindFleetTaskID = "fleet-task-id"
+	// valueKindFleetTaskState is one aggregate fleet task state.
+	valueKindFleetTaskState = "fleet-task-state"
+	// valueKindFleetTaskKind is one registered fleet task kind.
+	valueKindFleetTaskKind = "fleet-task-kind"
 )
 
 // pageTokenExample is the fix's stand-in for a cursor: no cursor can be typed
@@ -92,6 +98,21 @@ func init() {
 		Name: valueKindFleetLabel, Check: checkFleetLabel,
 		Noun: "fleet label", Plural: "fleet labels", Example: sampleLabelExample,
 		Form: "A fleet label is one key=value pair with a non-empty key and value, such as " + sampleLabelExample,
+	})
+	command.RegisterValueKind(command.ValueKind{
+		Name: valueKindFleetTaskID, Check: checkFleetTaskID,
+		Noun: "fleet task identifier", Plural: "fleet task identifiers", Example: "task-1",
+		Form: "A fleet task identifier is task-<n> (positive decimal) or task-x<32 lowercase hex digits>, such as task-1",
+	})
+	command.RegisterValueKind(command.ValueKind{
+		Name: valueKindFleetTaskState, Check: checkFleetTaskState,
+		Noun: "fleet task state", Plural: "fleet task states", Example: string(managedhub.TaskStateRunning),
+		Enumerate: managedhub.AllTaskStates,
+	})
+	command.RegisterValueKind(command.ValueKind{
+		Name: valueKindFleetTaskKind, Check: checkFleetTaskKind,
+		Noun: "fleet task kind", Plural: "fleet task kinds", Example: managedhub.TaskKindConfigPush,
+		Enumerate: managedhub.KnownTaskKinds,
 	})
 }
 
@@ -214,4 +235,33 @@ func checkFleetLabel(value string) (string, command.ValueVerdict, string) {
 		return "", command.ValueMalformed, ""
 	}
 	return value, command.ValueAccepted, ""
+}
+
+// checkFleetTaskID accepts a well-formed fleet task identifier.
+func checkFleetTaskID(value string) (string, command.ValueVerdict, string) {
+	if !managedhub.IsValidTaskIDFormat(value) {
+		return "", command.ValueMalformed, ""
+	}
+	return value, command.ValueAccepted, ""
+}
+
+// checkFleetTaskState accepts a canonical fleet task state name.
+func checkFleetTaskState(value string) (string, command.ValueVerdict, string) {
+	if !slices.Contains(managedhub.AllTaskStates(), value) {
+		return "", command.ValueUnknown, ""
+	}
+	return value, command.ValueAccepted, ""
+}
+
+// checkFleetTaskKind accepts a built-in task kind or one registered on the running hub.
+func checkFleetTaskKind(value string) (string, command.ValueVerdict, string) {
+	if slices.Contains(managedhub.KnownTaskKinds(), value) {
+		return value, command.ValueAccepted, ""
+	}
+	if store, _, err := managedhub.ManagedTasks(); err == nil {
+		if _, ok := store.LookupKind(value); ok {
+			return value, command.ValueAccepted, ""
+		}
+	}
+	return "", command.ValueUnknown, ""
 }

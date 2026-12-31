@@ -58,3 +58,38 @@ func TestFleetRegistryCommandsOnEverySurface(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: spec-fleet-ui-9 AC-8 -- every command surface lists, serves, and
+// routes show fleet task through the one handler on plugindispatch.
+func TestFleetTaskCommandsOnEverySurface(t *testing.T) {
+	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(server.Stop)
+	arms := surfaceArms(t, server)
+
+	path := "show fleet task"
+	for _, surface := range []command.Surface{
+		command.SurfaceCLI, command.SurfaceSSH, command.SurfaceMCP, command.SurfaceREST,
+		command.SurfaceGRPC, command.SurfaceWebAdmin, command.SurfaceWebCompletion,
+	} {
+		arm := arms[surface]
+		if !arm.listed(path) {
+			t.Errorf("%s does not list %q", surface, path)
+		}
+		if !arm.served(path) {
+			t.Errorf("%s cannot serve %q", surface, path)
+		}
+	}
+
+	for _, line := range []string{"show fleet task", "show fleet task | limit id task-1"} {
+		resp, dispatchErr := server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server}, line)
+		if dispatchErr != nil {
+			t.Fatalf("dispatch %q: %v", line, dispatchErr)
+		}
+		if resp.Status != plugin.StatusError || !strings.Contains(resp.Error, "show fleet task: unable to read fleet tasks") {
+			t.Errorf("dispatch %q without a serving hub: got %+v", line, resp)
+		}
+	}
+}

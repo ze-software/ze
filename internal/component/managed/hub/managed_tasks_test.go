@@ -136,12 +136,12 @@ func TestTaskStateFollowsItsTargets(t *testing.T) {
 	require.Equal(t, TaskStateWaiting, tWaitOk.State)
 
 	// Direct derive check for interruptedOnRestart and Unknown.
-	st, rsn := deriveTaskState(true, false, FleetTaskTargetCounts{Total: 2, Succeeded: 1, Unknown: 1}, "")
+	st, rsn := DeriveTaskState(true, false, FleetTaskTargetCounts{Total: 2, Succeeded: 1, Unknown: 1}, "")
 	require.Equal(t, TaskStateFailed, st)
 	require.Equal(t, "hub restarted", rsn)
-	st2, _ := deriveTaskState(false, false, FleetTaskTargetCounts{Total: 2, Unknown: 2}, "")
+	st2, _ := DeriveTaskState(false, false, FleetTaskTargetCounts{Total: 2, Unknown: 2}, "")
 	require.Equal(t, TaskStateFailed, st2)
-	st3, _ := deriveTaskState(false, true, FleetTaskTargetCounts{Total: 2, Canceled: 1, Succeeded: 1}, "")
+	st3, _ := DeriveTaskState(false, true, FleetTaskTargetCounts{Total: 2, Canceled: 1, Succeeded: 1}, "")
 	require.Equal(t, TaskStateCanceled, st3)
 }
 

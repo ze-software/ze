@@ -200,6 +200,11 @@ func (s *ManagedServer) admitOnListener(name string, addr netip.Addr, conn *rpc.
 	if s.alarms != nil {
 		s.alarms.OnDeviceConnected(name, connectedSince)
 	}
+	s.enqueuePushTaskEvent(&pushTaskEvent{
+		kind:   pushEventConnect,
+		device: name,
+		at:     connectedSince,
+	})
 	return nil
 }
 
@@ -258,6 +263,13 @@ func (s *ManagedServer) disconnectDevice(name string, conn *rpc.MuxConn) {
 	if s.alarms != nil {
 		s.alarms.OnDeviceDisconnected(name, disconnectedAt)
 	}
+	stopping := s.ctx != nil && s.ctx.Err() != nil
+	s.enqueuePushTaskEvent(&pushTaskEvent{
+		kind:     pushEventDisconnect,
+		device:   name,
+		at:       disconnectedAt,
+		stopping: stopping,
+	})
 }
 
 func (s *ManagedServer) disconnectDeviceLocked(name string, conn *rpc.MuxConn) (time.Time, bool) {

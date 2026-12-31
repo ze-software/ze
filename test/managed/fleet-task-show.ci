@@ -1,0 +1,20 @@
+# QUESTION: Does a real ze hub record config-push tasks for connected and
+# disconnected pushes and answer show fleet task, show fleet task <id>, and
+# | get results | where device == edge-01 over SSH CLI with writer, versions,
+# and per-device state?
+# WHY NOT A UNIT TEST: end-to-end TLS delivery, live config-changed push across
+# hub and device daemons, async ZeFS task persistence, SSH CLI pipe dispatch
+# (| get results | where device == edge-01), and disconnected waiting task
+# transition run through real ze hub and device daemons.
+# VALIDATES: spec-fleet-ui-9 AC-8, AC-24, AC-32, WP 3c. The fixture pushes a
+# config to connected edge-01 via ze data import, verifies show fleet task
+# (list without results, actor="the hub"), show fleet task <id> (result row with
+# writer/wanted-version/ack-version), and | get results | where device == edge-01,
+# then disconnects edge-01, pushes again, and verifies the waiting task.
+# PREVENTS: missing config-push task creation across live daemons, results field
+# leaking in list mode, or broken generic pipe traversal over show fleet task.
+option=storage:value=disk
+option=timeout:value=180s
+cmd=foreground:seq=1:exec=le test fixture managed/fleet-task-show $PORT $PORT2 $PORT3:timeout=180s
+expect=exit:code=0
+expect=stdout:contains=OK: show fleet task listed connected and waiting config-push tasks with per-device results, writers, and pipe filtering

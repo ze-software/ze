@@ -348,6 +348,17 @@ func (s *ManagedServer) ApplyManagedListeners(plan *ManagedListenerPlan) {
 			s.alarms.OnHistoryHealth(s.history.HealthSnapshot(s.currentTime()))
 		}
 	}
+	if s.tasks != nil {
+		declaredSet := make(map[string]bool, len(labels))
+		for name := range labels {
+			declaredSet[name] = true
+		}
+		s.enqueuePushTaskEvent(&pushTaskEvent{
+			kind:     pushEventReloadRemoved,
+			declared: declaredSet,
+			at:       s.currentTime().UTC(),
+		})
+	}
 	if s.audit != nil {
 		if plan.hasAudit {
 			if err := s.audit.SetMaxEntries(plan.audit.MaxEntries); err != nil {

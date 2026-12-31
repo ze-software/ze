@@ -244,6 +244,13 @@ type ManagedServer struct {
 	// notifyWake tells a notifyWorker that pending is not empty. One token is
 	// enough: a worker that takes a name and leaves others puts the token back.
 	notifyWake chan struct{}
+	// pushTaskWake wakes pushTaskWorker when pushTaskQueue is non-empty.
+	pushTaskWake     chan struct{}
+	pushTaskQueue    []*pushTaskEvent
+	writerMarks      map[string][]*managedWriterMark
+	nextWriterMarkID uint64
+	pendingNotices   map[string]*managedWriteNotice
+	pushAnswers      map[string]*managedPushAnswer
 	// pushTimeout is ManagedPushTimeout. A test shortens it.
 	pushTimeout time.Duration
 	sem         chan struct{} // Bounds concurrent unauthenticated handshakes (managedMaxHandshakes).
@@ -373,6 +380,10 @@ func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) { //nolin
 		pushing:           make(map[string]struct{}),
 		pendingHandshakes: make(map[uint64]string, managedMaxHandshakes),
 		notifyWake:        make(chan struct{}, 1),
+		pushTaskWake:      make(chan struct{}, 1),
+		writerMarks:       make(map[string][]*managedWriterMark),
+		pendingNotices:    make(map[string]*managedWriteNotice),
+		pushAnswers:       make(map[string]*managedPushAnswer),
 		pushTimeout:       ManagedPushTimeout,
 		sem:               make(chan struct{}, managedMaxHandshakes),
 		stopCh:            make(chan struct{}),
@@ -665,6 +676,7 @@ func (s *ManagedServer) Start(ctx context.Context) error {
 	}
 	if s.tasks != nil {
 		s.tasks.Start(context.WithoutCancel(s.ctx))
+		s.wg.Go(s.pushTaskWorker)
 	}
 	s.ApplyManagedListeners(&ManagedListenerPlan{listens: s.listens, source: s.source, bindErr: s.initialCertErr, certificate: s.certConfig.Certificate})
 	s.listens = nil
@@ -968,6 +980,12 @@ func (s *ManagedServer) handleRequest(name string, mc *rpc.MuxConn, req *rpc.Req
 			s.mFetch.With("error").Inc()
 			var tb textbuf.Buffer
 			tb.Str("config-fetch: ").Err(err)
+			s.recordDevicePushAnswer(name, PushAnswerEvent{
+				Device:     name,
+				IsFetchErr: true,
+				Reason:     tb.String(),
+				At:         s.currentTime().UTC(),
+			})
 			_ = mc.SendError(s.ctx, req.ID, tb.String())
 			return
 		}
@@ -1116,6 +1134,15 @@ func (s *ManagedServer) handleConfigAck(name string, mc *rpc.MuxConn, ack fleet.
 	if session == nil {
 		session = &managedSession{}
 	}
+	ackAt := s.currentTime().UTC()
+	if ack.Version == "" && !ack.OK {
+		s.recordDevicePushAnswer(name, PushAnswerEvent{
+			Device:     name,
+			Uncompared: true,
+			Reason:     ack.Error,
+			At:         ackAt,
+		})
+	}
 	if ack.OK {
 		if err := s.recordAck(name, mc, ack, ManagedAckApplied); err != nil {
 			return "", err
@@ -1141,6 +1168,12 @@ func (s *ManagedServer) handleConfigAck(name string, mc *rpc.MuxConn, ack fleet.
 			Outcome: FleetAuditOutcomeSuccess,
 			Version: ack.Version,
 		})
+		s.recordDevicePushAnswer(name, PushAnswerEvent{
+			Device:  name,
+			OK:      true,
+			Version: ack.Version,
+			At:      ackAt,
+		})
 		managedLogger().Info("managed client applied config", "name", name, "version", ack.Version)
 		expected, _ := s.svc.ExpectedChainHash(name)
 		return expected, nil
@@ -1155,6 +1188,15 @@ func (s *ManagedServer) handleConfigAck(name string, mc *rpc.MuxConn, ack fleet.
 		s.doctor.clearRejected(name)
 		s.refreshDeviceConfigAlarm(name)
 		s.recordConfigRejectAudit(name, ack)
+		if ack.Version != "" {
+			s.recordDevicePushAnswer(name, PushAnswerEvent{
+				Device:  name,
+				Holding: true,
+				Version: ack.Version,
+				Reason:  ack.Error,
+				At:      ackAt,
+			})
+		}
 		managedLogger().Info("managed client holds a configuration of its own, and the hub keeps a copy of it",
 			"name", name, "version", ack.Version)
 		expected, _ := s.svc.ExpectedChainHash(name)
@@ -1164,6 +1206,15 @@ func (s *ManagedServer) handleConfigAck(name string, mc *rpc.MuxConn, ack fleet.
 		return "", err
 	}
 	s.recordConfigRejectAudit(name, ack)
+	if ack.Version != "" {
+		s.recordDevicePushAnswer(name, PushAnswerEvent{
+			Device:  name,
+			Holding: ack.Holding,
+			Version: ack.Version,
+			Reason:  ack.Error,
+			At:      ackAt,
+		})
+	}
 	if !ack.Holding && isResyncRejectKind(ack.RejectKind) {
 		s.doctor.clearRejected(name)
 		s.recordAckResyncFailure(name, ack, session, fleet.BoundAckError(ack.Error))
@@ -1374,7 +1425,7 @@ func (s *ManagedServer) wakeNotifyWorker() {
 	}
 }
 
-func (s *ManagedServer) takePendingForWorker(workerID int) (string, bool) {
+func (s *ManagedServer) takePendingForWorkerWithTime(workerID int) (string, time.Time, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.currentTime().UTC()
@@ -1408,7 +1459,7 @@ func (s *ManagedServer) takePendingForWorker(workerID int) (string, bool) {
 		chosenIdx = oldestFreeIdx
 	}
 	if chosenIdx < 0 {
-		return "", false
+		return "", time.Time{}, false
 	}
 	name := s.pendingOrder[chosenIdx]
 	delete(s.pending, name)
@@ -1420,7 +1471,12 @@ func (s *ManagedServer) takePendingForWorker(workerID int) (string, bool) {
 	if len(s.pendingOrder) > 0 {
 		s.wakeNotifyWorker()
 	}
-	return name, true
+	return name, now, true
+}
+
+func (s *ManagedServer) takePendingForWorker(workerID int) (string, bool) {
+	name, _, ok := s.takePendingForWorkerWithTime(workerID)
+	return name, ok
 }
 
 // pushDone ends the push takePendingForWorker started for name. It MUST be called
@@ -1454,11 +1510,11 @@ func (s *ManagedServer) notifyWorker(workerID int) {
 // name from pending, which holds connected clients only.
 func (s *ManagedServer) pushPending(workerID int) {
 	for {
-		name, owed := s.takePendingForWorker(workerID)
+		name, takenAt, owed := s.takePendingForWorkerWithTime(workerID)
 		if !owed {
 			return
 		}
-		s.pushConfigChanged(name)
+		s.pushConfigChangedWithTime(name, takenAt)
 		s.pushDone(name)
 	}
 }
@@ -1471,7 +1527,7 @@ func (s *ManagedServer) pushPending(workerID int) {
 // would otherwise stay connected on its previous config with nothing left to
 // tell it: closing the connection makes it reconnect, and a client fetches its
 // config each time it connects.
-func (s *ManagedServer) pushConfigChanged(name string) {
+func (s *ManagedServer) pushConfigChangedWithTime(name string, takenAt time.Time) {
 	s.mu.Lock()
 	device := s.devices[name]
 	var mc *rpc.MuxConn
@@ -1480,6 +1536,14 @@ func (s *ManagedServer) pushConfigChanged(name string) {
 	}
 	s.mu.Unlock()
 	if mc == nil {
+		s.enqueuePushTaskEvent(&pushTaskEvent{
+			kind: pushEventNoticeOutcome,
+			outcome: PushNoticeOutcomeEvent{
+				Device:                 name,
+				TakenAt:                takenAt,
+				DisconnectedBeforeSend: true,
+			},
+		})
 		return // A disconnected client will fetch when it reconnects.
 	}
 	changed, err := s.svc.BuildConfigChanged(name)
@@ -1487,6 +1551,14 @@ func (s *ManagedServer) pushConfigChanged(name string) {
 		var cause textbuf.Buffer
 		cause.Str("building the notification failed: ").Err(err)
 		notifyDropped(name, cause.String())
+		s.enqueuePushTaskEvent(&pushTaskEvent{
+			kind: pushEventNoticeOutcome,
+			outcome: PushNoticeOutcomeEvent{
+				Device:             name,
+				TakenAt:            takenAt,
+				NotifyDroppedCause: cause.String(),
+			},
+		})
 		return
 	}
 	// Bound the round-trip: a client that accepts the notification but never replies
@@ -1506,6 +1578,15 @@ func (s *ManagedServer) pushConfigChanged(name string) {
 			Outcome: FleetAuditOutcomeSuccess,
 			Version: changed.Version,
 		})
+		s.enqueuePushTaskEvent(&pushTaskEvent{
+			kind: pushEventNoticeOutcome,
+			outcome: PushNoticeOutcomeEvent{
+				Device:        name,
+				NoticeVersion: changed.Version,
+				TakenAt:       takenAt,
+				OK:            true,
+			},
+		})
 		if reply, decErr := fleet.DecodeManagedReply(raw); decErr == nil {
 			if reply.ChainHash != "" && changed.ChainHash != "" && reply.ChainHash != changed.ChainHash {
 				s.incChainMismatches()
@@ -1514,17 +1595,38 @@ func (s *ManagedServer) pushConfigChanged(name string) {
 		return
 	}
 	if s.ctx.Err() != nil {
+		s.enqueuePushTaskEvent(&pushTaskEvent{
+			kind: pushEventNoticeOutcome,
+			outcome: PushNoticeOutcomeEvent{
+				Device:         name,
+				NoticeVersion:  changed.Version,
+				TakenAt:        takenAt,
+				ServerStopping: true,
+			},
+		})
 		return // The server is stopping, which is not a fault of this client.
 	}
 	var cause textbuf.Buffer
 	cause.Str("the push failed: ").Err(err)
 	closeErr := mc.Close()
+	closeErrText := ""
 	if closeErr == nil {
 		cause.Str("; the hub closed its connection, so it fetches the config when it reconnects")
 	} else {
+		closeErrText = closeErr.Error()
 		cause.Str("; the hub could not close its connection: ").Err(closeErr)
 	}
 	notifyDropped(name, cause.String())
+	s.enqueuePushTaskEvent(&pushTaskEvent{
+		kind: pushEventNoticeOutcome,
+		outcome: PushNoticeOutcomeEvent{
+			Device:        name,
+			NoticeVersion: changed.Version,
+			TakenAt:       takenAt,
+			SendErr:       err.Error(),
+			CloseErr:      closeErrText,
+		},
+	})
 }
 
 // closeOnDone closes all listeners when the server context is canceled, unblocking
@@ -1563,6 +1665,13 @@ func (s *ManagedServer) applyFetchOutcome(name string, fr fleet.ConfigFetchReque
 		if !resp.Reanchor {
 			s.clearChainResyncFailure(name)
 		}
+		s.recordDevicePushAnswer(name, PushAnswerEvent{
+			Device:    name,
+			IsCurrent: true,
+			Holding:   s.deviceIsHolding(name),
+			Version:   fr.Version,
+			At:        s.currentTime().UTC(),
+		})
 	case fleet.FetchStatusNoConfig:
 		s.mFetch.With(fleet.FetchStatusNoConfig).Inc()
 		session.clearPending()
@@ -1658,6 +1767,35 @@ func (s *ManagedServer) Audit() *ManagedAuditStore {
 // Tasks returns the server's hub fleet task store. Safe for concurrent use.
 func (s *ManagedServer) Tasks() *ManagedTaskStore {
 	return s.tasks
+}
+
+func (s *ManagedServer) deviceIsHolding(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := s.devices[name]
+	if d == nil {
+		return false
+	}
+	return d.AckResult == ManagedAckHolding
+}
+
+// ManagedTasks answers the running hub's fleet task store together with the
+// set of device names whose configuration-changed notices wait in the hub's
+// queue right now. Safe for concurrent use.
+func ManagedTasks() (*ManagedTaskStore, map[string]struct{}, error) {
+	managedRegistryReaders.RLock()
+	defer managedRegistryReaders.RUnlock()
+	s := managedDoctorSource.Load()
+	if s == nil {
+		return nil, nil, ErrManagedNotServing
+	}
+	if s.tasks == nil {
+		return nil, nil, ErrManagedNotServing
+	}
+	s.mu.Lock()
+	queued := maps.Clone(s.pending)
+	s.mu.Unlock()
+	return s.tasks, queued, nil
 }
 
 // RecordAudit enqueues one fleet audit entry on the server's non-blocking audit
@@ -1974,6 +2112,7 @@ func (s *ManagedServer) observeClientConfigWrite(key string) {
 		s.MarkManagedConfigChanged(name)
 		s.NotifyConfigChanged(name)
 		s.refreshDeviceConfigAlarm(name)
+		s.recordConfigWriteNotice(name)
 		return
 	}
 	if name, ok := clientNameFromHeldKey(key); ok {

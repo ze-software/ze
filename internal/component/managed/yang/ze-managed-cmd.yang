@@ -355,6 +355,13 @@ module ze-managed-cmd {
                 ze:help "Show centralized fleet audit log entries.";
             }
 
+            container task {
+                config false;
+                ze:command "ze-managed:show-fleet-task";
+                description "Show hub fleet tasks newest first across authorized managed devices, with per-state counts and progress, or select one task to inspect per-device targets, bounded answers, writers, and audit links. Narrow tasks with | limit actor/device/id/kind/state and page a task's targets with | limit cursor <token>.";
+                ze:help "Show centralized fleet tasks and per-device target results.";
+            }
+
             container divergence {
                 config false;
                 ze:command "ze-managed:fleet-divergence-show";

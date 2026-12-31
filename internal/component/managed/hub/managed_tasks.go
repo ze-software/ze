@@ -187,6 +187,8 @@ type FleetTaskTarget struct {
 	UpdatedAt                time.Time            `json:"updated-at,omitzero"`
 	EndedAt                  time.Time            `json:"ended-at,omitzero"`
 	WaitingSince             time.Time            `json:"waiting-since,omitzero"`
+	WriteAt                  time.Time            `json:"write-at,omitzero"`
+	ConnectedWaitSince       time.Time            `json:"connected-wait-since,omitzero"`
 	NoticeSentAt             time.Time            `json:"notice-sent-at,omitzero"`
 }
 
@@ -208,6 +210,9 @@ type FleetTaskTargetUpdate struct {
 	Answer                   string
 	HasAnswer                bool
 	NoticeSentAt             time.Time
+	WriteAt                  time.Time
+	ForWriteAt               time.Time
+	ConnectedWaitSince       *time.Time
 	ConnectionsWithoutAnswer *int
 }
 
@@ -406,14 +411,16 @@ func (t *FleetTask) recomputeStateAndCounts() {
 		counts.Replaced + counts.Skipped + counts.Canceled
 	t.Counts = counts
 
-	state, reason := deriveTaskState(t.InterruptedOnRestart, t.CanceledByOperator, counts, skippedOrReplacedReason)
+	state, reason := DeriveTaskState(t.InterruptedOnRestart, t.CanceledByOperator, counts, skippedOrReplacedReason)
 	t.State = state
 	if reason != "" {
 		t.Reason = reason
 	}
 }
 
-func deriveTaskState(
+// DeriveTaskState computes the aggregate FleetTaskState and summary reason from
+// target counts and hub-lifecycle flags.
+func DeriveTaskState(
 	interruptedOnRestart bool,
 	canceledByOperator bool,
 	counts FleetTaskTargetCounts,
@@ -907,6 +914,11 @@ func applyTargetUpdate(task *FleetTask, target *FleetTaskTarget, upd FleetTaskTa
 		target.NotSaved = true
 		task.NotSaved = true
 	}
+	if !upd.ForWriteAt.IsZero() {
+		if !target.WriteAt.Equal(upd.ForWriteAt) {
+			return // A newer write replaced or updated this target after the answer arrived.
+		}
+	}
 	if !target.State.IsActive() {
 		if !target.State.IsWaiting() {
 			return // Terminal targets keep their recorded outcome.
@@ -929,6 +941,12 @@ func applyTargetUpdate(task *FleetTask, target *FleetTaskTarget, upd FleetTaskTa
 	}
 	if !upd.NoticeSentAt.IsZero() {
 		target.NoticeSentAt = upd.NoticeSentAt
+	}
+	if !upd.WriteAt.IsZero() {
+		target.WriteAt = upd.WriteAt
+	}
+	if upd.ConnectedWaitSince != nil {
+		target.ConnectedWaitSince = *upd.ConnectedWaitSince
 	}
 	if upd.ConnectionsWithoutAnswer != nil {
 		target.ConnectionsWithoutAnswer = *upd.ConnectionsWithoutAnswer
@@ -1576,6 +1594,28 @@ func (s *ManagedTaskStore) LookupKind(kind string) (FleetTaskKindSpec, bool) {
 	defer s.kindsMu.RUnlock()
 	spec, ok := s.kinds[kind]
 	return spec, ok
+}
+
+// KnownTaskKinds returns the built-in fleet task kind identifiers in stable order.
+func KnownTaskKinds() []string {
+	out := make([]string, 0, len(defaultTaskKinds))
+	for i := range defaultTaskKinds {
+		out = append(out, defaultTaskKinds[i].Kind)
+	}
+	return out
+}
+
+// AllTaskStates returns all canonical aggregate task state names in stable order.
+func AllTaskStates() []string {
+	return []string{
+		string(TaskStatePending),
+		string(TaskStateRunning),
+		string(TaskStateWaiting),
+		string(TaskStateSucceeded),
+		string(TaskStateFailed),
+		string(TaskStateCanceled),
+		string(TaskStatePartlyFailed),
+	}
 }
 
 // IsValidTaskIDFormat reports whether id matches task-<n> or task-x<32 hex>.
