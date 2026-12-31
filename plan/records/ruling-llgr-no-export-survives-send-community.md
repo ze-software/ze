@@ -1,8 +1,7 @@
 # The RFC 9494 Section 4.6 NO_EXPORT survives a `send-community` Suppress
 
 Thomas Mangin, 2026-10-14, answering Q-7 of the graceful-restart RFC defects
-spec (then `plan/immediate/spec-bgp-graceful-restart-rfc-defects.md`, now
-`plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md`), recorded by
+spec (`spec-bgp-graceful-restart-rfc-defects`, closed), recorded by
 commit `3a51a0d55e` ("plan: owner accepts LDP, BFD, GR and Prefix-SID
 recommendations"). His words (voice-transcribed):
 

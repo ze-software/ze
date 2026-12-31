@@ -7,7 +7,7 @@
 | Priority | P1 |
 | Subsystem | bgp |
 | Release reason | Incorrect shipped BGP behavior: a neighbor can lack a route that Ze holds, keep a route or attributes that are gone, or get a stale route as a fresh one, until the route changes or an operator acts |
-| RFC gaps | - |
+| RFC gaps | RFC2918-4-3, RFC7313-4-2 |
 | Depends | - |
 | Phase | - |
 | Handoff | - |

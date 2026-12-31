@@ -3,7 +3,8 @@ spec: bgp-graceful-restart-rfc-defects
 topic: BGP
 feature: bgp-protocol
 pages: docs/guide/graceful-restart.md, docs/guide/configuration.md, docs/guide/command-reference.md, docs/guide/add-path.md, docs/guide/plugins.md, docs/features/bgp-protocol.md
-compare: website/compare/bgp.md
+compare: website/compare/bgp.md, website/compare/nos.md
+checked: website/compare/igp.md, website/developers/index.md, website/faq/faq.md, website/project/index.md, website/quality/functional-ci.md, website/use-cases/as112/index.md, website/use-cases/fleet-management/index.md, website/use-cases/flowspec-injection/index.md, website/use-cases/route-server/index.md, website/use-cases/transit-edge-rpki/index.md
 found-by: review
 ---
 ## Before

@@ -8,7 +8,7 @@
 | Subsystem | forwarding |
 | Release reason | FlowSpec filters are a feature of the first release. A planned restart of Ze removes them until BGP has selected the FlowSpec family again, so an attack that they drop passes meanwhile. That breaks RFC 4724 Section 4.1 |
 | RFC gaps | RFC4724-4.1-1 |
-| Depends | `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md`, for the rule that sets the Forwarding State bit and for the record that a stop writes |
+| Depends | - |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-12-31 |
