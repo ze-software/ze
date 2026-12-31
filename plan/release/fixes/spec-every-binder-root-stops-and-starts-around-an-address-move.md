@@ -34,7 +34,7 @@ Reconciliation against HEAD (2026-12-31):
   - `DisturbedAddressesByInstance` (VRF-scoped in `internal/component/config/transaction/operation.go`).
   - Three-rung operation phase solver (`phaseStopBinder`, `phaseAddressing`, `phaseStartBinder` in `internal/component/config/transaction/solver.go`) plus Phase 5a/5b routing distance buckets and `ManagementBoundaryIndex` (`internal/component/config/transaction/executor.go`).
   - `TxCoordinator.SetPreTeardownHook` (invoked before Phase 2 retire and Zone 2 interface/addressing changes, with rollback undo) and `SetManagementApplyHook` (`orchestrator.go`, `executor.go`).
-  - `OperationSectionRetire` for removed or table-rebound network instances, per-participant `OnConfigDecompose` support (`internal/component/plugin/server/reload_tx.go` `decomposePlace`), and `appendDecomposingPlugins` (`reload.go`).
+  - `OperationSectionRetire` for removed or table-rebound network instances, per-participant `OnConfigOperationDecompose` support (`internal/component/plugin/server/reload_tx.go` `decomposePlace`), and `appendDecomposingPlugins` (`reload.go`).
   - Five packages currently register six `OperationDecomposer` roots via `RegisterOperationDecomposer`: `bgp` (`internal/component/bgp/plugin/operation.go`, registering both `"bgp"` and `"network/instance/*/bgp"`), `interface` (`internal/component/iface/operation.go`), `sysctl` (`internal/component/sysctl/register.go`), `vpp` (`internal/component/vpp/operation.go`), and `policy/route` (`internal/plugins/policyroute/register.go`).
 - **All nine Release 1 non-BGP services remain OPEN at HEAD:** none stops disturbed IP/interface bindings before Zone 2 addressing removes or moves the address and re-starts them after Zone 2.
 - **Five structural mismatches between the 2026-11-24 skeleton and live HEAD:**
@@ -173,8 +173,8 @@ Not applicable. Scope is `config`; no wire protocol RFC governs Ze's internal co
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Stagger eligible routing protocol starts by one second, starting the first immediately." | agrees | Preserves interface-then-SSH-then-routing startup/apply order and extends `PreTeardownHook` + `listenerMigrator` so disturbed explicit-IP hub listeners stop before Zone 2 addressing and restart cleanly. |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-14 | "The three ordering decisions of 2026-12-13 govern configuration apply order on boot, recovery and live commits. Apply interfaces, then SSH, then eligible routing changes by configured RIB distance. Measure one second between the beginnings of successive protocol applies" | agrees | Preserves interface-then-SSH-then-routing startup/apply order and extends `PreTeardownHook` + `listenerMigrator` so disturbed explicit-IP hub listeners stop before Zone 2 addressing and restart cleanly. |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-14 | "Order BGP in the routing configuration apply sequence by `rib distance ebgp` (default 20) when any eBGP peer is configured, and by `rib distance ibgp` (default 200) when only iBGP peers are configured" | agrees | Preserves interface-then-SSH-then-routing startup/apply order and extends `PreTeardownHook` + `listenerMigrator` so disturbed explicit-IP hub listeners stop before Zone 2 addressing and restart cleanly. |
-| `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-01 | "With no daemon running, a command that parses a config starts each declared external program in query mode, never its run loop, and validates against its declaration" | agrees | Respects process and SDK boundaries by using `DecomposeRequest` (`OnConfigDecompose`) for plugins and `PreTeardownHook` for hub/subsystem listeners. |
-| `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-25 | "Every Ze routing plugin (`bgp`, `bgp-rib`, `bgp-rpki`, `bgp-adj-rib-in`, `bgp-gr`, `bgp-role`, `bgp-rs`, `bgp-rr`, BGP filters and capability plugins, `ospf`, `isis`) runs as one VRF-aware process serving all network instances (Option B2): one multi-VRF BGP `Reactor`, one `bgp-rib` holding `default` and per-VRF tables for L3VPN/EVPN RT import/export, shared RPKI/IRR caches, optional `network-instance` on BGP RPCs and events (absent = `default`), and explicit `bus { endpoint <name> { network-instance <vrf>; } }` scoping for unmodified external or ExaBGP scripts" | agrees | Respects process and SDK boundaries by using `DecomposeRequest` (`OnConfigDecompose`) for plugins and `PreTeardownHook` for hub/subsystem listeners. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-01 | "With no daemon running, a command that parses a config starts each declared external program in query mode, never its run loop, and validates against its declaration" | agrees | Respects process and SDK boundaries by using `DecomposeRequest` (`OnConfigOperationDecompose`) for plugins and `PreTeardownHook` for hub/subsystem listeners. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-25 | "Every Ze routing plugin (`bgp`, `bgp-rib`, `bgp-rpki`, `bgp-adj-rib-in`, `bgp-gr`, `bgp-role`, `bgp-rs`, `bgp-rr`, BGP filters and capability plugins, `ospf`, `isis`) runs as one VRF-aware process serving all network instances (Option B2): one multi-VRF BGP `Reactor`, one `bgp-rib` holding `default` and per-VRF tables for L3VPN/EVPN RT import/export, shared RPKI/IRR caches, optional `network-instance` on BGP RPCs and events (absent = `default`), and explicit `bus { endpoint <name> { network-instance <vrf>; } }` scoping for unmodified external or ExaBGP scripts" | agrees | Respects process and SDK boundaries by using `DecomposeRequest` (`OnConfigOperationDecompose`) for plugins and `PreTeardownHook` for hub/subsystem listeners. |
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-23 | "Every engine operation names the message it carries or `none` with a reason, and a plugin identity is authorized by a profile compiled from its filter" | agrees | Orthogonal to stop-move-start binder ordering around disturbed addresses/interfaces; existing `process-protocol.md` decisions stay preserved unchanged. |
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-25 | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect every subscribed network event losslessly" | agrees | Orthogonal to stop-move-start binder ordering around disturbed addresses/interfaces; existing `process-protocol.md` decisions stay preserved unchanged. |
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-28 | "At boot, a plugin that only an optional dependency edge loads (one the config does not name) is dropped when it fails, and ze starts without it under `doctor-plugin-stopped`; a written block, a hard dependency, a `fatal` policy and every reload stay fail-closed" | agrees | Orthogonal to stop-move-start binder ordering around disturbed addresses/interfaces; existing `process-protocol.md` decisions stay preserved unchanged. |
@@ -361,7 +361,7 @@ Not applicable. Scope is `config`; no wire protocol RFC governs Ze's internal co
 ### Transformation Path
 1. **Pass 1 (planner):** `interface` (and any changed roots) decompose into planned operations; `DisturbedAddressesByInstance` (plus `DisturbedInterfaces` per `C-3`) extracts removed/moved IPs and devices per VRF.
 2. **PreTeardownHook (Phase 2 for Hub + Engine Subsystems):** Hub `listenerMigrator` closes only disturbed explicit-IP listeners (`gnmi`, `rest`, `grpc`, `ssh`, `web`, plus siblings per `C-5`) and disturbed `l2tp` subsystem sockets (`C-1`), recording rollback closures.
-3. **Pass 2 (planner -> Plugins):** `ike`, `dhcpserver`, `tftpserver` (via per-participant `OnConfigDecompose`, `C-3`), and optionally `ntp` (`C-4`) inspect disturbed sets via the shared library and emit `VerbDestroy` (`phaseStopBinder`) + `VerbCreate`/`VerbModify` (`phaseStartBinder`) operations around Zone 2.
+3. **Pass 2 (planner -> Plugins):** `ike`, `dhcpserver`, `tftpserver` (via per-participant `OnConfigOperationDecompose`, `C-3`), and optionally `ntp` (`C-4`) inspect disturbed sets via the shared library and emit `VerbDestroy` (`phaseStopBinder`) + `VerbCreate`/`VerbModify` (`phaseStartBinder`) operations around Zone 2.
 4. **Zone 2 -> Management Hook -> Zone 3:** Zone 2 removes old IPs/devices and adds new ones; `ManagementApplyHook` restores `ssh`; Phase 5a starts non-routing binders (`ike`, `dhcpserver`, `tftpserver`, `l2tp`, `gnmi`, `rest`, `grpc`, `web`); rollback on failure executes reverse undo closures cleanly.
 
 ### Boundaries Crossed
@@ -369,7 +369,7 @@ Not applicable. Scope is `config`; no wire protocol RFC governs Ze's internal co
 |----------|-----|----------|
 | Config core -> Leaf IP-migration library | Shared pure helper matching `Endpoint` / explicit IP / device against `DisturbedAddresses` / `DisturbedInterfaces` | No |
 | Transaction coordinator -> Hub `listenerMigrator` & `l2tp` Subsystem | `PreTeardownHook` (disturbed context) + undo closure on rollback | No |
-| Transaction planner -> Plugin decomposers | `DecomposeRequest` (`DisturbedAddresses`, `DisturbedInterfaces`) over SDK `OnConfigDecompose` | No |
+| Transaction planner -> Plugin decomposers | `DecomposeRequest` (`DisturbedAddresses`, `DisturbedInterfaces`) over SDK `OnConfigOperationDecompose` | No |
 
 ### Integration Points
 - Leaf shared IP-migration package (`internal/core/bindmigrate`, `C-5`).
@@ -381,7 +381,7 @@ Not applicable. Scope is `config`; no wire protocol RFC governs Ze's internal co
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No central hardcoded binder enumeration in `transaction` core | Yes | Plugins join via `DecomposeRequest` / `OnConfigDecompose`; hub & subsystems join via reload hooks without core importing service packages |
+| No central hardcoded binder enumeration in `transaction` core | Yes | Plugins join via `DecomposeRequest` / `OnConfigOperationDecompose`; hub & subsystems join via reload hooks without core importing service packages |
 | Single shared disturbance-matching implementation | Yes | Explicit-IP vs wildcard vs device matching lives once in the shared IP-migration library (`C-5`) |
 
 ## Risks & Assumptions
@@ -449,9 +449,9 @@ Not applicable. Scope is `config`; no wire protocol RFC governs Ze's internal co
 - `internal/component/ike/engine` - Pass 1a: `RegisterOperationDecomposer` + stop/start operations
 - `internal/component/l2tp` - Pass 1b: targeted listener stop/rebind hook (`C-1`) + `authradius` CoA verification
 - `cmd/ze/hub` - Pass 2: `listenerMigrator` Phase 2 teardown and rollback for `gnmi`, `api` (`rest`/`grpc`), `ssh`, `web` (plus siblings per `C-5`)
-- `internal/plugins/dhcpserver` - Pass 3: per-participant `OnConfigDecompose` on `"service"` (`DisturbedInterfaces`, `C-3`)
+- `internal/plugins/dhcpserver` - Pass 3: per-participant `OnConfigOperationDecompose` on `"service"` (`DisturbedInterfaces`, `C-3`)
 - `internal/plugins/ntp` - Pass 4a: client poll handling per `C-4`
-- `internal/plugins/tftpserver` - Pass 4b: per-participant `OnConfigDecompose` on `"service"` (`DisturbedInterfaces`, `C-3`)
+- `internal/plugins/tftpserver` - Pass 4b: per-participant `OnConfigOperationDecompose` on `"service"` (`DisturbedInterfaces`, `C-3`)
 - `docs/architecture/config/apply-ordering.md` - incrementally shrink `"What is not built"` as each pass closes
 
 ## Design presentation
@@ -472,7 +472,7 @@ Not applicable. Scope is `config`; no wire protocol RFC governs Ze's internal co
 ### Alternatives set aside
 
 - Wrapping hub servers or `l2tp.Subsystem` as fake plugins inside `plugin/server`: set aside because `TxCoordinator` already provides `PreTeardownHook` and `ManagementApplyHook` wired in `cmd/ze/hub/main_reload.go`, which cleanly handles in-process listeners and rollback without inverting tier dependencies.
-- Turning `dhcp` and `tftp` into separate single-owner YANG roots: set aside because moving YANG config paths breaks user configs; `reload_tx.go` `decomposePlace` already calls per-participant `OnConfigDecompose`, letting both share `ConfigRoots: ["service"]`.
+- Turning `dhcp` and `tftp` into separate single-owner YANG roots: set aside because moving YANG config paths breaks user configs; `reload_tx.go` `decomposePlace` already calls per-participant `OnConfigOperationDecompose`, letting both share `ConfigRoots: ["service"]`.
 
 ### Documents departed from
 
@@ -491,7 +491,7 @@ The five architectural choices below are open against HEAD before moving from `s
   - **(b)** Register a synthetic `TxCoordinator` participant wrapping `listenerMigrator` in Zone 1/3 instead of extending `PreTeardownHook`.
 
 - **C-3 (`dhcp` / `tftp` shared `"service"` root and `DisturbedInterfaces`).** Both `dhcpserver` and `tftpserver` declare `ConfigRoots: ["service"]` and bind `:67`/`:69` using `SO_BINDTODEVICE` on a named interface.
-  - **(a, Recommended)** Add `DisturbedInterfaces` (extracted alongside `DisturbedAddresses` from `VerbDestroy` `ResourceInterface` operations) to `DecomposeRequest`, and have `dhcpserver` and `tftpserver` implement per-participant `OnConfigDecompose` (`ConfigOperations` `Decompose: true`, already supported by `reload_tx.go` `decomposePlace`) so both decompose cleanly under `"service"`.
+  - **(a, Recommended)** Add `DisturbedInterfaces` (extracted alongside `DisturbedAddresses` from `VerbDestroy` `ResourceInterface` operations) to `DecomposeRequest`, and have `dhcpserver` and `tftpserver` implement per-participant `OnConfigOperationDecompose` (`ConfigOperations` `Decompose: true`, already supported by `reload_tx.go` `decomposePlace`) so both decompose cleanly under `"service"`.
   - **(b)** Keep `DecomposeRequest` address-only and inspect `Further["interface"]` via a single shared `"service"`-root decomposer.
 
 - **C-4 (`ntp` polling client in Pass 4).** `internal/plugins/ntp/query.go` opens ephemeral per-poll UDP sockets (`watchedConn`) with no persistent listening socket.
@@ -509,8 +509,8 @@ Follow `## Owner decisions (2026-11-24)` priority order strictly once `C-1`..`C-
 1. **Foundation (Shared Library + Hooks):** build shared `internal/core/bindmigrate` (`C-5`), add `DisturbedInterfaces` (`C-3`), and pass disturbed sets to `PreTeardownHook` (`C-2`).
 2. **Pass 1 (`ike` and `l2tp`):** wire `ike` decomposer + stop/start operations (`ike/engine`) and `l2tp` stop/rebind (`C-1`); verify wiring tests red -> green.
 3. **Pass 2 (`gnmi`, `api`, `ssh`, `web`):** wire hub `listenerMigrator` Phase 2 teardown/rollback (`C-2`, `C-5`); verify wiring tests red -> green.
-4. **Pass 3 (`dhcp`):** wire `dhcpserver` per-participant `OnConfigDecompose` on `DisturbedInterfaces` (`C-3`); verify wiring tests red -> green.
-5. **Pass 4 (`ntp` and `tftp`) & Doc sync:** handle `ntp` per `C-4`, wire `tftpserver` per-participant `OnConfigDecompose` (`C-3`), and update `docs/architecture/config/apply-ordering.md` (`"What is not built"`).
+4. **Pass 3 (`dhcp`):** wire `dhcpserver` per-participant `OnConfigOperationDecompose` on `DisturbedInterfaces` (`C-3`); verify wiring tests red -> green.
+5. **Pass 4 (`ntp` and `tftp`) & Doc sync:** handle `ntp` per `C-4`, wire `tftpserver` per-participant `OnConfigOperationDecompose` (`C-3`), and update `docs/architecture/config/apply-ordering.md` (`"What is not built"`).
 
 ## Checklist
 
