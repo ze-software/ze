@@ -114,7 +114,7 @@ func skipBudgetDir(rel, name string) bool {
 		return true
 	}
 	switch rel {
-	case ".git", "tmp", "vendor", "bin", "backups",
+	case ".git", "tmp", "vendor", "third_party", "cache", "bin", "backups",
 		"internal/component/plugin/server",
 		"internal/component/plugin/all",
 		"internal/le":
