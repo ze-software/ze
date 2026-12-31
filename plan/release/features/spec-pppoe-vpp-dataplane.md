@@ -8,7 +8,7 @@
 | Subsystem | vpp |
 | Release reason | VPP is a data plane of the first release beside the Linux kernel (Thomas, 2026-12-31), and it terminates PPPoE subscriber sessions |
 | RFC gaps | - |
-| Depends | `plan/post-release/features/spec-vpp-failure-lifecycle.md` (OD-2 and AC-12 consume its form-1 continuation inside the timer and its declared-loss event); `spec-vpp-embedded-runtime` Phase 1 (closed; `5a61f47143` ported PPPoE patches onto VPP v26.06 in `third_party/vpp-patches-v26.06/README.md` so `firewall-links-wait-pppoe` can run on `ze-vpp-deployment`) |
+| Depends | `plan/release/fixes/spec-vpp-failure-lifecycle.md` (OD-2 and AC-12 consume its form-1 continuation inside the timer and its declared-loss event); `spec-vpp-embedded-runtime` Phase 1 (closed; `5a61f47143` ported PPPoE patches onto VPP v26.06 in `third_party/vpp-patches-v26.06/README.md` so `firewall-links-wait-pppoe` can run on `ze-vpp-deployment`) |
 | Phase | 6/7 (IPv4, framed-route, CoA/policer, and VPP restart real-VPP acceptance proved; AC-8/IPv6 deferred to `spec-l2tp-ipv6-subscriber.md`; `firewall-links-wait-pppoe` runtime waits on `fwwait-ports.cli` VPP startup headroom in `vppevidencefirewallwait_advanced.go`) |
 | Handoff | - |
 | Updated | 2026-12-31 |
@@ -267,7 +267,7 @@ Open and recorded choices:
 
 Thomas set three rules for every VPP Ze runs. They are recorded in
 `docs/research/vpp-deployment-reference.md`, "Design decisions", and owned by
-`plan/post-release/features/spec-vpp-failure-lifecycle.md`:
+`plan/release/fixes/spec-vpp-failure-lifecycle.md`:
 
 1. Ze refuses to run VPP unmanaged; with an external VPP the operator accepts
    that Ze may terminate and restart it.

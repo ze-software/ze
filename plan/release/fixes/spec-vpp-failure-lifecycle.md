@@ -6,7 +6,7 @@
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | vpp |
-| Release reason | Owner decision (2026-11-23) on how Ze manages VPP and reacts to its failure. Thomas answered choice 15 the same day: the spec stays post-release, against the review's reading that findings 1 to 4 and both journal rows are defects of the VPP backend the first release ships |
+| Release reason | VPP is a data plane of the first release beside the Linux kernel (Thomas, 2026-12-31), so what Ze does when VPP fails is behaviour the release ships |
 | RFC gaps | RFC5880-6.8.15-1 |
 | Depends | `spec-iface-apply-on-device-appear` (a skeleton; its worker gates only the late-port part of phase 3: D-12, AC-40 and the absent-port case of AC-43). Landed: the VPP bundle, unit and polkit rule (`d0516d860f`, `fc360a17fd`, `50e53052b6`), the firewall apply before connect (`80215922c3`), the BGP local address lifecycle (`f2345f8fe3`, `30054e07d9`, `c5184ae13e`, `350d5f85e5`) |
 | Phase | 8/8 |

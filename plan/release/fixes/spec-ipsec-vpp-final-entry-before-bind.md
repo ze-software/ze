@@ -24,7 +24,7 @@ This work was items 3 and 4 of `spec-ipsec-spd-final-discard-vpp-ospf-spd-i-gaps
 ### The two windows
 
 - **Item 3: VPP binds the WAN interface before the final entry is in** (found by the independent audit of 2026-12-29, read, not run). `SetPolicyInterface` binds the SPD holding the IKE BYPASS entries alone, and `assertUnmatched` installs the catch-all after it, so an inbound packet can cross in between. When `retryPolicyInterface` has the catch-all refused, it logs and the window stays open. No decision is owed: the final entry goes into the SPD before the bind, and a refused one leaves the interface unbound or is retried.
-- **Item 4: a VPP restart under a running Ze** (same audit, read, not run). The committed IKE engine replays no SPD, so the new VPP holds no entry. The replay is being written under win9's spec (`vpp_restored.go`, uncommitted on 2026-12-29; `plan/post-release/features/spec-vpp-failure-lifecycle.md`). It binds before it replays the catch-all, so it owes the order of item 3, and a failed replay owes a doctor finding.
+- **Item 4: a VPP restart under a running Ze** (same audit, read, not run). The committed IKE engine replays no SPD, so the new VPP holds no entry. The replay is being written under win9's spec (`vpp_restored.go`, uncommitted on 2026-12-29; `plan/release/fixes/spec-vpp-failure-lifecycle.md`). It binds before it replays the catch-all, so it owes the order of item 3, and a failed replay owes a doctor finding.
 
 Both RFC rows keep `{gap}` while either window is open.
 

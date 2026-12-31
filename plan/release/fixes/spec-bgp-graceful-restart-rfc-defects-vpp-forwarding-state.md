@@ -88,7 +88,7 @@ is one.
   the bit can then be 1 for the kernel routes of the last run. How does the start leave such a
   writer out of its answer? The parent hands this over (its Known Limitations).
 
-`plan/post-release/features/spec-vpp-failure-lifecycle.md` covers a VPP that is lost while
+`plan/release/fixes/spec-vpp-failure-lifecycle.md` covers a VPP that is lost while
 Ze runs, and keeps the bit clear there. It does not cover a restart of Ze.
 
 ## Required Reading
