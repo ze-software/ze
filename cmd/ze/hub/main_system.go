@@ -610,6 +610,7 @@ func prepareStandaloneTelemetry(tree *zeconfig.Tree, excludedBlocks map[string]b
 			return nil
 		}
 		registry.SetMetricsRegistry(prepared.Registry())
+		setStreamPanicMetrics(prepared.Registry())
 		return &standaloneTelemetry{prepared: prepared}
 	}
 	if metrics.StartExporter == nil {
@@ -620,6 +621,7 @@ func prepareStandaloneTelemetry(tree *zeconfig.Tree, excludedBlocks map[string]b
 		return nil
 	}
 	registry.SetMetricsRegistry(reg)
+	setStreamPanicMetrics(reg)
 	return &standaloneTelemetry{closer: closer}
 }
 

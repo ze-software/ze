@@ -247,7 +247,9 @@ func (s *handlerMonitorSession) run() {
 	defer s.stream.end()
 	writer := &monitorSessionWriter{ctx: s.ctx, events: s.events, presentation: s.presentation}
 	handlerCtx := plugin.WithCallerAuthorizer(s.ctx, s.stream.authorizer)
-	err := s.stream.handler(handlerCtx, s.apiServer, writer, s.username, s.stream.args)
+	err := containStream(taskSSHInteractiveStream, s.stream.line.Command(), func() error {
+		return s.stream.handler(handlerCtx, s.apiServer, writer, s.username, s.stream.args)
+	})
 	flushErr := writer.flush()
 	if err == nil {
 		err = flushErr

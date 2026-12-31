@@ -359,12 +359,9 @@ func apiStreamSource(s *pluginserver.Server) api.StreamSource {
 			defer close(done)
 			defer close(ch)
 			defer stopAccounting()
-			defer func() {
-				if r := recover(); r != nil {
-					writer.close(fmt.Errorf("streaming handler panic: %v", r))
-				}
-			}()
-			err := handler(streamCtx, runtimeOf(s), writer, caller.Username, validated)
+			err := containStream(taskAPIStream, line.Command(), func() error {
+				return handler(streamCtx, runtimeOf(s), writer, caller.Username, validated)
+			})
 			writer.close(err)
 		}()
 

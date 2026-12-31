@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	gossh "golang.org/x/crypto/ssh"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
@@ -41,6 +43,8 @@ import (
 	zessh "github.com/ze-software/ze/internal/component/ssh"
 	zeweb "github.com/ze-software/ze/internal/component/web"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/crashlog"
+	"github.com/ze-software/ze/internal/core/metrics"
 )
 
 type surfaceUserAuthenticator struct {
@@ -60,6 +64,9 @@ func (a surfaceUserAuthenticator) Authenticate(req aaa.AuthRequest) (aaa.AuthRes
 	case a.denyUser:
 		return aaa.AuthResult{Authenticated: true, Authorizer: a.denyAuth}, nil
 	default:
+		if req.Username == "global-op" && a.allowAuth != nil {
+			return aaa.AuthResult{Authenticated: true, Authorizer: a.allowAuth}, nil
+		}
 		return aaa.AuthResult{}, nil
 	}
 }
@@ -474,5 +481,321 @@ func TestRelayMonitorSurfaces(t *testing.T) {
 		}
 		require.Error(t, stErr)
 		assert.Zero(t, deviceHits.Load(), "denied gRPC caller reached device")
+	})
+
+	// 6. Panic containment across all 5 stream surfaces (WP11, AC-24).
+	t.Run("panic containment", func(t *testing.T) {
+		testStreamSurfacePanicContainment(t, hubServer, hubAuth)
+	})
+}
+
+func testStreamSurfacePanicContainment(t *testing.T, hubServer *pluginserver.Server, globalAuth plugin.Authorizer) {
+	t.Helper()
+	t.Cleanup(crashlog.SetCrashDirForTest(t.TempDir()))
+	reg := metrics.NewPrometheusRegistry()
+	setStreamPanicMetrics(reg)
+	zessh.SetPanicMetrics(reg)
+
+	acc := &webStreamAccounting{}
+	hubServer.Dispatcher().SetAccountingHook(acc)
+	t.Cleanup(func() { hubServer.Dispatcher().SetAccountingHook(nil) })
+
+	const (
+		globalUser  = "global-op"
+		panicSecret = "secret-stream-panic-text-never-exposed"
+		panicCmd    = "monitor test surface-panic"
+		okCmd       = "monitor test surface-ok"
+	)
+	plugindispatch.RegisterStreamingHandler(panicCmd, plugindispatch.OneShotStreamingOnly,
+		func(context.Context, plugindispatch.Runtime, io.Writer, string, command.ValidatedArgs) error {
+			panic(panicSecret)
+		})
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(panicCmd) })
+
+	plugindispatch.RegisterStreamingHandler(okCmd, plugindispatch.OneShotStreamingOnly,
+		func(_ context.Context, _ plugindispatch.Runtime, w io.Writer, _ string, _ command.ValidatedArgs) error {
+			_, err := io.WriteString(w, "ok-after-panic\n")
+			return err
+		})
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(okCmd) })
+
+	snapshotCrashes := func() map[string]bool {
+		out := make(map[string]bool)
+		for _, c := range crashlog.ListCrashes() {
+			out[c.Name] = true
+		}
+		return out
+	}
+	assertNewCrashContains := func(before map[string]bool) {
+		t.Helper()
+		var added []crashlog.CrashSummary
+		for _, c := range crashlog.ListCrashes() {
+			if !before[c.Name] {
+				added = append(added, c)
+			}
+		}
+		require.Len(t, added, 1, "expected exactly 1 new crash record")
+		assert.Equal(t, crashlog.KindRecovered, added[0].Kind)
+		assert.Contains(t, crashlog.ReadCrash(added[0].Name), panicSecret)
+	}
+	streamPanicCount := func(task string) uint64 {
+		c, declared := streamPanics().guard.Panics(task)
+		require.True(t, declared)
+		return c
+	}
+	scrapeMetrics := func() string {
+		rec := httptest.NewRecorder()
+		reg.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", http.NoBody))
+		return rec.Body.String()
+	}
+
+	// Web terminal (/cli/stream) -> stream / web.
+	t.Run("web terminal", func(t *testing.T) {
+		views := zeweb.NewCLIViewTransport(serverStreamAdmission(hubServer), nil)
+		mux := http.NewServeMux()
+		mux.Handle("POST /cli/stream", views.Handler(nil, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			t.Error("monitor reached finite command handler")
+		}), serverStreamDispatcher(hubServer)))
+		webSessions := zeweb.NewSessionStore(func() ([]authz.UserConfig, error) { return nil, nil })
+		srv := httptest.NewServer(zeweb.AuthMiddlewareWithAudit(webSessions, surfaceUserAuthenticator{
+			allowUser: globalUser,
+			allowAuth: globalAuth,
+		}, zeweb.RequireSameOrigin(mux), nil))
+		t.Cleanup(srv.Close)
+
+		post := func(line string) (int, string) {
+			form := url.Values{"command": {line}, "mode": {"operational"}}
+			req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/cli/stream", strings.NewReader(form.Encode()))
+			require.NoError(t, reqErr)
+			req.SetBasicAuth(globalUser, "synthetic")
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("Origin", srv.URL)
+			resp, doErr := srv.Client().Do(req)
+			require.NoError(t, doErr)
+			defer func() { _ = resp.Body.Close() }() //nolint:errcheck // test cleanup
+			body, readErr := io.ReadAll(resp.Body)
+			require.NoError(t, readErr)
+			return resp.StatusCode, string(body)
+		}
+
+		beforeCount := streamPanicCount(taskWebStream)
+		beforeCrashes := snapshotCrashes()
+		beforeStops := len(acc.stops)
+
+		code, body := post(panicCmd)
+		assert.NotEqual(t, http.StatusOK, code)
+		assert.NotContains(t, body, panicSecret)
+		assert.Contains(t, body, "ze show crashes | limit name ")
+		assert.Equal(t, beforeCount+1, streamPanicCount(taskWebStream))
+		assertNewCrashContains(beforeCrashes)
+		assert.Len(t, acc.starts, len(acc.stops))
+		assert.Equal(t, beforeStops+1, len(acc.stops))
+		assert.Contains(t, scrapeMetrics(), `ze_task_panics_total{component="stream",task="web"}`)
+
+		okCode, okBody := post(okCmd)
+		require.Equal(t, http.StatusOK, okCode, okBody)
+		assert.Equal(t, "ok-after-panic\n", okBody)
+	})
+
+	// SSH exec -> ssh / session.
+	t.Run("ssh exec", func(t *testing.T) {
+		sshSrv, err := zessh.NewServer(zessh.Config{
+			Listen:      "127.0.0.1:0",
+			HostKeyPath: filepath.Join(t.TempDir(), "test_host_key"),
+			Authenticator: surfaceUserAuthenticator{
+				allowUser: globalUser,
+				allowAuth: globalAuth,
+			},
+		})
+		require.NoError(t, err)
+		sshSrv.SetLineResolver(hubServer.Dispatcher().LineResolver())
+		sshSrv.SetStreamingExecutorFactory(sshStreamingExecutorFactory(hubServer, hubServer.Dispatcher()))
+		require.NoError(t, sshSrv.Start(t.Context(), nil, nil))
+		t.Cleanup(func() {
+			stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			require.NoError(t, sshSrv.Stop(stopCtx))
+		})
+
+		client, err := gossh.Dial("tcp", sshSrv.Address(), &gossh.ClientConfig{
+			User:            globalUser,
+			Auth:            []gossh.AuthMethod{gossh.Password("synthetic")},
+			HostKeyCallback: gossh.InsecureIgnoreHostKey(), //nolint:gosec // test host key generated per run
+			Timeout:         5 * time.Second,
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = client.Close() })
+
+		runSSH := func(line string) (string, string, error) {
+			sess, sErr := client.NewSession()
+			require.NoError(t, sErr)
+			defer func() { _ = sess.Close() }() //nolint:errcheck // test cleanup
+			var outBuf, errBuf bytes.Buffer
+			sess.Stdout = &outBuf
+			sess.Stderr = &errBuf
+			rErr := sess.Run(line)
+			return outBuf.String(), errBuf.String(), rErr
+		}
+
+		beforeCrashes := snapshotCrashes()
+		beforeStops := len(acc.stops)
+
+		outText, errText, runErr := runSSH(panicCmd)
+		require.Error(t, runErr)
+		assert.NotContains(t, outText+errText, panicSecret)
+		assert.Contains(t, errText, "ze show crashes | limit name ")
+		assertNewCrashContains(beforeCrashes)
+		assert.Len(t, acc.starts, len(acc.stops))
+		assert.Equal(t, beforeStops+1, len(acc.stops))
+		assert.Contains(t, scrapeMetrics(), `ze_task_panics_total{component="ssh",task="session"}`)
+
+		okOut, _, okErr := runSSH(okCmd)
+		require.NoError(t, okErr)
+		assert.Equal(t, "ok-after-panic\n", okOut)
+	})
+
+	// Interactive SSH session -> stream / ssh-interactive (and aborts | save).
+	t.Run("ssh interactive", func(t *testing.T) {
+		monFactory := sshMonitorSessionFactory(hubServer, hubServer.Dispatcher())
+		savePath := filepath.Join(t.TempDir(), "abandoned-save.txt")
+		beforeCount := streamPanicCount(taskSSHInteractiveStream)
+		beforeCrashes := snapshotCrashes()
+		beforeStops := len(acc.stops)
+
+		sess, openErr := monFactory(globalUser, "192.0.2.12:2222", globalAuth)(t.Context(), panicCmd+" | save "+savePath)
+		require.NoError(t, openErr)
+		var lines []string
+		for line := range sess.EventChan {
+			lines = append(lines, line)
+		}
+		require.NotEmpty(t, lines)
+		assert.True(t, strings.HasPrefix(lines[0], "error: "), "got %v", lines)
+		assert.NotContains(t, strings.Join(lines, "\n"), panicSecret)
+		assert.Contains(t, strings.Join(lines, "\n"), "ze show crashes | limit name ")
+		assert.NoFileExists(t, savePath)
+		assert.Equal(t, beforeCount+1, streamPanicCount(taskSSHInteractiveStream))
+		assertNewCrashContains(beforeCrashes)
+		assert.Len(t, acc.starts, len(acc.stops))
+		assert.Equal(t, beforeStops+1, len(acc.stops))
+		assert.Contains(t, scrapeMetrics(), `ze_task_panics_total{component="stream",task="ssh-interactive"}`)
+
+		okCtx, okCancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer okCancel()
+		okSess, err := monFactory(globalUser, "192.0.2.12:2222", globalAuth)(okCtx, okCmd)
+		require.NoError(t, err)
+		first, ok := <-okSess.EventChan
+		require.True(t, ok)
+		assert.Equal(t, "ok-after-panic", first)
+		okCancel()
+		for range okSess.EventChan {
+		}
+	})
+
+	globalAPIAuth := func() api.Authentication {
+		return api.Authentication{
+			Authenticate: func(header, _ string) (api.CallerIdentity, bool) {
+				if header == "Bearer "+globalUser+":secret" {
+					return api.CallerIdentity{Username: globalUser, Authorizer: globalAuth}, true
+				}
+				return api.CallerIdentity{}, false
+			},
+		}
+	}
+
+	// REST stream -> stream / api.
+	t.Run("rest stream", func(t *testing.T) {
+		restSrv, err := rest.NewRESTServer(rest.RESTConfig{
+			ListenAddrs:    []string{"127.0.0.1:0"},
+			Authentication: globalAPIAuth,
+		}, buildAPIEngine(hubServer), nil, nil)
+		require.NoError(t, err)
+		serveCtx, serveCancel := context.WithCancel(t.Context())
+		errCh, err := restSrv.Start(serveCtx)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			serveCancel()
+			stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			require.NoError(t, restSrv.Shutdown(stopCtx))
+			for e := range errCh {
+				require.NoError(t, e)
+			}
+		})
+
+		call := func(line string) (int, string) {
+			u := fmt.Sprintf("http://%s/api/v1/execute/stream?command=%s", restSrv.Address(), url.QueryEscape(line))
+			req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, u, http.NoBody)
+			require.NoError(t, reqErr)
+			req.Header.Set("Authorization", "Bearer "+globalUser+":secret")
+			resp, doErr := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+			require.NoError(t, doErr)
+			defer func() { _ = resp.Body.Close() }() //nolint:errcheck // test cleanup
+			body, readErr := io.ReadAll(resp.Body)
+			require.NoError(t, readErr)
+			return resp.StatusCode, string(body)
+		}
+
+		beforeCount := streamPanicCount(taskAPIStream)
+		beforeCrashes := snapshotCrashes()
+		beforeStops := len(acc.stops)
+
+		code, body := call(panicCmd)
+		assert.NotEqual(t, http.StatusOK, code)
+		assert.NotContains(t, body, panicSecret)
+		assert.Contains(t, body, "ze show crashes | limit name ")
+		assert.Equal(t, beforeCount+1, streamPanicCount(taskAPIStream))
+		assertNewCrashContains(beforeCrashes)
+		assert.Len(t, acc.starts, len(acc.stops))
+		assert.Equal(t, beforeStops+1, len(acc.stops))
+		assert.Contains(t, scrapeMetrics(), `ze_task_panics_total{component="stream",task="api"}`)
+
+		okCode, okBody := call(okCmd)
+		require.Equal(t, http.StatusOK, okCode, okBody)
+		assert.Contains(t, okBody, "data: ok-after-panic")
+	})
+
+	// gRPC stream -> stream / api.
+	t.Run("grpc stream", func(t *testing.T) {
+		grpcSrv, err := apigrpc.NewGRPCServer(apigrpc.GRPCConfig{
+			ListenAddrs:    []string{"127.0.0.1:0"},
+			Authentication: globalAPIAuth,
+		}, buildAPIEngine(hubServer), nil)
+		require.NoError(t, err)
+		errCh, err := grpcSrv.Start(t.Context())
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			grpcSrv.Stop()
+			for e := range errCh {
+				require.NoError(t, e)
+			}
+		})
+
+		conn, err := grpc.NewClient(grpcSrv.Address(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = conn.Close() })
+		client := zepb.NewZeServiceClient(conn)
+
+		beforeCount := streamPanicCount(taskAPIStream)
+		beforeCrashes := snapshotCrashes()
+		beforeStops := len(acc.stops)
+
+		ctx := metadata.NewOutgoingContext(t.Context(), metadata.Pairs("authorization", "Bearer "+globalUser+":secret"))
+		stream, stErr := client.Stream(ctx, &zepb.CommandRequest{Command: panicCmd})
+		if stErr == nil {
+			_, stErr = stream.Recv()
+		}
+		require.Error(t, stErr)
+		assert.NotContains(t, stErr.Error(), panicSecret)
+		assert.Contains(t, stErr.Error(), "ze show crashes | limit name ")
+		assert.Equal(t, beforeCount+1, streamPanicCount(taskAPIStream))
+		assertNewCrashContains(beforeCrashes)
+		assert.Len(t, acc.starts, len(acc.stops))
+		assert.Equal(t, beforeStops+1, len(acc.stops))
+
+		okStream, okErr := client.Stream(ctx, &zepb.CommandRequest{Command: okCmd})
+		require.NoError(t, okErr)
+		first, recvErr := okStream.Recv()
+		require.NoError(t, recvErr)
+		assert.Equal(t, "ok-after-panic", string(first.GetData()))
 	})
 }

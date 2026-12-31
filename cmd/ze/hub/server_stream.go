@@ -20,9 +20,11 @@ import (
 // request or daemon; the caller MUST stop reading when it cancels its request.
 func serverStreamDispatcher(s *pluginserver.Server) plugin.CommandStreamDispatcher {
 	return func(ctx context.Context, caller plugin.CallerIdentity, input string, output io.Writer) (bool, error) {
-		return serverStreamCommand(s, ctx, caller, input, func(streamCtx context.Context, accepted plugin.CallerIdentity, handler plugindispatch.StreamingHandler, args command.ValidatedArgs) error {
+		return serverStreamCommand(s, ctx, caller, input, func(streamCtx context.Context, accepted plugin.CallerIdentity, cmdName string, handler plugindispatch.StreamingHandler, args command.ValidatedArgs) error {
 			streamCtx = plugin.WithCallerAuthorizer(streamCtx, accepted.Authorizer)
-			return handler(streamCtx, runtimeOf(s), output, accepted.Username, args)
+			return containStream(taskWebStream, cmdName, func() error {
+				return handler(streamCtx, runtimeOf(s), output, accepted.Username, args)
+			})
 		})
 	}
 }
@@ -31,13 +33,13 @@ func serverStreamDispatcher(s *pluginserver.Server) plugin.CommandStreamDispatch
 // producer. The admitted continuation owns the same accounting interval.
 func serverStreamAdmission(s *pluginserver.Server) plugin.CommandStreamAdmission {
 	return func(ctx context.Context, caller plugin.CallerIdentity, input string, run func(context.Context, plugin.CallerIdentity) error) (bool, error) {
-		return serverStreamCommand(s, ctx, caller, input, func(streamCtx context.Context, accepted plugin.CallerIdentity, _ plugindispatch.StreamingHandler, _ command.ValidatedArgs) error {
+		return serverStreamCommand(s, ctx, caller, input, func(streamCtx context.Context, accepted plugin.CallerIdentity, _ string, _ plugindispatch.StreamingHandler, _ command.ValidatedArgs) error {
 			return run(streamCtx, accepted)
 		})
 	}
 }
 
-func serverStreamCommand(s *pluginserver.Server, ctx context.Context, caller plugin.CallerIdentity, input string, run func(context.Context, plugin.CallerIdentity, plugindispatch.StreamingHandler, command.ValidatedArgs) error) (bool, error) {
+func serverStreamCommand(s *pluginserver.Server, ctx context.Context, caller plugin.CallerIdentity, input string, run func(context.Context, plugin.CallerIdentity, string, plugindispatch.StreamingHandler, command.ValidatedArgs) error) (bool, error) {
 	if !plugindispatch.IsStreamingCommand(input) {
 		return false, nil
 	}
@@ -92,7 +94,7 @@ func serverStreamCommand(s *pluginserver.Server, ctx context.Context, caller plu
 	if err := streamCtx.Err(); err != nil {
 		return true, err
 	}
-	runErr := run(streamCtx, caller, handler, args)
+	runErr := run(streamCtx, caller, line.Command(), handler, args)
 	if streamCtx.Err() != nil {
 		if ctx.Err() == nil {
 			return true, opererr.New("the daemon stopped this monitor", "live answers are no longer available from this daemon", "sign in again after the daemon starts and repeat the monitor command")

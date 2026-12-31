@@ -475,6 +475,10 @@ at zero from the moment the component has a metrics registry.
 | `plugin` | `engine-op` | One request a plugin sent the engine: it is answered with an error and is not applied; the plugin keeps its connection and its other requests are served |
 | `command` | `handler` | One command: its caller gets an error that names the crash record, and Ze and every other command keep running. Changes the command had begun can be partly made. The failed command may have left a lock held: `ze show system goroutines \| limit mode blocked` shows what waits for a lock, and a restart of `ze` clears it |
 <!-- source: internal/component/plugin/dispatch/panic_guard.go -- commandPanics -->
+| `stream` | `web` | One live web-terminal or relayed stream: its caller gets an error naming the crash record, and Ze and every other stream keep running. The failed monitor may have left a lock held, cleared only by a restart of `ze` (`ze show system goroutines \| limit mode blocked` shows waiters) |
+| `stream` | `ssh-interactive` | One live monitor in an interactive SSH session or `ze cli`: an error line naming the crash record ends that monitor and abandons any `\| save` files, while the session stays open. The failed monitor may have left a lock held, as above |
+| `stream` | `api` | One REST or gRPC monitor stream: the stream closes with an internal error naming the crash record (without exposing the panic text), and Ze and every other stream keep running. The failed monitor may have left a lock held, as above |
+<!-- source: cmd/ze/hub/panic_guard.go -- streamPanics -->
 | `managed` | `relay-command` | One command the hub of this device sent: the hub gets an error that names the crash record, and Ze, the connection to the hub and every other command keep running. The command may have left a lock held, as for `command` / `handler` |
 | `managed` | `relay-control` | The connection of this device to its hub: it closes, and the device connects again on its own schedule |
 <!-- source: internal/component/managed/relay_panic.go -- relayPanics -->

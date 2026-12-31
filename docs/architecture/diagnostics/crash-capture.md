@@ -207,6 +207,29 @@ The observer that a command declares for its refused lines runs under the task
 line had already been refused, and the reports behind it are still delivered.
 <!-- source: internal/component/plugin/dispatch/refusal_reporter.go -- refusalReport.deliver -->
 
+A command that a hub sends to a managed device has a second boundary, the task
+`managed`/`relay-command`, in the worker that runs it. It covers what the first one
+does not: the judgment of the command, the rows of its answer, and what the command
+does after its answer. The worker that answers cancels and refusals runs under
+`managed`/`relay-control`. A panic there closes the connection to the hub.
+<!-- source: internal/component/managed/relay_panic.go -- relayPanics -->
+<!-- test: internal/component/managed/relay_pool_test.go TestRelayHungHandler -->
+
+A streaming handler runs in its own goroutine or request edge under one
+boundary for each surface: `ssh`/`session` for SSH exec
+(`sshStreamingExecutorFactory` under `panicMiddleware`), `stream`/`web` for the
+browser terminal and device-side relay (`serverStreamDispatcher`),
+`stream`/`ssh-interactive` for the interactive SSH session and `ze cli` TUI
+(`handlerMonitorSession.run`), and `stream`/`api` for REST and gRPC streams
+(`apiStreamSource`). Each contained panic ends only that monitor, without
+exposing the panic's own value to the caller; an interactive SSH session stays
+open and abandons any `| save` files.
+<!-- source: cmd/ze/hub/panic_guard.go -- streamPanics -->
+<!-- source: cmd/ze/hub/server_stream.go -- serverStreamDispatcher -->
+<!-- source: cmd/ze/hub/ssh_monitor_session.go -- handlerMonitorSession.run -->
+<!-- source: cmd/ze/hub/api.go -- apiStreamSource -->
+<!-- test: cmd/ze/hub/relay_stream_surfaces_test.go TestRelayMonitorSurfaces -->
+
 **A contained panic can leave a lock held.** A lock that the handler releases
 with `defer` is released as the panic unwinds. One that it releases by a plain
 call further down stays held, and so does a change that was half made. The
