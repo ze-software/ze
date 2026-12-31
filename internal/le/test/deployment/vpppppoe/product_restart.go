@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/le/interoplab"
 )
 
-const productRecoveryVPP = "recovery { alive-time 6; verify-time 6; deadline 30; long-read-time 20; }"
+const productRecoveryVPP = "recovery { alive-time 20; verify-time 6; deadline 45; long-read-time 30; }"
 
 func productRestartPlan(root, work, suffix string) interoplab.ScenarioPlan {
 	plan := productPlan(root, work, suffix, modePlain, 1)

@@ -44,6 +44,9 @@ func TestProductConfigsValidate(t *testing.T) {
 		"rate":      productConfigExtra(hostAccessInterface, "", rate, "", ratePPPoEExtra, ratePolicyTop),
 	} {
 		t.Run(name, func(t *testing.T) {
+			if !strings.Contains(config, productRecoveryVPP) {
+				t.Fatalf("product config %s missing recovery headroom %q:\n%s", name, productRecoveryVPP, config)
+			}
 			if err := configcli.ValidateContent(config, "product-"+name); err != nil {
 				t.Fatalf("product config refused:\n%v\nconfig:\n%s", err, config)
 			}

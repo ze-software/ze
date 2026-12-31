@@ -217,6 +217,9 @@ func productConfigWith(access, namespace, auth string) string {
 }
 
 func productConfigExtra(access, namespace, auth, vppExtra, pppoeExtra, topExtra string) string {
+	if vppExtra == "" {
+		vppExtra = productRecoveryVPP + "\n"
+	}
 	return fmt.Sprintf(`%s
 vpp {
  enabled true;
