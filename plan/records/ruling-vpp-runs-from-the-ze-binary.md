@@ -38,6 +38,8 @@ Thomas Mangin, 2026-12-31 (voice-transcribed).
   be required - right?"; "can we use/require zig-cc to have cross compilation and not
   require a container ?"; "zig cc would be used to compile everything - so no need to
   install another C compiler - we only use one"; "zig-cc provide libc and target"
+- on how much proof the first version needs: "if it works on the Claude server, we will
+  accept that it work and users will have to report the issue for other OS if required"
 
 So a preloaded wrapper answers the file calls, VPP is not patched for this, and the
 mechanism is not tied to VPP: another daemon that Ze carries can start the same way.
