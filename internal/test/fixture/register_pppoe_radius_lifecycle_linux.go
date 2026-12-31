@@ -14,6 +14,8 @@ func init() {
 		pppoeRadiusDriver("pppoe-coa-rate-change", pppoeAcceptFilterID, true, pppoeCoARateChange), StopsDaemon)
 	Register("pppoe/coa-disconnect",
 		pppoeRadiusDriver("pppoe-coa-disconnect", "", true, pppoeCoADisconnect), StopsDaemon)
+	Register("pppoe/clear-session",
+		pppoeRadiusDriver("pppoe-clear-session", "", false, pppoeClearSession), StopsDaemon)
 	Register("pppoe/coa-cos-change",
 		pppoeRadiusDriver("pppoe-coa-cos-change", "", true, pppoeCoACoSChange), StopsDaemon)
 }

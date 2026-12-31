@@ -1,0 +1,83 @@
+# Does `clear pppoe session id <sid>` end a live PPPoE session with a PADT,
+# remove it from `show pppoe session`, and emit an Accounting-Stop carrying
+# Admin Reset?
+#
+# VALIDATES: spec-pppoe-vpp-dataplane AC-11 (`clear pppoe session`) -- an
+#            operator clear by local session ID ends the live session through
+#            Subsystem.ClearSessionByID, delivers a matching PADT to the
+#            subscriber, clears the session from `show pppoe session`, and
+#            closes its accounting with Acct-Terminate-Cause Admin Reset (6).
+# PREVENTS:  regression where `clear pppoe session` leaves the subscriber unit
+#            or session table intact, omits the PADT, or drops the Admin Reset
+#            accounting cause.
+#
+# Why not a unit test: unit tests verify argument validation and table teardown
+# separately; only a running daemon connects the CLI command dispatch, PADT wire
+# transmission over AF_PACKET, PPPoX cleanup, and RADIUS Accounting-Stop.
+#
+# Architecture:
+#   One compiled driver runs as the bus endpoint inside ze and serves RADIUS on
+#   $PORT2 itself. The driver brings the PPPoE subscriber up on veth-sub, waits
+#   for Accounting-Start, dispatches `clear pppoe session id <sid> interface
+#   veth-bng cause 6 reason operator-clear`, waits for the PADT on the
+#   discovery socket and the Admin Reset Accounting-Stop on RADIUS, and asserts
+#   zero sessions remain in `show pppoe session`.
+option=needs-linux:caps=net-admin,net-raw
+option=netns-link:name=veth-bng:peer=veth-sub
+option=timeout:value=180s
+
+stdin=config:terminator=EOF_CONF
+bus {
+    endpoint pppoe-clear-session {
+        external {
+            run "le test fixture pppoe/clear-session veth-sub $PORT2 testing123";
+        }
+        encoding json;
+    }
+}
+
+interface {
+    ethernet veth-bng {
+    }
+}
+
+pppoe {
+    enabled true
+    ac-name ze-test
+    auth-method pap
+    authentication-allow [ pap ]
+    interface veth-bng {
+    }
+}
+
+l2tp {
+    enabled false
+    auth {
+        radius {
+            nas-identifier bng1
+            timeout 5
+            retries 2
+            server mock {
+                address 127.0.0.1
+                port $PORT2
+                accounting-port $PORT2
+                key testing123
+                source-address auto
+            }
+        }
+    }
+    pool {
+        ipv4 {
+            gateway 10.99.25.1
+            start 10.99.25.100
+            end 10.99.25.110
+        }
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=config:timeout=180s
+expect=exit:code=0
+expect=stderr:contains=OK: clear pppoe session id ended the live PPPoE session with a PADT, cleared show pppoe session, and closed accounting with Admin Reset
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
