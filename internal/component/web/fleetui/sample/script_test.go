@@ -1,6 +1,7 @@
 package sample
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -62,22 +63,38 @@ func TestSampleScriptStepsAgree(t *testing.T) {
 	var stepper Stepper = source
 
 	offline := false
+	streamLostOffline := false
 	results := 0
 	ended := 0
+	dropped := 0
 	taskIDs := map[string]struct{}{}
 
 	for step := range 2 * len(scriptSteps) {
 		event, stepErr := stepper.Step()
 		require.NoError(t, stepErr)
-		require.Equal(t, event, received(t, subscription), "step %d", step)
+		if subscription != nil {
+			require.Equal(t, event, received(t, subscription), "step %d", step)
+		}
 		assert.Equal(t, testStart, event.At)
 
 		switch event.Kind {
 		case fleetui.EventDeviceChanged:
-			offline = !offline
 			require.Len(t, event.Devices, 1, "step %d", step)
 			eventDevice := event.Devices[0]
+			if eventDevice == streamLostDevice {
+				streamLostOffline = !streamLostOffline
+				device, deviceErr := source.Parts().Device(ctx, eventDevice)
+				require.NoError(t, deviceErr)
+				assert.Equal(t, !streamLostOffline, device.Connection.Connected, "step %d", step)
+				if subscription == nil {
+					var subErr error
+					subscription, subErr = source.Subscribe(ctx)
+					require.NoError(t, subErr)
+				}
+				continue
+			}
 
+			offline = !offline
 			device, deviceErr := source.Parts().Device(ctx, eventDevice)
 			require.NoError(t, deviceErr)
 			assert.Equal(t, !offline, device.Connection.Connected, "step %d", step)
@@ -150,13 +167,24 @@ func TestSampleScriptStepsAgree(t *testing.T) {
 			assert.Equal(t, fleetui.TaskStateRunning, detail.Task.State)
 			assert.Empty(t, detail.Results)
 
-		case fleetui.EventRegistryChanged, fleetui.EventUnspecified:
+		case fleetui.EventRegistryChanged:
+			dropped++
+			assert.True(t, event.AllDevices)
+			_, stillOpen := <-subscription.Events()
+			assert.False(t, stillOpen, "stepStreamsDrop closes open subscriptions")
+			subscription = nil
+			_, subErr := source.Subscribe(ctx)
+			require.ErrorIs(t, subErr, fleetui.ErrStreamsFull)
+
+		case fleetui.EventUnspecified:
 			require.Fail(t, "the script published an event it does not hold", "step %d: %s", step, event.Kind)
 		}
 	}
 
 	assert.False(t, offline, "the device came back at the end of each round")
+	assert.False(t, streamLostOffline, "streamLostDevice returns online at end of second round")
 	assert.Equal(t, 2, ended, "one task ended in each round")
+	assert.GreaterOrEqual(t, dropped, 1)
 	assert.Len(t, taskIDs, 2, "each round created its own task")
 
 	tasks, err := source.Tasks(ctx)
@@ -256,7 +284,7 @@ func TestSampleScriptOfflineAlarmFollowsTheDevice(t *testing.T) {
 	for range scriptSteps {
 		event, err := stepper.Step()
 		require.NoError(t, err)
-		if event.Kind != fleetui.EventDeviceChanged {
+		if event.Kind != fleetui.EventDeviceChanged || !slices.Contains(event.Devices, scriptDevice) {
 			continue
 		}
 

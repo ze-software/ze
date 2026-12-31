@@ -155,6 +155,10 @@ func ManagedDeviceNames() []string {
 	if s == nil {
 		return nil
 	}
+	return s.visibleDeviceNamesSorted()
+}
+
+func (s *ManagedServer) visibleDeviceNamesSorted() []string {
 	s.mu.Lock()
 	names := make([]string, 0, len(s.devices))
 	for name := range s.devices {
@@ -165,6 +169,32 @@ func ManagedDeviceNames() []string {
 	s.mu.Unlock()
 	slices.Sort(names)
 	return names
+}
+
+// ManagedDeviceNamesSnapshot returns the visible device names and current
+// in-memory registry change sequence of the running hub, without reading store.
+func ManagedDeviceNamesSnapshot() ([]string, uint64, error) {
+	managedRegistryReaders.RLock()
+	defer managedRegistryReaders.RUnlock()
+	s := managedDoctorSource.Load()
+	if s == nil {
+		return nil, 0, ErrManagedNotServing
+	}
+	seq := s.registryChangeSeq.Load()
+	names := s.visibleDeviceNamesSorted()
+	return names, seq, nil
+}
+
+// ManagedRegistryChangeSeq returns the running hub's in-memory registry change
+// sequence number.
+func ManagedRegistryChangeSeq() (uint64, error) {
+	managedRegistryReaders.RLock()
+	defer managedRegistryReaders.RUnlock()
+	s := managedDoctorSource.Load()
+	if s == nil {
+		return 0, ErrManagedNotServing
+	}
+	return s.registryChangeSeq.Load(), nil
 }
 
 // visibleDeviceLocked hides an undeclared device whose history has been
@@ -306,6 +336,7 @@ func (s *ManagedServer) disconnectDeviceLocked(name string, conn *rpc.MuxConn) (
 		device.forgetOnDisconnect = false
 		if !device.declared {
 			delete(s.devices, name)
+			s.registryChangeSeq.Add(1)
 			return time.Time{}, false
 		}
 	}

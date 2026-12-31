@@ -2251,6 +2251,23 @@ func (s *ManagedAlarmStore) allowsHubScopeLocked(scope FleetDeviceScope) bool {
 	return scope.AllowsHubScope(alarmShowCommand, slices.Collect(maps.Keys(s.devices)))
 }
 
+// ManagedAllowsHubAlarmScope reports whether scope is allowed to read hub-level
+// alarms on the running hub, matching the rule used by show fleet alarm.
+func ManagedAllowsHubAlarmScope(scope FleetDeviceScope) (bool, error) {
+	managedRegistryReaders.RLock()
+	defer managedRegistryReaders.RUnlock()
+	s := managedDoctorSource.Load()
+	if s == nil {
+		return false, ErrManagedNotServing
+	}
+	if s.alarms == nil {
+		return false, ErrManagedNotServing
+	}
+	s.alarms.mu.Lock()
+	defer s.alarms.mu.Unlock()
+	return s.alarms.allowsHubScopeLocked(scope), nil
+}
+
 func (s *ManagedAlarmStore) scopePermitsOpenSnapshotLocked(scope FleetDeviceScope, snap *alarmOpenSnapshot) bool {
 	if snap.username != scope.username {
 		return false

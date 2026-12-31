@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/web/fleetui"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // estateName is the name of the sample hub, and so of the sample estate.
@@ -607,8 +608,21 @@ func (source *estate) Console(_ context.Context, device, command string) (fleetu
 
 // Subscribe opens a subscription to the scripted events, and starts the
 // script timer when it is the first.
-func (source *estate) Subscribe(context.Context) (*fleetui.Subscription, error) {
+func (source *estate) Subscribe(ctx context.Context) (*fleetui.Subscription, error) {
+	source.mu.Lock()
+	refused := source.script.streamsBlocked > 0
+	source.mu.Unlock()
+	if refused {
+		return nil, opererr.Wrap(fleetui.ErrStreamsFull, "Live updates are not available for this page.",
+			"The sample script is holding new live streams until the next step restores them.",
+			"step the sample script again, then reload")
+	}
+
 	source.startScript()
 
-	return source.feed.Subscribe()
+	account := ""
+	if viewer, err := fleetui.ViewerOf(ctx); err == nil {
+		account = viewer.Identity().Username
+	}
+	return source.feed.SubscribeForAccount(account)
 }

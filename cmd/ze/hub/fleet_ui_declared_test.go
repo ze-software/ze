@@ -6,6 +6,7 @@
 package hub
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"io"
@@ -82,8 +83,9 @@ func countFleetJudgments(t *testing.T) *atomic.Int64 {
 }
 
 // fleetAsk is one request to a fleet route, and the status it has while the hub
-// declares a device. The export and the event stream answer 503, because this
-// build registers no part for them.
+// declares a device. The export answers 503 while ConfigHistoryPart is not
+// registered; the event stream answers 200 (SSE stream opening with ": open")
+// now that the live EventPart is registered.
 type fleetAsk struct {
 	name, method, path, form string
 	served                   int
@@ -97,7 +99,7 @@ var fleetAsks = []fleetAsk{
 	{name: "action", method: http.MethodPost, path: "/fleet/action/devices/estate/devices/", form: "action=diagnostic-health", served: http.StatusOK},
 	{name: "console", method: http.MethodPost, path: "/fleet/console/edge-01/", form: "command=help", served: http.StatusOK},
 	{name: "export", method: http.MethodGet, path: "/fleet/export/audit?format=csv", served: http.StatusServiceUnavailable},
-	{name: "events", method: http.MethodGet, path: "/fleet/events?scope=%2Ffleet%2Festate%2Fdevices%2F", served: http.StatusServiceUnavailable},
+	{name: "events", method: http.MethodGet, path: "/fleet/events?scope=%2Ffleet%2Festate%2Fdevices%2F", served: http.StatusOK},
 }
 
 // fleetWeb is a running web server of this build and a browser of it.
@@ -158,6 +160,20 @@ func (web *fleetWeb) ask(t *testing.T, ask *fleetAsk) (int, http.Header, string)
 	answer, err := web.client.Do(request)
 	if !assert.NoError(t, err) {
 		return 0, nil, ""
+	}
+	if strings.HasPrefix(answer.Header.Get("Content-Type"), "text/event-stream") {
+		reader := bufio.NewReader(answer.Body)
+		var openFrame strings.Builder
+		for {
+			line, readErr := reader.ReadString('\n')
+			assert.NoError(t, readErr)
+			openFrame.WriteString(line)
+			if line == "\n" || readErr != nil {
+				break
+			}
+		}
+		assert.NoError(t, answer.Body.Close())
+		return answer.StatusCode, answer.Header, openFrame.String()
 	}
 	body, err := io.ReadAll(io.LimitReader(answer.Body, 1<<22))
 	assert.NoError(t, err)

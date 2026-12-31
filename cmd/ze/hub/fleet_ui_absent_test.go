@@ -30,4 +30,8 @@ func TestTreeViewRefusedWithoutFleetUI(t *testing.T) {
 	_, err = zeconfig.LoadConfig(opening+server+
 		"tree-view customer { title \"Customer\"; level [ customer ]; }\n"+closing, "config.conf", nil)
 	require.ErrorContains(t, err, "tree-view")
+
+	_, err = zeconfig.LoadConfig(opening+server+
+		"live-streams 16;\n"+closing, "config.conf", nil)
+	require.ErrorContains(t, err, "live-streams")
 }

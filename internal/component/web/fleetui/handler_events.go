@@ -22,6 +22,7 @@ import (
 	"errors"
 	"html"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -30,6 +31,9 @@ import (
 
 	"github.com/a-h/templ"
 
+	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/web"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -46,8 +50,14 @@ const (
 	// eventWriteTimeout is how long one write to the browser may take. A
 	// browser that does not read for this long loses its stream.
 	eventWriteTimeout = 10 * time.Second
+	// eventUncheckableLifetime caps a stream whose login has no source that can
+	// be re-asked (--insecure-web, or remote Basic Auth without a login set).
+	eventUncheckableLifetime = 15 * time.Minute
 	// eventScopeMax is the longest scope a stream address may carry.
 	eventScopeMax = 2048
+
+	streamCmdDevices = "show fleet devices"
+	streamCmdAlarm   = "show fleet alarm"
 )
 
 // The parts of the stream's wire format.
@@ -327,11 +337,182 @@ type eventStream struct {
 	// ticker paces the writes. A test supplies its own, so it decides when
 	// a stream writes.
 	ticker eventTicker
+	// clock defaults to time.Now; tests inject a fake clock for 5m / 15m bounds.
+	clock func() time.Time
 }
 
 // newEventStream builds the stream handler over source.
 func newEventStream(source *Parts) *eventStream {
-	return &eventStream{source: source, ticker: wallTicker}
+	return &eventStream{source: source, ticker: wallTicker, clock: time.Now}
+}
+
+func (stream *eventStream) now() time.Time {
+	if stream.clock != nil {
+		return stream.clock()
+	}
+	return time.Now()
+}
+
+type streamGuard struct {
+	uncheckable  bool
+	openedAt     time.Time
+	id           plugin.CallerIdentity
+	devicesRight *aaa.StandingRight
+	alarmsRight  *aaa.StandingRight
+	allowAlarms  bool
+	vis          EventVisibility
+	lastLoginSeq uint64
+	lastRegSeq   uint64
+	currReadable map[string]struct{}
+	prevReadable map[string]struct{}
+	hubScope     bool
+}
+
+func newStreamGuard(
+	ctx context.Context,
+	nowFn func() time.Time,
+	source *Parts,
+	address Address,
+) (*streamGuard, int, error) {
+	now := nowFn()
+	guard := &streamGuard{
+		openedAt:    now,
+		allowAlarms: true,
+	}
+
+	vis, hasVis := source.EventPart.(EventVisibility)
+	if hasVis {
+		guard.vis = vis
+	}
+
+	viewer, viewerErr := ViewerOf(ctx)
+	if hasVis && viewerErr != nil {
+		return nil, refusalStatus(viewerErr), viewerErr
+	}
+	if viewer != nil {
+		guard.id = viewer.Identity()
+		validity := web.RequestLoginValidity(ctx)
+		if validity == web.LoginValidityInvalid {
+			return nil, http.StatusForbidden, viewerAbsent()
+		}
+		guard.uncheckable = validity == web.LoginValidityUncheckable
+		guard.devicesRight = aaa.NewStandingRightWithClock(
+			guard.id.Authorizer, guard.id.Username, guard.id.RemoteAddr, streamCmdDevices, true, nowFn)
+		guard.alarmsRight = aaa.NewStandingRightWithClock(
+			guard.id.Authorizer, guard.id.Username, guard.id.RemoteAddr, streamCmdAlarm, true, nowFn)
+		if !guard.devicesRight.Check() {
+			return nil, http.StatusForbidden, commandDenied(streamCmdDevices, ErrUnauthorized)
+		}
+		guard.allowAlarms = guard.alarmsRight.Check()
+	}
+
+	if hasVis {
+		guard.lastLoginSeq = aaa.LoginChangeCount()
+		regSeq, err := vis.RegistryChangeSeq()
+		if err != nil {
+			return nil, refusalStatus(err), err
+		}
+		guard.lastRegSeq = regSeq
+		readable, hubScope, err := vis.ReadableDevices(guard.id)
+		if err != nil {
+			return nil, refusalStatus(err), err
+		}
+		guard.currReadable = readable
+		guard.prevReadable = readable
+		guard.hubScope = hubScope
+		if address.Kind == ObjectDevice {
+			if _, ok := readable[address.Device]; !ok {
+				return nil, http.StatusForbidden, commandDenied(streamCmdDevices, ErrUnauthorized)
+			}
+		}
+	}
+
+	return guard, http.StatusOK, nil
+}
+
+func (g *streamGuard) loginValid(ctx context.Context, now time.Time) bool {
+	if g.devicesRight == nil {
+		return true
+	}
+	if g.uncheckable {
+		return now.Sub(g.openedAt) < eventUncheckableLifetime
+	}
+	return web.RequestLoginValidity(ctx) == web.LoginValidityValid
+}
+
+func (g *streamGuard) tick(ctx context.Context, now time.Time, scope *eventScope) (bool, regionSet) {
+	if !g.loginValid(ctx, now) {
+		return false, 0
+	}
+	if g.devicesRight != nil && !g.devicesRight.Check() {
+		return false, 0
+	}
+	var extra regionSet
+	if g.alarmsRight != nil && g.allowAlarms && !g.alarmsRight.Check() {
+		g.allowAlarms = false
+		extra |= regionTree | regionContent
+	}
+	if g.vis != nil {
+		curLogin := aaa.LoginChangeCount()
+		curReg, err := g.vis.RegistryChangeSeq()
+		if err != nil {
+			return false, 0
+		}
+		if curLogin != g.lastLoginSeq || curReg != g.lastRegSeq {
+			nextReadable, nextHubScope, err := g.vis.ReadableDevices(g.id)
+			if err != nil {
+				return false, 0
+			}
+			if !maps.Equal(nextReadable, g.currReadable) || nextHubScope != g.hubScope {
+				extra |= regionTree | regionContent
+				if scope.kind == ObjectGroup {
+					scope.recheck = true
+				}
+			}
+			g.currReadable = nextReadable
+			g.hubScope = nextHubScope
+			g.lastLoginSeq = curLogin
+			g.lastRegSeq = curReg
+		}
+	}
+	return true, extra
+}
+
+func (g *streamGuard) deviceReadable(name string) bool {
+	if _, ok := g.currReadable[name]; ok {
+		return true
+	}
+	_, ok := g.prevReadable[name]
+	return ok
+}
+
+func (g *streamGuard) filterEvent(event Event) (Event, bool) {
+	if !g.allowAlarms && (event.Kind == EventAlarmOpened || event.Kind == EventAlarmCleared) {
+		return Event{}, false
+	}
+	if g.vis == nil {
+		return event, true
+	}
+	if event.AllDevices {
+		return event, true
+	}
+	if event.HubScope {
+		if !g.hubScope {
+			return Event{}, false
+		}
+		return event, true
+	}
+	visible := make([]string, 0, len(event.Devices))
+	for _, dev := range event.Devices {
+		if g.deviceReadable(dev) {
+			visible = append(visible, dev)
+		}
+	}
+	if len(visible) == 0 {
+		return Event{}, false
+	}
+	event.Devices = visible
+	return event, true
 }
 
 // writeFrame writes one frame to the browser and flushes it, under the write
@@ -372,6 +553,12 @@ func (stream *eventStream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	guard, status, err := newStreamGuard(ctx, stream.now, stream.source, address)
+	if err != nil {
+		answerRefusal(w, err, status)
+		return
+	}
+
 	scope, err := newEventScope(ctx, stream.source, address)
 	if err != nil {
 		answerRefusal(w, err, refusalStatus(err))
@@ -384,6 +571,9 @@ func (stream *eventStream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer subscription.Close()
+
+	leaveStream := enterFleetStream()
+	defer leaveStream()
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -398,19 +588,20 @@ func (stream *eventStream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ticks, stop := stream.ticker()
 	defer stop()
 
-	stream.run(ctx, w, controller, subscription, scope, ticks)
+	stream.run(ctx, w, controller, subscription, scope, guard, ticks)
 }
 
 // run is the loop of one stream. It collects the regions the events make
 // stale and writes them once per tick, so a burst is one event per region
 // per interval. It never ends on its own account: it returns when the
-// request's context ends, when a write fails, and when the feed ends the
-// subscription.
+// request's context ends, when login/rights expire or fail, when a write
+// fails, and when the feed ends the subscription.
 func (stream *eventStream) run(
 	ctx context.Context, w io.Writer, controller *http.ResponseController,
-	subscription *Subscription, scope *eventScope, ticks <-chan time.Time,
+	subscription *Subscription, scope *eventScope, guard *streamGuard, ticks <-chan time.Time,
 ) {
 	var pending regionSet
+	var buffered []Event
 	idle := 0
 
 	for {
@@ -420,16 +611,31 @@ func (stream *eventStream) run(
 
 		case event, open := <-subscription.Events():
 			if !open {
-				finishStream(w, controller)
+				if guard.loginValid(ctx, stream.now()) {
+					finishStream(w, controller)
+				}
 				return
 			}
-			pending |= scope.stale(event)
+			buffered = append(buffered, event)
 
 		case <-ticks:
-			// Everything already published is counted before the write,
-			// so an event and the tick after it never part ways.
-			drained, open := drainEvents(subscription, scope)
-			pending |= drained
+			// Drain already queued events and evaluate security/visibility checks
+			// before turning any buffered event into stale regions.
+			drained, open := drainBufferedEvents(subscription, buffered)
+			buffered = drained
+
+			ok, extra := guard.tick(ctx, stream.now(), scope)
+			if !ok {
+				return
+			}
+			pending |= extra
+			for _, ev := range buffered {
+				if filtered, keep := guard.filterEvent(ev); keep {
+					pending |= scope.stale(filtered)
+				}
+			}
+			buffered = buffered[:0]
+			guard.prevReadable = guard.currReadable
 			pending |= scope.settle(ctx, stream.source)
 
 			if !open {
@@ -459,24 +665,22 @@ func (stream *eventStream) run(
 	}
 }
 
-// drainEvents reads the events a subscription already holds, without
-// waiting, and answers the regions they make stale. open is false when the
-// feed ended the subscription. A subscription holds at most EventBufferSize
-// events, which bounds the loop.
-func drainEvents(subscription *Subscription, scope *eventScope) (stale regionSet, open bool) {
+// drainBufferedEvents reads any events already sitting in subscription.Events(),
+// appending them to dst. open is false when the feed ended the subscription.
+func drainBufferedEvents(subscription *Subscription, dst []Event) ([]Event, bool) {
 	for range EventBufferSize {
 		select {
 		case event, more := <-subscription.Events():
 			if !more {
-				return stale, false
+				return dst, false
 			}
-			stale |= scope.stale(event)
+			dst = append(dst, event)
 		default:
-			return stale, true
+			return dst, true
 		}
 	}
 
-	return stale, true
+	return dst, true
 }
 
 // finishStream ends a stream whose subscription the feed ended. Events may have

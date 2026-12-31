@@ -360,6 +360,9 @@ func (s *ManagedServer) ApplyManagedListeners(plan *ManagedListenerPlan) {
 		}
 	}
 	s.mDeclared.Set(float64(len(labels)))
+	if len(registryChanged) > 0 {
+		s.registryChangeSeq.Add(1)
+	}
 	s.mu.Unlock()
 
 	if len(registryChanged) > 0 && s.changes != nil {

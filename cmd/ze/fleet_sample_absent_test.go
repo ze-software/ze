@@ -134,3 +134,16 @@ func TestFleetUITagLinksFleetUIWithoutSample(t *testing.T) {
 		}
 	}
 }
+
+// TestDefaultBuildHasNoFleetStreamSetting verifies AC-22: every default shipped
+// ze build refuses bus hub live-streams because ze-fleet-ui-conf is not linked.
+func TestDefaultBuildHasNoFleetStreamSetting(t *testing.T) {
+	root := personalityRepoRoot(t)
+	featureTags := personalityFeatureTags(t, root)
+	for name, tags := range shippedFlavors(t, root) {
+		deps := personalityDeps(t, root, slices.Concat(tags, featureTags))
+		if slices.Contains(deps, fleetSchemaImport) {
+			t.Errorf("default flavor %s links %s and would accept bus hub live-streams", name, fleetSchemaImport)
+		}
+	}
+}

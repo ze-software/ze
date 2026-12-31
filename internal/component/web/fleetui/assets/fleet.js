@@ -802,6 +802,8 @@
   // reaches this page: a browser test waits for it before it steps the
   // estate, rather than for a length of time.
   var STREAM_OPEN = 'data-fleet-stream';
+  var REFRESHED = 'data-fleet-refreshed';
+  var refreshCount = 0;
 
   function closeStream() {
     window.clearTimeout(streamTimer);
@@ -844,6 +846,8 @@
       if (!streamLost) return;
       // The stream is back. What changed meanwhile is not known, so every
       // region is fetched again, once.
+      refreshCount++;
+      document.documentElement.setAttribute(REFRESHED, String(refreshCount));
       streamLost = false;
       hideStale();
       refreshEverything();

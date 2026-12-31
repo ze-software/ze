@@ -470,6 +470,9 @@ func lastSeen(row *deviceRow, snap *snapshot) (time.Time, bool) {
 	if away, offline := offlineFor[row.name]; offline {
 		return snap.ago(away), true
 	}
+	if row.name == streamLostDevice && snap.script.streamLostFlips%2 == 1 {
+		return snap.script.streamLostAt, true
+	}
 	if row.name != scriptDevice {
 		return time.Time{}, false
 	}
@@ -516,6 +519,9 @@ func connectionAt(row *deviceRow, snap *snapshot) fleetui.Connection {
 		if snap.script.returned {
 			connection.Since = snap.script.backAt
 		}
+	}
+	if row.name == streamLostDevice && !snap.script.streamLostBack.IsZero() {
+		connection.Since = snap.script.streamLostBack
 	}
 
 	return connection

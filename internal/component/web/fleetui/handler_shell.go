@@ -108,6 +108,7 @@ func answerRefusal(w http.ResponseWriter, err error, status int) {
 func renderAnswer(ctx context.Context, w http.ResponseWriter, status int, component templ.Component) {
 	var page bytes.Buffer
 	if err := component.Render(ctx, &page); err != nil {
+		countFleetRenderFailure()
 		refusal := opererr.Wrap(err, "The fleet page could not be rendered.",
 			"The estate was read, but its page failed to build, so nothing can be shown.",
 			"ze show doctor")

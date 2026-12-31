@@ -245,6 +245,7 @@ type ManagedServer struct {
 	// unauthenticated handshake slot, keyed by handshakeSeq. Guarded by mu.
 	pendingHandshakes map[uint64]string
 	handshakeSeq      atomic.Uint64
+	registryChangeSeq atomic.Uint64
 
 	// notifyWake tells a notifyWorker that pending is not empty. One token is
 	// enough: a worker that takes a name and leaves others puts the token back.

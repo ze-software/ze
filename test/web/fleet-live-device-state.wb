@@ -1,0 +1,38 @@
+# Test: live managed hub pushes device state changes to open fleet pages without reload
+# VALIDATES: spec-fleet-ui-9 AC-5 -- stopping the managed device edge-01 pushes
+#            its Offline state to the open dashboard tree and cards without a
+#            reload; restarting edge-01 pushes Healthy back to the open
+#            devices table and tree without a reload.
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=absent
+option=server:kind=fleet-hub
+option=timeout:value=120s
+option=viewport:width=1600:height=1000
+
+action=open:path=/fleet/
+action=fill:id=fleet-tree-filter:value=edge-01
+action=wait-html:contains=edge-01
+expect=attribute:selector=html:name=data-fleet-stream:value=open
+expect=html:id=fleet-tree:contains=edge-01
+expect=html:id=fleet-tree:contains=Healthy
+expect=html:id=fleet-tree:not-contains=Offline
+expect=html:id=fleet-card-devices:contains=<span class="fleet-legend-word">Healthy</span> <span class="fleet-legend-count">1</span>
+expect=html:id=fleet-card-devices:contains=<span class="fleet-legend-word">Offline</span> <span class="fleet-legend-count">0</span>
+
+action=stop-device
+expect=html:id=fleet-tree:contains=Offline
+expect=html:id=fleet-card-devices:contains=<span class="fleet-legend-word">Offline</span> <span class="fleet-legend-count">1</span>
+expect=html:id=fleet-card-devices:contains=<span class="fleet-legend-word">Healthy</span> <span class="fleet-legend-count">0</span>
+
+action=open:path=/fleet/estate/devices/
+action=fill:id=fleet-tree-filter:value=edge-01
+action=wait-html:contains=edge-01
+expect=attribute:selector=html:name=data-fleet-stream:value=open
+expect=html:id=fleet-content:contains=edge-01
+expect=html:id=fleet-content:contains=<span class="fleet-state-word">Offline</span>
+
+action=start-device
+expect=html:id=fleet-tree:contains=Healthy
+expect=html:id=fleet-content:contains=<span class="fleet-state-word">Healthy</span>
+expect=html:id=fleet-content:not-contains=<span class="fleet-state-word">Offline</span>

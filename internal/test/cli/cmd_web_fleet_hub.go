@@ -96,8 +96,10 @@ type fleetHubStart struct {
 	deviceLog serverTail
 	// operator is the environment of a ze command beside the running hub: its
 	// SSH address and the login ze init gave it.
-	operator []string
-	hubDir   string
+	operator  []string
+	hubDir    string
+	deviceDir string
+	ports     labconfig.FleetHubPorts
 }
 
 // zeTestStartFleetHubServer starts a hub that serves its web interface on
@@ -124,10 +126,17 @@ func zeTestStartFleetHubServer(ctx context.Context, zeBin, listenAddr string, po
 	if err != nil {
 		return nil, fmt.Errorf("create temp config dir: %w", err)
 	}
-	start := &fleetHubStart{zeBin: binPath, srv: &zeTestWebServer{tempDir: base}, hubDir: filepath.Join(base, "hub")}
+	start := &fleetHubStart{
+		zeBin:     binPath,
+		srv:       &zeTestWebServer{tempDir: base},
+		hubDir:    filepath.Join(base, "hub"),
+		deviceDir: filepath.Join(base, "device"),
+		ports:     ports,
+	}
+	start.srv.control = start.control
 	err = start.startHub(ctx, listenAddr, ports, hubConfig, envVars, authUsers)
 	if err == nil {
-		err = start.startDevice(ctx, filepath.Join(base, "device"), ports)
+		err = start.startDevice(ctx)
 	}
 	if err != nil {
 		// Both daemons are reaped before their output is read, so the tails
@@ -240,22 +249,29 @@ func seedFleetHubHistory(hubDir string) (err error) {
 
 // startDevice provisions the managed device's store, starts it, and waits until
 // the hub holds its acknowledgment and its health report.
-func (f *fleetHubStart) startDevice(ctx context.Context, dir string, ports labconfig.FleetHubPorts) error {
-	hubAddress := textbuf.HostPort("127.0.0.1", uint16(ports.Managed))
-	env := zeTestEnv(nil, fleetConfigDirEnv+dir)
+func (f *fleetHubStart) startDevice(ctx context.Context) error {
+	env := zeTestEnv(nil, fleetConfigDirEnv+f.deviceDir)
 	// The SSH address is the one ze init records. The device serves no SSH.
-	if err := f.provision(ctx, dir, env, []string{webAdminUsername, "ze-web-fixture-device", "127.0.0.1", "2222", labconfig.FleetDeviceName}, "--managed"); err != nil {
+	if err := f.provision(ctx, f.deviceDir, env, []string{webAdminUsername, "ze-web-fixture-device", "127.0.0.1", "2222", labconfig.FleetDeviceName}, "--managed"); err != nil {
 		return err
 	}
-	if err := f.importConfig(ctx, dir, env, labconfig.FleetDeviceName+".conf", labconfig.FleetDeviceBoot()); err != nil {
+	if err := f.importConfig(ctx, f.deviceDir, env, labconfig.FleetDeviceName+".conf", labconfig.FleetDeviceBoot()); err != nil {
 		return err
 	}
-	var err error
-	f.srv.aux, err = f.launch(ctx, dir, zeTestEnv(nil, fleetConfigDirEnv+dir, fleetManagedLogEnv,
-		"ze.managed.server="+hubAddress, "ze.managed.tls.insecure=true"), &f.deviceLog, []string{webDaemonStartCommand})
+	return f.launchAndAwaitDevice(ctx)
+}
+
+func (f *fleetHubStart) launchAndAwaitDevice(ctx context.Context) error {
+	hubAddress := textbuf.HostPort("127.0.0.1", uint16(f.ports.Managed))
+	env := zeTestEnv(nil, fleetConfigDirEnv+f.deviceDir, fleetManagedLogEnv,
+		"ze.managed.server="+hubAddress, "ze.managed.tls.insecure=true")
+	proc, err := f.launch(ctx, f.deviceDir, env, &f.deviceLog, []string{webDaemonStartCommand})
 	if err != nil {
 		return fmt.Errorf("start the managed device: %w", err)
 	}
+	f.srv.mu.Lock()
+	f.srv.aux = proc
+	f.srv.mu.Unlock()
 	limit := webtesting.Bound(ctx, fleetDeviceTimeout)
 	if err := f.await(ctx, "the device to apply the configuration the hub serves", limit, func(ctx context.Context) error {
 		state, err := f.deviceState(ctx)
@@ -267,6 +283,42 @@ func (f *fleetHubStart) startDevice(ctx context.Context, dir string, ports labco
 		return err
 	}
 	return f.await(ctx, "the device's health report", limit, f.healthReported)
+}
+
+func (f *fleetHubStart) control(ctx context.Context, action string, _ map[string]string) error {
+	switch action {
+	case "stop-device":
+		f.srv.mu.Lock()
+		proc := f.srv.aux
+		f.srv.aux = nil
+		f.srv.mu.Unlock()
+		if proc != nil {
+			if err := proc.Close(); err != nil {
+				return fmt.Errorf("stop managed device: %w", err)
+			}
+		}
+		limit := webtesting.Bound(ctx, fleetDeviceTimeout)
+		return f.await(ctx, "the hub to observe the device disconnect", limit, func(ctx context.Context) error {
+			state, err := f.deviceState(ctx)
+			if err != nil {
+				return err
+			}
+			if state.Connected {
+				return fmt.Errorf("%s is still connected", state.Name)
+			}
+			return nil
+		})
+	case "start-device":
+		f.srv.mu.Lock()
+		running := f.srv.aux != nil
+		f.srv.mu.Unlock()
+		if running {
+			return errors.New("start-device: managed device is already running")
+		}
+		return f.launchAndAwaitDevice(ctx)
+	default:
+		return fmt.Errorf("unknown fleet-hub control action %q", action)
+	}
 }
 
 // provision runs ze init on dir with answers, one line each.
@@ -328,8 +380,11 @@ func (f *fleetHubStart) await(ctx context.Context, what string, limit time.Durat
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var deviceDone <-chan struct{} // nil, which never answers, before the device runs
-	if f.srv.aux != nil {
-		deviceDone = f.srv.aux.Done()
+	f.srv.mu.Lock()
+	aux := f.srv.aux
+	f.srv.mu.Unlock()
+	if aux != nil {
+		deviceDone = aux.Done()
 	}
 	var last error
 	expired := func() error {

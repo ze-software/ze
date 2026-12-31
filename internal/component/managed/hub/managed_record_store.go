@@ -234,6 +234,7 @@ func (s *ManagedServer) loadDeviceRecords() (result error) {
 		if device == nil {
 			device = &managedDevice{Name: name}
 			s.devices[name] = device
+			s.registryChangeSeq.Add(1)
 		}
 		device.durable = durable
 		if err != nil {
@@ -426,6 +427,7 @@ func (s *ManagedServer) forgetDeviceRecordLocked(name string, device *managedDev
 			return
 		}
 		delete(s.devices, name)
+		s.registryChangeSeq.Add(1)
 		return
 	}
 	cleared := ManagedDeviceRecord{Name: name}

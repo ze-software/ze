@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -24,6 +25,10 @@ const (
 	// EventSubscriptionsMax is how many subscriptions one feed serves at
 	// once.
 	EventSubscriptionsMax = 64
+	// EventAccountSubscriptionsMax is how many concurrent subscriptions one
+	// operator account may hold so a single browser or user cannot exhaust the
+	// hub-wide pool for other operators.
+	EventAccountSubscriptionsMax = 16
 )
 
 // EventPart delivers what changes in the estate while a page is open.
@@ -36,6 +41,14 @@ type EventPart interface {
 	// Asked by: the event stream of every open page.
 	// Answered by: fleet-ui-9.
 	Subscribe(ctx context.Context) (*Subscription, error)
+}
+
+// EventVisibility is optionally implemented by an EventPart backed by a live
+// hub so the stream can filter device, task, and hub-scope events against
+// the viewer's readable estate from memory without running a command per second.
+type EventVisibility interface {
+	RegistryChangeSeq() (uint64, error)
+	ReadableDevices(identity plugin.CallerIdentity) (devices map[string]struct{}, hubScope bool, err error)
 }
 
 // EventKind is what changed. The zero value is not a kind.
@@ -105,6 +118,7 @@ type Event struct {
 type Feed struct {
 	mu            sync.Mutex
 	subscriptions map[*Subscription]struct{}
+	perAccount    map[string]int
 	closed        bool
 	max           int
 	maxSet        bool
@@ -143,11 +157,29 @@ func (feed *Feed) maxLocked() int {
 	return feed.max
 }
 
-// Subscribe opens a subscription. The caller MUST call Close on it when it
-// stops reading. It refuses with ErrStreamsFull when the configured limit (or
-// EventSubscriptionsMax when unset) subscriptions are open, and with
-// ErrFeedClosed after Close.
+// Subscribe opens an anonymous subscription subject to the configured total limit.
 func (feed *Feed) Subscribe() (*Subscription, error) {
+	return feed.SubscribeForAccount("")
+}
+
+// SubscribeForAccount opens a subscription attributed to account (when non-empty),
+// enforcing both the configured total limit and EventAccountSubscriptionsMax per
+// account under one lock.
+func (feed *Feed) SubscribeForAccount(account string) (*Subscription, error) {
+	return feed.SubscribeAccountWithLimit(account, feed.Max())
+}
+
+// SubscribeAccountWithLimit opens a subscription attributed to account, enforcing
+// maxTotal (clamped to [0, EventSubscriptionsMax]) and EventAccountSubscriptionsMax
+// per account under one lock.
+func (feed *Feed) SubscribeAccountWithLimit(account string, maxTotal int) (*Subscription, error) {
+	if maxTotal < 0 {
+		maxTotal = 0
+	}
+	if maxTotal > EventSubscriptionsMax {
+		maxTotal = EventSubscriptionsMax
+	}
+
 	feed.mu.Lock()
 	defer feed.mu.Unlock()
 
@@ -156,19 +188,41 @@ func (feed *Feed) Subscribe() (*Subscription, error) {
 			"The hub stopped sending events, so this page shows what it read when it opened and does not change.",
 			"reload the page")
 	}
-	if len(feed.subscriptions) >= feed.maxLocked() {
+	if len(feed.subscriptions) >= maxTotal {
 		return nil, opererr.Wrap(ErrStreamsFull, "Live updates are not available for this page.",
 			"The hub already serves its maximum of live pages, so this page does not change until it is reloaded.",
 			"close a fleet page that is no longer needed, then reload this one")
+	}
+	if account != "" && feed.perAccount[account] >= EventAccountSubscriptionsMax {
+		return nil, opererr.Wrap(ErrStreamsFull, "Live updates are not available for this page.",
+			"Your account already holds its maximum of open live pages, so this page does not change until it is reloaded.",
+			"close another open fleet tab, then reload this page")
 	}
 
 	if feed.subscriptions == nil {
 		feed.subscriptions = make(map[*Subscription]struct{})
 	}
-	subscription := &Subscription{feed: feed, events: make(chan Event, EventBufferSize)}
+	if account != "" && feed.perAccount == nil {
+		feed.perAccount = make(map[string]int)
+	}
+	subscription := &Subscription{feed: feed, account: account, events: make(chan Event, EventBufferSize)}
 	feed.subscriptions[subscription] = struct{}{}
+	if account != "" {
+		feed.perAccount[account]++
+	}
 
 	return subscription, nil
+}
+
+// DropAll ends every currently open subscription without closing the feed itself,
+// so future subscriptions can still open. Used when stream availability resets.
+func (feed *Feed) DropAll() {
+	feed.mu.Lock()
+	defer feed.mu.Unlock()
+
+	for subscription := range feed.subscriptions {
+		feed.end(subscription)
+	}
 }
 
 // Publish hands event to every open subscription. It never blocks: a
@@ -205,14 +259,22 @@ func (feed *Feed) Close() {
 // makes the close happen once.
 func (feed *Feed) end(subscription *Subscription) {
 	delete(feed.subscriptions, subscription)
+	if subscription.account != "" && feed.perAccount != nil {
+		if n := feed.perAccount[subscription.account]; n <= 1 {
+			delete(feed.perAccount, subscription.account)
+		} else {
+			feed.perAccount[subscription.account] = n - 1
+		}
+	}
 	close(subscription.events)
 }
 
 // Subscription is one subscriber's view of a Feed. Only Feed.Subscribe makes
 // one, so a nil or zero Subscription is never valid. Safe for concurrent use.
 type Subscription struct {
-	feed   *Feed
-	events chan Event
+	feed    *Feed
+	account string
+	events  chan Event
 	// lagged is guarded by feed.mu.
 	lagged bool
 }

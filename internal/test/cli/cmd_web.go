@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -350,7 +351,11 @@ func zeTestRunWebTest(ctx context.Context, test *zeTestWebTest, bins zeTestWebBi
 	}()
 
 	baseURL := tb.Reset().Str(scheme).Str(listenAddr).String()
-	result := webtesting.RunWBCase(ctx, tc, baseURL, zeTestBrowserSession(test.Nick))
+	runCtx := ctx
+	if srv.control != nil {
+		runCtx = webtesting.WithServerControl(runCtx, srv.control)
+	}
+	result := webtesting.RunWBCase(runCtx, tc, baseURL, zeTestBrowserSession(test.Nick))
 	test.Steps = result.Steps
 
 	if result.Skipped {
@@ -389,9 +394,11 @@ type zeTestWebTest struct {
 }
 
 type zeTestWebServer struct {
+	mu      sync.Mutex
 	cmd     *runner.ServerProcess
 	aux     *runner.ServerProcess // the looking glass's BGP peer, or the fleet hub's managed device
 	tempDir string
+	control webtesting.ServerControlFunc
 }
 
 // zeTestWebBinaries are the programs this suite can start. Ze serves its three
@@ -877,12 +884,18 @@ func zeTestProbeReady(ctx context.Context, scheme, addr, path string, timeout ti
 // stop MUST finish before the callback releases ports or returns its scheduler
 // lease. Each child has one Wait owner; all cleanup errors affect the verdict.
 func (s *zeTestWebServer) stop() error {
+	s.mu.Lock()
+	cmd := s.cmd
+	aux := s.aux
+	s.aux = nil
+	s.mu.Unlock()
+
 	var err error
-	if s.cmd != nil {
-		err = errors.Join(err, s.cmd.Close())
+	if cmd != nil {
+		err = errors.Join(err, cmd.Close())
 	}
-	if s.aux != nil {
-		err = errors.Join(err, s.aux.Close())
+	if aux != nil {
+		err = errors.Join(err, aux.Close())
 	}
 	if s.tempDir != "" {
 		if removeErr := os.RemoveAll(s.tempDir); removeErr != nil {

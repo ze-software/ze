@@ -589,6 +589,8 @@ enforced in the firewall and counted on each term in
 |---------|--------|--------|-------|
 | SSH | `ze_ssh_source_refused_total` | `reason` | Closed before SSH banner |
 | Web UI | `ze_web_source_refused_total` | `reason` | Closed before TLS |
+| Fleet UI | `ze_web_fleet_streams_open` | none | Open fleet live-event streams |
+| Fleet UI | `ze_web_fleet_render_failures_total` | none | Failed fleet page/fragment renders |
 | REST API | `ze_rest_source_refused_total` | `reason` | Closed before HTTP |
 | gRPC API | `ze_grpc_source_refused_total` | `reason` | Closed before HTTP/2 |
 | gNMI | `ze_gnmi_source_refused_total` | `reason` | Closed before HTTP/2 |

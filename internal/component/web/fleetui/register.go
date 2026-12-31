@@ -135,6 +135,7 @@ func NewRoutes(source *Parts, account string) http.Handler {
 }
 
 func init() {
+	registerFleetMetrics()
 	registerShellFragments()
 
 	mustRegisterRoute(fleetRoute{

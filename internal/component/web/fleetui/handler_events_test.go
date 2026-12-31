@@ -9,12 +9,18 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/authz"
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/web"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -46,7 +52,8 @@ func openStream(t *testing.T, scope string) *liveStream {
 
 	handler := newEventStream(partsOf(live.source))
 	handler.ticker = func() (<-chan time.Time, func()) { return live.ticks, func() {} }
-	live.server = httptest.NewServer(handler)
+	wrapped := web.AccountMiddleware("operator", withViewer(web.RouteDeps{}, handler))
+	live.server = httptest.NewServer(wrapped)
 	t.Cleanup(live.close)
 
 	// close ends the stream mid-test through live.response; the cleanup
@@ -408,4 +415,400 @@ func TestStepRouteAdvancesTheScript(t *testing.T) {
 	assert.Equal(t, http.StatusOK, held.Code)
 	assert.Equal(t, holdAnswer, held.Body.String())
 	assert.True(t, script.held, "the hold route takes the script away from its timer")
+}
+
+// visibleTestSource wraps testSource with EventVisibility so stream filtering
+// tests exercise visible-only, relabeled/revoked, and hub-scope rules.
+type visibleTestSource struct {
+	*testSource
+	mu       sync.Mutex
+	seq      uint64
+	seqErr   error
+	visErr   error
+	readable map[string]map[string]struct{}
+	hubScope map[string]bool
+	visCalls atomic.Int64
+}
+
+func newVisibleTestSource() *visibleTestSource {
+	return &visibleTestSource{
+		testSource: newTestSource(),
+		readable:   make(map[string]map[string]struct{}),
+		hubScope:   make(map[string]bool),
+	}
+}
+
+func (s *visibleTestSource) setReadable(user string, devices ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := make(map[string]struct{}, len(devices))
+	for _, d := range devices {
+		m[d] = struct{}{}
+	}
+	s.readable[user] = m
+	s.seq++
+}
+
+func (s *visibleTestSource) setHubScope(user string, allow bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hubScope[user] = allow
+	s.seq++
+}
+
+func (s *visibleTestSource) RegistryChangeSeq() (uint64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.seqErr != nil {
+		return 0, s.seqErr
+	}
+	return s.seq, nil
+}
+
+func (s *visibleTestSource) ReadableDevices(identity plugin.CallerIdentity) (map[string]struct{}, bool, error) {
+	s.visCalls.Add(1)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.visErr != nil {
+		return nil, false, s.visErr
+	}
+	m := make(map[string]struct{}, len(s.readable[identity.Username]))
+	for k := range s.readable[identity.Username] {
+		m[k] = struct{}{}
+	}
+	return m, s.hubScope[identity.Username], nil
+}
+
+func openCustomStream(
+	t *testing.T,
+	parts *Parts,
+	wrap func(http.Handler) http.Handler,
+	clock func() time.Time,
+) *liveStream {
+	t.Helper()
+	ticks := make(chan time.Time)
+	handler := newEventStream(parts)
+	handler.ticker = func() (<-chan time.Time, func()) { return ticks, func() {} }
+	if clock != nil {
+		handler.clock = clock
+	}
+	live := &liveStream{ticks: ticks}
+	live.server = httptest.NewServer(wrap(handler))
+	t.Cleanup(live.close)
+
+	resp := live.get(t, pathEstate)
+	t.Cleanup(func() { assert.NoError(t, resp.Body.Close()) })
+	live.response = resp
+	live.reader = bufio.NewReader(resp.Body)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Equal(t, frameOpen, live.frame(t))
+	return live
+}
+
+// TestEventStreamCarriesOnlyVisibleDevices validates AC-6: changes on a
+// forbidden device or a task over forbidden devices emit no frame at all, while
+// an allowed device change or task targeting an allowed device emits stale regions.
+func TestEventStreamCarriesOnlyVisibleDevices(t *testing.T) {
+	src := newVisibleTestSource()
+	src.setReadable("west-op", edgeLon01)
+
+	parts := partsOf(src.testSource)
+	parts.EventPart = src
+	wrap := func(next http.Handler) http.Handler {
+		return web.AccountMiddleware("west-op", withViewer(web.RouteDeps{}, next))
+	}
+
+	live := openCustomStream(t, parts, wrap, nil)
+
+	// Forbidden device and forbidden task produce no stale frame (only heartbeat after 20 ticks).
+	src.feed.Publish(Event{Kind: EventDeviceChanged, At: testNow, Devices: []string{coreAms01}})
+	src.feed.Publish(Event{Kind: EventTaskCreated, At: testNow, Devices: []string{coreAms01}, Subject: "T-1"})
+	for range eventHeartbeatTicks {
+		live.tick()
+	}
+	assert.Equal(t, frameHeartbeat, live.frame(t), "forbidden device and task events must never emit stale frames")
+
+	// Allowed device emits tree,content; task targeting mixed allowed + forbidden emits all regions.
+	src.feed.Publish(Event{Kind: EventDeviceChanged, At: testNow, Devices: []string{edgeLon01, coreAms01}})
+	live.tick()
+	assert.Equal(t, frameTreeContent, live.frame(t))
+
+	src.feed.Publish(Event{Kind: EventTaskEnded, At: testNow, Devices: []string{coreAms01, edgeLon01}, Subject: "T-2"})
+	live.tick()
+	assert.Equal(t, frameEverything, live.frame(t))
+
+	// Revoking right: the old readable set lets the final tick mark tree,content stale so the row leaves,
+	// then subsequent events on edgeLon01 are dropped completely.
+	src.setReadable("west-op")
+	live.tick()
+	assert.Equal(t, frameTreeContent, live.frame(t))
+
+	src.feed.Publish(Event{Kind: EventDeviceChanged, At: testNow, Devices: []string{edgeLon01}})
+	for range eventHeartbeatTicks {
+		live.tick()
+	}
+	assert.Equal(t, frameHeartbeat, live.frame(t))
+}
+
+type streamTestAuthorizer struct {
+	calls atomic.Int64
+	allow func(command string) bool
+}
+
+func (a *streamTestAuthorizer) Authorize(_, _, command string, _ bool) bool {
+	a.calls.Add(1)
+	return a.allow(command)
+}
+
+// TestEventStreamFollowsRightsAndSession validates AC-21 and stream termination
+// rules: revoked login validity ends the stream, uncheckable logins end after
+// 15 minutes, revoked show fleet devices ends the stream, revoked show fleet
+// alarm marks stale once and drops alarms while keeping the stream open.
+func TestEventStreamFollowsRightsAndSession(t *testing.T) {
+	// 1. Checkable login invalidated -> stream ends with EOF without sending a frame.
+	src := newVisibleTestSource()
+	src.setReadable("alice", edgeLon01)
+	parts := partsOf(src.testSource)
+	parts.EventPart = src
+
+	var valid atomic.Bool
+	valid.Store(true)
+	wrapValid := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := web.WithLoginChecker(r.Context(), func() web.LoginValidity {
+				if valid.Load() {
+					return web.LoginValidityValid
+				}
+				return web.LoginValidityInvalid
+			})
+			web.AccountMiddleware("alice", withViewer(web.RouteDeps{}, next)).ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+	live := openCustomStream(t, parts, wrapValid, nil)
+	valid.Store(false)
+	live.tick()
+	_, err := live.reader.ReadString('\n')
+	assert.ErrorIs(t, err, io.EOF, "invalidated login ends the stream")
+
+	// 2. Uncheckable login ends after 15 minutes (eventUncheckableLifetime).
+	now := testNow
+	var clockMu sync.Mutex
+	clock := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return now
+	}
+	wrapUncheckable := func(next http.Handler) http.Handler {
+		return web.AccountMiddleware("alice", withViewer(web.RouteDeps{}, next))
+	}
+	liveUncheck := openCustomStream(t, parts, wrapUncheckable, clock)
+	clockMu.Lock()
+	now = now.Add(14*time.Minute + 59*time.Second)
+	clockMu.Unlock()
+	src.feed.Publish(Event{Kind: EventDeviceChanged, At: testNow, Devices: []string{edgeLon01}})
+	liveUncheck.tick()
+	assert.Equal(t, frameTreeContent, liveUncheck.frame(t))
+
+	clockMu.Lock()
+	now = now.Add(time.Second)
+	clockMu.Unlock()
+	liveUncheck.tick()
+	_, err = liveUncheck.reader.ReadString('\n')
+	assert.ErrorIs(t, err, io.EOF, "uncheckable stream ends at 15 minutes")
+
+	// 3. Standing right to show fleet alarm refused -> marks stale once, drops alarms, keeps device events.
+	//    Standing right to show fleet devices refused -> ends the stream.
+	var allowDevices, allowAlarm atomic.Bool
+	allowDevices.Store(true)
+	allowAlarm.Store(true)
+	auth := &streamTestAuthorizer{allow: func(cmd string) bool {
+		if cmd == streamCmdDevices {
+			return allowDevices.Load()
+		}
+		if cmd == streamCmdAlarm {
+			return allowAlarm.Load()
+		}
+		return true
+	}}
+
+	now = testNow
+	wrapAuth := func(next http.Handler) http.Handler {
+		return web.AccountMiddleware("alice", withViewer(web.RouteDeps{Authorizer: auth}, next))
+	}
+	liveAuth := openCustomStream(t, parts, wrapAuth, clock)
+
+	allowAlarm.Store(false)
+	aaa.NotifyLoginChanged()
+	liveAuth.tick()
+	assert.Equal(t, frameTreeContent, liveAuth.frame(t), "alarm right refusal triggers one stale refresh")
+
+	// Alarm event is now dropped; device event still arrives.
+	src.feed.Publish(Event{Kind: EventAlarmOpened, At: testNow, Devices: []string{edgeLon01}, Subject: "A-1"})
+	for range eventHeartbeatTicks {
+		liveAuth.tick()
+	}
+	assert.Equal(t, frameHeartbeat, liveAuth.frame(t), "alarm events are dropped once alarm right is refused")
+
+	src.feed.Publish(Event{Kind: EventDeviceChanged, At: testNow, Devices: []string{edgeLon01}})
+	liveAuth.tick()
+	assert.Equal(t, frameTreeContent, liveAuth.frame(t))
+
+	// Refusing devices right ends stream.
+	allowDevices.Store(false)
+	aaa.NotifyLoginChanged()
+	liveAuth.tick()
+	_, err = liveAuth.reader.ReadString('\n')
+	assert.ErrorIs(t, err, io.EOF)
+}
+
+// TestEventStreamAsksNoServerEachSecond validates AC-31: over ten simulated
+// minutes of 600 one-second ticks, the stream checks the authorizer at open and
+// at most once per 5 minutes for each of its two commands (6 calls total, zero
+// ReadableDevices re-queries when neither LoginChangeCount nor RegistryChangeSeq
+// changed), then ends immediately on the first check after access is revoked.
+func TestEventStreamAsksNoServerEachSecond(t *testing.T) {
+	src := newVisibleTestSource()
+	src.setReadable("tacacs-op", edgeLon01)
+	parts := partsOf(src.testSource)
+	parts.EventPart = src
+
+	var allow atomic.Bool
+	allow.Store(true)
+	auth := &streamTestAuthorizer{allow: func(string) bool {
+		return allow.Load()
+	}}
+
+	now := testNow
+	var clockMu sync.Mutex
+	clock := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return now
+	}
+	wrap := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := web.WithLoginChecker(r.Context(), func() web.LoginValidity { return web.LoginValidityValid })
+			web.AccountMiddleware("tacacs-op", withViewer(web.RouteDeps{Authorizer: auth}, next)).ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+	live := openCustomStream(t, parts, wrap, clock)
+
+	assert.Equal(t, int64(2), auth.calls.Load(), "asked both rights once on open")
+	assert.Equal(t, int64(1), src.visCalls.Load(), "built readable set once on open")
+
+	// Simulate 10 minutes with one event each second.
+	for i := 1; i <= 600; i++ {
+		clockMu.Lock()
+		now = now.Add(time.Second)
+		clockMu.Unlock()
+		src.feed.Publish(Event{Kind: EventDeviceChanged, At: testNow, Devices: []string{edgeLon01}})
+		live.tick()
+		assert.Equal(t, frameTreeContent, live.frame(t), "tick %d", i)
+	}
+
+	assert.Equal(t, int64(6), auth.calls.Load(), "at most 2 checks at 0m, 5m, 10m = 6 total across 600s")
+	assert.Equal(t, int64(1), src.visCalls.Load(), "readable devices never rebuilt while seq unchanged")
+
+	// Revoke permission on remote server, advance to next 5m boundary -> ends immediately.
+	allow.Store(false)
+	clockMu.Lock()
+	now = now.Add(aaa.StandingRightMaxAge)
+	clockMu.Unlock()
+	live.tick()
+	_, err := live.reader.ReadString('\n')
+	assert.ErrorIs(t, err, io.EOF, "stream ends on first check after 5-minute TTL")
+	assert.Equal(t, int64(7), auth.calls.Load())
+	var _ = authz.Allow
+}
+
+// TestHubAlarmsReachOnlyHubReaders validates AC-27 (stream frame cases): a
+// hub-scope alarm event reaches a viewer with hubScope=true and is completely
+// dropped (no frame emitted) for a viewer who can read every declared device
+// but does not hold hubScope.
+func TestHubAlarmsReachOnlyHubReaders(t *testing.T) {
+	src := newVisibleTestSource()
+	src.setReadable("hub-reader", edgeLon01)
+	src.setHubScope("hub-reader", true)
+	src.setReadable("dev-only-reader", edgeLon01)
+	src.setHubScope("dev-only-reader", false)
+
+	parts := partsOf(src.testSource)
+	parts.EventPart = src
+
+	hubLive := openCustomStream(t, parts, func(next http.Handler) http.Handler {
+		return web.AccountMiddleware("hub-reader", withViewer(web.RouteDeps{}, next))
+	}, nil)
+	devLive := openCustomStream(t, parts, func(next http.Handler) http.Handler {
+		return web.AccountMiddleware("dev-only-reader", withViewer(web.RouteDeps{}, next))
+	}, nil)
+
+	src.feed.Publish(Event{Kind: EventAlarmOpened, At: testNow, HubScope: true, Subject: "history-full"})
+	hubLive.tick()
+	assert.Equal(t, frameTreeContent, hubLive.frame(t))
+
+	for range eventHeartbeatTicks {
+		devLive.tick()
+	}
+	assert.Equal(t, frameHeartbeat, devLive.frame(t), "device-only viewer gets no frame for hub-scope alarm")
+}
+
+// TestStreamMaximum validates AC-28 and live-streams limits: 0 refuses at once,
+// maximum admits up to limit, one more refuses 503, lowering max leaves existing
+// open streams running, and an account's 17th stream gets 503 while a second
+// account still opens a stream.
+func TestStreamMaximum(t *testing.T) {
+	var feed Feed
+
+	// 0 limit refuses immediately.
+	_, err := feed.SubscribeAccountWithLimit("alice", 0)
+	requireRefusal(t, err, ErrStreamsFull)
+
+	// One account opens up to EventAccountSubscriptionsMax (16) streams; 17th gets ErrStreamsFull,
+	// while bob can still open a stream because hub limit (64) is not reached.
+	aliceSubs := make([]*Subscription, 0, EventAccountSubscriptionsMax)
+	for range EventAccountSubscriptionsMax {
+		sub, subErr := feed.SubscribeAccountWithLimit("alice", EventSubscriptionsMax)
+		require.NoError(t, subErr)
+		aliceSubs = append(aliceSubs, sub)
+	}
+	_, err = feed.SubscribeAccountWithLimit("alice", EventSubscriptionsMax)
+	requireRefusal(t, err, ErrStreamsFull)
+
+	bobSub, err := feed.SubscribeAccountWithLimit("bob", EventSubscriptionsMax)
+	require.NoError(t, err)
+
+	// Closing one of alice's streams lets alice open another; lowering hub limit
+	// below active count keeps existing subscriptions open until closed.
+	aliceSubs[0].Close()
+	reopened, err := feed.SubscribeAccountWithLimit("alice", EventSubscriptionsMax)
+	require.NoError(t, err)
+
+	_, err = feed.SubscribeAccountWithLimit("carol", 4)
+	requireRefusal(t, err, ErrStreamsFull)
+
+	// Verify HTTP handler turns per-account 17th refusal into 503.
+	handler := newEventStream(partsOf(&accountFeedSource{testSource: newTestSource(), feed: &feed}))
+	wrapped := web.AccountMiddleware("alice", withViewer(web.RouteDeps{}, handler))
+	resp := getFleet(t, wrapped, EventsPath+"?scope="+pathEstate)
+	assert.Equal(t, http.StatusServiceUnavailable, resp.Code)
+	requireRefusalText(t, resp.Body.String())
+
+	reopened.Close()
+	bobSub.Close()
+	for _, s := range aliceSubs[1:] {
+		s.Close()
+	}
+}
+
+type accountFeedSource struct {
+	*testSource
+	feed *Feed
+}
+
+func (s *accountFeedSource) Subscribe(ctx context.Context) (*Subscription, error) {
+	viewer, err := ViewerOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.feed.SubscribeForAccount(viewer.Identity().Username)
 }

@@ -9,6 +9,10 @@ module ze-fleet-ui-conf {
                  interface holds this module, so any other build refuses these settings as
                  unknown.";
 
+    revision 2026-12-31 {
+        description "Add bus hub live-streams maximum.";
+    }
+
     revision 2026-12-28 {
         description "Initial revision";
     }
@@ -62,6 +66,17 @@ module ze-fleet-ui-conf {
                              '(no <key>)', so a key that no device carries is accepted.";
                 ze:help "Label keys to group by, from the top of the tree down.";
             }
+        }
+
+        leaf live-streams {
+            type uint8 {
+                range "0..64";
+            }
+            default 64;
+            description "Maximum number of live fleet event streams open at once across all
+                         operators. Zero turns off live updates; the fleet pages still render
+                         and work without them. One account holds at most 16 streams of its own.";
+            ze:help "Maximum open live fleet event streams (0 to disable, default 64).";
         }
     }
 }

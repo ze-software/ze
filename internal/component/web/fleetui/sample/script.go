@@ -36,6 +36,9 @@ const (
 	scriptPeriod = 5 * time.Second
 	// scriptDevice is the device the script takes offline and brings back.
 	scriptDevice = deviceCpeLon03
+	// streamLostDevice is the device toggled when stepStreamsAdmit recovers
+	// from the stream-loss test step, without altering scriptDevice's outage count.
+	streamLostDevice = deviceCpeLon02
 	// scriptAlarmDevice is the device whose memory alarm the script opens and
 	// clears, and scriptAlarmMemory the memory use it reports meanwhile.
 	scriptAlarmDevice = deviceCoreLon01
@@ -108,6 +111,13 @@ type scriptState struct {
 	// last one is the task the script works on.
 	tasks      []scriptTask
 	taskNumber uint64
+
+	// streamLostCount and streamsBlockAt drive the two stream-loss recovery
+	// steps at the end of scriptSteps for test/web/fleet-stream-lost.wb.
+	streamLostFlips uint64
+	streamLostAt    time.Time
+	streamLostBack  time.Time
+	streamsBlocked  uint64
 }
 
 // newScriptState answers the state the script starts from: one running task
@@ -174,9 +184,10 @@ type scriptStep struct {
 	// result, answer and duration are the result a task step records. result
 	// is the zero value for every other step, and scriptTaskDevices reads
 	// that to tell a task step: a result is never unspecified.
-	result   fleetui.TaskState
-	answer   string
-	duration time.Duration
+	result      fleetui.TaskState
+	answer      string
+	duration    time.Duration
+	dropStreams bool
 }
 
 // scriptSteps is the script. After the last step it starts again, on the
@@ -204,6 +215,8 @@ var scriptSteps = []scriptStep{
 	},
 	{apply: stepTaskEnd},
 	{apply: stepTaskCreate},
+	{apply: stepStreamsDrop, dropStreams: true},
+	{apply: stepStreamsAdmit, device: streamLostDevice},
 }
 
 var scriptTaskTargets = []string{deviceCpeAms01, deviceCpeAms02, deviceCpeFra03, deviceCpeFra01}
@@ -301,6 +314,22 @@ func stepTaskCreate(state *scriptState, _ *scriptStep, now time.Time) fleetui.Ev
 	return fleetui.Event{Kind: fleetui.EventTaskCreated, At: now, Subject: task.id}
 }
 
+func stepStreamsDrop(state *scriptState, _ *scriptStep, now time.Time) fleetui.Event {
+	state.streamsBlocked++
+	return fleetui.Event{Kind: fleetui.EventRegistryChanged, At: now, AllDevices: true}
+}
+
+func stepStreamsAdmit(state *scriptState, step *scriptStep, now time.Time) fleetui.Event {
+	state.streamsBlocked = 0
+	state.streamLostFlips++
+	if state.streamLostFlips%2 == 1 {
+		state.streamLostAt = now
+	} else {
+		state.streamLostBack = now
+	}
+	return fleetui.Event{Kind: fleetui.EventDeviceChanged, At: now, Devices: []string{step.device}}
+}
+
 // endedState answers the state of a task that ended with results: succeeded
 // when none failed, failed when all did, partly failed otherwise.
 func endedState(results []fleetui.TaskResult) fleetui.TaskState {
@@ -356,6 +385,9 @@ func (source *estate) stepLocked() fleetui.Event {
 	state.next = (state.next + 1) % len(scriptSteps)
 
 	source.feed.Publish(event)
+	if step.dropStreams {
+		source.feed.DropAll()
+	}
 
 	return event
 }

@@ -52,6 +52,18 @@ type Browser struct {
 	observer      *renderObserver
 }
 
+// ServerControlFunc stops or starts a companion fixture process during a .wb
+// browser test (for example stop-device / start-device on a fleet-hub fixture).
+type ServerControlFunc func(ctx context.Context, action string, values map[string]string) error
+
+type serverControlKey struct{}
+
+// WithServerControl binds fn to ctx so stop-device and start-device actions
+// inside executeAction can drive companion fixture processes.
+func WithServerControl(ctx context.Context, fn ServerControlFunc) context.Context {
+	return context.WithValue(ctx, serverControlKey{}, fn)
+}
+
 var browserSequence atomic.Uint64
 
 // browserTrue is the CLI rendering of a positive JavaScript boolean result.
@@ -1101,6 +1113,12 @@ func executeAction(b *Browser, a *WBAction) error {
 		return b.Screenshot(a.Values["file"])
 	case "login":
 		return b.Login(a.Values["user"], a.Values["password"])
+	case "stop-device", "start-device":
+		fn, _ := b.ctx.Value(serverControlKey{}).(ServerControlFunc)
+		if fn == nil {
+			return fmt.Errorf("action %q requires a server control hook", a.Kind)
+		}
+		return fn(b.ctx, a.Kind, a.Values)
 	}
 	return fmt.Errorf("unknown action kind %q", a.Kind)
 }
