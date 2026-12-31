@@ -4,7 +4,7 @@
 // Detail: tables.go -- the VPP table of each route table
 // Detail: doctor_refused.go -- reports the routes refused for the table they name
 // Detail: route_failure.go -- the record of the routes VPP does not hold as Ze wants them
-// Related: ../stalesweep/schedule.go -- when the stale routes of each network instance are swept
+// Related: ../../../component/sysrib/stalesweep/schedule.go -- when the stale routes of each network instance are swept
 //
 // fib-vpp subscribes to (system-rib, best-change) on the EventBus and programs
 // VPP's FIB directly via GoVPP binary API. Mirrors the fib-p4/fib-kernel pattern
@@ -31,6 +31,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/segmentrouting"
 	"github.com/ze-software/ze/internal/component/iface"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	"github.com/ze-software/ze/internal/component/sysrib/stalesweep"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/mplsfib"
@@ -39,7 +40,6 @@ import (
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
-	"github.com/ze-software/ze/internal/plugins/fib/stalesweep"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
 )

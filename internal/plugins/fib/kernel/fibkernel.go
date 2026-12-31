@@ -8,7 +8,7 @@
 // Detail: pending_retry.go -- bounded backoff retry for pending FIB installs
 // Detail: route_recovery.go -- link-up and periodic kernel route recovery
 // Detail: routekey.go -- the table and prefix that name one owned route
-// Related: ../stalesweep/schedule.go -- when the stale routes of each network instance are swept
+// Related: ../../../component/sysrib/stalesweep/schedule.go -- when the stale routes of each network instance are swept
 //
 // fib-kernel subscribes to (sysrib, best-change) on the EventBus and
 // programs OS routes via netlink (Linux) or route socket (Darwin). Uses a
@@ -34,6 +34,7 @@ import (
 
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	"github.com/ze-software/ze/internal/component/sysrib/stalesweep"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
@@ -44,7 +45,6 @@ import (
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/routewatch"
 	"github.com/ze-software/ze/internal/core/slogutil"
-	"github.com/ze-software/ze/internal/plugins/fib/stalesweep"
 	"github.com/ze-software/ze/pkg/ze"
 )
 

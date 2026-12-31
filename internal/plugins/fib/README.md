@@ -24,6 +24,8 @@ Owns the dataplane FIB writer plugins that subscribe to `(system-rib, best-chang
 
 ## Packages here
 
+The schedule `kernel` and `vpp` share is not here, because a package under `plugins` belongs to one plugin. It is `internal/component/sysrib/stalesweep`, and it says when the routes a previous run left go. `kernel` and `vpp` remove them.
+
 - `dummy` -- `fib-dummy` plugin (`NoDataPlaneChoice`): holds selected unicast routes in memory without programming a dataplane, refuses addressed MPLS label batches, and serves `show fib dummy` and doctor checks.
 - `dummy/yang` -- Embedded compiled YANG configuration and command schemas (`ze-fib-dummy-conf.yang`, `ze-fib-dummy-cmd.yang`).
 - `kernel` -- `fib-kernel` plugin: programs Linux IPv4/IPv6 routes, SRv6 encap, and AF_MPLS entries via netlink, monitors external kernel route changes, runs drift/recovery/retry loops, sweeps the stale routes of each network instance when `stalesweep` says so, answers which routes the kernel still holds (`HoldsForwardingState`), and serves `show fib kernel` and doctor/kernelcap checks. Runs inside the daemon only (`RunsInProcessOnly`).
@@ -31,6 +33,5 @@ Owns the dataplane FIB writer plugins that subscribe to `(system-rib, best-chang
 - `kernel/yang` -- Embedded compiled YANG configuration and command schemas (`ze-fib-conf.yang`, `ze-fib-kernel-cmd.yang`).
 - `p4` -- `fib-p4` plugin: P4Runtime FIB writer skeleton and noop backend abstraction with `show fib p4`.
 - `p4/yang` -- Embedded compiled YANG configuration and command schemas (`ze-fib-p4-conf.yang`, `ze-fib-p4-cmd.yang`).
-- `stalesweep` -- No plugin: the schedule `kernel` and `vpp` share. It says when the routes a previous run left go, for each network instance, from BGP's selection events and the system RIB's answers to a replay. It holds nothing of a data plane.
 - `vpp` -- `fib-vpp` plugin (`ze_vpp`-gated): programs VPP IP, MPLS, and SRv6 forwarding tables via GoVPP, sweeps the stale routes of each network instance when `stalesweep` says so, serves `show fib vpp` and doctor checks, and registers its `ReloadConformance` fixture (`register_reload_conformance.go`, `TestFibVPPConformanceTableIDPendingThenRestart`). Runs inside the daemon only (`RunsInProcessOnly`).
 - `vpp/yang` -- Embedded compiled YANG configuration and command schemas (`ze-fib-vpp-conf.yang`, `ze-fib-vpp-cmd.yang`).

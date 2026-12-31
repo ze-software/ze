@@ -93,6 +93,7 @@ does not compare what VPP kept with what Ze installed, so it has no
 `PreservesForwardingState`, and BGP claims no preserved forwarding for a router that
 runs it.
 <!-- source: internal/component/vpp/lifecycle.go -- stopAndCleanupActive, startSystemdVPPInstance -->
+<!-- test: internal/plugins/fib/vpp/rfc4724_stop_test.go TestVPPKeepsItsRoutesWhenThePluginStops -->
 
 The steps of the sweep:
 
@@ -113,11 +114,13 @@ The steps of the sweep:
 3. The writer removes each still-unclaimed route of a network instance when the
    schedule it shares with `fib-kernel` says so
    ([One stale sweep for each network instance](README.md#one-stale-sweep-for-each-network-instance)).
-   When BGP defers nothing there, that is when the answer of step 2 has come, and
-   no earlier than 30 seconds (`labelSweepDelay`) after the writer started. While
-   BGP defers its route selection the routes stay, and they go when the system RIB
-   answers a replay request that the writer sent after `selection-complete`. BGP's
-   bound and 5 minutes for an answer limit the wait.
+   When BGP says nothing of the instance, that is when the answer of step 2 has
+   come. While BGP defers its route selection the routes stay. After
+   `selection-complete` they go when the system RIB answers a replay request that
+   the writer first sent after that event, also when BGP waited for nothing there.
+   Without a `selection-deferred` before it, no route goes earlier than 30 seconds
+   (`labelSweepDelay`) after the writer started. BGP's bound and 5 minutes for an
+   answer limit the wait.
 4. After the last instance the writer removes the unclaimed label routes, and
    `fib-vpp-srv6` starts to report the steering left in a former main table
    (`finishReplayWindow`).
@@ -135,7 +138,7 @@ The sweep ends when the connection to VPP is gone. The leftovers it did not reac
 are reported with the ones it could not remove.
 <!-- source: internal/plugins/fib/vpp/routesource.go -- sendRoute, claim, sweepInstanceRoutes, sweepTables, markStale, markStaleKeys -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- snapshotAdoptedMarks, newSweepSchedule, settleRoutes, recoveryPending -->
-<!-- source: internal/plugins/fib/stalesweep/schedule.go -- Schedule -->
+<!-- source: internal/component/sysrib/stalesweep/schedule.go -- Schedule -->
 <!-- test: internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go TestVPPStaleRouteOutlivesTheSelectionDeferral, TestVPPStaleSweepIsBounded, TestVPPSweepsEachInstanceAlone, TestVPPAdoptedSweepWaitsForItsReplay, TestVPPFirstReplayIsAskedUntilAnswered -->
 <!-- source: internal/plugins/fib/vpp/register.go -- runFibVPPWithOpeners, checkFibVPPRecovery, openFibVPPWriterAdopted -->
 <!-- source: internal/plugins/fib/vpp/route_failure.go -- claimLeftoverLocked -->
@@ -144,8 +147,8 @@ are reported with the ones it could not remove.
 
 ## Doctor
 
-The runtime check `fib-vpp-stale-routes`, answered from `fib-vpp`'s own
-process, reports under `doctor-fib-vpp-stale-route` (error):
+The runtime check `fib-vpp-stale-routes`, answered by the running `fib-vpp`,
+reports under `doctor-fib-vpp-stale-route` (error):
 
 | Finding | Fix |
 |---------|-----|

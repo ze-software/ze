@@ -1,6 +1,6 @@
 // Design: docs/architecture/fib/fib-vpp-route-ownership.md -- when the stale routes of each network instance go
 // Related: fibvpp.go -- run, runSweepOnly, runBatchLoop, settleRoutes
-// Related: ../stalesweep/schedule.go -- Schedule, which times the sweeps
+// Related: ../../../component/sysrib/stalesweep/schedule.go -- Schedule, which times the sweeps
 // RFC 4724 Section 4.1 -- see standards/rfc/short/rfc4724.md
 
 package fibvpp
@@ -21,11 +21,11 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	"github.com/ze-software/ze/internal/component/sysrib/stalesweep"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/replay"
-	"github.com/ze-software/ze/internal/plugins/fib/stalesweep"
 )
 
 const (

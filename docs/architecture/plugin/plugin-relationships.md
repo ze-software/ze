@@ -158,7 +158,7 @@ sweep of that instance alone ([FIB Architecture](../fib/README.md#one-stale-swee
 Without BGP neither event arrives and `sweep-delay` alone times the sweep.
 <!-- source: internal/plugins/fib/kernel/register.go -- init -->
 <!-- source: internal/plugins/fib/kernel/fibkernel.go -- waitAndSweepStale -->
-<!-- source: internal/plugins/fib/stalesweep/schedule.go -- Schedule -->
+<!-- source: internal/component/sysrib/stalesweep/schedule.go -- Schedule -->
 
 ---
 

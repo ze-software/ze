@@ -1,9 +1,8 @@
 # VPP Data Plane
 
-**Release:** VPP works, but it is not supported in the first release, which
-supports only the Linux kernel data plane. The VPP code this page describes is in the tree and is built
-only with the `ze_vpp` tag, so you can try it, but it is not ready for
-production use.
+**Release:** the first release supports two data planes, the Linux kernel and
+VPP. Every standard build of Ze has the VPP code this page describes. Only a
+custom build without the `ze_vpp` tag leaves it out.
 <!-- source: feature-gates.txt -- ze_vpp -->
 
 **Status:** the VPP component manages the VPP process lifecycle (startup,
@@ -476,7 +475,7 @@ BGP announced. When Ze does not finish sending its routes, the old ones go 5 min
 after BGP has chosen, or 5 minutes after Ze has connected to VPP where BGP waits for no
 neighbor. Ze then logs a warning.
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- newSweepSchedule -->
-<!-- source: internal/plugins/fib/stalesweep/schedule.go -- Schedule, ReplayWait -->
+<!-- source: internal/component/sysrib/stalesweep/schedule.go -- Schedule, ReplayWait -->
 <!-- test: internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go TestVPPStaleRouteOutlivesTheSelectionDeferral, TestVPPStaleSweepIsBounded, TestVPPSweepsEachInstanceAlone, TestVPPFirstReplayIsAskedUntilAnswered -->
 
 ### After VPP restarts

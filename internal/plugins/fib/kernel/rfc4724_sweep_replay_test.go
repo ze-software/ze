@@ -1,5 +1,5 @@
 // Design: docs/architecture/fib/README.md -- the sweep waits until the system RIB passed the selected routes on
-// Related: ../stalesweep/schedule.go -- Schedule.selectionComplete, replayDue, replayComplete
+// Related: ../../../component/sysrib/stalesweep/schedule.go -- Schedule.selectionComplete, replayDue, replayComplete
 // Related: rfc4724_sweep_instance_test.go -- sweepRun, and the tests of when each instance is swept
 // RFC 4724 Section 4.1 -- see standards/rfc/short/rfc4724.md
 
@@ -11,10 +11,10 @@ import (
 	"time"
 
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	"github.com/ze-software/ze/internal/component/sysrib/stalesweep"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/replay"
-	"github.com/ze-software/ze/internal/plugins/fib/stalesweep"
 )
 
 // answerReplays is a system RIB with nothing left to pass on: it answers each

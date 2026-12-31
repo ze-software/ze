@@ -1,5 +1,5 @@
 // Design: docs/architecture/fib/README.md -- one stale sweep for each network instance
-// Related: ../stalesweep/schedule.go -- Schedule
+// Related: ../../../component/sysrib/stalesweep/schedule.go -- Schedule
 // Related: fibkernel.go -- waitAndSweepStale, sweepInstance, sweepShared
 // RFC 4724 Section 4.1 -- see standards/rfc/short/rfc4724.md
 
