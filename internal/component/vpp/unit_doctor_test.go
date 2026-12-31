@@ -5,6 +5,7 @@ package vpp
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -126,6 +127,37 @@ func TestVPPUnitDoctorChecks(t *testing.T) {
 			if diags := chk.Check(diagnostic.DoctorCheckContext{Tree: tree}); len(diags) != 0 {
 				t.Fatalf("ver=%q unexpected diagnostics: %+v", ver, diags)
 			}
+		}
+	})
+
+	t.Run("unreadable polkit rules directory falls back to systemctl probe", func(t *testing.T) {
+		setupSystemdDoctorTestRoot(t, true, false, "pkcheck version 124\n", nil)
+		prevStat := unitSetupStatFn
+		prevProbe := polkitUnitControlProbeFn
+		t.Cleanup(func() {
+			unitSetupStatFn = prevStat
+			polkitUnitControlProbeFn = prevProbe
+		})
+
+		unitSetupStatFn = func(path string) (os.FileInfo, error) {
+			if strings.HasSuffix(path, filepath.Join("etc", "polkit-1", "rules.d", vppPolkitRuleFile)) {
+				return nil, &os.PathError{Op: "stat", Path: path, Err: fs.ErrPermission}
+			}
+			return nil, os.ErrNotExist
+		}
+
+		polkitUnitControlProbeFn = func() error { return nil }
+		if diags := chk.Check(diagnostic.DoctorCheckContext{Tree: tree}); len(diags) != 0 {
+			t.Fatalf("authorized polkit probe returned unexpected diagnostics: %+v", diags)
+		}
+
+		polkitUnitControlProbeFn = func() error { return errors.New("Interactive authentication required") }
+		diags := chk.Check(diagnostic.DoctorCheckContext{Tree: tree})
+		if len(diags) != 1 || diags[0].Code != doctorVPPUnitControlCode {
+			t.Fatalf("denied polkit probe got %+v, want %q", diags, doctorVPPUnitControlCode)
+		}
+		if diags[0].Fix != vppInstallFix {
+			t.Fatalf("Fix = %q, want %q", diags[0].Fix, vppInstallFix)
 		}
 	})
 }

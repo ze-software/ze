@@ -3,6 +3,8 @@
 package vpplifecycle
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,10 +15,10 @@ func TestSelectScenarios(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SelectScenarios(nil): %v", err)
 	}
-	if len(all) != 9 {
-		t.Fatalf("SelectScenarios(nil) len = %d, want 9", len(all))
+	if len(all) != 16 {
+		t.Fatalf("SelectScenarios(nil) len = %d, want 16", len(all))
 	}
-	if all[0].Name != ScenarioFreezeShort || all[1].Name != ScenarioFreezeAdopt || all[2].Name != ScenarioPortAfterAPI || all[3].Name != ScenarioIGPAdjacencyFRR || all[8].Name != ScenarioWithdrawFRR {
+	if all[0].Name != ScenarioFreezeShort || all[2].Name != ScenarioPortAfterAPI || all[8].Name != ScenarioWithdrawFRR || all[9].Name != ScenarioFullTableDump || all[15].Name != ScenarioCapIPCLock {
 		t.Fatalf("unexpected scenario order: %+v", all)
 	}
 
@@ -247,5 +249,45 @@ func TestFRRParsers(t *testing.T) {
 	downs, rems = countPostFreezeIfaceViolations(badFreeze)
 	if downs != 1 || rems != 0 {
 		t.Fatalf("countPostFreezeIfaceViolations(port0 down) got (%d, %d), want (1, 0)", downs, rems)
+	}
+
+	if !isSystemdScenario(ScenarioFullTableDump) || !isSystemdScenario(ScenarioSystemdBoot) || !isSystemdScenario(ScenarioCapIPCLock) {
+		t.Fatal("expected full-table-dump, systemd, and A-19 scenarios to report isSystemdScenario=true")
+	}
+	if isSystemdScenario(ScenarioFreezeShort) || isSystemdScenario(ScenarioFreezeAdopt) {
+		t.Fatal("expected Docker exec scenarios to report isSystemdScenario=false")
+	}
+
+	hasKill, hexKill, err := parseCapEffBit("Name:\tze\nCapEff:\t0000000000003000\n", capBitKill)
+	if err != nil || hasKill || hexKill != "0000000000003000" {
+		t.Fatalf("parseCapEffBit(CAP_KILL) got (%v, %q, %v)", hasKill, hexKill, err)
+	}
+	hasIPC, _, err := parseCapEffBit("CapEff:\t0000000000007000\n", capBitIPCLock)
+	if err != nil || !hasIPC {
+		t.Fatalf("parseCapEffBit(CAP_IPC_LOCK=0x7000) got (%v, %v), want true", hasIPC, err)
+	}
+	hasIPC2, _, err := parseCapEffBit("CapEff:\t0000000000003000\n", capBitIPCLock)
+	if err != nil || hasIPC2 {
+		t.Fatalf("parseCapEffBit(CAP_IPC_LOCK=0x3000) got (%v, %v), want false", hasIPC2, err)
+	}
+
+	const sampleLog = "" +
+		"time=2026-12-31T10:00:00.000Z level=INFO msg=\"vpp: GoVPP connected\"\n" +
+		"time=2026-12-31T10:00:02.600Z level=INFO msg=\"fib-vpp: IP routes left in VPP by a previous run\" count=200\n"
+	dur, cnt, err := parseFullTableDumpDuration(sampleLog)
+	if err != nil || cnt != 200 || dur != 2600*1e6 {
+		t.Fatalf("parseFullTableDumpDuration got (%v, %d, %v)", dur, cnt, err)
+	}
+
+	isoPath := filepath.Join(t.TempDir(), "cidata.iso")
+	if err := writeSystemdCidataISO(isoPath, "iid-1", "ssh-ed25519 AAAAtest user@host"); err != nil {
+		t.Fatalf("writeSystemdCidataISO: %v", err)
+	}
+	isoRaw, err := os.ReadFile(isoPath)
+	if err != nil {
+		t.Fatalf("read cidata.iso: %v", err)
+	}
+	if len(isoRaw) < (isoFirstDataSec+2)*isoSectorSize || string(isoRaw[isoPVDSector*isoSectorSize+1:isoPVDSector*isoSectorSize+6]) != "CD001" {
+		t.Fatalf("unexpected cidata.iso header len=%d", len(isoRaw))
 	}
 }

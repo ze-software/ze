@@ -8,12 +8,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -31,21 +33,25 @@ const (
 	vppStartRecordFile     = "start-record"
 	vppInstallFix          = "sudo ze install systemd"
 	polkitFix              = "Install polkitd (>= 0.106) and run sudo ze install systemd"
+	polkitProbeUnit        = "ze-vpp@00.01.10.service"
+	polkitProbeTimeout     = 15 * time.Second
 	vppSystemdModeDisabled = "false"
 	doctorDepFilesystem    = "filesystem"
 )
 
 var (
-	detectVPPPlatformFn    = host.DetectPlatform
-	systemdLookPathFn      = exec.LookPath
-	polkitVersionFn        = queryPolkitVersion
-	vppExecutableFn        = os.Executable
-	forcedVPPSystemdModeFn = forcedVPPSystemdMode
-	forcedVPPSystemdRootFn = forcedVPPSystemdRoot
-	forcedVPPUnitNameFn    = forcedVPPUnitName
-	checkVPPPrivilegesFn   = privilege.CheckPrivileges
-	vppHostGOOS            = runtime.GOOS
-	vppStatFn              = os.Stat
+	detectVPPPlatformFn      = host.DetectPlatform
+	systemdLookPathFn        = exec.LookPath
+	polkitVersionFn          = queryPolkitVersion
+	polkitUnitControlProbeFn = probePolkitUnitControl
+	unitSetupStatFn          = os.Stat
+	vppExecutableFn          = os.Executable
+	forcedVPPSystemdModeFn   = forcedVPPSystemdMode
+	forcedVPPSystemdRootFn   = forcedVPPSystemdRoot
+	forcedVPPUnitNameFn      = forcedVPPUnitName
+	checkVPPPrivilegesFn     = privilege.CheckPrivileges
+	vppHostGOOS              = runtime.GOOS
+	vppStatFn                = os.Stat
 )
 
 func vppSystemdRoot() string {
@@ -161,16 +167,21 @@ func checkVPPUnitSetup() *bundleRefusalError {
 	}
 
 	ruleFound := false
+	rulePermDenied := false
 	for _, rel := range []string{
 		filepath.Join("etc", "polkit-1", "rules.d", vppPolkitRuleFile),
 		filepath.Join("usr", "share", "polkit-1", "rules.d", vppPolkitRuleFile),
 	} {
-		if _, err := os.Stat(filepath.Join(root, rel)); err == nil {
+		_, err := unitSetupStatFn(filepath.Join(root, rel))
+		if err == nil {
 			ruleFound = true
 			break
 		}
+		if errors.Is(err, fs.ErrPermission) {
+			rulePermDenied = true
+		}
 	}
-	if !ruleFound {
+	if !ruleFound && !rulePermDenied {
 		return &bundleRefusalError{
 			Code:    doctorVPPUnitControlCode,
 			Message: "VPP polkit authorization rule " + vppPolkitRuleFile + " is missing",
@@ -203,14 +214,46 @@ func checkVPPUnitSetup() *bundleRefusalError {
 			Cause:   errors.New("polkit < 0.106"),
 		}
 	}
+	if !ruleFound && rulePermDenied {
+		if probeErr := polkitUnitControlProbeFn(); probeErr != nil {
+			return &bundleRefusalError{
+				Code:    doctorVPPUnitControlCode,
+				Message: "VPP polkit authorization rule " + vppPolkitRuleFile + " is missing or does not authorize user ze",
+				Fix:     vppInstallFix,
+				Cause:   probeErr,
+			}
+		}
+	}
 	return nil
+}
+
+// probePolkitUnitControl checks polkit authorization when /etc/polkit-1/rules.d
+// is unreadable to non-root user ze (e.g., 0750 root:polkitd on Debian/Ubuntu).
+// Calling stop on a syntactically valid unused template instance invokes polkit's
+// org.freedesktop.systemd1.manage-units rule without starting VPP or altering any
+// active unit's failure counters.
+func probePolkitUnitControl() error {
+	ctx, cancel := context.WithTimeout(context.Background(), polkitProbeTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "systemctl", "--no-ask-password", "stop", polkitProbeUnit)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(string(out))
+	if trimmed == "" {
+		return err
+	}
+	return fmt.Errorf("%s (%w)", trimmed, err)
 }
 
 func queryPolkitVersion() (string, error) {
 	if _, err := systemdLookPathFn("pkcheck"); err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(context.Background(), "pkcheck", "--version")
+	ctx, cancel := context.WithTimeout(context.Background(), polkitProbeTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "pkcheck", "--version")
 	out, err := cmd.Output()
 	if err != nil {
 		return "", err

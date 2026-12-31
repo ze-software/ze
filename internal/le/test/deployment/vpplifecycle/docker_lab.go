@@ -112,18 +112,45 @@ func Run(ctx context.Context, root string, names []string) (Report, error) {
 		return Report{Image: buildvpp.DeploymentImageName}, err
 	}
 	report := Report{Image: buildvpp.DeploymentImageName}
-	artifacts, err := prepareArtifacts(ctx, root, needFRRImage(selected), func(msg string) {
-		_, _ = fmt.Fprintln(os.Stderr, msg)
-	})
-	if err != nil {
-		if errors.Is(ctx.Err(), context.Canceled) {
-			report.Interrupted = true
+	var dockerArtifacts *builtArtifacts
+	var systemdPool *systemdGuestPool
+	var lastSystemdIdx = -1
+
+	if needDockerScenarios(selected) {
+		var err error
+		dockerArtifacts, err = prepareArtifacts(ctx, root, needFRRImage(selected), progressPrint)
+		if err != nil {
+			if errors.Is(ctx.Err(), context.Canceled) {
+				report.Interrupted = true
+			}
+			report.Error = err.Error()
+			return report, err
 		}
-		report.Error = err.Error()
-		return report, err
+		report.BundleKey = dockerArtifacts.bundleKey
+		report.Version = dockerArtifacts.version
+	} else {
+		_, entry, _, err := resolveHostVPPBundle(root)
+		if err != nil {
+			report.Error = err.Error()
+			return report, err
+		}
+		report.BundleKey = entry.Key.Key
+		report.Version = entry.Key.Version
 	}
-	report.BundleKey = artifacts.bundleKey
-	report.Version = artifacts.version
+
+	defer func() {
+		if systemdPool != nil {
+			closeErr := systemdPool.close()
+			if closeErr != nil && lastSystemdIdx >= 0 && lastSystemdIdx < len(report.Scenarios) {
+				if report.Scenarios[lastSystemdIdx].CleanupError == "" {
+					report.Scenarios[lastSystemdIdx].CleanupError = closeErr.Error()
+				} else {
+					report.Scenarios[lastSystemdIdx].CleanupError += "; " + closeErr.Error()
+				}
+				report.Passed = false
+			}
+		}
+	}()
 
 	passed := true
 	for i := range selected {
@@ -133,9 +160,27 @@ func Run(ctx context.Context, root string, names []string) (Report, error) {
 			return report, ctx.Err()
 		}
 		spec := selected[i]
-		scReport, runErr := runPreparedScenario(ctx, root, artifacts, spec.Name, func(msg string) {
-			_, _ = fmt.Fprintln(os.Stderr, msg)
-		})
+		var (
+			scReport ScenarioReport
+			runErr   error
+		)
+		if isSystemdScenario(spec.Name) {
+			if systemdPool == nil {
+				var poolErr error
+				systemdPool, poolErr = startSystemdGuestPool(ctx, root, progressPrint)
+				if poolErr != nil {
+					if errors.Is(ctx.Err(), context.Canceled) {
+						report.Interrupted = true
+					}
+					report.Error = poolErr.Error()
+					return report, poolErr
+				}
+			}
+			scReport, runErr = runSystemdScenarioWithPool(ctx, systemdPool, spec.Name, progressPrint)
+			lastSystemdIdx = len(report.Scenarios)
+		} else {
+			scReport, runErr = runPreparedScenario(ctx, root, dockerArtifacts, spec.Name, progressPrint)
+		}
 		report.Scenarios = append(report.Scenarios, scReport)
 		if scReport.CleanupError != "" {
 			passed = false
@@ -153,6 +198,34 @@ func Run(ctx context.Context, root string, names []string) (Report, error) {
 	}
 	report.Passed = passed
 	return report, nil
+}
+
+func progressPrint(msg string) {
+	_, _ = fmt.Fprintln(os.Stderr, msg)
+}
+
+func needDockerScenarios(selected []ScenarioSpec) bool {
+	for i := range selected {
+		if !isSystemdScenario(selected[i].Name) {
+			return true
+		}
+	}
+	return false
+}
+
+func isSystemdScenario(name string) bool {
+	switch name {
+	case ScenarioFullTableDump,
+		ScenarioSystemdBoot,
+		ScenarioSystemdRestart,
+		ScenarioSystemdOutside,
+		ScenarioSystemdNotOurs,
+		ScenarioSystemdRights,
+		ScenarioCapIPCLock:
+		return true
+	default:
+		return false
+	}
 }
 
 func runPreparedScenario(ctx context.Context, root string, artifacts *builtArtifacts, scenario string, progress func(string)) (ScenarioReport, error) {
@@ -189,6 +262,22 @@ func needFRRImage(selected []ScenarioSpec) bool {
 	return false
 }
 
+func resolveHostVPPBundle(root string) (string, appliance.VPPBundleEntry, *programbundle.Manifest, error) {
+	arch := kernelbuilder.HostArch()
+	entry, err := appliance.CachedVPPBundle(root, arch, appliance.VPPBundlePlatformDefault)
+	if err != nil {
+		return "", appliance.VPPBundleEntry{}, nil, opererr.Wrap(err,
+			"cached VPP bundle for "+arch+" is absent",
+			"Build and cache the self-contained VPP bundle before running vpp-lifecycle.",
+			appliance.VPPBundleBuildCommand(arch, appliance.VPPBundlePlatformDefault))
+	}
+	manifest, err := programbundle.ValidateArchive(entry.ArchivePath)
+	if err != nil {
+		return "", appliance.VPPBundleEntry{}, nil, err
+	}
+	return arch, entry, manifest, nil
+}
+
 func prepareArtifacts(ctx context.Context, root string, withFRR bool, progress func(string)) (*builtArtifacts, error) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		return nil, opererr.Wrap(err, "docker binary is unavailable", "Install Docker or add it to PATH before running vpp-lifecycle.", "which docker")
@@ -196,15 +285,8 @@ func prepareArtifacts(ctx context.Context, root string, withFRR bool, progress f
 	if _, err := exec.LookPath("go"); err != nil {
 		return nil, opererr.Wrap(err, "go toolchain is unavailable", "Install Go or add it to PATH before running vpp-lifecycle.", "which go")
 	}
-	arch := kernelbuilder.HostArch()
-	entry, err := appliance.CachedVPPBundle(root, arch, appliance.VPPBundlePlatformDefault)
+	arch, entry, _, err := resolveHostVPPBundle(root)
 	if err != nil {
-		return nil, opererr.Wrap(err,
-			"cached VPP bundle for "+arch+" is absent",
-			"Build and cache the self-contained VPP bundle before running vpp-lifecycle.",
-			appliance.VPPBundleBuildCommand(arch, appliance.VPPBundlePlatformDefault))
-	}
-	if _, err := programbundle.ValidateArchive(entry.ArchivePath); err != nil {
 		return nil, err
 	}
 

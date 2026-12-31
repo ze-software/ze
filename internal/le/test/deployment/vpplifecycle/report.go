@@ -14,6 +14,7 @@ import (
 const (
 	ScenarioFreezeShort      = "vpp-freeze-short"
 	ScenarioFreezeAdopt      = "vpp-freeze-adopt"
+	ScenarioFullTableDump    = "vpp-full-table-dump"
 	ScenarioPortAfterAPI     = "vpp-port-after-api"
 	ScenarioIGPAdjacencyFRR  = "vpp-igp-adjacency-frr"
 	ScenarioRestartLDPBFDFRR = "vpp-restart-ldp-bfd-frr"
@@ -21,6 +22,12 @@ const (
 	ScenarioCrashRebindFRR   = "vpp-crash-rebind-frr"
 	ScenarioFreezeTimersFRR  = "vpp-freeze-timers-frr"
 	ScenarioWithdrawFRR      = "vpp-withdraw-frr"
+	ScenarioSystemdBoot      = "vpp-systemd-boot"
+	ScenarioSystemdRestart   = "vpp-systemd-restart"
+	ScenarioSystemdOutside   = "vpp-systemd-outside-unit"
+	ScenarioSystemdNotOurs   = "vpp-systemd-not-ours"
+	ScenarioSystemdRights    = "vpp-systemd-rights"
+	ScenarioCapIPCLock       = "vpp-cap-ipc-lock"
 )
 
 // CheckVerdict records whether a single scenario check passed or failed.
@@ -124,6 +131,41 @@ func AllScenarios() []ScenarioSpec {
 			Name:        ScenarioWithdrawFRR,
 			Description: "Failed VPP restart deadline withdraws VPP connected/redistributed and VPP-session routes from outside FRR peer, then crash-loop recovery restores them (AC-19, AC-21)",
 			Run:         runWithdrawFRRScenario,
+		},
+		{
+			Name:        ScenarioFullTableDump,
+			Description: "Ze restarts beside a VPP holding a full route table so the mark dump outlasts alive-time and VPP is not killed (AC-9, A-1)",
+			Run:         runFullTableDumpScenario,
+		},
+		{
+			Name:        ScenarioSystemdBoot,
+			Description: "In Debian 13 systemd guest: inactive unit starts, running unit with matching digest adopts unchanged, different-release unit runs planned upgrade restart without vpp/lost, and stopping Ze leaves unit active (AC-25, AC-26, AC-27, AC-45, AC-46)",
+			Run:         runSystemdBootScenario,
+		},
+		{
+			Name:        ScenarioSystemdRestart,
+			Description: "In Debian 13 systemd guest: Restart=no, Restart=always, and start-limit-hit each end in a reconfigured VPP with unit setting changes observed live without restarting Ze (AC-13, AC-14, AC-15)",
+			Run:         runSystemdRestartScenario,
+		},
+		{
+			Name:        ScenarioSystemdOutside,
+			Description: "In Debian 13 systemd guest: outside-unit Ze VPP reports doctor-vpp-outside-unit and yields to unit on freeze; root-started VPP is not signaled and withdraws past deadline (AC-16, AC-17, AC-33)",
+			Run:         runSystemdOutsideScenario,
+		},
+		{
+			Name:        ScenarioSystemdNotOurs,
+			Description: "In Debian 13 systemd guest: foreign VPP on api.sock receives no programming or signals, reports doctor-vpp-not-ours, and starts ze-vpp@<release>.service once exited (AC-18, AC-34)",
+			Run:         runSystemdNotOursScenario,
+		},
+		{
+			Name:        ScenarioSystemdRights,
+			Description: "In Debian 13 systemd guest: user ze without CAP_KILL refuses commit without polkit rule or wrong unit User, and completes start-record verification, unit start, and pidfd kill when configured (AC-24, A-5, A-15)",
+			Run:         runSystemdRightsScenario,
+		},
+		{
+			Name:        ScenarioCapIPCLock,
+			Description: "In Debian 13 KVM guest under exec as user ze with raised RLIMIT_MEMLOCK and zero CAP_IPC_LOCK: VPP starts and forwards once with 2M hugepages and once with emulated IOMMU vfio-pci card (A-19)",
+			Run:         runCapIPCLockScenario,
 		},
 	}
 }
