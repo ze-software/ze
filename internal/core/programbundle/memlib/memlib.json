@@ -24,7 +24,7 @@
   "sources": [
     {
       "file": "memlib.c",
-      "sha256": "384b6b59af373e019c71390ec0eb5d7f848e6a9a4d8abe0c9b61d6e74b16e1fb"
+      "sha256": "005c5ca6ceeda6ca4717aa6f026b02ede2e568f0e16e2a2b685dba7bff48e6e1"
     },
     {
       "file": "memlib.ld",
@@ -34,12 +34,12 @@
   "libraries": [
     {
       "file": "memlib-amd64.so",
-      "sha256": "0250485ccc34bd19a863d4871bdd2c2c3f64edc25c0d667a769d7367d8fd99ad",
+      "sha256": "c7f3df370d879661d5d42c0e86c2128400b48c491bff1552dac618c039b1bac3",
       "target": "x86_64-linux-gnu.2.39"
     },
     {
       "file": "memlib-arm64.so",
-      "sha256": "9b4c48edef123ccf964a6b2bed0598e2619096c3a63a16d20adee612197cffad",
+      "sha256": "9edd42f67e7c7dbcc3734eac3dc4873132e7d1646a12e87bd1d37893e307b2d7",
       "target": "aarch64-linux-gnu.2.39"
     }
   ]

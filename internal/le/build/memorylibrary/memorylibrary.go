@@ -243,6 +243,7 @@ var checkTests = []string{
 	"TestLibraryAnswersEachCall",
 	"TestLibraryPassesOnUnchanged",
 	"TestLibraryFoldersInThreads",
+	"TestLibraryNamesItsFrames",
 	"TestLibraryRefusesMissingTable",
 }
 

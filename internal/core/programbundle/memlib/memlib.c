@@ -15,17 +15,24 @@
  * The table. Before Ze becomes the program, it puts one more sealed memory file
  * at number 1000, with its file offset at 0:
  *
- *     ze-memory-table 1 3
+ *     ze-memory-table 1 4
  *     /ze-memory/bin/example
  *     27 /ze-memory/bin/example
  *     30 /ze-memory/lib/plugins/one.so
+ *     31 /ze-memory/lib/example.so
  *     28
  *
  * Line 1 is the name of the format, its version and the number of memory files.
  * Line 2 is the program's own path, which has to be one of the names. Each other
  * line is the number of a memory file and its name, or the number alone for a
- * file that only the loader needs. The count is what shows a table that was cut
- * at the end of a line.
+ * file that needs none, such as the loader. The count is what shows a table that
+ * was cut at the end of a line.
+ *
+ * Ze creates each named memory file under the part of its name below /ze-memory,
+ * so the kernel shows the third file above as /memfd:lib/example.so (deleted).
+ * That is how a crash report names the files the program ran from: dladdr answers
+ * the name of the table, and a path that a program made from /proc/<pid>/maps
+ * opens the file (mapped_file).
  *
  * With no table, or with one that breaks a rule, the library says why on
  * standard error and ends the process. Ze alone loads it, so that is a defect in
@@ -35,6 +42,10 @@
  * never written again. The 16 places for open folders are taken and given back
  * with atomic operations. As in the C library, one open folder belongs to one
  * thread at a time. The library allocates no memory of its own.
+ *
+ * Safety in a signal handler. A program that crashed calls dladdr and open from
+ * its handler. Neither answer allocates, takes a lock or sets anything up: the
+ * comment at ready says why.
  *
  * What it may import from the C library is a closed list, which
  * TestLibraryImportsOnlyListedSymbols holds. That is why this file writes a few
@@ -67,10 +78,11 @@
 #define FILES_MAX 1000
 #define TABLE_SIZE_MAX (256 * 1024)
 #define NAME_SIZE_MAX 512
+#define MEMFD_NAME_MAX 249 /* what memfd_create accepts, without the final zero */
 #define LINK_SIZE_MAX 24
 #define FOLDERS_MAX 16
 
-/* One memory file. A file without a name is one that only the loader needs. */
+/* One memory file. A file without a name is one that nothing asks for. */
 struct file
 {
   const char *name;
@@ -119,6 +131,8 @@ static struct
   char *(*realpath) (const char *, char *);
   char *(*realpath_chk) (const char *, char *, size_t);
   void *(*dlopen) (const char *, int);
+  int (*dladdr) (const void *, Dl_info *);
+  pid_t (*getpid) (void);
   void *(*malloc) (size_t);
 } next;
 
@@ -197,8 +211,8 @@ static void check_name (const char *name)
 {
   if (strncmp (name, ROOT "/", ROOT_SIZE + 1))
     refuse ("a name in the list of memory files is outside /ze-memory");
-  if (strlen (name) >= NAME_SIZE_MAX)
-    refuse ("a name in the list of memory files is too long");
+  if (strlen (name + ROOT_SIZE + 1) > MEMFD_NAME_MAX)
+    refuse ("a name in the list of memory files is longer than Linux lets a memory file have");
   for (const char *part = name + ROOT_SIZE; *part;)
     {
       const char *start = ++part;
@@ -336,6 +350,8 @@ static void load (void)
   find (&next.realpath, "realpath");
   find (&next.realpath_chk, "__realpath_chk");
   find (&next.dlopen, "dlopen");
+  find (&next.dladdr, "dladdr");
+  find (&next.getpid, "getpid");
   /* The caller of realpath frees the answer, so it has to come from the malloc
      that the program itself uses, which need not be the C library's. */
   void *found = dlsym (RTLD_DEFAULT, "malloc");
@@ -345,7 +361,12 @@ static void load (void)
   errno = before;
 }
 
-/* Another library may call an answer before the constructor below ran. */
+/*
+ * Another library may call an answer before the constructor below ran, so each
+ * answer asks here. A signal handler may ask too. The constructor runs before the
+ * program's main, and so before the program can install a handler, and from then
+ * on pthread_once reads one word and returns: no lock, no wait and no setup.
+ */
 static void ready (void)
 {
   static pthread_once_t once = PTHREAD_ONCE_INIT;
@@ -661,6 +682,57 @@ ANSWERS int faccessat (int folder, const char *path, int mode, int flags)
 
 /* --- Opening ---------------------------------------------------------------- */
 
+/* Answers what follows prefix in text, or NULL when text starts otherwise. */
+static const char *after (const char *text, const char *prefix)
+{
+  size_t size = strlen (prefix);
+  return strncmp (text, prefix, size) ? NULL : text + size;
+}
+
+/* Answers what follows the number of this process, or NULL for another one. */
+static const char *after_own_number (const char *text)
+{
+  long total = 0;
+  const char *at = text;
+  /* Seven digits hold the largest number that Linux gives a process. */
+  while (*at >= '0' && *at <= '9' && at - text < 7)
+    total = total * 10 + (*at++ - '0');
+  if (at == text || *text == '0')
+    return NULL;
+  /* It is asked each time, because a child that did not execute has its own. */
+  return total == next.getpid () ? at : NULL;
+}
+
+/*
+ * A library that names the frames of a crash takes the path of a mapping from
+ * /proc/<pid>/maps and opens it below /proc/<pid>/root. For a memory file that is
+ * /proc/<pid>/root/memfd:<name> (deleted), which exists nowhere. This answers the
+ * file of the table that path means, or NULL. A path without a match is the
+ * kernel's to refuse.
+ */
+static const struct file *mapped_file (const char *path)
+{
+  const char *process = after (path, "/proc/");
+  if (!process)
+    return NULL;
+  const char *rest = after (process, "self");
+  if (!rest)
+    rest = after_own_number (process);
+  if (rest)
+    rest = after (rest, "/root/memfd:");
+  if (!rest)
+    return NULL;
+  for (int i = 0; i < file_count; i++)
+    {
+      if (!files[i].name)
+        continue;
+      const char *end = after (rest, files[i].name + ROOT_SIZE + 1);
+      if (end && !strcmp (end, " (deleted)"))
+        return &files[i];
+    }
+  return NULL;
+}
+
 static int takes_mode (int flags)
 {
   return (flags & O_CREAT) || (flags & O_TMPFILE) == O_TMPFILE;
@@ -675,6 +747,12 @@ static const char *path_to_open (const char *path, int *flags)
 {
   char name[NAME_SIZE_MAX];
   struct place place = look_up (path, name);
+  if (place.kind == OUTSIDE)
+    {
+      place.file = mapped_file (path);
+      if (place.file)
+        place.kind = FILE_OF_TABLE;
+    }
   switch (place.kind)
     {
     case OUTSIDE:
@@ -833,4 +911,24 @@ ANSWERS void *dlopen (const char *path, int flags)
   struct place place = look_up (path, name);
   const char *found = place.kind == FILE_OF_TABLE ? place.file->link : path;
   __attribute__ ((musttail)) return next.dlopen (found, flags);
+}
+
+/*
+ * The loader knows a file of the table by its link, and nobody can tell which
+ * file /proc/self/fd/31 was once the process is gone. The name comes from the
+ * table, which is never written again, so it lives as long as the process.
+ */
+ANSWERS int dladdr (const void *address, Dl_info *info)
+{
+  ready ();
+  int found = next.dladdr (address, info);
+  if (!found || !info->dli_fname)
+    return found;
+  for (int i = 0; i < file_count; i++)
+    if (files[i].name && !strcmp (files[i].link, info->dli_fname))
+      {
+        info->dli_fname = files[i].name;
+        break;
+      }
+  return found;
 }

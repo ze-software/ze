@@ -19,22 +19,23 @@ import (
 // answered is every call the library answers, which is every name it exports
 // (TestLibraryExportsWhatItAnswers).
 var answered = []string{
-	"__realpath_chk", "access", "closedir", "dirfd", "dlopen", "faccessat",
+	"__realpath_chk", "access", "closedir", "dirfd", "dladdr", "dlopen", "faccessat",
 	"fopen", "fopen64", "lstat", "lstat64", "open", "open64", "openat", "openat64",
 	"opendir", "readdir", "readdir64", "readlink", "readlinkat", "realpath",
 	"rewinddir", "stat", "stat64",
 }
 
-// Why a call that takes a path is left to the kernel.
+// Why a call that takes or answers a path is left alone.
 const (
 	changesFiles = "it creates, changes or removes a file, and nothing under /ze-memory is: the kernel answers ENOENT"
 	runsPrograms = "nothing under /ze-memory is entered or executed: the kernel answers ENOENT"
 	hostFolders  = "it is used for folders of the host alone, such as /sys"
 	directCall   = "the program speaks to the kernel itself, so no library can answer"
+	answersLinks = "it answers /proc/self/fd/<n> as the path of a file of the table, which the program itself can open"
 )
 
-// passedOn is every other call a bundled program makes with a path, and why the
-// library leaves it alone.
+// passedOn is every other call a bundled program makes that takes or answers a
+// path, and why the library leaves it alone.
 var passedOn = map[string]string{
 	"chdir": runsPrograms, "execve": runsPrograms, "execvp": runsPrograms,
 	"chmod": changesFiles, "chown": changesFiles, "creat": changesFiles, "mkdir": changesFiles,
@@ -43,16 +44,18 @@ var passedOn = map[string]string{
 	"unlinkat": changesFiles,
 	"glob64":   hostFolders, "inotify_add_watch": hostFolders, "mount": hostFolders, "setmntent": hostFolders,
 	"statfs64": hostFolders, "umount2": hostFolders,
-	"syscall": directCall,
+	"dl_iterate_phdr": answersLinks,
+	"syscall":         directCall,
 }
 
 // takesPath names the functions of glibc 2.39 that take a path or an open
-// folder and that the two lists above do not hold. A program that imports one
-// would get no answer for a name under /ze-memory, and no error that says so.
+// folder, or answer the path of a loaded library, and that the two lists above do
+// not hold. A program that imports one would get no answer for a name under
+// /ze-memory, or no name, and no error that says so.
 var takesPath = []string{
 	"__fxstatat", "__fxstatat64", "__lxstat", "__lxstat64", "__open64_2", "__open_2", "__openat64_2",
 	"__openat_2", "__readlink_chk", "__readlinkat_chk", "__xmknod", "__xmknodat", "__xstat", "__xstat64",
-	"acct", "bindtextdomain", "canonicalize_file_name", "catopen", "chroot", "creat64", "dlmopen",
+	"acct", "bindtextdomain", "canonicalize_file_name", "catopen", "chroot", "creat64", "dladdr1", "dlinfo", "dlmopen",
 	"eaccess", "euidaccess", "execl", "execle", "execlp", "execv", "execveat", "execvpe",
 	"fanotify_mark", "fchmodat", "fchownat", "fdopendir", "freopen", "freopen64", "fstatat", "fstatat64",
 	"ftok", "fts64_open", "fts_open", "ftw", "ftw64", "futimesat", "getdirentries", "getdirentries64",

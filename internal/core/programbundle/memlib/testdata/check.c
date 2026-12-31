@@ -25,6 +25,7 @@ int ze_memory_plugin (void) { return 42; }
 #include <fcntl.h>
 #include <limits.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,6 +49,13 @@ int ze_memory_plugin (void) { return 42; }
 #define SEALS (F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE)
 #define SELF "/ze-memory/bin/check"
 #define PLUGINS "/ze-memory/lib/plugins"
+#define WRAPPER "/ze-memory/lib/wrapper.so"
+
+/* Names of 249 bytes, which is all Linux takes for a memory file, and of 250. */
+#define X10 "xxxxxxxxxx"
+#define X60 X10 X10 X10 X10 X10 X10
+#define LONGEST "long/" X60 X60 X60 X60 "last"
+#define TOO_LONG LONGEST "x"
 
 extern char *__realpath_chk (const char *, char *, size_t);
 
@@ -158,10 +166,10 @@ static void check_folders (void)
   FAILS (closedir (folder), -1, EBADF);
 
   /* Only the files of a folder are listed, and not the folder below it. */
-  static const char *const top[] = { "top.so", NULL };
-  int met_top[1] = { 0 };
+  static const char *const top[] = { "top.so", "wrapper.so", NULL };
+  int met_top[2] = { 0 };
   folder = opendir ("/ze-memory/lib/");
-  CHECK (folder && entries (folder, 0, top, met_top) == 1 && met_top[0] == 1);
+  CHECK (folder && entries (folder, 0, top, met_top) == 2 && met_top[0] == 1 && met_top[1] == 1);
   if (folder)
     closedir (folder);
 
@@ -322,7 +330,163 @@ static void check_children (void)
       if (!(flags & FD_CLOEXEC))
         fault (__LINE__, "a child program would get memory file %d", number);
     }
-  CHECK (count >= 7);
+  CHECK (count >= 9);
+}
+
+/* --- Inside the started program: TestLibraryNamesItsFrames ------------------ */
+
+/* The number, name and inode of one mapping of a memory file. */
+struct mapping
+{
+  char path[PATH_MAX]; /* as /proc/self/maps shows it */
+  unsigned long inode;
+};
+
+static int same_file (int number, unsigned long inode)
+{
+  struct stat facts;
+  int same = number >= 0 && fstat (number, &facts) == 0 && facts.st_ino == inode;
+  if (number >= 0)
+    close (number);
+  return same;
+}
+
+static void check_mapping (const struct mapping *mapping)
+{
+  char path[PATH_MAX + 64];
+  snprintf (path, sizeof path, "/proc/%d/root%s", (int) getpid (), mapping->path);
+  if (!same_file (open (path, O_RDONLY), mapping->inode)
+      || !same_file (open64 (path, O_RDONLY | O_NOFOLLOW), mapping->inode)
+      || !same_file (openat (AT_FDCWD, path, O_RDONLY), mapping->inode)
+      || !same_file (openat64 (AT_FDCWD, path, O_RDONLY), mapping->inode))
+    fault (__LINE__, "%s does not open the file that is mapped", path);
+  snprintf (path, sizeof path, "/proc/self/root%s", mapping->path);
+  if (!same_file (open (path, O_RDONLY), mapping->inode))
+    fault (__LINE__, "%s does not open the file that is mapped", path);
+  FILE *stream = fopen (path, "r");
+  if (!stream || !same_file (dup (fileno (stream)), mapping->inode))
+    fault (__LINE__, "%s does not open the file that is mapped", path);
+  if (stream)
+    fclose (stream);
+}
+
+static void check_mappings (void)
+{
+  static const char *const want[] = { "/memfd:bin/check (deleted)", "/memfd:lib/wrapper.so (deleted)",
+                                      "/memfd:lib/plugins/loadable.so (deleted)" };
+  int met[3] = { 0 };
+  char line[PATH_MAX + 256];
+  FILE *maps = fopen ("/proc/self/maps", "r");
+  CHECK (maps != NULL);
+  while (maps && fgets (line, sizeof line, maps))
+    {
+      struct mapping mapping;
+      char *path = strstr (line, "/memfd:");
+      if (!path)
+        continue;
+      line[strcspn (line, "\n")] = 0;
+      snprintf (mapping.path, sizeof mapping.path, "%s", path);
+      CHECK (sscanf (line, "%*s %*s %*s %*s %lu", &mapping.inode) == 1);
+      for (int i = 0; i < 3; i++)
+        met[i] += !strcmp (mapping.path, want[i]);
+      check_mapping (&mapping);
+    }
+  if (maps)
+    fclose (maps);
+  CHECK (met[0] > 0 && met[1] > 0 && met[2] > 0);
+}
+
+static void check_root_paths (void)
+{
+  char path[PATH_MAX];
+  CHECK (holds (open ("/proc/self/root/memfd:lib/top.so (deleted)", O_RDONLY), "top"));
+  CHECK (holds (open ("/proc/self/root/memfd:" LONGEST " (deleted)", O_RDONLY), "long"));
+  CHECK (holds (open ("/ze-memory/" LONGEST, O_RDONLY), "long"));
+  FAILS (open ("/proc/self/root/memfd:lib/absent.so (deleted)", O_RDONLY), -1, ENOENT);
+  FAILS (open ("/proc/self/root/memfd:lib/top.so", O_RDONLY), -1, ENOENT);
+  FAILS (open ("/proc/self/root/memfd:lib/top.so (deleted) ", O_RDONLY), -1, ENOENT);
+  FAILS (open ("/proc/self/root/memfd:top.so (deleted)", O_RDONLY), -1, ENOENT);
+  FAILS (open ("/proc/self/root/memfd:unnamed (deleted)", O_RDONLY), -1, ENOENT);
+
+  /* The files are those of this process, and of no other one. */
+  int parent = getpid ();
+  fflush (stdout);
+  pid_t child = fork ();
+  if (child == 0)
+    {
+      snprintf (path, sizeof path, "/proc/%d/root/memfd:lib/top.so (deleted)", parent);
+      int other = open (path, O_RDONLY);
+      snprintf (path, sizeof path, "/proc/%d/root/memfd:lib/top.so (deleted)", (int) getpid ());
+      _exit (other < 0 && holds (open (path, O_RDONLY), "top") ? 0 : 1);
+    }
+  int status = -1;
+  waitpid (child, &status, 0);
+  if (status)
+    fault (__LINE__, "a child opens the wrong files (status %d)", status);
+}
+
+static void *in_wrapper, *in_plugin;
+
+/* 0 when a frame of a preloaded and of an opened library each has its name. */
+static int frames_are_named (void)
+{
+  Dl_info frame;
+  if (!dladdr (in_wrapper, &frame) || strcmp (frame.dli_fname, WRAPPER))
+    return 1;
+  if (!frame.dli_sname || strcmp (frame.dli_sname, "rewinddir"))
+    return 2;
+  if (!dladdr (in_plugin, &frame) || strcmp (frame.dli_fname, PLUGINS "/loadable.so"))
+    return 3;
+  return 0;
+}
+
+static void crashed (int signal_number)
+{
+  (void) signal_number;
+  int number = open ("/proc/self/root/memfd:lib/wrapper.so (deleted)", O_RDONLY);
+  _exit (number < 0 ? 4 : frames_are_named ());
+}
+
+static void check_frames (void)
+{
+  void *opened = dlopen (PLUGINS "/loadable.so", RTLD_NOW);
+  in_plugin = opened ? dlsym (opened, "ze_memory_plugin") : NULL;
+  in_wrapper = dlsym (RTLD_DEFAULT, "rewinddir");
+  CHECK (in_plugin && in_wrapper);
+  if (!in_plugin || !in_wrapper)
+    return;
+  CHECK (frames_are_named () == 0);
+
+  Dl_info first, second;
+  CHECK (dladdr (in_wrapper, &first) && dladdr (in_wrapper, &second)
+         && first.dli_fname == second.dli_fname);
+  /* A library of the host keeps its path, and an address of no file stays so. */
+  void *in_host = dlsym (RTLD_DEFAULT, "getpid");
+  CHECK (in_host && dladdr (in_host, &first) && strstr (first.dli_fname, "/libc.so.6")
+         && strncmp (first.dli_fname, "/ze-memory", 10));
+  CHECK (dladdr (NULL, &first) == 0);
+
+  check_mappings ();
+  check_root_paths ();
+
+  /* The same in a handler, on a small stack of its own, after a real crash. */
+  fflush (stdout);
+  pid_t child = fork ();
+  if (child == 0)
+    {
+      static char handler_stack[16384];
+      stack_t stack = { .ss_sp = handler_stack, .ss_size = sizeof handler_stack };
+      struct sigaction action = { .sa_handler = crashed, .sa_flags = SA_ONSTACK };
+      if (sigaltstack (&stack, NULL) || sigaction (SIGSEGV, &action, NULL))
+        _exit (5);
+      volatile int *volatile nowhere = NULL;
+      *nowhere = 1;
+      _exit (6);
+    }
+  int status = -1;
+  waitpid (child, &status, 0);
+  if (status)
+    fault (__LINE__, "a crash handler got no names (status %d)", status);
 }
 
 /* --- Inside the started program: TestLibraryPassesOnUnchanged --------------- */
@@ -352,7 +516,8 @@ static const char *const outside_paths[] = {
   "outside",      "./outside",  "link",           "dangling",       "absent",
   "outside/x",    ".",          "",               "/",              "/ze-memoryx",
   "/ze",          "folder",     "/proc/self/fd",  "ze-memory/lib",  "loop",
-  "folder/../ze-memory", "/etc/passwd", "/proc/self/exe/x", NULL,
+  "folder/../ze-memory", "/etc/passwd", "/proc/self/exe/x", "/proc/self/root/etc/passwd",
+  "/proc/self/root/memfd:x (deleted)", "/proc/1/root/memfd:x (deleted)", NULL,
 };
 
 static void tell_outside (void)
@@ -531,7 +696,7 @@ static int memory_file (const char *name, const void *bytes, size_t size, int se
   return number;
 }
 
-static int copy_of (const char *path)
+static int copy_of (const char *name, const char *path)
 {
   struct stat facts;
   int from = open (path, O_RDONLY | O_CLOEXEC);
@@ -540,7 +705,7 @@ static int copy_of (const char *path)
   void *bytes = mmap (NULL, (size_t) facts.st_size, PROT_READ, MAP_PRIVATE, from, 0);
   if (bytes == MAP_FAILED)
     give_up (path);
-  int number = memory_file ("copy", bytes, (size_t) facts.st_size, SEALS);
+  int number = memory_file (name, bytes, (size_t) facts.st_size, SEALS);
   munmap (bytes, (size_t) facts.st_size);
   close (from);
   return number;
@@ -552,6 +717,7 @@ static const char *self, *library, *plugin;
 struct table
 {
   const char *what;  /* names the case in a failure */
+  const char *why;   /* what the refusal has to say */
   const char *text;  /* NULL for the right table; %1$d to %3$d are open numbers */
   int seals;
   int cut; /* bytes to leave out at the end of the right table */
@@ -561,7 +727,7 @@ struct table
 /* Becomes this program in memory, doing what mode says. It does not return. */
 static _Noreturn void become (const char *mode, const struct table *with)
 {
-  int program = copy_of (self);
+  int program = copy_of ("bin/check", self);
   char program_path[32], library_path[32], text[4096];
   snprintf (program_path, sizeof program_path, "/proc/self/fd/%d", program);
   if (!with)
@@ -569,19 +735,22 @@ static _Noreturn void become (const char *mode, const struct table *with)
       execl (LOADER, LOADER, "--argv0", "check", program_path, mode, (char *) NULL);
       give_up (LOADER);
     }
-  int wrapper = copy_of (library);
+  int wrapper = copy_of ("lib/wrapper.so", library);
   snprintf (library_path, sizeof library_path, "/proc/self/fd/%d", wrapper);
-  int one = memory_file ("one.so", "one", 3, SEALS);
-  int two = memory_file ("two.so", "two", 3, SEALS);
-  int top = memory_file ("top.so", "top", 3, SEALS);
-  int loadable = copy_of (plugin);
+  int one = memory_file ("lib/plugins/one.so", "one", 3, SEALS);
+  int two = memory_file ("lib/plugins/two.so", "two", 3, SEALS);
+  int top = memory_file ("lib/top.so", "top", 3, SEALS);
+  int longest = memory_file (LONGEST, "long", 4, SEALS);
+  int unnamed = memory_file ("unnamed", "unnamed", 7, SEALS);
+  int loadable = copy_of ("lib/plugins/loadable.so", plugin);
   if (with->text)
     snprintf (text, sizeof text, with->text, program, one, two);
   else
     snprintf (text, sizeof text,
-              "ze-memory-table 1 6\n" SELF "\n%d " SELF "\n%d " PLUGINS "/one.so\n%d " PLUGINS
-              "/two.so\n%d /ze-memory/lib/top.so\n%d " PLUGINS "/loadable.so\n%d\n",
-              program, one, two, top, loadable, wrapper);
+              "ze-memory-table 1 8\n" SELF "\n%d " SELF "\n%d " PLUGINS "/one.so\n%d " PLUGINS
+              "/two.so\n%d /ze-memory/lib/top.so\n%d " PLUGINS "/loadable.so\n%d " WRAPPER
+              "\n%d /ze-memory/" LONGEST "\n%d\n",
+              program, one, two, top, loadable, wrapper, longest, unnamed);
   int table = memory_file ("table", text, strlen (text) - (size_t) with->cut, with->seals);
   if (!with->absent && dup2 (table, TABLE_FD) != TABLE_FD)
     give_up ("put the table at its number");
@@ -623,7 +792,7 @@ static int run (const char *mode, const struct table *with, char *output, size_t
   return status;
 }
 
-static const struct table right = { "the right table", NULL, SEALS, 0, 0 };
+static const struct table right = { "the right table", NULL, NULL, SEALS, 0, 0 };
 
 static int report (const char *test, int failed, const char *output)
 {
@@ -661,28 +830,52 @@ static int run_unchanged (void)
 static int run_refusals (void)
 {
   static const struct table wrong[] = {
-    { "no table", NULL, SEALS, 0, 1 },
-    { "a table that is not sealed", NULL, 0, 0, 0 },
-    { "a table that can still be written", NULL, SEALS & ~F_SEAL_WRITE, 0, 0 },
-    { "a table cut inside a line", NULL, SEALS, 1, 0 },
-    { "an empty table", "", SEALS, 0, 0 },
-    { "a table cut at the end of a line", "ze-memory-table 1 2\n" SELF "\n%1$d " SELF "\n", SEALS, 0, 0 },
-    { "a foreign version", "ze-memory-table 2 1\n" SELF "\n%1$d " SELF "\n", SEALS, 0, 0 },
-    { "a foreign format", "another-table 1 1\n" SELF "\n%1$d " SELF "\n", SEALS, 0, 0 },
-    { "more files than promised", HEAD "%1$d " SELF "\n%2$d\n", SEALS, 0, 0 },
-    { "too many files", "ze-memory-table 1 1001\n" SELF "\n%1$d " SELF "\n", SEALS, 0, 0 },
-    { "a program that has no file", HEAD "%1$d /ze-memory/bin/other\n", SEALS, 0, 0 },
-    { "a name outside", HEAD "%1$d /lib/check\n", SEALS, 0, 0 },
-    { "a name with a parent folder", HEAD "%1$d /ze-memory/bin/../check\n", SEALS, 0, 0 },
-    { "a name with an empty part", HEAD "%1$d /ze-memory/bin//check\n", SEALS, 0, 0 },
-    { "a name that ends in a slash", HEAD "%1$d /ze-memory/bin/\n", SEALS, 0, 0 },
-    { "a name twice", "ze-memory-table 1 2\n" SELF "\n%1$d " SELF "\n%2$d " SELF "\n", SEALS, 0, 0 },
-    { "a number twice", "ze-memory-table 1 2\n" SELF "\n%1$d " SELF "\n%1$d\n", SEALS, 0, 0 },
-    { "a number that is not open", "ze-memory-table 1 2\n" SELF "\n%1$d " SELF "\n900\n", SEALS, 0, 0 },
-    { "standard output as a memory file", "ze-memory-table 1 2\n" SELF "\n%1$d " SELF "\n1\n", SEALS, 0, 0 },
-    { "a line without a number", HEAD SELF "\n", SEALS, 0, 0 },
-    { "a number with a letter", HEAD "%1$dx " SELF "\n", SEALS, 0, 0 },
-    { "a number that is too long", HEAD "4294967303 " SELF "\n", SEALS, 0, 0 },
+    { "no table", "is missing",
+      NULL, SEALS, 0, 1 },
+    { "a table that is not sealed", "is not sealed",
+      NULL, 0, 0, 0 },
+    { "a table that can still be written", "is not sealed",
+      NULL, SEALS & ~F_SEAL_WRITE, 0, 0 },
+    { "a table cut inside a line", "is cut",
+      NULL, SEALS, 1, 0 },
+    { "an empty table", "is cut",
+      "", SEALS, 0, 0 },
+    { "a table cut at the end of a line", "is cut",
+      "ze-memory-table 1 2\n" SELF "\n%1$d " SELF "\n", SEALS, 0, 0 },
+    { "a foreign version", "another format",
+      "ze-memory-table 2 1\n" SELF "\n%1$d " SELF "\n", SEALS, 0, 0 },
+    { "a foreign format", "another format",
+      "another-table 1 1\n" SELF "\n%1$d " SELF "\n", SEALS, 0, 0 },
+    { "more files than promised", "more memory files than its first line says",
+      HEAD "%1$d " SELF "\n%2$d\n", SEALS, 0, 0 },
+    { "too many files", "too many memory files",
+      "ze-memory-table 1 1001\n" SELF "\n%1$d " SELF "\n", SEALS, 0, 0 },
+    { "a program that has no file", "lacks the program itself",
+      HEAD "%1$d /ze-memory/bin/other\n", SEALS, 0, 0 },
+    { "a name outside", "outside /ze-memory",
+      HEAD "%1$d /lib/check\n", SEALS, 0, 0 },
+    { "a name with a parent folder", "leads to a parent folder",
+      HEAD "%1$d /ze-memory/bin/../check\n", SEALS, 0, 0 },
+    { "a name with an empty part", "an empty part",
+      HEAD "%1$d /ze-memory/bin//check\n", SEALS, 0, 0 },
+    { "a name that ends in a slash", "an empty part",
+      HEAD "%1$d /ze-memory/bin/\n", SEALS, 0, 0 },
+    { "a name that no memory file can have", "longer than Linux lets",
+      HEAD "%1$d /ze-memory/" TOO_LONG "\n", SEALS, 0, 0 },
+    { "a name twice", "a name twice",
+      "ze-memory-table 1 2\n" SELF "\n%1$d " SELF "\n%2$d " SELF "\n", SEALS, 0, 0 },
+    { "a number twice", "a number twice",
+      "ze-memory-table 1 2\n" SELF "\n%1$d " SELF "\n%1$d\n", SEALS, 0, 0 },
+    { "a number that is not open", "is not open",
+      "ze-memory-table 1 2\n" SELF "\n%1$d " SELF "\n900\n", SEALS, 0, 0 },
+    { "standard output as a memory file", "no memory file can have",
+      "ze-memory-table 1 2\n" SELF "\n%1$d " SELF "\n1\n", SEALS, 0, 0 },
+    { "a line without a number", "has no number",
+      HEAD SELF "\n", SEALS, 0, 0 },
+    { "a number with a letter", "is malformed",
+      HEAD "%1$dx " SELF "\n", SEALS, 0, 0 },
+    { "a number that is too long", "is too long",
+      HEAD "4294967303 " SELF "\n", SEALS, 0, 0 },
   };
   static char output[1 << 16], detail[1 << 16];
   size_t used = 0;
@@ -693,7 +886,7 @@ static int run_refusals (void)
       int status = run ("answers", &wrong[i], output, sizeof output);
       int refused = WIFEXITED (status) && WEXITSTATUS (status) == 127
                     && !strncmp (output, "error: this program cannot start from memory: ", 46)
-                    && strstr (output, "\nfix: ") && !strstr (output, "main ran");
+                    && strstr (output, wrong[i].why) && strstr (output, "\nfix: ") && !strstr (output, "main ran");
       if (refused || used > sizeof detail / 2)
         continue;
       failed = 1;
@@ -735,6 +928,8 @@ int main (int argc, char **argv)
           check_links ();
           check_dlopen ();
         }
+      if (!strcmp (argv[1], "frames"))
+        check_frames ();
       if (!strcmp (argv[1], "threads"))
         check_threads ();
       return faults ? 1 : 0;
@@ -755,6 +950,7 @@ int main (int argc, char **argv)
   failed += run_inside ("TestLibraryAnswersEachCall", "answers");
   failed += run_unchanged ();
   failed += run_inside ("TestLibraryFoldersInThreads", "threads");
+  failed += run_inside ("TestLibraryNamesItsFrames", "frames");
   failed += run_refusals ();
   return failed ? 1 : 0;
 }

@@ -109,10 +109,11 @@ Ze tells the library what is in memory through one more sealed memory file, at
 number 1000:
 
 ```text
-ze-memory-table 1 3
+ze-memory-table 1 4
 /ze-memory/bin/example
 27 /ze-memory/bin/example
 30 /ze-memory/lib/plugins/one.so
+31 /ze-memory/lib/example.so
 28
 ```
 
@@ -120,16 +121,34 @@ ze-memory-table 1 3
 |------|-------|
 | First | The name of the format, its version, and how many memory files follow. The count finds a table that was cut at the end of a line |
 | Second | The program's own path, which is the answer to a read of `/proc/self/exe`. It has to be one of the names |
-| Each other | The number of a memory file and its name, or the number alone for a file that only the loader needs |
+| Each other | The number of a memory file and its name, or the number alone for a file that needs no name, such as the loader |
 
 - The writer MUST leave the file offset of the table at 0. The library reads the
   table from where it stands, because it may import no call that moves the offset.
+- Each named memory file MUST be created with `memfd_create` under its name below
+  `/ze-memory`, for example `lib/example.so`. Linux takes 249 bytes there, and the
+  library refuses a table with a longer name.
+- The libraries that only the loader needs get names too. A crash report can then
+  name their frames.
 - With no table, or with one that breaks a rule, the library says why and ends the
   process.
 - A folder of the table can be listed, and `stat` and `access` answer for it. It
   cannot be opened by number: `open` and `dirfd` answer `ENOTSUP`.
 - `dlopen` of a name that is not in the table goes on to the loader unchanged,
   because only the loader can write the message that `dlerror` answers.
+
+**What a crash report finds.** A program's crash handler asks which file each frame
+lies in, and which function. Without help it gets `/proc/self/fd/31`, which nobody
+can map to a file once the process is gone, and bare addresses. So the library
+answers two more questions. Both answers are safe in a signal handler: they allocate
+nothing, take no lock and set nothing up.
+
+| Question | Answer |
+|----------|--------|
+| `dladdr`, for an address in a named memory file | The file's name under `/ze-memory` in place of its link. The text lives as long as the process |
+| Opening `/proc/<pid>/root/memfd:<name> (deleted)`, which is how libunwind reaches the file of a mapping, where `<pid>` is `self` or the number of this process | The memory file `/ze-memory/<name>`. A path of that form without a match goes on to the kernel |
+
+`dl_iterate_phdr` still answers the link, which the process itself can open.
 
 `./le build memory-library update` compiles the library and `check` compares it
 (`docs/guide/developer-setup.md`, "zig"). The linker script beside the source
@@ -138,7 +157,7 @@ official one give files that differ in that text alone.
 `internal/le/build/memorylibrary/imports.go` lists each call that a bundled
 program makes with a path, and `./le build vpp bundle` refuses a new bundle that
 makes one which is not on the list.
-<!-- source: internal/core/programbundle/memlib/memlib.c -- load, look_up, dlopen -->
+<!-- source: internal/core/programbundle/memlib/memlib.c -- load, look_up, mapped_file, dlopen, dladdr -->
 <!-- source: internal/le/build/memorylibrary/imports.go -- CheckBundleImports, answered, passedOn -->
 
 ## Rules for the code
