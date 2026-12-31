@@ -78,17 +78,18 @@ takes no file and runs the stored configuration.
 | Another failure before Ze serves, such as a plugin that does not start | Ze exits 1. The next start keeps the file as `.refused` |
 | A crash, a kill or a power failure | The next start does the same |
 
-Both checks load the text with `infra.ReadConfigToStore`. A start with the stored
-configuration or an explicit file is tolerant, because the router must stay reachable:
-it leaves out an invalid service block, and leaves down a BGP peer with no remote AS or
-one of two services on one port. A pushed file with such a fault is refused whole: the
-stored configuration is there to run, and each later commit would be refused for the
-fault. An API listener with no credential is left to the start, which keeps it down and
-reports it, because the users and secrets of the daemon are not known at the time of the
-check.
+Both checks load the text with `infra.ReadConfigToStore`. Ze runs with a fault only
+when it has nothing better to run. A start with the stored configuration or an explicit
+file leaves out an invalid service block, and leaves down a BGP peer with no remote AS,
+one of two services on one port, or a listener that takes a password off loopback
+without TLS: the router must stay reachable. A pushed file with such a fault is refused
+whole: the stored configuration is there to run, and each later commit would be refused
+for the fault. A refusal that depends on the host, such as a container on a Ze that is
+not root, is a refusal like the others.
 
-When the boot gives a refusal that depends on the host, such as a feature this machine
-cannot run, it takes the way of "another failure" in the table: Ze exits 1.
+A REST, gRPC or MCP listener whose text names no credential is left to the start, which
+keeps it down and reports it, because the users and secrets of the daemon are not known
+at the time of the check.
 <!-- source: internal/component/config/infra/store_text.go -- ReadConfigToStore -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
 <!-- source: cmd/ze/hub/rescue.go -- newRescueRequest -->
@@ -141,6 +142,7 @@ no events.
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | A valid pushed file runs once and is removed, so a later commit on the device stays. | A health monitor or an automatic undo of a boot push. A pushed file that runs at every start. | plan/records/ruling-pushed-config-runs-once.md | 2026-12-31 |
+| Ze runs with a fault only when it has nothing better to run. A pushed file with one faulty service is refused whole, and the stored configuration runs. A start with the stored configuration keeps the rule of 2026-11-26 in `../core-design.md`: it leaves out the faulty service and runs the others. | Making a pushed file the active configuration when a commit of the same text is refused. Leaving a service out of a pushed file and running the rest. Refusing a stored configuration whole for one faulty service. | plan/records/ruling-pushed-config-runs-once.md | 2026-12-31 |
 
 No start watches BGP sessions to judge a pushed file, and no store key records such
 a verdict. The bootstrap of the BGP engine carries no observer for one.

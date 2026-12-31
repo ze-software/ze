@@ -5,20 +5,24 @@ package infra
 
 import (
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // ReadConfigToStore is config.ReadConfig for a text that a start runs and then
-// makes the active version, such as a pushed file. A start is tolerant: it leaves
-// down a peer, a listener or a service it cannot run, and serves. A commit refuses
-// the same text, so a text that a start only tolerates would make Ze refuse every
-// later commit that keeps it. This therefore also refuses what the checks of `ze
-// config validate` refuse beside the load: a listener conflict, what the in-process
-// plugin verifiers refuse, and a BGP peer that is refused or incomplete.
+// makes the active version, such as a pushed file. Ze runs with a fault only when it
+// has nothing better to run: a start with the stored configuration leaves down a
+// peer, a listener or a service it cannot run, and serves. Beside a pushed file there
+// is a stored configuration, and a commit refuses a text with such a fault, so every
+// later commit that keeps the text would be refused. This therefore also refuses what
+// the checks of `ze config validate` refuse beside the load: a listener conflict, what
+// the in-process plugin verifiers refuse, a BGP peer that is refused or incomplete,
+// and a listener that Ze would not open as written.
 //
-// It publishes nothing and starts nothing. It does not ask for the credential of an
-// API listener: the users and secrets of the daemon are not known when a file is
-// judged, and such a listener stays down and is reported.
+// It publishes nothing and starts nothing. It does not refuse a REST, gRPC or MCP
+// listener for a credential that is not in the text: the users and secrets of the
+// daemon are not known when a file is judged. Such a listener stays down and is
+// reported.
 func ReadConfigToStore(input, configPath string, cliPlugins []string) (*config.LoadConfigResult, error) {
 	res, err := config.ReadConfig(input, configPath, cliPlugins)
 	if err != nil {
@@ -33,7 +37,42 @@ func ReadConfigToStore(input, configPath string, cliPlugins []string) (*config.L
 	if err := refuseBGPPeers(res.Tree); err != nil {
 		return nil, err
 	}
+	if err := refuseOpenListeners(res.Tree); err != nil {
+		return nil, err
+	}
 	return res, nil
+}
+
+// refuseOpenListeners refuses an MCP, gNMI or looking glass listener that Ze would
+// not open as the configuration writes it, such as one off loopback that takes a
+// password without TLS. An MCP listener with no credential is not refused here: the
+// secret can come from --mcp-secret, which this check cannot see.
+func refuseOpenListeners(tree *config.Tree) error {
+	target := config.DetachedValidationContext()
+	if mcp, ok := config.ExtractMCPConfig(tree); ok {
+		if !mcp.ForTarget(target).LacksCredential() {
+			if err := firstError(config.ValidateMCP(tree, target)); err != nil {
+				return err
+			}
+		}
+	}
+	if gnmi, ok := config.ExtractGNMIConfig(tree); ok {
+		if refusals := gnmi.Refusals(); len(refusals) > 0 {
+			return refusals[0]
+		}
+	}
+	return firstError(config.ValidateLGEndpoints(tree, target, true))
+}
+
+// firstError answers the first finding that is an error as the operator error it
+// states, and nil when each one is a warning or a notice.
+func firstError(findings []diagnostic.Diagnostic) error {
+	for _, finding := range findings {
+		if finding.Severity == diagnostic.SeverityError {
+			return opererr.New(finding.Message, finding.Help, finding.Fix)
+		}
+	}
+	return nil
 }
 
 // refuseBGPPeers refuses what a commit refuses of the BGP peers of tree. The peer

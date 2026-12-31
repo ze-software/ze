@@ -283,8 +283,8 @@ var ConfigRescue func(req RescueRequest)
 
 // newRescueRequest builds a RescueRequest when cause is a configuration text
 // refusal eligible for starting an earlier configuration. It returns nil for
-// stdin, nil causes, host verdicts, and starts owned by ConfigRefused (the
-// first configuration a managed device fetched).
+// stdin, nil causes, host verdicts on any text but a pushed one, and starts owned
+// by ConfigRefused (the first configuration a managed device fetched).
 func newRescueRequest(configPath string, reason RescueReason, cause error) *RescueRequest {
 	if cause == nil {
 		return nil
@@ -292,7 +292,11 @@ func newRescueRequest(configPath string, reason RescueReason, cause error) *Resc
 	if configPath == "-" {
 		return nil
 	}
-	if diagnostic.IsHostVerdict(cause) {
+	pushed := activePushedTry.Load() != nil
+	// A verdict about this host would refuse an earlier configuration too, so
+	// the start ends. A pushed text gives way to the stored configuration, which
+	// can hold nothing this host refuses.
+	if diagnostic.IsHostVerdict(cause) && !pushed {
 		return nil
 	}
 	// The first configuration a managed device fetched owns its refusal
@@ -304,7 +308,7 @@ func newRescueRequest(configPath string, reason RescueReason, cause error) *Resc
 		ConfigPath: configPath,
 		Reason:     reason,
 		Cause:      cause,
-		Pushed:     activePushedTry.Load() != nil,
+		Pushed:     pushed,
 	}
 }
 

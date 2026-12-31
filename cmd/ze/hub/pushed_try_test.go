@@ -14,6 +14,7 @@ import (
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -61,6 +62,22 @@ func setTestTry(t *testing.T, try *PushedTry) {
 	t.Helper()
 	SetActivePushedTry(try)
 	t.Cleanup(func() { SetActivePushedTry(nil) })
+}
+
+// VALIDATES: AC-7. A refusal that depends on the host, such as a container on a Ze
+// that is not root, sends a pushed text the way of every other refusal: the launcher
+// starts Ze again on the stored configuration.
+// PREVENTS: an exit 1, after which nobody starts a Ze that was started by hand, while
+// a configuration that ran on this host is stored.
+func TestPushedConfigRefusedByTheHostStartsAgain(t *testing.T) {
+	refusal := diagnostic.HostVerdict(errors.New("this host cannot run it"))
+	require.Nil(t, newRescueRequest(pushedTryName, RescueReasonLoadConfig, refusal), "a stored text ends the start")
+
+	var active, failed int
+	setTestTry(t, newTestTry("set system log level err\n", &active, &failed))
+	request := newRescueRequest(pushedTryName, RescueReasonLoadConfig, refusal)
+	require.NotNil(t, request)
+	require.True(t, request.Pushed)
 }
 
 // VALIDATES: AC-13. Until Ze serves, a start with a pushed text writes no

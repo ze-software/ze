@@ -300,6 +300,14 @@ func TestPushedConfigRefusedKeepsTheFile(t *testing.T) {
 		{name: "two peers with one address", text: inboxPeers("set bgp peer paris session asn remote 65001\n") +
 			"set bgp peer rome connection remote ip 192.0.2.1\nset bgp peer rome connection local ip 127.0.0.1\n" +
 			"set bgp peer rome session asn remote 65001\n", reason: "duplicate remote IP 192.0.2.1"},
+		{name: "MCP with a secret and no TLS off loopback", reason: "MCP",
+			text: "set environment mcp enabled true\nset environment mcp bind-remote true\nset environment mcp auth-mode secret\n" +
+				"set environment mcp secret s3cret-value\nset environment mcp server main ip 0.0.0.0\nset environment mcp server main port 18098\n"},
+		{name: "gNMI without TLS off loopback", reason: "gNMI",
+			text: "set environment gnmi enabled true\nset environment gnmi server main ip 0.0.0.0\nset environment gnmi server main port 18097\n"},
+		{name: "looking glass with a login and no TLS off loopback", reason: "looking",
+			text: "set environment looking-glass enabled true\nset environment looking-glass auth-mode user\n" +
+				"set environment looking-glass server main ip 0.0.0.0\nset environment looking-glass server main port 18096\nset environment looking-glass server main tls false\n"},
 		{name: "a fault only a plugin sees", text: "set policy address-group uk country GB\n", reason: "country needs the files of"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -321,6 +329,16 @@ func TestPushedConfigRefusedKeepsTheFile(t *testing.T) {
 			require.Contains(t, stderr, hub.CodeDoctorConfigPushNotApplied, "the log line carries the code")
 		})
 	}
+}
+
+// VALIDATES: the one fault left to the start. The secret of an MCP listener can come
+// from --mcp-secret, which the check of a file cannot see, so the file gets its try.
+// PREVENTS: the refusal of a file that is right for the way this Ze is started.
+func TestPushedConfigMissingCredentialGetsItsTry(t *testing.T) {
+	f := newInboxFixture(t, true)
+	f.push("set environment mcp enabled true\nset environment mcp server main ip 127.0.0.1\nset environment mcp server main port 18095\n")
+	_, try, stderr := f.take()
+	require.NotNil(t, try, stderr)
 }
 
 // VALIDATES: AC-5 when the stored configuration declares an external plugin. The
