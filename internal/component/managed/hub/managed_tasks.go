@@ -989,6 +989,12 @@ func (s *ManagedTaskStore) SetMaxFinished(maxFinished int) error {
 		return err
 	}
 	now := s.currentTime().UTC()
+	if s.store != nil {
+		_ = s.runInWriter(func() error {
+			_ = s.flushPendingUnlocked()
+			return nil
+		})
+	}
 	s.mu.Lock()
 	s.maxFinished = maxFinished
 	s.health.MaxFinished = maxFinished
