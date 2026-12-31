@@ -43,7 +43,7 @@ serves configuration to remote ze instances over TLS.
 <!-- source: internal/component/managed/hub/managed.go -- hub-side config handlers, HandleConfigFetch, ExpectedChainHash -->
 <!-- source: internal/component/managed/hub/managed_chain.go -- ManagedClientChainKey, NewStoreBaseVersionReader, managedChainStore -->
 <!-- source: internal/component/managed/hub/managed_serve.go -- managedCertificate, handleRequest, handleConfigAck -->
-<!-- source: internal/component/managed/hub/fleet_report.go -- handleReport, FleetHealthSummary -->
+<!-- source: internal/component/managed/hub/fleet_report.go -- handleReport -->
 <!-- source: internal/component/managed/cmd_devices.go -- handleFleetDevices, handleFleetDevice -->
 <!-- source: internal/component/managed/cmd_fleet.go -- fleetStatus, readFleetStatus, reportOf -->
 <!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->

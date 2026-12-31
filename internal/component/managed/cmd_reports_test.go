@@ -430,6 +430,37 @@ func TestFleetDeviceReportsUnnarrowed(t *testing.T) {
 	})
 }
 
+// TestShowFleetHealthOmitsUndeclaredDevice asks for the estate summary of a hub
+// that declares edge-01 and only remembers edge-02, both last reported degraded.
+//
+// VALIDATES: `show fleet health` counts and lists edge-01 alone, and its row
+// carries the check time and the components of the stored report.
+// PREVENTS: a device removed from the configuration still counted as degraded,
+// or a degraded row that does not say when it was checked or what is wrong.
+func TestShowFleetHealthOmitsUndeclaredDevice(t *testing.T) {
+	startReportRecordsServer(t, []string{"edge-01"}, []string{"edge-01", "edge-02"})
+	server := registryDispatcher(t)
+
+	// The hub does remember edge-02. Without it, the summary proves nothing.
+	require.True(t, healthRowFor(t, server, "edge-02").Removed)
+
+	var summary fleetHealthSummaryDoc
+	registryAnswer(t, server, fleetHealthPath, &summary)
+	require.Equal(t, 1, summary.Total)
+	require.Equal(t, 0, summary.Healthy)
+	require.Equal(t, 1, summary.Degraded)
+	require.Equal(t, 0, summary.Down)
+	require.Equal(t, 0, summary.Unreported)
+	require.Equal(t, []fleetHealthDeviceRow{{
+		Name:       "edge-01",
+		Status:     "degraded",
+		Connected:  false,
+		ReceivedAt: "2026-11-26T10:01:05Z",
+		CheckedAt:  "2026-11-26T10:01:00Z",
+		Components: degradedTestHealth().Components,
+	}}, summary.Devices)
+}
+
 // TestFleetHealthRowComponentsNeverNull builds the row of a report that holds
 // no component list.
 //

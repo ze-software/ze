@@ -1220,7 +1220,7 @@ sessions.
 <!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
 <!-- source: internal/component/managed/cmd_history.go -- handleFleetSampleLatest, handleFleetSampleSeries, handleFleetSampleStorage -->
 <!-- source: internal/component/managed/cmd_alarms.go -- handleFleetAlarm, handleFleetAlarmHistory -->
-<!-- source: internal/component/managed/hub/fleet_report.go -- handleReport, FleetHealthSummary -->
+<!-- source: internal/component/managed/hub/fleet_report.go -- handleReport -->
 <!-- source: internal/component/managed/hub/managed_history.go -- ManagedHistoryStore, Ingest, QueryLatest, QuerySeries, QueryStorage -->
 <!-- source: internal/component/managed/hub/managed_alarms.go -- ManagedAlarmStore, QueryOpen, QueryHistory -->
 <!-- source: internal/component/managed/hub/managed_serve.go -- managedMaxHandshakes, managedReadMax -->

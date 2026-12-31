@@ -81,12 +81,10 @@ func TestISISLANIIHPriorityMask(t *testing.T) {
 func TestISISP2PIIHRoundTrip(t *testing.T) {
 	sys := types.SystemID{9, 8, 7, 6, 5, 4}
 	// Build a TLV 240 (full form) as an opaque TLV in the stream.
+	// State Up, local circuit 7, neighbor 0101.0101.0101, neighbor circuit 9.
+	twVal := []byte{0, 0, 0, 0, 7, 1, 1, 1, 1, 1, 1, 0, 0, 0, 9}
 	tw := P2PThreeWayTLV{State: AdjThreeWayUp, HasCircuitID: true, LocalCircuitID: 7,
 		HasNeighbor: true, NeighborID: types.SystemID{1, 1, 1, 1, 1, 1}, NeighborCircuit: 9}
-	twBuf := make([]byte, 32)
-	twN := writeP2PThreeWayTLV(twBuf, 0, tw)
-	it := NewTLVIterator(twBuf[:twN])
-	_, twVal, _ := it.Next()
 
 	in := &P2PHello{
 		CircuitType:    CircuitL2,

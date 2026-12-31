@@ -1,16 +1,14 @@
-// Design: docs/architecture/fleet-config.md -- hub-side managed report receivers and fleet health summary
+// Design: docs/architecture/fleet-config.md -- hub-side managed report receivers
 // Related: managed_serve.go -- handleRequest dispatches registered report methods
 // Related: managed_registry.go -- per-device inventory and health snapshot storage
 
 package hub
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,30 +34,6 @@ type ManagedReportReceiver struct {
 	SelfRateLimited bool // When true, Handle enforces its own rate limit and MinInterval may be 0.
 	OnRejected      func(s *ManagedServer)
 	Handle          func(s *ManagedServer, device string, mc *rpc.MuxConn, payload []byte) error
-}
-
-// ManagedFleetHealthDevice describes one degraded or down declared device in
-// the aggregated fleet health summary.
-type ManagedFleetHealthDevice struct {
-	Name       string                  `json:"name"`
-	Status     fleet.HealthStatus      `json:"status"`
-	Connected  bool                    `json:"connected"`
-	ReceivedAt time.Time               `json:"received-at"`
-	CheckedAt  string                  `json:"checked-at"`
-	Components []fleet.HealthComponent `json:"components"`
-}
-
-// ManagedFleetHealthSummary aggregates the last reported health status across
-// all declared managed devices. Disconnected devices keep their last reported
-// status with Connected false; declared devices that have never reported are
-// counted separately in Unreported.
-type ManagedFleetHealthSummary struct {
-	Total      int                        `json:"total"`
-	Healthy    int                        `json:"healthy"`
-	Degraded   int                        `json:"degraded"`
-	Down       int                        `json:"down"`
-	Unreported int                        `json:"unreported"`
-	Devices    []ManagedFleetHealthDevice `json:"devices"`
 }
 
 var (
@@ -249,80 +223,5 @@ func (s *ManagedServer) handleReport(name string, mc *rpc.MuxConn, req *rpc.Requ
 	if err := mc.SendResult(ctx, req.ID, struct{}{}); err != nil && ctx.Err() == nil {
 		managedLogger().Debug("send managed report result reply failed",
 			"name", name, "method", recv.Method, "error", err)
-	}
-}
-
-// ManagedFleetHealth returns the aggregated fleet health summary from the
-// running managed server, or ErrManagedNotServing when no managed server is
-// published. Safe for concurrent use.
-func ManagedFleetHealth() (ManagedFleetHealthSummary, error) {
-	managedRegistryReaders.RLock()
-	defer managedRegistryReaders.RUnlock()
-	s := managedDoctorSource.Load()
-	if s == nil {
-		return ManagedFleetHealthSummary{}, ErrManagedNotServing
-	}
-	return s.FleetHealthSummary()
-}
-
-// FleetHealthSummary classifies every declared managed device once by its last
-// reported health status. Disconnection does not alter a device's health
-// status; its Connected field is reported alongside the last status. Returned
-// component slices are deep-copied so callers cannot mutate live state. Safe
-// for concurrent use.
-func (s *ManagedServer) FleetHealthSummary() (ManagedFleetHealthSummary, error) {
-	summary := ManagedFleetHealthSummary{
-		Devices: []ManagedFleetHealthDevice{},
-	}
-	s.mu.Lock()
-	for name := range s.devices {
-		device := s.visibleDeviceLocked(name)
-		if device == nil {
-			continue
-		}
-		if !device.declared {
-			continue
-		}
-		summary.Total++
-		if device.Health == nil {
-			summary.Unreported++
-			continue
-		}
-		switch device.Health.Report.Status {
-		case fleet.HealthStatusHealthy:
-			summary.Healthy++
-		case fleet.HealthStatusDegraded:
-			summary.Degraded++
-			summary.Devices = append(summary.Devices, fleetHealthDeviceFromEntry(device))
-		case fleet.HealthStatusDown:
-			summary.Down++
-			summary.Devices = append(summary.Devices, fleetHealthDeviceFromEntry(device))
-		case fleet.HealthStatusUnspecified:
-			summary.Unreported++
-		default:
-			// Open enum from pkg/fleet: treat an unrecognized status as unreported.
-			summary.Unreported++
-		}
-	}
-	s.mu.Unlock()
-	slices.SortFunc(summary.Devices, func(a, b ManagedFleetHealthDevice) int {
-		return cmp.Compare(a.Name, b.Name)
-	})
-	return summary, nil
-}
-
-func fleetHealthDeviceFromEntry(entry *managedDevice) ManagedFleetHealthDevice {
-	report := entry.Health.Report.Clone()
-	components := report.Components
-	if components == nil {
-		components = []fleet.HealthComponent{}
-	}
-	return ManagedFleetHealthDevice{
-		Name:       entry.Name,
-		Status:     report.Status,
-		Connected:  entry.conn != nil,
-		ReceivedAt: entry.Health.ReceivedAt,
-		CheckedAt:  report.CheckedAt,
-		Components: components,
 	}
 }

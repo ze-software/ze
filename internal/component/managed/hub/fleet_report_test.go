@@ -1,6 +1,6 @@
 // VALIDATES: hub-side managed inventory/health report receivers, per-connection
 // rate limiting, snapshot deep-copy ownership, persistence across disconnect
-// and restart, deletion reconciliation, and fleet health aggregation (AC-2,
+// and restart, and deletion reconciliation (AC-2,
 // AC-4, AC-6, AC-7, AC-8, AC-9, AC-10, AC-14, AC-15, AC-16, AC-17, AC-18).
 // PREVENTS: stale sessions, invalid/oversized/rate-limited reports, delayed
 // record writes, operator deletions, or caller mutations from corrupting live
@@ -654,102 +654,6 @@ func TestReportRefusalsPreserveLastValue(t *testing.T) {
 	require.NoError(t, json.Unmarshal(fetchRaw, &fetchResp))
 	require.Equal(t, fleet.VersionHash([]byte(testClientConfig)), fetchResp.Version)
 	require.NotEmpty(t, fetchResp.Config)
-}
-
-func TestFleetHealthAggregation(t *testing.T) {
-	// With no published managed server, ManagedFleetHealth returns ErrManagedNotServing.
-	_, err := ManagedFleetHealth()
-	require.ErrorIs(t, err, ErrManagedNotServing)
-
-	t0 := time.Date(2026, 6, 5, 14, 0, 0, 0, time.UTC)
-	clk := newReportTestClock(t0)
-	store := heldTestStore(t)
-
-	// Seed an undeclared historical device with HealthStatusDown: must be excluded from summary.
-	retiredRecord := ManagedDeviceRecord{
-		Name: "retired-01",
-		Health: &ManagedHealthSnapshot{
-			ReceivedAt: t0,
-			Report: sampleHealthReport(
-				"2026-06-05T13:59:00Z",
-				fleet.HealthStatusDown,
-				fleet.HealthComponent{Name: "bgp", Status: fleet.HealthStatusDown, Reason: "stopped", CheckedAt: "2026-06-05T13:59:00Z"},
-			),
-		},
-	}
-	retiredBytes, err := json.Marshal(retiredRecord)
-	require.NoError(t, err)
-	require.NoError(t, store.WriteKey(deviceRecordKey("retired-01"), retiredBytes))
-
-	srv, addr := startReportTestServer(t, store, clk, map[string]string{
-		"edge-01": testClientSecret,
-		"edge-02": testClient2Secret,
-		"edge-03": "edge03-secret-that-is-at-least-32ch",
-		"edge-04": "edge04-secret-that-is-at-least-32ch",
-	})
-
-	mc1 := dialTestClient(t, addr, "edge-01", testClientSecret)
-	_, err = callReportRPC(t, mc1, fleet.VerbHealthReport, sampleHealthReport(
-		"2026-06-05T13:59:50Z",
-		fleet.HealthStatusHealthy,
-		fleet.HealthComponent{Name: "bgp", Status: fleet.HealthStatusHealthy, CheckedAt: "2026-06-05T13:59:50Z"},
-	))
-	require.NoError(t, err)
-
-	mc2 := dialTestClient(t, addr, "edge-02", testClient2Secret)
-	degradedReport := sampleHealthReport(
-		"2026-06-05T13:59:51Z",
-		fleet.HealthStatusDegraded,
-		fleet.HealthComponent{Name: "bgp", Status: fleet.HealthStatusDegraded, Reason: "peer idle", CheckedAt: "2026-06-05T13:59:51Z"},
-	)
-	_, err = callReportRPC(t, mc2, fleet.VerbHealthReport, degradedReport)
-	require.NoError(t, err)
-
-	// Disconnect edge-02: disconnection must NOT turn it down, and Connected must be false.
-	srv.mu.Lock()
-	edge2Done := srv.devices["edge-02"].sessionDone
-	srv.mu.Unlock()
-	require.NoError(t, mc2.Close())
-	<-edge2Done
-
-	mc3 := dialTestClient(t, addr, "edge-03", "edge03-secret-that-is-at-least-32ch")
-	downReport := sampleHealthReport(
-		"2026-06-05T13:59:52Z",
-		fleet.HealthStatusDown,
-		fleet.HealthComponent{Name: "kernel", Status: fleet.HealthStatusDown, Reason: "netlink error", CheckedAt: "2026-06-05T13:59:52Z"},
-	)
-	_, err = callReportRPC(t, mc3, fleet.VerbHealthReport, downReport)
-	require.NoError(t, err)
-
-	// edge-04 never connects or reports (Unreported).
-	summary, err := ManagedFleetHealth()
-	require.NoError(t, err)
-	require.Equal(t, 4, summary.Total)
-	require.Equal(t, 1, summary.Healthy)
-	require.Equal(t, 1, summary.Degraded)
-	require.Equal(t, 1, summary.Down)
-	require.Equal(t, 1, summary.Unreported)
-	require.Len(t, summary.Devices, 2)
-
-	require.Equal(t, "edge-02", summary.Devices[0].Name)
-	require.Equal(t, fleet.HealthStatusDegraded, summary.Devices[0].Status)
-	require.False(t, summary.Devices[0].Connected)
-	require.Equal(t, t0, summary.Devices[0].ReceivedAt)
-	require.Equal(t, "2026-06-05T13:59:51Z", summary.Devices[0].CheckedAt)
-	require.Equal(t, degradedReport.Components, summary.Devices[0].Components)
-
-	require.Equal(t, "edge-03", summary.Devices[1].Name)
-	require.Equal(t, fleet.HealthStatusDown, summary.Devices[1].Status)
-	require.True(t, summary.Devices[1].Connected)
-	require.Equal(t, t0, summary.Devices[1].ReceivedAt)
-	require.Equal(t, "2026-06-05T13:59:52Z", summary.Devices[1].CheckedAt)
-	require.Equal(t, downReport.Components, summary.Devices[1].Components)
-
-	// Mutating returned Components must not mutate live server state.
-	summary.Devices[0].Components[0].Reason = "caller-mutated"
-	again, err := srv.FleetHealthSummary()
-	require.NoError(t, err)
-	require.Equal(t, "peer idle", again.Devices[0].Components[0].Reason)
 }
 
 func TestManagedReportReceiverRegistry(t *testing.T) {
