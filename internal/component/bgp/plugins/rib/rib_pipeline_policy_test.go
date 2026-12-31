@@ -50,7 +50,7 @@ func TestNamedRouteInspectionUsesConfiguredLists(t *testing.T) {
 		{first, 1, true},
 		{second, 1, false},
 	} {
-		matches, err := run.matches(stages[test.stage].policyMatch, test.item)
+		matches, err := run.matches(stages[test.stage].policyMatch, &test.item)
 		require.NoError(t, err)
 		require.Equal(t, test.selected, matches)
 	}
@@ -63,7 +63,7 @@ func TestNamedRouteInspectionUsesConfiguredLists(t *testing.T) {
 	in.IterateSorted(func(_ family.Family, _ []byte, entry storage.RouteEntry) bool {
 		item := RouteItem{HasInEntry: true, InEntry: entry}
 		for _, stage := range stages {
-			matches, err := run.matches(stage.policyMatch, item)
+			matches, err := run.matches(stage.policyMatch, &item)
 			require.NoError(t, err)
 			require.True(t, matches)
 		}

@@ -316,7 +316,7 @@ func TestBestPipelineHandleSafeOutsideLock(t *testing.T) {
 	// The row is built after the route is gone and still carries the attributes
 	// it was selected with, because Next took a reference to them inside the
 	// storage lock.
-	row := showRow(item)
+	row := showRow(&item)
 	assert.Contains(t, row[rowKeyAttributes], "as-path", "the row lost the attributes its reference was taken for")
 	assert.Equal(t, "10.0.0.1", row[rowKeyNextHop])
 }
@@ -393,7 +393,7 @@ func TestBestPathRowsHandleSafeUnderLastFilter(t *testing.T) {
 	// gives back its own reference; only the ring's reference is left.
 	require.True(t, peerRIB.Remove(fam, first))
 
-	row := showRow(item)
+	row := showRow(&item)
 	assert.Equal(t, "10.0.0.1", row[rowKeyNextHop], "the row lost the next hop its reference was taken for")
 	assert.Contains(t, row[rowKeyAttributes], "as-path", "the row lost the AS path its reference was taken for")
 }

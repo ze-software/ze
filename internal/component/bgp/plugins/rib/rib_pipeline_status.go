@@ -225,7 +225,7 @@ func (r *RIBManager) countSelectedRoutes(selector string, narrowing []sdk.PipeOp
 		if view == statusViewBest && item.Direction != rpc.DirectionReceived {
 			continue
 		}
-		if err := tally.add(item); err != nil {
+		if err := tally.add(&item); err != nil {
 			return &pipelineRefusal{reason: err}
 		}
 	}
@@ -304,7 +304,7 @@ func newStatusTally() statusTally {
 // add counts one selected route: a path of its peer, and a prefix of that
 // peer the first time its destination is met. A route with no stored
 // destination identity is refused rather than counted as a path with no prefix.
-func (t *statusTally) add(item RouteItem) error {
+func (t *statusTally) add(item *RouteItem) error {
 	if !item.route.IsValid() && item.nativeDestination == "" {
 		return opererr.New("cannot count distinct BGP destinations",
 			"A matching path has no stored destination identity.", "show rib bgp | count")

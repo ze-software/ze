@@ -208,9 +208,9 @@ func TestSingleProcessBGPRIBIsolatesVRFs(t *testing.T) {
 	assertBestNextHop(locBlue, nhBlue, "blue (table 1002)")
 
 	// Per-table inject-wire-route dispatch (AC-5, AC-51).
-	require.NoError(t, rp.handleInjectWireRouteForTable(tableRed, "bmp", "mon1:192.0.2.2", ipv4UpdateBody(24, 203, 0, 113)))
-	require.NoError(t, rp.handleInjectWireRouteForTable(tableDefault, "bmp", "mon0:192.0.2.2", ipv4UpdateBody(24, 203, 0, 114)))
-	err = rp.handleInjectWireRouteForTable(tableUnused, "bmp", "monX:192.0.2.2", ipv4UpdateBody(24, 203, 0, 115))
+	require.NoError(t, rp.handleInjectWireRouteForTable(tableRed, "bmp", "mon1:192.0.2.2", ipv4UpdateBody(203, 0, 113)))
+	require.NoError(t, rp.handleInjectWireRouteForTable(tableDefault, "bmp", "mon0:192.0.2.2", ipv4UpdateBody(203, 0, 114)))
+	err = rp.handleInjectWireRouteForTable(tableUnused, "bmp", "monX:192.0.2.2", ipv4UpdateBody(203, 0, 115))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "table-id")
 	assert.Contains(t, err.Error(), "1555")
@@ -266,7 +266,7 @@ func TestSingleProcessBGPRIBIsolatesVRFs(t *testing.T) {
 	assert.False(t, redStillInLocRIB, "table 1001 must not retain red BGP route after teardown")
 
 	// Wire injection to removed table 1001 is now refused.
-	err = rp.handleInjectWireRouteForTable(tableRed, "bmp", "mon1:192.0.2.2", ipv4UpdateBody(24, 203, 0, 116))
+	err = rp.handleInjectWireRouteForTable(tableRed, "bmp", "mon1:192.0.2.2", ipv4UpdateBody(203, 0, 116))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "table-id")
 

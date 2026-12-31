@@ -58,7 +58,7 @@ func (r *RIBManager) enrichRouteProvenance(source pipelineIterator) map[string]a
 		if !ok {
 			break
 		}
-		dp := r.detailPath(item)
+		dp := r.detailPath(&item)
 		prefix := item.route
 		if !prefix.IsValid() {
 			prefix, _ = netip.ParsePrefix(item.Prefix)
@@ -93,7 +93,7 @@ func (r *RIBManager) enrichRouteProvenance(source pipelineIterator) map[string]a
 // BGP's own, so it sits under the row's `attributes` beside the peer (C-2);
 // the row itself is showRow's, every core key on it. result.row is the
 // attributes map, which the caller extends; result.full is the row.
-func (r *RIBManager) detailPath(item RouteItem) routeDetailPath {
+func (r *RIBManager) detailPath(item *RouteItem) routeDetailPath {
 	full := showRow(item)
 	row, _ := full[rowKeyAttributes].(map[string]any)
 	result := routeDetailPath{row: row, full: full}

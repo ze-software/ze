@@ -24,17 +24,19 @@ var minimalAttrs = []byte{
 	0x40, 0x03, 0x04, 10, 0, 0, 1, // NEXT_HOP: flags=0x40, type=3, len=4, value=10.0.0.1
 }
 
+const minimalUpdatePrefixLen = 24
+
 // ipv4UpdateBody builds a minimal BGP UPDATE body (no header) announcing
-// the given IPv4 prefix with mandatory attributes.
+// the given /24 IPv4 prefix with mandatory attributes.
 // Wire format: withdrawn_len(2) + attr_len(2) + attrs + NLRI(prefix_len_byte + prefix_bytes).
-func ipv4UpdateBody(prefixLen byte, prefixBytes ...byte) []byte {
+func ipv4UpdateBody(prefixBytes ...byte) []byte {
 	attrLen := len(minimalAttrs)
 	buf := []byte{
 		0x00, 0x00, // withdrawn routes length = 0
 		byte(attrLen >> 8), byte(attrLen), // total path attribute length
 	}
 	buf = append(buf, minimalAttrs...)
-	buf = append(buf, prefixLen)
+	buf = append(buf, minimalUpdatePrefixLen)
 	return append(buf, prefixBytes...)
 }
 
@@ -60,7 +62,7 @@ func TestInjectWireRouteStoresBMPProtocol(t *testing.T) {
 	r := newTestRIBManager(t)
 	ipv4Uni := family.Family{AFI: 1, SAFI: 1}
 
-	update := ipv4UpdateBody(24, 10, 0, 0)
+	update := ipv4UpdateBody(10, 0, 0)
 	err := r.handleInjectWireRoute("bmp", "router1:10.0.0.1", update)
 	require.NoError(t, err)
 
@@ -119,7 +121,7 @@ func TestInjectWireRouteWithdraw(t *testing.T) {
 	nlri := []byte{24, 10, 0, 0}
 
 	// Inject a route.
-	update := ipv4UpdateBody(24, 10, 0, 0)
+	update := ipv4UpdateBody(10, 0, 0)
 	err := r.handleInjectWireRoute("bmp", "router1:peer1", update)
 	require.NoError(t, err)
 
@@ -281,7 +283,7 @@ func TestInjectWireRouteShortBody(t *testing.T) {
 func TestInjectWireRouteUnknownProtocol(t *testing.T) {
 	r := newTestRIBManager(t)
 
-	update := ipv4UpdateBody(24, 10, 0, 0)
+	update := ipv4UpdateBody(10, 0, 0)
 	err := r.handleInjectWireRoute("nonexistent", "peer1", update)
 	require.NoError(t, err)
 

@@ -115,7 +115,7 @@ func TestSentNativeInventoryRoundTrip(t *testing.T) {
 					if got := bgp.FormatAnnounceCommand(routes[0]); got != commands[0] {
 						t.Fatalf("refresh and replay disagree:\n%s\n%s", got, commands[0])
 					}
-					row := showRow(RouteItem{Family: tc.fam, Prefix: routes[0].Prefix, OutRoute: routes[0]})
+					row := showRow(&RouteItem{Family: tc.fam, Prefix: routes[0].Prefix, OutRoute: routes[0]})
 					attributes, _ := row[rowKeyAttributes].(map[string]any)
 					if !tc.cidr && attributes["raw-nlri"] != hex.EncodeToString(raw) {
 						t.Fatalf("opaque show row = %#v", row)
@@ -452,11 +452,11 @@ func TestAddPathIdentifierZeroIsAnIdentifier(t *testing.T) {
 	carried := &Route{Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "192.0.2.10", AddPath: true}
 	notCarried := &Route{Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "192.0.2.10", PathID: 42}
 
-	row := routeRowAttributes(RouteItem{Family: carried.Family, Prefix: carried.Prefix, OutRoute: carried})
+	row := routeRowAttributes(&RouteItem{Family: carried.Family, Prefix: carried.Prefix, OutRoute: carried})
 	if got, ok := row["path-id"]; !ok || got != uint32(0) {
 		t.Fatalf("carried identifier 0: path-id = %v (present %v), want 0", got, ok)
 	}
-	row = routeRowAttributes(RouteItem{Family: notCarried.Family, Prefix: notCarried.Prefix, OutRoute: notCarried})
+	row = routeRowAttributes(&RouteItem{Family: notCarried.Family, Prefix: notCarried.Prefix, OutRoute: notCarried})
 	if got, ok := row["path-id"]; ok {
 		t.Fatalf("identifier not carried: path-id = %v, want no member", got)
 	}

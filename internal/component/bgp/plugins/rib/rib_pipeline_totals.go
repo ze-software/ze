@@ -47,7 +47,7 @@ func (t *totalsTerminal) drain() {
 		if item.injected != "" {
 			protocol = item.injected
 		}
-		prefixBuf = appendItemDestination(prefixBuf[:0], item)
+		prefixBuf = appendItemDestination(prefixBuf[:0], &item)
 		counter.Count(item.Family, protocol, prefixBuf, itemSelection(item.selected))
 	}
 
@@ -86,7 +86,7 @@ func itemSelection(state selectionState) ribrows.Selection {
 // TotalsCounter and HistogramCounter count received and advertised copies of
 // the same route (including FlowSpec rules whose wire length encoding differs
 // between directions) as one prefix.
-func appendItemDestination(buf []byte, item RouteItem) []byte {
+func appendItemDestination(buf []byte, item *RouteItem) []byte {
 	switch {
 	case item.route.IsValid():
 		return item.route.AppendTo(buf)
@@ -101,7 +101,7 @@ func appendItemDestination(buf []byte, item RouteItem) []byte {
 // zero PrefixLength (JSON null) for families whose routes carry no prefix
 // length (such as EVPN or FlowSpec). VPN routes carry "<RD> <prefix>" and count
 // at the length of their IP prefix.
-func itemPrefixLength(item RouteItem) ribrows.PrefixLength {
+func itemPrefixLength(item *RouteItem) ribrows.PrefixLength {
 	if item.route.IsValid() {
 		return ribrows.PrefixLengthOf(item.route.Bits())
 	}

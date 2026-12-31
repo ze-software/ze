@@ -1317,7 +1317,7 @@ func TestShowRIBLastKeepsAttributesUntilRendered(t *testing.T) {
 	require.True(t, more)
 	require.Equal(t, "203.0.113.0/24", item.Prefix)
 	require.True(t, first.Remove(fam, firstNLRI))
-	row := showRow(item)
+	row := showRow(&item)
 	attrs, ok := row[rowKeyAttributes].(map[string]any)
 	require.True(t, ok, "route row must nest path attributes under attributes")
 	require.Contains(t, attrs, "origin")

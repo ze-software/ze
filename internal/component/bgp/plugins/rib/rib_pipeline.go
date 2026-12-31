@@ -671,7 +671,7 @@ func (f *pathFilter) Next() (RouteItem, bool) {
 		if !ok {
 			return RouteItem{}, false
 		}
-		asPath := f.getASPath(item)
+		asPath := f.getASPath(&item)
 		if f.pattern.Matches(asPath) {
 			f.count++
 			return item, true
@@ -679,14 +679,14 @@ func (f *pathFilter) Next() (RouteItem, bool) {
 	}
 }
 
-func (f *pathFilter) getASPath(item RouteItem) []uint32 {
+func (f *pathFilter) getASPath(item *RouteItem) []uint32 {
 	return extractASPathFromItem(item)
 }
 
 // extractASPathFromItem extracts the AS path from a RouteItem as []uint32.
 // For InEntry (adj-rib-in): reads from pool storage via formatASPath.
 // For OutRoute (adj-rib-out): reads the ASPath field directly.
-func extractASPathFromItem(item RouteItem) []uint32 {
+func extractASPathFromItem(item *RouteItem) []uint32 {
 	if item.OutRoute != nil {
 		return item.OutRoute.ASPath
 	}
@@ -777,14 +777,14 @@ func (f *communityFilter) Next() (RouteItem, bool) {
 		if !ok {
 			return RouteItem{}, false
 		}
-		if f.hasCommunity(item) {
+		if f.hasCommunity(&item) {
 			f.count++
 			return item, true
 		}
 	}
 }
 
-func (f *communityFilter) hasCommunity(item RouteItem) bool {
+func (f *communityFilter) hasCommunity(item *RouteItem) bool {
 	if item.OutRoute != nil {
 		return slices.Contains(item.OutRoute.Communities, f.community)
 	}
@@ -808,7 +808,7 @@ func (f *communityFilter) Meta() PipelineMeta {
 // request bgp rib query-routes, `| best` included. It reads the item's pool
 // entry, so it MUST run while that entry is retained, which holds inside the
 // pull that produced the item (inboundSource, bestSource.Next).
-type rowEncoder func(item RouteItem) ([]byte, error)
+type rowEncoder func(item *RouteItem) ([]byte, error)
 
 // matchFilter keeps the routes whose row holds a text.
 //
@@ -853,7 +853,7 @@ func (f *matchFilter) Next() (RouteItem, bool) {
 		if !ok {
 			return RouteItem{}, false
 		}
-		if f.matches(item) {
+		if f.matches(&item) {
 			f.count++
 			return item, true
 		}
@@ -872,7 +872,7 @@ func (f *matchFilter) Next() (RouteItem, bool) {
 // A row that was written and does not read back is a Ze defect alone: the
 // encoder writes valid JSON whatever bytes a peer sent, so no input reaches
 // that branch.
-func (f *matchFilter) matches(item RouteItem) bool {
+func (f *matchFilter) matches(item *RouteItem) bool {
 	row, err := f.row(item)
 	if err != nil {
 		return true
@@ -969,14 +969,14 @@ func (f *lastFilter) drain() {
 		if !ok {
 			break
 		}
-		item = f.keep(item)
+		f.keep(&item)
 		if len(f.buf) < f.limit {
 			// Still filling: append grows the buffer lazily, bounded by limit.
 			f.buf = append(f.buf, item)
 		} else {
 			// Full: the oldest element leaves the ring, so its reference goes
 			// back before it is overwritten.
-			f.drop(f.buf[f.head])
+			f.drop(&f.buf[f.head])
 			f.buf[f.head] = item
 			f.head = (f.head + 1) % f.limit
 			f.full = true
@@ -989,19 +989,18 @@ func (f *lastFilter) drain() {
 // cannot be referenced, and the item then carries the prefix and its peer with
 // no attributes, which is the same answer a route withdrawn mid-walk produces
 // (bestSource.Next).
-func (f *lastFilter) keep(item RouteItem) RouteItem {
+func (f *lastFilter) keep(item *RouteItem) {
 	if !item.HasInEntry {
-		return item
+		return
 	}
 	if err := item.InEntry.AddRef(); err != nil {
 		item.HasInEntry = false
 		item.InEntry = storage.RouteEntry{}
 	}
-	return item
 }
 
 // drop gives back the reference keep took, for an item leaving the ring.
-func (f *lastFilter) drop(item RouteItem) {
+func (f *lastFilter) drop(item *RouteItem) {
 	if !item.HasInEntry {
 		return
 	}
@@ -1013,7 +1012,7 @@ func (f *lastFilter) drop(item RouteItem) {
 // call more than once and safe to call before anything was pulled.
 func (f *lastFilter) release() {
 	for i := range f.buf {
-		f.drop(f.buf[i])
+		f.drop(&f.buf[i])
 	}
 	f.buf = nil
 }
@@ -1098,8 +1097,8 @@ func (h *histogramTerminal) drain() {
 			break
 		}
 		count++
-		prefixBuf = appendItemDestination(prefixBuf[:0], item)
-		counter.Count(item.Family, prefixBuf, itemPrefixLength(item))
+		prefixBuf = appendItemDestination(prefixBuf[:0], &item)
+		counter.Count(item.Family, prefixBuf, itemPrefixLength(&item))
 	}
 
 	h.meta.Count = count
@@ -1153,8 +1152,8 @@ func (jt *routesDocument) drain() {
 		}
 		count++
 
-		rows = append(rows, showRow(item))
-		prefixBuf = appendItemDestination(prefixBuf[:0], item)
+		rows = append(rows, showRow(&item))
+		prefixBuf = appendItemDestination(prefixBuf[:0], &item)
 		counter.Count([]byte(item.Family.String()), prefixBuf, itemSelection(item.selected))
 	}
 
@@ -1575,14 +1574,14 @@ func (s pipelineStage) apply(upstream pipelineIterator) pipelineIterator {
 		matcher := aspathmatch.NewRegexpMatcher(s.pattern)
 		return &routePredicateFilter{
 			upstream: upstream,
-			matches:  func(item RouteItem) bool { return matcher.Matches(extractASPathFromItem(item)) },
+			matches:  func(item RouteItem) bool { return matcher.Matches(extractASPathFromItem(&item)) },
 		}
 	case filterOrigin:
 		return &routePredicateFilter{upstream: upstream, matches: routeOriginMatch(s.origin)}
 	case filterStale:
 		return &routePredicateFilter{upstream: upstream, matches: routeStaleMatch(s.stale)}
 	case filterCIDROnly:
-		return &routePredicateFilter{upstream: upstream, matches: hasNonClassfulMask}
+		return &routePredicateFilter{upstream: upstream, matches: func(item RouteItem) bool { return hasNonClassfulMask(&item) }}
 	case rowKeyPrefix:
 		return newPrefixFilter(upstream, s.arg)
 	case filterLonger:
@@ -1594,11 +1593,11 @@ func (s pipelineStage) apply(upstream pipelineIterator) pipelineIterator {
 	case rowKeyTableID:
 		return &routePredicateFilter{upstream: upstream, matches: routeTableIDMatch(s.tableID)}
 	case pipeOpBest:
-		return &routePredicateFilter{upstream: upstream, matches: isSelectedRoute}
+		return &routePredicateFilter{upstream: upstream, matches: func(item RouteItem) bool { return isSelectedRoute(&item) }}
 	case pipeOpHidden:
-		return &routePredicateFilter{upstream: upstream, matches: isHiddenRoute}
+		return &routePredicateFilter{upstream: upstream, matches: func(item RouteItem) bool { return isHiddenRoute(&item) }}
 	case pipeOpECMP:
-		return &routePredicateFilter{upstream: upstream, matches: isECMPRoute}
+		return &routePredicateFilter{upstream: upstream, matches: func(item RouteItem) bool { return isECMPRoute(&item) }}
 	case filterCommunity:
 		return newCommunityFilter(upstream, s.community)
 	case rowKeyFamily:
@@ -1640,13 +1639,13 @@ func routeLongerMatch(prefix netip.Prefix) func(RouteItem) bool {
 // routeNextHopMatch keeps routes whose core next-hop address equals addr.
 func routeNextHopMatch(addr netip.Addr) func(RouteItem) bool {
 	return func(item RouteItem) bool {
-		return itemNextHopAddr(item) == addr
+		return itemNextHopAddr(&item) == addr
 	}
 }
 
 // itemNextHopAddr extracts the core next-hop address of item, matching the
 // value showRow lifts into core `next-hop`.
-func itemNextHopAddr(item RouteItem) netip.Addr {
+func itemNextHopAddr(item *RouteItem) netip.Addr {
 	if item.HasInEntry {
 		b := item.InEntry.GetBundle()
 		if b.HasNextHop() {
@@ -1702,15 +1701,15 @@ func routeTableIDMatch(table uint32) func(RouteItem) bool {
 	}
 }
 
-func isSelectedRoute(item RouteItem) bool {
+func isSelectedRoute(item *RouteItem) bool {
 	return item.selected == selectionSelected
 }
 
-func isHiddenRoute(item RouteItem) bool {
+func isHiddenRoute(item *RouteItem) bool {
 	return item.hidden != hiddenReasonNone
 }
 
-func isECMPRoute(item RouteItem) bool {
+func isECMPRoute(item *RouteItem) bool {
 	return item.selected == selectionSelected && item.ecmpPaths >= 2
 }
 

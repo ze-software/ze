@@ -124,7 +124,7 @@ func (gt *graphTerminal) drain() {
 		}
 		count++
 
-		asPath := extractASPathFromItem(item)
+		asPath := extractASPathFromItem(&item)
 		if len(asPath) > 0 {
 			paths = append(paths, asPath)
 		}

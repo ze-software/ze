@@ -104,7 +104,7 @@ func routeOriginMatch(want attribute.Origin) func(RouteItem) bool {
 // received/best/injected entry (combining retention StaleLevel and
 // ReceivedLLGRStale), or the Adj-RIB-Out entry's own StaleLevel for an
 // advertised route (AC-14).
-func itemStaleLevel(item RouteItem) uint8 {
+func itemStaleLevel(item *RouteItem) uint8 {
 	if item.HasInEntry {
 		return storage.AdvertisedStaleLevel(item.InEntry.StaleLevel, item.InEntry.ReceivedLLGRStale)
 	}
@@ -118,7 +118,7 @@ func itemStaleLevel(item RouteItem) uint8 {
 // fresh route (level 0) matches neither (AC-14).
 func routeStaleMatch(want staleFilterKind) func(RouteItem) bool {
 	return func(item RouteItem) bool {
-		level := itemStaleLevel(item)
+		level := itemStaleLevel(&item)
 		switch want {
 		case staleFilterGR:
 			return level >= 1 && level < storage.DepreferenceThreshold
@@ -467,7 +467,7 @@ func (r *RIBManager) collectRPKIRows(source pipelineIterator, release func(), st
 	var arena []byte
 	var spans []rpkiRowSpan
 	for item, more := current.Next(); more; item, more = current.Next() {
-		rec := writer.record(item)
+		rec := writer.record(&item)
 		start := len(arena)
 		if rec.Item != nil {
 			arena = append(arena, writer.buf...)

@@ -55,7 +55,7 @@ const rowTableDefault = "default"
 // provenance rows (detailPath) and the match stage (showRowJSON) all read
 // it, so what `| match` searches is what the answer shows. It reads the
 // item's pool entry, so it MUST run while that entry is retained.
-func showRow(item RouteItem) map[string]any {
+func showRow(item *RouteItem) map[string]any {
 	var selectedVal any
 	switch item.selected {
 	case selectionNotSelected:
@@ -121,7 +121,7 @@ func showRow(item RouteItem) map[string]any {
 // raw NLRI, the stale marks, the local origin's identity and, on a received
 // row, whether the election recorded the path as its winner. The next hop is
 // written here too and showRow lifts it to the core key.
-func routeRowAttributes(item RouteItem) map[string]any {
+func routeRowAttributes(item *RouteItem) map[string]any {
 	attrs := map[string]any{rowKeyPeer: item.Peer}
 	if item.Origin != nil {
 		attrs[rowKeyDirection] = "local"
@@ -161,7 +161,7 @@ func routeRowAttributes(item RouteItem) map[string]any {
 // routeMED is the path's MULTI_EXIT_DISC (RFC 4271 Section 5.1.4), written as
 // the row's `metric`. ok is false for a path that carries none, whose row
 // writes `metric` null.
-func routeMED(item RouteItem) (uint32, bool) {
+func routeMED(item *RouteItem) (uint32, bool) {
 	if item.HasInEntry {
 		bundle := item.InEntry.GetBundle()
 		if !bundle.HasMED() {
@@ -184,7 +184,7 @@ func routeMED(item RouteItem) (uint32, bool) {
 // showRowJSON is the rowEncoder of every BGP route answer: the bytes of
 // showRow. The match stage searches them, so `| match` keeps a path by what
 // its row shows.
-func showRowJSON(item RouteItem) ([]byte, error) {
+func showRowJSON(item *RouteItem) ([]byte, error) {
 	return json.Marshal(showRow(item))
 }
 
@@ -237,7 +237,7 @@ func (w *routeRowWriter) AppendTo(buf []byte) []byte {
 // ending the answer: refusing one row must not cost the operator the rows
 // around it. The cause goes to the log, because a fault payload reaches an
 // operator.
-func (w *routeRowWriter) record(item RouteItem) rpc.RowRecord {
+func (w *routeRowWriter) record(item *RouteItem) rpc.RowRecord {
 	w.buf = w.buf[:0]
 	if err := w.encoder.Encode(showRow(item)); err != nil {
 		var issues *issuequeue.Queue
@@ -271,7 +271,7 @@ func (w *routeRowWriter) record(item RouteItem) rpc.RowRecord {
 func streamRows(current pipelineIterator, fault func() error, yield func(rpc.RowRecord) bool) bool {
 	row := newRouteRowWriter()
 	for item, more := current.Next(); more; item, more = current.Next() {
-		if !yield(row.record(item)) {
+		if !yield(row.record(&item)) {
 			return false
 		}
 	}

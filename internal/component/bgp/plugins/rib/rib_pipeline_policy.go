@@ -95,7 +95,7 @@ func (f *inspectionFilter) Next() (RouteItem, bool) {
 		if !ok {
 			break
 		}
-		matches, err := f.run.matches(f.stage.policyMatch, item)
+		matches, err := f.run.matches(f.stage.policyMatch, &item)
 		if err != nil {
 			f.run.err = fmt.Errorf("%s %q could not judge %s from %s: %w",
 				f.stage.kind, f.stage.arg, item.Prefix, item.Peer, err)
@@ -113,7 +113,7 @@ func (f *inspectionFilter) Meta() PipelineMeta {
 	return PipelineMeta{Count: f.count, Refusal: f.run.err}
 }
 
-func (r *inspectionRun) matches(filter *ribinspect.ListFilter, item RouteItem) (bool, error) {
+func (r *inspectionRun) matches(filter *ribinspect.ListFilter, item *RouteItem) (bool, error) {
 	if item.HasInEntry {
 		body := reconstructWireAttrs(item.InEntry, r.eval.WireAttrBuf())
 		return r.eval.MatchesFramedBody(filter, body, false)

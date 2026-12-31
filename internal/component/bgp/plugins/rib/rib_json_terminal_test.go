@@ -133,7 +133,7 @@ func removedTerminalDocument(t *testing.T, source pipelineIterator, release func
 		if !ok {
 			break
 		}
-		row := showRow(item)
+		row := showRow(&item)
 		attributes, isRecord := row[rowKeyAttributes].(map[string]any)
 		require.True(t, isRecord, "a route row carries its attributes, got %v", row)
 		attributes["peer"] = item.Peer

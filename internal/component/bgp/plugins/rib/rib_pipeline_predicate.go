@@ -35,7 +35,7 @@ func (f *routePredicateFilter) Meta() PipelineMeta {
 // hasNonClassfulMask reports whether the IPv4 unicast prefix differs from
 // the natural mask determined by its first octet. IPv4 prefixes outside
 // classes A through C have no natural unicast mask.
-func hasNonClassfulMask(item RouteItem) bool {
+func hasNonClassfulMask(item *RouteItem) bool {
 	if item.Family != family.IPv4Unicast {
 		return false
 	}
