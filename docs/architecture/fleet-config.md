@@ -450,7 +450,7 @@ tell it. Closing the connection makes it reconnect under "Reconnect" below,
 and a client fetches its config each time it connects. The event
 `doctor-managed-client-notify-dropped` records that it happened. A client that
 is not connected is owed nothing: it fetches when it connects.
-<!-- source: internal/component/managed/hub/managed_serve.go -- NotifyConfigChanged, takePending, pushConfigChanged -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- NotifyConfigChanged, takePendingForWorkerWithTime, pushConfigChangedWithTime -->
 
 The managed listener exposes Prometheus metrics: `ze_managed_clients_declared` (gauge),
 `ze_managed_clients_connected` (gauge), `ze_managed_handshakes_pending` (gauge),

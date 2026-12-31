@@ -52,5 +52,6 @@ func init() {
 	RegisterSubsystem("tacacs", "TACACS+ authentication and accounting client")
 	RegisterSubsystem("web", "Web UI management service")
 	RegisterSubsystem("web.auth", "Web UI authentication and session cookies")
+	RegisterSubsystem("web.fleet", "Fleet interface")
 	RegisterSubsystem("web.server", "Web UI HTTP/TLS server and certificates")
 }

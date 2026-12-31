@@ -119,6 +119,11 @@ func TestServerFixLinesStateSource(t *testing.T) {
 			skipReason:   "test fixture constant mirroring listTakesNoValueError output",
 		},
 		{
+			fileContains: "internal/component/managed/alarm_relay.go",
+			lineContains: "set bus hub client <arg> <arg> <arg>",
+			skipReason:   "sets relay-profile on the entry of a device the hub already declares",
+		},
+		{
 			fileContains: "internal/component/config/system/dns_source.go",
 			lineContains: "source-address auto",
 			commitLines:  []string{"set system name-server 192.0.2.53 source-address auto"},
