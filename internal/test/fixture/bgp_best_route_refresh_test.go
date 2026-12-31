@@ -39,11 +39,11 @@ func initialSnapshotConn(t *testing.T, updates []*message.Update) net.Conn {
 // TestBestRouteInitialSnapshot feeds the reader the UPDATEs a session can carry
 // when it comes up with one route selected.
 //
-// VALIDATES: the selected route and End-of-RIB pass in either order, and only
-// that exact pair passes.
-// PREVENTS: a functional test that fails when the route is written before the
-// marker, and one that accepts a retired route, a withdrawal or a missing half
-// because it stopped ordering the two.
+// VALIDATES: the selected route and then the End-of-RIB pass, and nothing else does.
+// PREVENTS: a functional test that accepts a marker ahead of the route that bgp-rib
+// owes the session, a retired route, a withdrawal or a missing half.
+// MUTATION: delete the check of the first UPDATE with bgpInitialMarker. The cases
+// that begin with the marker are then refused for another reason.
 func TestBestRouteInitialSnapshot(t *testing.T) {
 	selected, retired := []byte{24, 10, 252, 0}, []byte{24, 10, 254, 0}
 	path := [6]byte{2, 2, 0xfd, 0xe8, 0xfd, 0xe9}
@@ -53,21 +53,27 @@ func TestBestRouteInitialSnapshot(t *testing.T) {
 		return &message.Update{PathAttributes: attrs, NLRI: nlri}
 	}
 	marker := &message.Update{}
-	const other = "want only selected"
+	const (
+		other    = "want only selected"
+		early    = "came before the selected route"
+		noMarker = "want the End-of-RIB"
+	)
 	for _, tc := range []struct {
 		name    string
 		updates []*message.Update
 		refusal string // Empty when the reader must accept the pair.
 	}{
-		{name: "marker then route", updates: []*message.Update{marker, route(path, selected)}},
 		{name: "route then marker", updates: []*message.Update{route(path, selected), marker}},
-		{name: "marker then retired route", updates: []*message.Update{marker, route(path, retired)}, refusal: other},
+		{name: "marker then route", updates: []*message.Update{marker, route(path, selected)}, refusal: early},
+		{name: "marker then retired route", updates: []*message.Update{marker, route(path, retired)}, refusal: early},
+		{name: "marker then withdrawal", updates: []*message.Update{marker, {WithdrawnRoutes: retired}}, refusal: early},
+		{name: "no route", updates: []*message.Update{marker, marker}, refusal: early},
 		{name: "retired route then marker", updates: []*message.Update{route(path, retired), marker}, refusal: other},
 		{name: "retired route beside the selected one", updates: []*message.Update{route(path, slices.Concat(selected, retired)), marker}, refusal: other},
-		{name: "marker then withdrawal", updates: []*message.Update{marker, {WithdrawnRoutes: retired}}, refusal: other},
-		{name: "changed AS_PATH", updates: []*message.Update{marker, route(otherPath, selected)}, refusal: "AS_PATH"},
-		{name: "no route", updates: []*message.Update{marker, marker}, refusal: "repeated EOR"},
-		{name: "no marker", updates: []*message.Update{route(path, selected), route(path, selected)}, refusal: "repeated route"},
+		{name: "withdrawal then marker", updates: []*message.Update{{WithdrawnRoutes: retired}, marker}, refusal: other},
+		{name: "changed AS_PATH", updates: []*message.Update{route(otherPath, selected), marker}, refusal: "AS_PATH"},
+		{name: "route then withdrawal", updates: []*message.Update{route(path, selected), {WithdrawnRoutes: retired}}, refusal: noMarker},
+		{name: "no marker", updates: []*message.Update{route(path, selected), route(path, selected)}, refusal: noMarker},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := bgpBestRouteRefreshInitial(initialSnapshotConn(t, tc.updates), selected, path[:])

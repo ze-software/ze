@@ -12,7 +12,8 @@ stdin=peer:terminator=EOF_PEER
 # orders, and what it does not", restated by the owner on 2026-11-14). The
 # 2026-09-18 ruling superseded the 2026-08-30 one this file used to quote, that
 # a plugin-injected route belongs to this speaker's initial routing update and
-# the End-of-RIB waits for it: the marker waits for no process.
+# the End-of-RIB waits for it: the marker waits for no process that only
+# creates routes.
 #
 # The driver (`nexthopRoutes`, internal/test/fixture/plugin_fixture_11.go)
 # sends the seq=1 announce and only then waits for `eor-sent`, so the marker

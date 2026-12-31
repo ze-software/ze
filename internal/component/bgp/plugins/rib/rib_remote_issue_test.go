@@ -903,6 +903,68 @@ func TestRemoteMetricSilentEngineEndsTheFeed(t *testing.T) {
 	})
 }
 
+// TestRemoteMetricLateEngineEndsTheFeed answers every poll, each one only after the
+// plugin gave it up, and answers every report at once. So the engine is never silent,
+// and no poll is answered in time.
+//
+// VALIDATES: the feed fails after the same 60 seconds as beside a silent engine
+// (TestRemoteMetricSilentEngineEndsTheFeed), with the same cause, one warning, one error
+// report and a closed connection. A late answer is not taken for the answer of the poll
+// after it.
+// PREVENTS: a forked bgp-rib that selects with old distances for ever, because an
+// engine that is always too late still sends something.
+// MUTATION: in runRemoteMetrics, put `if true {` in place of `if silence < metricSilenceMax {`.
+func TestRemoteMetricLateEngineEndsTheFeed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, manager, engine, _ := lateMetricWorker(t)
+		start := time.Now()
+		var waiting *rpc.Request // the poll that has no answer yet
+		var asked time.Time
+		late, warnings, failures := 0, 0, 0
+		for {
+			request, err := prospectiveMetricRequest(ctx, engine)
+			if err != nil {
+				require.ErrorIs(t, err, io.EOF, "the plugin did not close its connection")
+				break
+			}
+			// The worker sends one request at a time, so it gave the last poll up.
+			if waiting != nil {
+				require.GreaterOrEqual(t, time.Since(asked), nextHopMetricTimeout, "the plugin did not wait for the poll")
+				require.NoError(t, engine.SendResult(ctx, waiting.ID, &rpc.RouteMetricsOutput{}))
+				waiting = nil
+				late++
+			}
+			if request.Method != rpc.MethodReportIssue {
+				requireMetricPoll(t, request)
+				require.Zero(t, failures, "a failed feed polled again")
+				waiting, asked = request, time.Now()
+				continue
+			}
+			var issue rpc.ReportIssueInput
+			require.NoError(t, json.Unmarshal(request.Params, &issue))
+			if issue.Severity == rpc.ReportError {
+				requireFailureReport(t, request, metricFeedProblem, pluginName)
+				require.NotNil(t, manager.feedFailure.Load(), "the cause must stand before the plugin ends")
+				failures++
+			} else {
+				requireMetricIssue(t, request, rpc.ReportRaise)
+				warnings++
+			}
+			require.NoError(t, engine.SendOK(ctx, request.ID))
+		}
+		elapsed := time.Since(start)
+		require.Nil(t, waiting, "one poll was never answered")
+		require.Greater(t, late, 5, "the engine answered too few polls to be late and not silent")
+		require.Equal(t, 1, warnings, "a late answer must not end the outage")
+		require.Equal(t, 1, failures, "the feed ended without its one error report")
+		require.GreaterOrEqual(t, elapsed, 60*time.Second)
+		require.Less(t, elapsed, 80*time.Second)
+		cause := manager.feedFailure.Load()
+		require.NotNil(t, cause)
+		require.ErrorContains(t, *cause, "next-hop metric feed of network instance default: the engine answered no poll in time for 1m")
+	})
+}
+
 // TestRemoteMetricHalfWrittenPollIsFatal reads one octet of the poll and no more, so
 // the deadline ends the write and not the wait for an answer.
 //

@@ -1,5 +1,5 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- what the End-of-RIB
-// marker orders, and what it does not: the marker waits for no process.
+// marker orders, and what it does not: a process that only creates routes.
 // Related: test/plugin/initial-sync-marker-beside-process-route.ci -- the peer
 // that requires this route and ze's marker, neither first.
 // Related: register_initial_sync_barrier.go -- initialSyncBarrierRaw, the same
@@ -23,6 +23,11 @@ func init() {
 // session or for ze's End-of-RIB before the push: the push races the session's
 // initial sync on purpose, so the route reaches the peer before or after the
 // marker as timing decides, and the .ci beside it accepts either order.
+//
+// Neither order is wrong here. The marker waits for the processes that declare the
+// replay fence (FencesLiveForwards), such as bgp-rib, and this process declares none:
+// it stands where a peer stands (owner ruling, 2026-09-18). The order of a route that
+// a fence owner owes is strict, and plugin/end-of-rib-follows-table asserts it.
 //
 // It ends the test itself. The peer lingers once both frames have arrived, so
 // the peer's completion cannot stop the daemon while this driver still has an

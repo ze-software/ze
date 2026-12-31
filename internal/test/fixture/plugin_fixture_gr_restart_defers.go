@@ -424,6 +424,8 @@ func grDeferConnect(ctx context.Context, port, address string, asn uint16) (net.
 // grDeferHandshake brings the session on conn up for IPv4 unicast and answers the
 // OPEN of Ze. gracefulRestart says whether the neighbor offers graceful restart, with
 // the Restart State bit clear.
+//
+//nolint:unparam // gr_restart_kernel_linux.go reads the OPEN, which lint sees only on Linux
 func grDeferHandshake(conn net.Conn, asn uint16, gracefulRestart bool) (*message.Open, error) {
 	offered := []capability.Capability{&capability.Multiprotocol{AFI: 1, SAFI: 1}}
 	if gracefulRestart {
@@ -436,7 +438,7 @@ func grDeferHandshake(conn net.Conn, asn uint16, gracefulRestart bool) (*message
 		return nil, err
 	}
 	open := &message.Open{
-		Version: 4, MyAS: asn, HoldTime: 0, BGPIdentifier: 0x0a000000 | uint32(asn),
+		Version: 4, MyAS: asn, HoldTime: 0, BGPIdentifier: grDeferIdentifier(conn, asn),
 		OptionalParams: params, ExtendedParams: extended,
 	}
 	if _, err := conn.Write(message.PackTo(open, nil)); err != nil {
@@ -453,6 +455,22 @@ func grDeferHandshake(conn net.Conn, asn uint16, gracefulRestart bool) (*message
 		return nil, err
 	}
 	return answer, conn.SetDeadline(time.Time{})
+}
+
+// grDeferIdentifier answers a BGP Identifier of the neighbor on conn. The last octet of
+// its address is in it, because two neighbors in one autonomous system need two
+// identifiers (RFC 6286 Section 2.1).
+func grDeferIdentifier(conn net.Conn, asn uint16) uint32 {
+	identifier := 0x0a000000 | uint32(asn)
+	local, ok := conn.LocalAddr().(*net.TCPAddr)
+	if !ok {
+		return identifier // A pipe of a unit test has one neighbor.
+	}
+	address := local.IP.To4()
+	if address == nil {
+		return identifier
+	}
+	return identifier | uint32(address[3])<<16
 }
 
 // grDeferAnnounce sends one UPDATE. lastOctet ends the next hop in 192.0.2.0/24.

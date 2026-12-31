@@ -1,6 +1,8 @@
 // Design: docs/architecture/testing/runner-architecture.md -- compiled fixtures that a .ci drives
 // Related: register_end_of_rib_table.go -- the registration of the driver of this file
 // Related: plugin_fixture_gr_restart_defers.go -- the configuration, the sessions and the next hops
+// Related: plugin_fixture_end_of_rib_relay.go -- the scenes of bgp-rs and bgp-rr
+// Related: plugin_fixture_end_of_rib_deferred.go -- the same table in a start after `request restart`
 // Related: storage_consumer_restart.go -- storageConsumerDaemon and storageConsumerCLI
 // RFC: standards/rfc/short/rfc4724.md -- Sections 4, 4.1 and 4.2, the End-of-RIB follows the initial update
 package fixture
@@ -47,7 +49,8 @@ const (
 	eorTableQuiesceFailed = "quiesce failed for"
 	eorTableNeighborOwed  = "peer " + roleIncomingDest + ": "
 	eorTableOwnRoutesOwed = "its initial routes are still being written"
-	eorTableOwnerNamed    = eorTableNeighborOwed + "a peer-up replay to it has not reported done (waiting for bgp-rib"
+	eorTableNotReported   = eorTableNeighborOwed + "a peer-up replay to it has not reported done"
+	eorTableWaitingFor    = eorTableNotReported + " (waiting for "
 )
 
 // eorTableReader is the second neighbor on one session. want holds the prefixes that
@@ -57,49 +60,92 @@ type eorTableReader struct {
 	want, seen map[string]bool
 }
 
+// eorTableScene is what one daemon of endOfRIBFollowsTable runs with. sender names the
+// plugin that sends the table to the second neighbor, in the words of the verdict.
+type eorTableScene struct {
+	config, sender    string
+	firstAS, secondAS uint16
+	// internalAttrs is what the first neighbor adds to each announcement: LOCAL_PREF on
+	// an internal session, nothing on an external one.
+	internalAttrs []byte
+	// owner is the plugin whose report ze waits for before it sends the marker.
+	owner string
+}
+
+// owed requires that answer, what `request quiesce` said while the second neighbor did
+// not read, names the state in which a marker could leave too early: the sender of the
+// table has not reported. bgp-rib reports once its routes are written, and a relay once
+// its last one is, so neither can while the neighbor does not read.
+func (scene *eorTableScene) owed(answer string) error {
+	want := eorTableWaitingFor + scene.owner
+	if !strings.Contains(answer, want) {
+		return fmt.Errorf("request quiesce does not say %q while %s still sends its first routes: %s", want, scene.sender, answer)
+	}
+	return nil
+}
+
+// eorTableScenes builds the scene of each sender the driver can be asked for.
+var eorTableScenes = map[string]func(port string) eorTableScene{
+	sysribPlacementInternal: func(port string) eorTableScene { return eorTableRIBScene(port, false) },
+	sysribPlacementForked:   func(port string) eorTableScene { return eorTableRIBScene(port, true) },
+	eorTableRouteServer:     eorTableRouteServerScene,
+	eorTableReflector:       eorTableReflectorScene,
+}
+
+func eorTableRIBScene(port string, forked bool) eorTableScene {
+	scene := eorTableScene{
+		config: grDeferConfig(port, forked), sender: "internal bgp-rib",
+		owner: eorTableRIB, firstAS: 65001, secondAS: 65002,
+	}
+	if forked {
+		scene.sender = "forked bgp-rib"
+	}
+	return scene
+}
+
 // endOfRIBFollowsTable runs one daemon that keeps no startup hold. Its goal is to
 // prove that a neighbor reads the whole table and then one End-of-RIB, in its first
 // session and in the next. Method: the first neighbor announces 2,000 prefixes in pages.
 // The second one connects once bgp-rib selected them all, stops reading in the middle of
-// the table until `request quiesce` ran out of time, and reads on.
+// the table until `request quiesce` ran out of time, and reads on. The routes come from
+// bgp-rib, or from the bgp-rs or bgp-rr of plugin_fixture_end_of_rib_relay.go.
 func endOfRIBFollowsTable(ctx context.Context, args []string) error {
 	if len(args) != 2 {
-		return errors.New("usage: plugin/end-of-rib-follows-table <internal|forked> <port>")
+		return errors.New("usage: plugin/end-of-rib-follows-table <internal|forked|bgp-rs|bgp-rr> <port>")
 	}
-	placement, port := args[0], args[1]
-	if placement != sysribPlacementInternal {
-		if placement != sysribPlacementForked {
-			return fmt.Errorf("unknown placement %q of bgp-rib: want internal or forked", placement)
-		}
+	build, known := eorTableScenes[args[0]]
+	if !known {
+		return fmt.Errorf("unknown sender %q: want internal, forked, bgp-rs or bgp-rr", args[0])
 	}
+	port := args[1]
+	scene := build(port)
 	dir, err := filepath.Abs(".")
 	if err != nil {
 		return err
 	}
-	config := grDeferConfig(port, placement == sysribPlacementForked)
-	daemon, sshPort, err := storageConsumerDaemon(ctx, dir, config, "end-of-rib.log")
+	daemon, sshPort, err := storageConsumerDaemon(ctx, dir, scene.config, "end-of-rib.log")
 	if err != nil {
 		return err
 	}
 	defer daemon.stop()
-	if err := eorTableSessions(ctx, sshPort, port); err != nil {
+	if err := eorTableSessions(ctx, sshPort, port, &scene); err != nil {
 		return fmt.Errorf("%w\n%s", err, daemon.contents())
 	}
 	var verdict textbuf.Buffer
-	verdict.Str("OK: with ").Str(placement).Str(" bgp-rib, one End-of-RIB followed the table in both sessions\n")
+	verdict.Str("OK: with ").Str(scene.sender).Str(", one End-of-RIB followed the table in both sessions\n")
 	_, err = os.Stderr.WriteString(verdict.String())
 	return err
 }
 
-func eorTableSessions(ctx context.Context, sshPort, port string) error {
-	first, err := grDeferConnect(ctx, port, roleIncomingSource, 65001)
+func eorTableSessions(ctx context.Context, sshPort, port string, scene *eorTableScene) error {
+	first, err := grDeferConnect(ctx, port, roleIncomingSource, scene.firstAS)
 	if err != nil {
 		return fmt.Errorf("the session of the first neighbor: %w", err)
 	}
 	defer first.Close() //nolint:errcheck // owned socket, closed after every assertion
 	table, err := eorTableAnnounceSelected(first, func(count int) error {
 		return eorTableAwaitSelected(ctx, sshPort, count)
-	})
+	}, scene.internalAttrs...)
 	if err != nil {
 		return err
 	}
@@ -107,36 +153,43 @@ func eorTableSessions(ctx context.Context, sshPort, port string) error {
 		return fmt.Errorf("before the second neighbor connects: %w", err)
 	}
 
-	answer, err := eorTableSession(ctx, sshPort, port, first, table, []byte{24, 10, 254, 11})
+	judge := func(fence []byte) (string, error) {
+		conn, err := eorTableReconnect(ctx, port, scene.secondAS)
+		if err != nil {
+			return "", err
+		}
+		defer conn.Close() //nolint:errcheck // owned socket, closed after every assertion
+		return eorTableJudge(sshPort, first, conn, table, fence, scene.internalAttrs...)
+	}
+	answer, err := judge([]byte{24, 10, 254, 11})
 	if err != nil {
 		return fmt.Errorf("the first session of the second neighbor: %w", err)
 	}
-	if !strings.Contains(answer, eorTableOwnerNamed) {
-		return fmt.Errorf("request quiesce does not say %q while bgp-rib still sends its first routes: %s", eorTableOwnerNamed, answer)
+	if err := scene.owed(answer); err != nil {
+		return err
 	}
 	if err := eorTableAwaitDown(ctx, sshPort); err != nil {
 		return err
 	}
-	if _, err := eorTableSession(ctx, sshPort, port, first, table, []byte{24, 10, 254, 12}); err != nil {
+	if _, err := judge([]byte{24, 10, 254, 12}); err != nil {
 		return fmt.Errorf("the second session of the second neighbor: %w", err)
 	}
 	return nil
 }
 
-// eorTableSession brings the second neighbor up, judges one session and closes it. It
-// answers what eorTableJudge answers. Ze can refuse the neighbor while it still ends
-// the session before, so a session that does not come up is tried again.
-func eorTableSession(ctx context.Context, sshPort, port string, first net.Conn, table map[string]bool, fence []byte) (string, error) {
+// eorTableReconnect brings the second neighbor up. Ze can refuse it while it still ends
+// the session before, so a session that does not come up is tried again. The caller MUST
+// close the connection.
+func eorTableReconnect(ctx context.Context, port string, asn uint16) (net.Conn, error) {
 	var conn net.Conn
 	var refused error
 	if err := grDeferAwait(ctx, "the session", func() (bool, error) {
-		conn, refused = grDeferConnect(ctx, port, roleIncomingDest, 65002)
+		conn, refused = grDeferConnect(ctx, port, roleIncomingDest, asn)
 		return refused == nil, nil
 	}); err != nil {
-		return "", errors.Join(err, refused)
+		return nil, errors.Join(err, refused)
 	}
-	defer conn.Close() //nolint:errcheck // owned socket, closed after every assertion
-	return eorTableJudge(sshPort, first, conn, table, fence)
+	return conn, nil
 }
 
 // endOfRIBAfterRestart judges the same order in a start after `request restart`, with
@@ -182,8 +235,8 @@ func eorTableAnnounce(conn net.Conn) (map[string]bool, error) {
 // it handles the UPDATE. Ze gives it five seconds for the events of one delivery, and a
 // table that comes at once can take longer. `request quiesce` then fails for as long as
 // that bgp-rib runs, so the test would end before the second neighbor connects.
-func eorTableAnnounceSelected(conn net.Conn, selected func(count int) error) (map[string]bool, error) {
-	table, updates := eorTableUpdates()
+func eorTableAnnounceSelected(conn net.Conn, selected func(count int) error, internalAttrs ...byte) (map[string]bool, error) {
+	table, updates := eorTableUpdates(internalAttrs...)
 	sent := 0
 	for page := range slices.Chunk(updates, eorTablePage) {
 		if err := eorTableSend(conn, page); err != nil {
@@ -197,21 +250,33 @@ func eorTableAnnounceSelected(conn net.Conn, selected func(count int) error) (ma
 	return table, nil
 }
 
-// eorTableUpdates answers the prefixes of the table, and one UPDATE for each of them.
-func eorTableUpdates() (table map[string]bool, updates [][]byte) {
-	attrs := []byte{0x40, 1, 1, 0, 0x40, 2, byte(len(grDeferFirstPath))} //nolint:gosec // the path is 8 octets
+// eorTableAttributes answers ORIGIN, AS_PATH and NEXT_HOP of the first neighbor, then
+// internalAttrs.
+func eorTableAttributes(internalAttrs []byte) []byte {
+	attrs := []byte{0x40, 1, 1, 0, 0x40, 2, byte(len(grDeferFirstPath))} //nolint:gosec // the path is a few octets
 	attrs = append(attrs, grDeferFirstPath...)
-	attrs = append(attrs, 0x40, 3, 4, 192, 0, 2, 1, 0xd0, 8) // NEXT_HOP, then COMMUNITIES with a two-octet length.
+	attrs = append(attrs, 0x40, 3, 4, 192, 0, 2, 1)
+	return append(attrs, internalAttrs...)
+}
+
+// eorTableUpdates answers the prefixes of the table, and one UPDATE for each of them.
+// The last community of each UPDATE is its own. With equal
+// attributes, what was left of a relayed table fitted into the buffers of the connection
+// (seen on 2026-12-31 with bgp-rs and bgp-rr).
+func eorTableUpdates(internalAttrs ...byte) (table map[string]bool, updates [][]byte) {
+	attrs := append(eorTableAttributes(internalAttrs), 0xd0, 8) // COMMUNITIES with a two-octet length.
 	attrs = binary.BigEndian.AppendUint16(attrs, 4*eorTableCommunities)
-	for value := range uint32(eorTableCommunities) {
+	for value := range uint32(eorTableCommunities - 1) {
 		attrs = binary.BigEndian.AppendUint32(attrs, 65001<<16|value)
 	}
+	shared := len(attrs)
 
 	table = make(map[string]bool, eorTablePrefixes)
 	updates = make([][]byte, 0, eorTablePrefixes)
 	for index := range uint16(eorTablePrefixes) {
 		nlri := binary.BigEndian.AppendUint16([]byte{24, 10}, 240<<8+index)
 		table[string(nlri)] = true
+		attrs = binary.BigEndian.AppendUint32(attrs[:shared], 65001<<16|uint32(eorTableCommunities+index))
 		updates = append(updates, message.PackTo(&message.Update{PathAttributes: attrs, NLRI: nlri}, nil))
 	}
 	return table, updates
@@ -229,11 +294,16 @@ func eorTableSend(conn net.Conn, updates [][]byte) error {
 
 // eorTableAwaitSelected waits until bgp-rib selected count prefixes.
 func eorTableAwaitSelected(ctx context.Context, sshPort string, count int) error {
-	return grDeferAwait(ctx, "the prefixes of the first neighbor selected", func() (bool, error) {
+	return eorTableAwaitCount(ctx, sshPort, "the prefixes of the first neighbor selected", "show rib | limit protocol bgp | best | count", count)
+}
+
+// eorTableAwaitCount waits until command, which ends in `| count`, answers count.
+func eorTableAwaitCount(ctx context.Context, sshPort, what, command string, count int) error {
+	return grDeferAwait(ctx, what, func() (bool, error) {
 		var answer struct {
 			Count *int `json:"count"`
 		}
-		if err := storageConsumerCLI(sshPort, "show rib | limit protocol bgp | best | count", &answer); err != nil {
+		if err := storageConsumerCLI(sshPort, command, &answer); err != nil {
 			return false, err
 		}
 		if answer.Count == nil {
@@ -274,7 +344,7 @@ func eorTableAwaitDown(ctx context.Context, sshPort string) error {
 // then blocked on the full connection, with a large part of the table behind it, for the
 // ten seconds of the quiesce. A marker that waits for no owner is by then either sent,
 // or next in line for the connection.
-func eorTableJudge(sshPort string, first, conn net.Conn, table map[string]bool, fence []byte) (string, error) {
+func eorTableJudge(sshPort string, first, conn net.Conn, table map[string]bool, fence []byte, internalAttrs ...byte) (string, error) {
 	tcp, ok := conn.(*net.TCPConn)
 	if !ok {
 		return "", fmt.Errorf("the session of the second neighbor is a %T, want a TCP connection", conn)
@@ -308,8 +378,9 @@ func eorTableJudge(sshPort string, first, conn net.Conn, table map[string]bool, 
 	}
 
 	table[string(fence)] = true
-	if err := grDeferAnnounce(first, grDeferFirstPath, 1, fence); err != nil {
-		return "", err
+	announcement := &message.Update{PathAttributes: eorTableAttributes(internalAttrs), NLRI: fence}
+	if _, err := first.Write(message.PackTo(announcement, nil)); err != nil {
+		return "", fmt.Errorf("announce the prefix after the End-of-RIB: %w", err)
 	}
 	return answer, reader.readFence(fence)
 }

@@ -197,8 +197,8 @@ func TestEndOfRIBTableStall(t *testing.T) {
 		answer  error
 		refusal string // empty when the answer is a proof
 	}{
-		{name: "the neighbor is owed routes", answer: errors.New(eorTableQuiesceFailed + ": bgp-peer-sync\n" + eorTableOwnerNamed + ")")},
-		{name: "a plugin missed an event too", answer: errors.New(eorTableQuiesceFailed + ": bgp-peer-sync, plugin-event-delivery\n" + eorTableOwnerNamed + ")\n" + missed)},
+		{name: "the neighbor is owed routes", answer: errors.New(eorTableQuiesceFailed + ": bgp-peer-sync\n" + eorTableWaitingFor + eorTableRIB + ")")},
+		{name: "a plugin missed an event too", answer: errors.New(eorTableQuiesceFailed + ": bgp-peer-sync, plugin-event-delivery\n" + eorTableWaitingFor + eorTableRIB + ")\n" + missed)},
 		{name: "a plugin missed an event", answer: errors.New(eorTableQuiesceFailed + ": plugin-event-delivery\n" + missed), refusal: "did not wait for the second neighbor"},
 		{name: "another neighbor is owed routes", answer: errors.New(eorTableQuiesceFailed + ": bgp-peer-sync\npeer " + roleIncomingSource + ": " + eorTableOwnRoutesOwed), refusal: "did not wait for the second neighbor"},
 		{name: "the quiesce ended", refusal: "fits into the buffers"},
@@ -248,4 +248,57 @@ func eorTableTestSession(t *testing.T) (ze, neighbor net.Conn) {
 		t.Fatal(err)
 	}
 	return ze, neighbor
+}
+
+// TestEndOfRIBTableIsNotPacked covers the size of the table on the wire.
+//
+// VALIDATES: no two UPDATEs of the table have equal path attributes.
+// PREVENTS: a relayed table whose rest fits into the buffers of the connection, so that
+// the order of the End-of-RIB cannot be judged.
+// MUTATION: in eorTableUpdates, append eorTableCommunities without index.
+func TestEndOfRIBTableIsNotPacked(t *testing.T) {
+	t.Parallel()
+	_, updates := eorTableUpdates()
+	seen := make(map[string]bool, len(updates))
+	for index, packed := range updates {
+		update, err := message.UnpackUpdate(packed[message.HeaderLen:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		attrs := string(update.PathAttributes)
+		if seen[attrs] {
+			t.Fatalf("UPDATE %d has the attributes of an earlier one", index)
+		}
+		seen[attrs] = true
+	}
+}
+
+// TestEndOfRIBTableOwed covers the state that the sender has to be in while the second
+// neighbor does not read.
+//
+// VALIDATES: ze waits for the report of the sender of the scene.
+// PREVENTS: a relay test that is green because ze waits for bgp-rib, and one that judges
+// the order of the marker when nothing was owed.
+// MUTATION: compare with eorTableNotReported alone in owed.
+func TestEndOfRIBTableOwed(t *testing.T) {
+	t.Parallel()
+	const reported = eorTableNeighborOwed + "forwarded routes are still queued for it"
+	for _, test := range []struct {
+		name, owner, answer string
+		judged              bool
+	}{
+		{name: "bgp-rib not reported", owner: eorTableRIB, answer: eorTableWaitingFor + eorTableRIB + ")", judged: true},
+		{name: "bgp-rib reported", owner: eorTableRIB, answer: reported},
+		{name: "relay not reported", owner: eorTableRouteServer, answer: eorTableWaitingFor + eorTableRouteServer + ")", judged: true},
+		{name: "relay reported", owner: eorTableRouteServer, answer: reported},
+		{name: "waits for another plugin", owner: eorTableRouteServer, answer: eorTableWaitingFor + eorTableRIB + ")"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			scene := eorTableScene{sender: test.name, owner: test.owner}
+			if err := scene.owed(test.answer); (err == nil) != test.judged {
+				t.Errorf("owed answers %v, want judged %t", err, test.judged)
+			}
+		})
+	}
 }

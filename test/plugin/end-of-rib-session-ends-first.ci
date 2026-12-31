@@ -1,0 +1,29 @@
+# end-of-rib-session-ends-first
+#
+# Question: after `request restart`, a neighbor ends its session while Ze still waits for
+# the End-of-RIB of that neighbor, and comes back. Does the old session end without an
+# End-of-RIB, and does the new one get its own after the 2,000 routes?
+# A unit test cannot decide it: the wait is kept twice, in the reactor and in bgp-rib,
+# and both have to forget the old session and wait for the new one.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-2 AC-5 (d).
+# PREVENTS: a marker on a session whose table was never sent, a neighbor that is no
+# longer awaited because its first session ended, and a second marker in the new session.
+#
+# MUTATION: in updateDelayHold.peerDown (reactor/update_delay.go), do not forget the
+# peer. The ended session then still counts as held.
+# MUTATION: in awaitFirstRoutes (initial_sync_marker.go), answer that no process owes
+# routes. The marker of the new session then comes before the table.
+#
+# Nothing here depends on time: the bound is 120 seconds, longer than this test, and it
+# would give the reason max-delay, which the fixture refuses.
+# Scenario: endOfRIBSessionEndsFirst in
+# internal/test/fixture/plugin_fixture_end_of_rib_deferred.go.
+option=timeout:value=110s
+option=storage:value=disk
+# As in gr-restart-defers-by-default.ci: a login while the table loads can be slow.
+option=env:var=ze.ssh.handshake.timeout:value=40s
+cmd=foreground:seq=1:exec=le test fixture plugin/end-of-rib-session-ends-first $PORT:timeout=100s
+expect=exit:code=0
+expect=stderr:contains=OK: the session that ended during the startup delay got no End-of-RIB, and the next one got its own after the table
+reject=stderr:pattern=panic recovered|fatal error

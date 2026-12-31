@@ -5,4 +5,6 @@ package fixture
 
 func init() {
 	Register("plugin/end-of-rib-follows-table", endOfRIBFollowsTable)
+	Register("plugin/end-of-rib-session-ends-first", endOfRIBSessionEndsFirst)
+	Register("plugin/end-of-rib-imported-table", endOfRIBImportedTable)
 }

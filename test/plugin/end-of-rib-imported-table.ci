@@ -1,0 +1,54 @@
+# end-of-rib-imported-table
+#
+# Question: after `request restart`, does a peer of the network instance blue read the
+# 2,000 routes that blue imports from the default instance, and then one End-of-RIB,
+# although blue itself was done before the default instance selected anything?
+# A unit test cannot decide it: the hold of blue, the import in bgp-rib and the session
+# on a VRF device are three parts, and each has a test of its own already.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-2 AC-5 (c). Blue has max-delay 10,
+# and the default instance has the 120 seconds of a restart.
+# PREVENTS: a peer of a VRF that reads the marker before the imported routes, and drops
+# the routes it kept for Ze.
+#
+# MUTATION: in waitsLocked (plugins/rib/selection_completion.go), do not look at the
+# instances that feed this one. Blue is then complete at the End-of-RIB of its own peer,
+# and that peer reads the marker with no route before it.
+#
+# WHAT WOULD MAKE IT PASS WITHOUT THE FIX, and what stops it:
+#   - a default instance that is done early: its neighbor sends its End-of-RIB only
+#     after `show network instance blue bgp update-delay` said that blue is done and
+#     still holds, with nothing sent to its peer.
+#   - a marker that came early and was not looked at: the peer reads its connection from
+#     the first octet, after the default instance is released.
+#   - a run on a host without VRF support: it is a skip, never a pass.
+#
+# The peer of blue is in a network namespace behind the veth pair of blue. The runner
+# reads no verdict from it, so it writes one to a file and the process that has the
+# daemon fails on it. host0 is there only to give eth0 a carrier: the next hop of the
+# table is on its network. Scenario: endOfRIBImportedTable in
+# internal/test/fixture/plugin_fixture_end_of_rib_deferred.go.
+#
+# RUN: ./le test qemu ci test test/plugin/end-of-rib-imported-table.ci
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=150s
+option=storage:value=disk
+option=env:var=ze.ssh.handshake.timeout:value=40s
+
+cmd=foreground:seq=1:exec=ip netns add zeeor$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zeeor$PORT:exit=0
+cmd=foreground:seq=3:exec=ip link set dev host1 netns zeeor$PORT:exit=0
+cmd=foreground:seq=4:exec=ip -n zeeor$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=5:exec=ip -n zeeor$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=6:exec=ip -n zeeor$PORT address add 203.0.113.2/24 dev host1:exit=0
+
+cmd=background:seq=7:name=customer:exec=ip netns exec zeeor$PORT le test fixture plugin/end-of-rib-imported-table customer $PORT
+cmd=foreground:seq=8:exec=le test fixture plugin/end-of-rib-imported-table ze $PORT:timeout=130s
+expect=exit:code=0
+expect=stderr:contains=OK: the peer of blue read the imported table and then one End-of-RIB, after the default instance selected
+cmd=foreground:seq=9:exec=ip netns delete zeeor$PORT:exit=0
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

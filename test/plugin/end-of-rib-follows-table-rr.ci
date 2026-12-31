@@ -1,0 +1,33 @@
+# end-of-rib-follows-table-rr
+#
+# Question: does a route-reflector client that connects to a Ze with 2,000
+# routes read all of them before the one End-of-RIB, in its first session and in the next?
+# A unit test cannot decide it: bgp-rr sends the routes, the reactor sends the marker,
+# and only the socket shows which came first.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-2 AC-1 (c), for a client of bgp-rr.
+# PREVENTS: a marker that does not wait for the report of bgp-rr.
+#
+# MUTATION: in awaitFirstRoutes (initial_sync_marker.go), treat the fence as empty. The
+# marker then comes in the middle of the routes.
+# MUTATION: in queueInitialMarkers (initial_sync_marker.go), queue the marker twice. The
+# client then reads a second one. A lost claim alone gives no second marker here: bgp-rr asks
+# for its marker before it reports, and announceEORInInstance stands that request down
+# while the sync still owes its own.
+#
+# WHAT WOULD MAKE IT PASS WITHOUT bgp-rr, and what stops it: bgp-rib and bgp-adj-rib-in
+# send the table instead. Both have `send { message bgp:update { to none; } }`.
+#
+# The client stops reading until `request quiesce` ran out of time. The answer has to say
+# that Ze waits for bgp-rr, so the marker could leave too early there. bgp-rr has one UPDATE
+# on its way to a client at a time, so it cannot report while the client does not read.
+# A marker behind routes that are queued: TestMarkerFollowsQueuedReplayRoutes.
+#
+# HOW TO READ A FAILURE: end-of-rib-follows-table.ci. The scene is in
+# internal/test/fixture/plugin_fixture_end_of_rib_relay.go.
+option=timeout:value=110s
+option=storage:value=disk
+cmd=foreground:seq=1:exec=le test fixture plugin/end-of-rib-follows-table bgp-rr $PORT:timeout=100s
+expect=exit:code=0
+expect=stderr:contains=OK: with bgp-rr, one End-of-RIB followed the table in both sessions
+reject=stderr:pattern=panic recovered|fatal error

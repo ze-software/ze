@@ -11,8 +11,8 @@
 # ze promises one order only: its own table, then the marker. A process that
 # creates routes stands where a peer stands (owner rulings 2026-09-18 and
 # 2026-11-14, docs/architecture/behavior/peer-lifecycle.md, "What the
-# End-of-RIB marker orders, and what it does not"), so the marker waits for no
-# process and has no order against the process's route. A route pushed while
+# End-of-RIB marker orders, and what it does not"): it declares no replay fence, so
+# the marker does not wait for it and has no order against its route. A route pushed while
 # the initial sync is running drains ahead of the marker, one pushed after goes
 # out behind it. The route and the marker therefore share ONE seq group: both
 # are required, and neither is required first

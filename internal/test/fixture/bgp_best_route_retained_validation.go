@@ -589,8 +589,8 @@ func bgpRetainedFence(ctx context.Context, plugin *sdk.Plugin, target net.Conn, 
 
 // bgpRetainedInitial requires what a session other than destination receives
 // when it comes up while route is selected. The expiry configurations let
-// bgp-rib send to every peer, so the session is owed route and the marker, in
-// either order. The purge configurations grant bgp-rib the destination alone
+// bgp-rib send to every peer, so it owes the session route, and the marker follows
+// that. The purge configurations grant bgp-rib the destination alone
 // (send > message bgp:update > to), so the marker is all it may receive.
 func bgpRetainedInitial(conn net.Conn, retirement string, route, path []byte) error {
 	if retirement == bgpRetirementPurge {
@@ -600,10 +600,11 @@ func bgpRetainedInitial(conn net.Conn, retirement string, route, path []byte) er
 }
 
 // bgpRetainedEOR requires the marker to be the first UPDATE. The caller MUST
-// use it only on a session that comes up with no route owed to it: the
-// marker waits for no process, so a selected route can reach the peer first
+// use it only on a session that comes up with no route owed to it. The marker
+// follows the first routes of bgp-rib, so a route that is selected when the
+// session comes up reaches the peer before it
 // (docs/architecture/behavior/peer-lifecycle.md, "What the End-of-RIB marker
-// orders, and what it does not"). bgpBestRouteRefreshInitial reads the others.
+// orders, and what it does not"). bgpBestRouteRefreshInitial reads those sessions.
 func bgpRetainedEOR(conn net.Conn) error {
 	update, err := atomicAggregatePolicyRead(conn)
 	if err != nil {

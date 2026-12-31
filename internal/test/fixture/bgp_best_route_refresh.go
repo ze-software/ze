@@ -122,44 +122,56 @@ func bgpBestRouteRefreshSelected(ctx context.Context, plugin *sdk.Plugin, addres
 	return policyFinalSessions(ctx, plugin, 2)
 }
 
-// bgpBestRouteRefreshInitial requires the complete snapshot before refresh.
-// The engine's EOR does not wait for plugin output, so either frame may arrive
-// first. Exactly two UPDATEs must contain one empty EOR and one exact selected
-// route; duplicates, withdrawals, other NLRIs and changed ORIGIN/AS_PATH fail.
+// bgpBestRouteRefreshInitial requires the exact selected route, then the
+// End-of-RIB, as the first two UPDATEs of a session. The caller MUST use it only
+// on a session that came up after bgp-rib selected the route, with bgp-rib allowed
+// to send to it. bgp-rib then owes the route to the session, and the marker
+// follows the first routes of bgp-rib (Peer.awaitFirstRoutes, "What the End-of-RIB
+// marker orders, and what it does not" in
+// docs/architecture/behavior/peer-lifecycle.md). A marker that comes first, a
+// second route, a withdrawal, another NLRI and a changed ORIGIN or AS_PATH fail.
 func bgpBestRouteRefreshInitial(conn net.Conn, prefix, path []byte) error {
-	seenRoute, seenEOR := false, false
-	for range 2 {
-		update, err := atomicAggregatePolicyRead(conn)
-		if err != nil {
-			return err
-		}
-		if len(update.NLRI) == 0 && len(update.WithdrawnRoutes) == 0 && len(update.PathAttributes) == 0 {
-			if seenEOR {
-				return fmt.Errorf("initial snapshot repeated EOR without selected route %x", prefix)
-			}
-			seenEOR = true
-			continue
-		}
-		if seenRoute {
-			return fmt.Errorf("initial snapshot repeated route before its EOR: NLRI=%x withdrawn=%x", update.NLRI, update.WithdrawnRoutes)
-		}
-		if !bytes.Equal(update.NLRI, prefix) || len(update.WithdrawnRoutes) != 0 {
-			return fmt.Errorf("initial snapshot NLRI=%x withdrawn=%x, want only selected %x", update.NLRI, update.WithdrawnRoutes, prefix)
-		}
-		_, _, origin, found := attribute.AttrFind(update.PathAttributes, attribute.AttrOrigin)
-		if !found || !bytes.Equal(origin, []byte{0}) {
-			return fmt.Errorf("initial selected route ORIGIN=%x present=%t, want IGP", origin, found)
-		}
-		_, _, actualPath, found := attribute.AttrFind(update.PathAttributes, attribute.AttrASPath)
-		if !found || !bytes.Equal(actualPath, path) {
-			return fmt.Errorf("initial selected route AS_PATH=%x present=%t, want exact %x", actualPath, found, path)
-		}
-		seenRoute = true
+	route, err := atomicAggregatePolicyRead(conn)
+	if err != nil {
+		return fmt.Errorf("initial selected route %x: %w", prefix, err)
 	}
-	if !seenRoute || !seenEOR {
-		return fmt.Errorf("initial snapshot incomplete: selected=%t EOR=%t", seenRoute, seenEOR)
+	if bgpInitialMarker(route) {
+		return fmt.Errorf("the End-of-RIB came before the selected route %x", prefix)
+	}
+	if !bytes.Equal(route.NLRI, prefix) {
+		return fmt.Errorf("initial snapshot NLRI=%x withdrawn=%x, want only selected %x", route.NLRI, route.WithdrawnRoutes, prefix)
+	}
+	if len(route.WithdrawnRoutes) != 0 {
+		return fmt.Errorf("initial snapshot withdraws %x, want only selected %x", route.WithdrawnRoutes, prefix)
+	}
+	_, _, origin, found := attribute.AttrFind(route.PathAttributes, attribute.AttrOrigin)
+	if !found || !bytes.Equal(origin, []byte{0}) {
+		return fmt.Errorf("initial selected route ORIGIN=%x present=%t, want IGP", origin, found)
+	}
+	_, _, actualPath, found := attribute.AttrFind(route.PathAttributes, attribute.AttrASPath)
+	if !found || !bytes.Equal(actualPath, path) {
+		return fmt.Errorf("initial selected route AS_PATH=%x present=%t, want exact %x", actualPath, found, path)
+	}
+	marker, err := atomicAggregatePolicyRead(conn)
+	if err != nil {
+		return fmt.Errorf("the End-of-RIB after the selected route %x: %w", prefix, err)
+	}
+	if !bgpInitialMarker(marker) {
+		return fmt.Errorf("the UPDATE after the selected route has NLRI=%x withdrawn=%x, want the End-of-RIB", marker.NLRI, marker.WithdrawnRoutes)
 	}
 	return nil
+}
+
+// bgpInitialMarker reports whether update is the IPv4 unicast End-of-RIB, an UPDATE
+// with nothing in it.
+func bgpInitialMarker(update *message.Update) bool {
+	if len(update.NLRI) != 0 {
+		return false
+	}
+	if len(update.WithdrawnRoutes) != 0 {
+		return false
+	}
+	return len(update.PathAttributes) == 0
 }
 
 func bgpBestRouteRefreshReceived(ctx context.Context, plugin *sdk.Plugin) (float64, error) {
