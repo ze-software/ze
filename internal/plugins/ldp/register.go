@@ -159,7 +159,7 @@ func parseLDPConfig(sections []sdk.ConfigSection) (ldpConfig, error) {
 		if tree == nil {
 			continue
 		}
-		if v, ok := tree["lsr-id"].(string); ok {
+		if v, ok := tree[fieldLSRID].(string); ok {
 			addr, err := netip.ParseAddr(v)
 			if err != nil {
 				return cfg, fmt.Errorf("ldp: invalid lsr-id: %w", err)
@@ -413,7 +413,7 @@ func runLDPEngine(conn net.Conn) int {
 		// State the timers the engine will use, so an operator can read back the
 		// Hello pacing of each link and the KeepAlive Time each new session
 		// proposes (RFC 5036 Section 3.5.3).
-		log.Info("ldp: engine started", "lsr-id", cfg.LSRID,
+		log.Info("ldp: engine started", fieldLSRID, cfg.LSRID,
 			"hello-interval", cfg.HelloInterval, "hello-hold-time", cfg.HelloHoldTime,
 			"keepalive-time", cfg.KeepaliveTime)
 
@@ -492,9 +492,9 @@ func runLDPEngine(conn net.Conn) int {
 
 	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
 		switch command {
-		case "show ldp neighbor":
+		case cmdShowNeighbor:
 			return "done", showNeighbors(adjTable, sessions, &sessionsMu), nil
-		case "show ldp binding":
+		case cmdShowBinding:
 			return "done", showBindings(lib), nil
 		default:
 			return "error", "", fmt.Errorf("unknown command: %s", command)
@@ -1526,13 +1526,13 @@ func showBindings(lib *LIB) any {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:          "show ldp neighbor",
+			Name:          cmdShowNeighbor,
 			Shape:         rpc.AnswerTypeTable,
-			Columns:       []string{"lsr-id", "transport-address", "state", "hold-time"},
+			Columns:       []string{fieldLSRID, "transport-address", "state", "hold-time"},
 			AddressFields: []string{"transport-address"},
 		},
 		{
-			Name:          "show ldp binding",
+			Name:          cmdShowBinding,
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{"fec", "label", "direction", "peer-address"},
 			AddressFields: []string{"fec", "peer-address"},

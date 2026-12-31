@@ -48,7 +48,7 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		"ddos": map[string]any{
 			"local": map[string]any{
-				"response-level":          "alert",
+				"response-level":          responseAlert,
 				"max-mitigation-duration": "1800",
 				"forward-mitigation":      "false",
 				"confidence-min":          "20",

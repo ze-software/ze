@@ -49,11 +49,13 @@ func init() {
 	}
 }
 
+const keyImport = "import"
+
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		pluginName: map[string]any{
 			"filter": map[string]any{
-				"import": map[string]any{
+				keyImport: map[string]any{
 					"final": "accept",
 				},
 			},
@@ -62,7 +64,7 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	treeB = map[string]any{
 		pluginName: map[string]any{
 			"filter": map[string]any{
-				"import": map[string]any{
+				keyImport: map[string]any{
 					"final": "deny",
 				},
 			},
@@ -337,7 +339,7 @@ func (h *conformanceHarness) Close() error {
 func compileConnectedChain(tree map[string]any) (string, *policy.RouteChain, error) {
 	connMap, _ := tree[pluginName].(map[string]any)
 	filterMap, _ := connMap["filter"].(map[string]any)
-	importMap, _ := filterMap["import"].(map[string]any)
+	importMap, _ := filterMap[keyImport].(map[string]any)
 	finalStr, _ := importMap["final"].(string)
 	var final policy.Final
 	switch finalStr {

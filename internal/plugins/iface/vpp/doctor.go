@@ -59,13 +59,15 @@ import (
 // probe ran after it, between the clock-skew check (2100) and the BGP MD5
 // check (2120), on the 2100 scale the doctor-owned table uses. The three
 // plugin checks keep the 740-742 band they were registered in.
+const depVPPAPISocket = "vpp-api-socket"
+
 var vppDoctorChecks = []diagnostic.DoctorCheck{
 	{
-		Name:         "vpp-api-socket",
+		Name:         depVPPAPISocket,
 		Phase:        diagnostic.DoctorPhasePostConfig,
 		Order:        120,
 		Component:    backendVPP,
-		Dependencies: []string{"vpp-api-socket"},
+		Dependencies: []string{depVPPAPISocket},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{codeVPPUnreachable},
 		Check:        checkVPPAPISocket,
@@ -75,7 +77,7 @@ var vppDoctorChecks = []diagnostic.DoctorCheck{
 		Phase:        diagnostic.DoctorPhasePostConfig,
 		Order:        2110,
 		Component:    backendVPP,
-		Dependencies: []string{"vpp-api-socket"},
+		Dependencies: []string{depVPPAPISocket},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{codeVPPVersion},
 		Check:        checkVPPVersion,

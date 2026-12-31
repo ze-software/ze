@@ -129,15 +129,16 @@ func init() {
 	// at the top level (e.g. destination ospf/isis/bgp) or inside a named
 	// network instance auto-loads connected with no `connected { }` block and
 	// no top-level `bgp` block (AC-44).
+	const keyImport = "import"
 	if err := registry.AddConfigNeed("redistribute-orchestrator", registry.ConfigNeed{
-		Path:      []string{"redistribute", "destination", registry.AnyEntry, "import"},
+		Path:      []string{"redistribute", "destination", registry.AnyEntry, keyImport},
 		Value:     pluginName,
 		Providers: []string{pluginName},
 	}); err != nil {
 		panic("BUG: connected: redistribute config need failed: " + err.Error())
 	}
 	if err := registry.AddConfigNeed("redistribute-orchestrator", registry.ConfigNeed{
-		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, "redistribute", "destination", registry.AnyEntry, "import"},
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, "redistribute", "destination", registry.AnyEntry, keyImport},
 		Value:     pluginName,
 		Providers: []string{pluginName},
 	}); err != nil {

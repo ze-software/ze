@@ -123,7 +123,7 @@ func (r *responder) confirm() {
 		rec.reverted = false
 		if rec.rule != ruleHeld {
 			rec.rule = ruleHeld
-			logger().Info("anomaly-shape: armed source", "entity", entity, "action", r.cfg.Action)
+			logger().Info("anomaly-shape: armed source", "entity", entity, fieldAction, r.cfg.Action)
 		}
 	}
 	if len(r.refused) == 0 {

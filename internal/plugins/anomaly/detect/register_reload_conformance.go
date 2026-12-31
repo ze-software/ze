@@ -41,9 +41,9 @@ func init() {
 
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
-		"anomaly": map[string]any{
-			"detect": map[string]any{
-				"enabled":                   "true",
+		rootAnomaly: map[string]any{
+			sectionDetect: map[string]any{
+				enabledLeaf:                 boolTrue,
 				"deviation-threshold":       "3.5",
 				"min-features-to-correlate": "2",
 				"min-cohort-size":           "4",
@@ -57,9 +57,9 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 		},
 	}
 	treeB = map[string]any{
-		"anomaly": map[string]any{
-			"detect": map[string]any{
-				"enabled":                   "true",
+		rootAnomaly: map[string]any{
+			sectionDetect: map[string]any{
+				enabledLeaf:                 boolTrue,
 				"deviation-threshold":       "5.5",
 				"min-features-to-correlate": "3",
 				"min-cohort-size":           "6",

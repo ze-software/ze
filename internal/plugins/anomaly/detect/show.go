@@ -37,7 +37,7 @@ func handleShowAnomaly(_ *plugindispatch.CommandContext, _ command.ValidatedArgs
 	if d == nil {
 		return &plugin.Response{
 			Status: plugin.StatusDone,
-			Data:   plugin.Map{"enabled": false, "incidents": []plugin.Map{}},
+			Data:   plugin.Map{enabledLeaf: false, "incidents": []plugin.Map{}},
 		}, nil
 	}
 
@@ -68,7 +68,7 @@ func handleShowAnomaly(_ *plugindispatch.CommandContext, _ command.ValidatedArgs
 	}
 	return &plugin.Response{
 		Status: plugin.StatusDone,
-		Data:   plugin.Map{"enabled": true, "incidents": list},
+		Data:   plugin.Map{enabledLeaf: true, "incidents": list},
 	}, nil
 }
 

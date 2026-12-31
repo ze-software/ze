@@ -143,12 +143,19 @@ func parseShapeSections(sections []sdk.ConfigSection) (*Config, bool, error) {
 	return cfg, true, nil
 }
 
+// Shared anomaly-shape configuration and status field names.
+const (
+	fieldMode       = "mode"
+	fieldAction     = "action"
+	fieldKillSwitch = "kill-switch"
+)
+
 func parseShapeMap(m map[string]any, groups policygroup.Lookup) (*Config, error) {
 	cfg := DefaultConfig()
-	if v, ok := m["mode"].(string); ok {
+	if v, ok := m[fieldMode].(string); ok {
 		cfg.Mode = v
 	}
-	if v, ok := m["action"].(string); ok {
+	if v, ok := m[fieldAction].(string); ok {
 		cfg.Action = v
 	}
 	if n, ok := toUint64(m["limit-rate"]); ok {
@@ -166,7 +173,7 @@ func parseShapeMap(m map[string]any, groups policygroup.Lookup) (*Config, error)
 	if n, ok := toInt(m["blast-radius-cap"]); ok {
 		cfg.BlastRadiusCap = n
 	}
-	if b, ok := cfgBool(m["kill-switch"]); ok {
+	if b, ok := cfgBool(m[fieldKillSwitch]); ok {
 		cfg.KillSwitch = b
 	}
 	if raw, hasAllowlist := m["allowlist"]; hasAllowlist && raw != nil {

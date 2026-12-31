@@ -45,14 +45,14 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		"anomaly": map[string]any{
 			"shape": map[string]any{
-				"mode":             "shadow",
-				"action":           "limit",
+				fieldMode:          "shadow",
+				fieldAction:        "limit",
 				"limit-rate":       "1000",
 				"limit-unit":       "second",
 				"limit-burst":      "50",
 				"auto-revert-ttl":  "300",
 				"blast-radius-cap": "16",
-				"kill-switch":      "false",
+				fieldKillSwitch:    "false",
 				"allowlist":        []string{"192.0.2.0/24"},
 			},
 		},
@@ -60,14 +60,14 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	treeB = map[string]any{
 		"anomaly": map[string]any{
 			"shape": map[string]any{
-				"mode":             "armed",
-				"action":           "drop",
+				fieldMode:          "armed",
+				fieldAction:        "drop",
 				"limit-rate":       "2500",
 				"limit-unit":       "minute",
 				"limit-burst":      "100",
 				"auto-revert-ttl":  "600",
 				"blast-radius-cap": "32",
-				"kill-switch":      "false",
+				fieldKillSwitch:    "false",
 				"allowlist":        []string{"198.51.100.0/24", "2001:db8::/32"},
 			},
 		},

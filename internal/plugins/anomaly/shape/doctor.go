@@ -25,7 +25,11 @@ func checkFirewall(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnostic 
 		return nil
 	}
 	// Only armed mode enforces; shadow logs and installs nothing.
-	if mode, ok := as.Get("mode"); !ok || mode != ModeArmed {
+	mode, ok := as.Get(fieldMode)
+	if !ok {
+		return nil
+	}
+	if mode != ModeArmed {
 		return nil
 	}
 	if tree.GetContainer("firewall") != nil {
@@ -64,10 +68,10 @@ func checkDetector(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnostic 
 		return nil
 	}
 	responder := tree.GetContainerPath(configRoot)
-	if !leafIs(responder, "mode", ModeArmed) {
+	if !leafIs(responder, fieldMode, ModeArmed) {
 		return nil
 	}
-	if leafIs(responder, "kill-switch", "true") {
+	if leafIs(responder, fieldKillSwitch, "true") {
 		return nil
 	}
 	if leafIs(tree.GetContainerPath("anomaly/detect"), "enabled", "true") {

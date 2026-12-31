@@ -57,12 +57,12 @@ func handleShowAnomalyShape(_ *plugindispatch.CommandContext, _ command.Validate
 		return unconfigured, nil
 	}
 	data := plugin.Map{
-		fieldEnabled:  !st.Retired,
-		"mode":        st.Mode,
-		"action":      st.Action,
-		"kill-switch": st.Killed,
-		"armed-count": len(st.ArmedList),
-		fieldArmed:    st.ArmedList,
+		fieldEnabled:    !st.Retired,
+		fieldMode:       st.Mode,
+		fieldAction:     st.Action,
+		fieldKillSwitch: st.Killed,
+		"armed-count":   len(st.ArmedList),
+		fieldArmed:      st.ArmedList,
 	}
 	if len(st.Unconfirmed) > 0 {
 		data[fieldUnconfirmed] = st.Unconfirmed

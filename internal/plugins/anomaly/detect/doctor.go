@@ -85,5 +85,5 @@ func enabledTrue(container *config.Tree) bool {
 		return false
 	}
 	value, ok := container.Get(enabledLeaf)
-	return ok && value == "true"
+	return ok && value == boolTrue
 }

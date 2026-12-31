@@ -60,8 +60,8 @@ func asPathLengthConformanceTrees() (treeA, treeB map[string]any) {
 		"policy": map[string]any{
 			"as-path-length": map[string]any{
 				"len-a": map[string]any{
-					"min": "1",
-					"max": "5",
+					fieldMin: "1",
+					fieldMax: "5",
 				},
 			},
 		},
@@ -70,8 +70,8 @@ func asPathLengthConformanceTrees() (treeA, treeB map[string]any) {
 		"policy": map[string]any{
 			"as-path-length": map[string]any{
 				"len-b": map[string]any{
-					"min": "2",
-					"max": "12",
+					fieldMin: "2",
+					fieldMax: "12",
 				},
 			},
 		},

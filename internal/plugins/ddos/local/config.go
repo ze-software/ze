@@ -11,7 +11,8 @@ import (
 
 const (
 	Name = "ddos-local"
-	// responseEnforce is the response-level that actually mitigates (vs "alert").
+	// responseAlert and responseEnforce are the two response-level settings.
+	responseAlert   = "alert"
 	responseEnforce = "enforce"
 	// configRoot is the nested YANG config path (ddos/local); the plugin augments
 	// the shared `ddos` container, so the section is wrapped as
@@ -37,7 +38,7 @@ type Config struct {
 
 func DefaultConfig() *Config {
 	return &Config{
-		ResponseLevel:         "alert",
+		ResponseLevel:         responseAlert,
 		MaxMitigationDuration: 3600,
 	}
 }
@@ -94,7 +95,7 @@ func ParseConfig(data string) (*Config, bool, error) {
 
 func (c *Config) Validate() error {
 	switch c.ResponseLevel {
-	case "alert", responseEnforce:
+	case responseAlert, responseEnforce:
 	default:
 		return fmt.Errorf("response-level %q must be alert or enforce", c.ResponseLevel)
 	}

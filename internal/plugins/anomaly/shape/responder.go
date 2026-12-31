@@ -134,7 +134,7 @@ func (r *responder) onDetected(e *anomalyevent.AnomalyDetected) {
 
 	entity := e.Entity
 	if r.killed || r.cfg.Mode == ModeShadow {
-		logger().Info("anomaly-shape: shadow, would act on source", "entity", entity, "action", r.cfg.Action)
+		logger().Info("anomaly-shape: shadow, would act on source", "entity", entity, fieldAction, r.cfg.Action)
 		return
 	}
 	if allowlisted(entity, r.cfg.Allowlist) {

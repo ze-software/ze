@@ -655,7 +655,7 @@ func (s *Session) processMessages(body []byte, peerLSRID [4]byte, peerLabelSpace
 			// matches no adjacency of this session.
 			if peerLSRID != s.peerLSRID || peerLabelSpace != s.peerLabelSpc {
 				s.log.Warn("ldp: initialization rejected, no matching hello adjacency",
-					"lsr-id", netip.AddrFrom4(peerLSRID).String(), "label-space", peerLabelSpace,
+					fieldLSRID, netip.AddrFrom4(peerLSRID).String(), "label-space", peerLabelSpace,
 					"want-lsr-id", netip.AddrFrom4(s.peerLSRID).String(), "want-label-space", s.peerLabelSpc)
 				return s.rejectInit(statusSessionRejectedNoHello, msgHdr.MessageID, errNoHelloAdjacency)
 			}

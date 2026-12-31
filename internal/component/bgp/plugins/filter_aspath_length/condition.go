@@ -100,6 +100,6 @@ func compileBGPReport(value any, resolve policy.InstanceResolver) (policychain.M
 			return // the check already failed the member on this read
 		}
 		l.Info(lineReject, "filter", def.name, "peer", outcome.Peer,
-			"length", pathHops(path.ASPath()), "max", def.max, "min", def.min)
+			"length", pathHops(path.ASPath()), fieldMax, def.max, fieldMin, def.min)
 	}, nil
 }

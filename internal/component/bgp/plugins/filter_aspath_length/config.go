@@ -17,6 +17,11 @@ type asPathLengthDef struct {
 	min  int // -1 means no min constraint
 }
 
+const (
+	fieldMin = "min"
+	fieldMax = "max"
+)
+
 func parseAsPathLengthDefs(policyCfg map[string]any) (map[string]*asPathLengthDef, error) {
 	result := make(map[string]*asPathLengthDef)
 
@@ -51,16 +56,16 @@ func parseAsPathLengthDef(name string, defMap map[string]any) (*asPathLengthDef,
 
 	for key := range defMap {
 		switch key {
-		case "max", "min":
+		case fieldMax, fieldMin:
 		default:
 			return nil, fmt.Errorf("as-path-length %q: unknown key %q", name, key)
 		}
 	}
 
-	if v, ok := readUint16(defMap["max"]); ok {
+	if v, ok := readUint16(defMap[fieldMax]); ok {
 		def.max = int(v)
 	}
-	if v, ok := readUint16(defMap["min"]); ok {
+	if v, ok := readUint16(defMap[fieldMin]); ok {
 		def.min = int(v)
 	}
 

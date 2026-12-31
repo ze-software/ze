@@ -50,11 +50,11 @@ func DefaultConfig() *Config {
 // ExtractConfigSubtree helper produces for the "anomaly/detect" config root:
 // {"anomaly": {"detect": {...}}}. Returns nil when either level is absent.
 func detectSubtree(root map[string]any) map[string]any {
-	anomaly, ok := root["anomaly"].(map[string]any)
+	anomaly, ok := root[rootAnomaly].(map[string]any)
 	if !ok {
 		return nil
 	}
-	detect, ok := anomaly["detect"].(map[string]any)
+	detect, ok := anomaly[sectionDetect].(map[string]any)
 	if !ok {
 		return nil
 	}
@@ -76,7 +76,7 @@ func ParseConfig(data string) (*Config, error) {
 		return cfg, nil
 	}
 
-	if b, ok := cfgBool(m["enabled"]); ok {
+	if b, ok := cfgBool(m[enabledLeaf]); ok {
 		cfg.Enabled = b
 	}
 	if n, ok := toFloat(m["deviation-threshold"]); ok {

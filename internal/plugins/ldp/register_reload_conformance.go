@@ -44,7 +44,7 @@ func init() {
 func conformanceTrees() (map[string]any, map[string]any) {
 	treeA := map[string]any{
 		configRoot: map[string]any{
-			"lsr-id":          "10.0.0.1",
+			fieldLSRID:        "10.0.0.1",
 			"hello-interval":  "5",
 			"hello-hold-time": "15",
 			"keepalive-time":  "30",
@@ -54,7 +54,7 @@ func conformanceTrees() (map[string]any, map[string]any) {
 	}
 	treeB := map[string]any{
 		configRoot: map[string]any{
-			"lsr-id":          "10.0.0.1",
+			fieldLSRID:        "10.0.0.1",
 			"hello-interval":  "10",
 			"hello-hold-time": "30",
 			"keepalive-time":  "45",
@@ -254,9 +254,9 @@ func (h *conformanceHarness) runPlugin() {
 	})
 	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
 		switch command {
-		case "show ldp neighbor":
+		case cmdShowNeighbor:
 			return rpc.StatusDone, showNeighbors(h.adjTable, sessions, &sessionsMu), nil
-		case "show ldp binding":
+		case cmdShowBinding:
 			return rpc.StatusDone, showBindings(h.lib), nil
 		default:
 			return rpc.StatusError, "", opererr.New(
@@ -397,7 +397,7 @@ func (h *conformanceHarness) Observe(ctx context.Context) (any, error) {
 
 	answer, err := h.mux.CallAnswer(ctx, conformanceCallbackExecCmd, rpc.ExecuteCommandInput{
 		Serial:  "conformance",
-		Command: "show ldp binding",
+		Command: cmdShowBinding,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("ldp show command: %w", err)

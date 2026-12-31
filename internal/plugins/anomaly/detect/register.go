@@ -34,9 +34,13 @@ const (
 	trafficUsagePlugin = "traffic-usage"
 )
 
-// enabledLeaf is the leaf under configRoot that turns detection on. The config
-// need and the feature-source doctor check read the same leaf.
-const enabledLeaf = "enabled"
+// Shared anomaly-detect configuration keys and boolean string value.
+const (
+	rootAnomaly   = "anomaly"
+	sectionDetect = "detect"
+	enabledLeaf   = "enabled"
+	boolTrue      = "true"
+)
 
 func setLogger(l *slog.Logger) {
 	if l != nil {
@@ -84,8 +88,8 @@ func init() {
 		// and a build with flow-export where conntrack is not enabled.
 		OptionalDependencies: []string{flowExportPlugin, trafficUsagePlugin},
 		ConfigNeeds: []registry.ConfigNeed{{
-			Path:      []string{"anomaly", "detect", enabledLeaf},
-			Value:     "true",
+			Path:      []string{rootAnomaly, sectionDetect, enabledLeaf},
+			Value:     boolTrue,
 			Providers: []string{flowExportPlugin, trafficUsagePlugin},
 		}},
 		Sends:     anomalyDetectSends(),

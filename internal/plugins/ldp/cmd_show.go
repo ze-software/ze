@@ -29,6 +29,7 @@ import (
 const (
 	cmdShowNeighbor = "show ldp neighbor"
 	cmdShowBinding  = "show ldp binding"
+	fieldLSRID      = "lsr-id"
 )
 
 func init() {

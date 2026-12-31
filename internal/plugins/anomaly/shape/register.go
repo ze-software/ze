@@ -173,7 +173,7 @@ func runEngine(conn net.Conn) int {
 		if cfgCopy.KillSwitch {
 			resp.killSwitch() // forces shadow, and reverts anything an earlier instance left registered
 		}
-		log.Info("anomaly-shape: configured", "mode", cfgCopy.Mode, "action", cfgCopy.Action)
+		log.Info("anomaly-shape: configured", fieldMode, cfgCopy.Mode, fieldAction, cfgCopy.Action)
 		return nil
 	}
 
