@@ -13,7 +13,7 @@ import (
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	"github.com/ze-software/ze/internal/le/site"
-	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay"
+	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay/replay"
 )
 
 const (

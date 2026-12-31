@@ -2,7 +2,7 @@
 // Related: record.go -- record, which asks every step
 // Related: recording.go -- TourStep, the step as the recording carries it
 
-package sitelgreplay
+package replay
 
 import (
 	"slices"

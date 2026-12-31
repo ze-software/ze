@@ -19,7 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/web/fleetui"
 	"github.com/ze-software/ze/internal/component/web/fleetui/sample"
-	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay"
+	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay/replay"
 )
 
 // shared is the one render of the whole tour every test of the package that

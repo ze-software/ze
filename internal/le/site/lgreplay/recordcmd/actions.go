@@ -1,5 +1,5 @@
 // Design: docs/contributing/gh-pages.md -- the looking glass replay: its le action
-// Related: ../record.go -- Record, the run this action starts
+// Related: ../replay/record.go -- Record, the run this action starts
 // Related: register.go -- the registration of the area
 
 package sitelgreplaycmd
@@ -20,7 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
-	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay"
+	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay/replay"
 	"github.com/ze-software/ze/internal/test/fixture"
 	"github.com/ze-software/ze/internal/test/runner"
 )
@@ -234,7 +234,7 @@ func stageFailure(stage recordStage, cause error, binary string, port int) *oper
 	case recordStageTour:
 		return opererr.Wrap(cause, "The looking glass did not answer the whole tour",
 			"A recording holds every answer of the tour and of the requests its pages make, each read twice, so no file was written. "+
-				"Correct the question in internal/le/site/lgreplay/tour.go, or the looking glass handler that answers it, then record again. "+
+				"Correct the question in internal/le/site/lgreplay/replay/tour.go, or the looking glass handler that answers it, then record again. "+
 				"The request that failed",
 			sitelgreplay.RecorderCommand)
 	case recordStageUnspecified:

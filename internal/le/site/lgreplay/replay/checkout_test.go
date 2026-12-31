@@ -1,4 +1,4 @@
-package sitelgreplay
+package replay
 
 import (
 	"os"

@@ -1,5 +1,5 @@
 // Design: docs/contributing/gh-pages.md -- the looking glass replay: tour subjects
-// Related: ../tour.go -- Step, Tour, Resolve
+// Related: ../replay/tour.go -- Step, Tour, Resolve
 
 package sitelgreplaycmd
 
@@ -11,7 +11,7 @@ import (
 
 	chaosscenario "github.com/ze-software/ze/internal/chaos/scenario"
 	"github.com/ze-software/ze/internal/core/textbuf"
-	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay"
+	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay/replay"
 )
 
 // subjects answers the values the tour's braces stand for, read from the

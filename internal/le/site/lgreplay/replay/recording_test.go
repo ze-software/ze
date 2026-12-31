@@ -1,4 +1,4 @@
-package sitelgreplay
+package replay
 
 import (
 	"bytes"
@@ -284,7 +284,7 @@ func TestRecordingOptionalFieldsRoundTrip(t *testing.T) {
 		}
 	}
 
-	committed := filepath.Join("..", "..", "..", "..", filepath.FromSlash(File))
+	committed := filepath.Join("..", "..", "..", "..", "..", filepath.FromSlash(File))
 	original, err := os.ReadFile(committed) //nolint:gosec // the committed recording of this checkout
 	if err != nil {
 		t.Fatal(err)

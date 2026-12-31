@@ -3,7 +3,7 @@
 // Related: tour.go -- the steps it asks
 // Related: actions.go -- runRecord, which starts the network and calls record
 
-package sitelgreplay
+package replay
 
 import (
 	"bufio"
@@ -42,7 +42,7 @@ const (
 	lookingGlassAssets = "/lg/assets/"
 	// lookingGlassBound is what the error of a walk that reached exchangesMax
 	// tells the reader to change.
-	lookingGlassBound = "the simulated network grew, so raise exchangesMax in internal/le/site/lgreplay/record.go"
+	lookingGlassBound = "the simulated network grew, so raise exchangesMax in internal/le/site/lgreplay/replay/record.go"
 
 	headerHTMX = "HX-Request"
 	// headerHTMXType is what htmx says it will swap: "full" when the target

@@ -2,7 +2,7 @@
 // Related: record.go -- the run that fills a Recording
 // Related: tour.go -- the questions a recording asks
 //
-// Package sitelgreplay records the looking glass for the website. It asks a
+// Package replay records the looking glass for the website. It asks a
 // real looking glass, serving the simulated network, a declared tour of
 // questions over HTTP and writes every answer into one JSON file. The site
 // build embeds that file in a frame where the player script
@@ -12,7 +12,7 @@
 // The format, the crawl (Crawler) and the chunk helpers also serve a second
 // product, the fleet interface, whose recording states what it needs in the
 // optional fields of Recording.
-package sitelgreplay
+package replay
 
 import (
 	"bytes"
@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // Schema is the version of the file format. Read and the player both refuse
@@ -586,13 +587,11 @@ func isMarkup(contentType string) bool {
 // encoding escapes <, > and &, so the same bytes are safe inside a script
 // element of the frame document.
 func (r Recording) Encode() ([]byte, error) {
-	var out bytes.Buffer
-	encoder := json.NewEncoder(&out)
-	encoder.SetIndent("", " ")
-	if err := encoder.Encode(r); err != nil {
+	out, err := json.MarshalIndent(r, "", " ")
+	if err != nil {
 		return nil, fmt.Errorf("encode the looking glass recording: %w", err)
 	}
-	return out.Bytes(), nil
+	return append(out, '\n'), nil
 }
 
 // Read answers the recording at path. A missing file is the caller's to tell
@@ -612,8 +611,9 @@ func Read(path string) (Recording, error) {
 		return Recording{}, fmt.Errorf("%s: %w", path, err)
 	}
 	if version.Schema != Schema {
+		var tb textbuf.Buffer
 		return Recording{}, opererr.New(
-			fmt.Sprintf("%s has schema %d, and this build reads schema %d", path, version.Schema, Schema),
+			tb.Str(path).Str(" has schema ").Int(int64(version.Schema)).Str(", and this build reads schema ").Int(Schema).String(),
 			"The file was written by another version of the recorder, so its keys are not the ones this build reads. Record it again",
 			RecorderCommand)
 	}

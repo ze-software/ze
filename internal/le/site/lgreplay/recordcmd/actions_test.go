@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/opererr"
-	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay"
+	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay/replay"
 )
 
 // TestEachFailedStageNamesItsOwnFix proves a run that fails names the part

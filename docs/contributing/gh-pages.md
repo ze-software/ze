@@ -857,7 +857,7 @@ check of the fixture has passed, it asks the looking glass over HTTP:
 
 | What | Where it is declared |
 |------|----------------------|
-| The tour: the peers page, one peer's routes, the search page, searches by prefix, by address and by AS path with the end anchor, a route's detail, each graph mode (`aspath`, `nexthop`, `trace`) as SVG and as text | `tour` in `internal/le/site/lgreplay/tour.go`, one list. A new question is one more entry |
+| The tour: the peers page, one peer's routes, the search page, searches by prefix, by address and by AS path with the end anchor, a route's detail, each graph mode (`aspath`, `nexthop`, `trace`) as SVG and as text | `tour` in `internal/le/site/lgreplay/replay/tour.go`, one list. A new question is one more entry |
 | Every request a recorded answer names with `hx-get`, so each row a recorded page shows has its answer | Derived from the answers, bounded by `exchangesMax` |
 | The stylesheet, scripts and images the recorded pages load | Derived from the answers |
 | The first two messages of the live peer event stream | The stream the peers page names |
@@ -906,9 +906,9 @@ that part:
 | The looking glass refused a question, or an answer is not text | Correct the question in `tour.go` or the handler that answers it, then record again |
 | The run passed its ten minutes, or was interrupted | Record again |
 <!-- source: internal/le/site/lgreplay/recordcmd/actions.go -- runRecord, recordNetwork, stageFailure, endedRun, refuseUncommitted -->
-<!-- source: internal/le/site/lgreplay/record.go -- record -->
-<!-- source: internal/le/site/lgreplay/recording.go -- Recording, ExchangeKey, markupRules -->
-<!-- source: internal/le/site/lgreplay/tour.go -- tour -->
+<!-- source: internal/le/site/lgreplay/replay/record.go -- record -->
+<!-- source: internal/le/site/lgreplay/replay/recording.go -- Recording, ExchangeKey, markupRules -->
+<!-- source: internal/le/site/lgreplay/replay/tour.go -- tour -->
 <!-- source: internal/test/fixture/lg_simulated_network.go -- RunLGSimulatedNetwork -->
 
 ### Publish
@@ -1032,7 +1032,7 @@ file, frame and tests do not change:
 - `fallbacks` answer, in order, a request nothing recorded: the fleet answers
   every posted action with one recorded toast.
 
-`Crawler` in `internal/le/site/lgreplay` is the recorder's walk for a server
+`Crawler` in `internal/le/site/lgreplay/replay` is the recorder's walk for a server
 other than the looking glass, with the asset prefixes and the bounds given;
 the looking glass recorder makes the same walk with its own values. Its
 optional `Follow` is handed each `hx-get` an answer names, with that answer,
@@ -1042,8 +1042,8 @@ the looking glass recorder asks them.
 steps is a frame alone (`mountFrame`), filling the mount when it carries
 `data-lg-replay-fill`. The key names of each field are in `website/AI.md`,
 "Looking glass replay".
-<!-- source: internal/le/site/lgreplay/recording.go -- Player, Chunk, Fallback, SplitChunks, EncodeChunk, ChunkFiles -->
-<!-- source: internal/le/site/lgreplay/record.go -- Crawler, crawler -->
+<!-- source: internal/le/site/lgreplay/replay/recording.go -- Player, Chunk, Fallback, SplitChunks, EncodeChunk, ChunkFiles -->
+<!-- source: internal/le/site/lgreplay/replay/record.go -- Crawler, crawler -->
 <!-- source: internal/le/site/lgreplay.go -- ReplayFrameDocument -->
 <!-- source: website/assets/js/lg-replay.js -- mountFrame, chunkServer, frameMain -->
 
@@ -1177,7 +1177,7 @@ action through its confirm dialog and reads the toast.
 <!-- source: internal/le/site/fleetdemo/actions.go -- runRender, newDemonstration, RenderInto -->
 <!-- source: internal/le/site/fleetdemo/render.go -- render, demoDirectoryIn, recordTour, crawlTour, demoFallbacks, plainParts, plainEvents -->
 <!-- source: internal/le/site/fleetdemo/tour.go -- planTour, follow, panels, discover, chunkOf, exchangeKind, sizeByKind, tourExchangesMax, chunkExchangesMax, chunkBytesMax, totalBytesMax -->
-<!-- source: internal/le/site/lgreplay/record.go -- Crawler -->
+<!-- source: internal/le/site/lgreplay/replay/record.go -- Crawler -->
 <!-- source: internal/le/site/fleetdemo/host.go -- hostPage, hostBarText -->
 <!-- source: internal/le/site/fleetdemo/render_absent.go -- render -->
 <!-- source: internal/le/site/pages.go -- unpublishedDirectories, pageRegistry -->

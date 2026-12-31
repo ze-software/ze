@@ -17,7 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
-	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay"
+	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay/replay"
 )
 
 // The commit a test render names. The clock is pinned to its date, as a

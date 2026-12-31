@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay"
+	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay/replay"
 )
 
 // lgReplaySample is a small recording: a page, a fragment whose text would

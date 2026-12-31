@@ -1,7 +1,7 @@
 // Design: docs/contributing/gh-pages.md -- the looking glass replay: checkout provenance
 // Related: recording.go -- Provenance, the fields filled from Checkout
 
-package sitelgreplay
+package replay
 
 import (
 	"bytes"

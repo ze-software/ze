@@ -26,7 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/component/web/fleetui/sample"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/le/site"
-	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay"
+	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay/replay"
 )
 
 const (
