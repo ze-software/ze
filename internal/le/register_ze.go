@@ -45,6 +45,7 @@ import (
 	_ "github.com/ze-software/ze/internal/le/site/wiki"
 	_ "github.com/ze-software/ze/internal/le/test/bgp"
 	_ "github.com/ze-software/ze/internal/le/test/deployment"
+	_ "github.com/ze-software/ze/internal/le/test/deployment/vpplifecycle"
 	_ "github.com/ze-software/ze/internal/le/test/deployment/vpppppoe"
 	_ "github.com/ze-software/ze/internal/le/test/editor"
 	_ "github.com/ze-software/ze/internal/le/test/exabgp"
