@@ -415,7 +415,7 @@ type resolvedPath struct {
 // for and the path an explanation is answered for cannot drift apart.
 func (c *TreeCompleter) resolve(words []string) resolvedPath {
 	current := c.root
-	// refuse-by-default: guards TreeCompleter.completeWords -- a completer built without a root node resolves to zero so callers offer nothing
+	// refuse-by-default: guards TreeCompleter.completeWordsAnswer -- a completer built without a root node resolves to zero so callers offer nothing
 	if current == nil {
 		return resolvedPath{}
 	}
@@ -716,17 +716,6 @@ func (c *TreeCompleter) completeChecked(input string, onRequest bool) (Completio
 	}
 	ans.Suggestions = appendUnoffered(ans.Suggestions, ofForm)
 	return ans, nil
-}
-
-// completeWords answers the candidates for the word partial begins, after
-// words. instance is the network instance the live argument values are asked
-// for, and "" for the bare command.
-func (c *TreeCompleter) completeWords(words []string, instance, partial string) ([]Suggestion, error) {
-	ans, err := c.completeWordsAnswer("", words, instance, partial, false, true)
-	if err != nil {
-		return nil, err
-	}
-	return ans.Suggestions, nil
 }
 
 func (c *TreeCompleter) completeWordsAnswer(rawInput string, words []string, instance, partial string, quoteOpen, onRequest bool) (CompletionAnswer, error) {
@@ -1071,12 +1060,6 @@ func (c *TreeCompleter) oneOfSuggestions(node *Node, prefix string) []Suggestion
 		out = append(out, Suggestion{Text: name, Description: member.ShortHelp, Type: SuggestionCommand})
 	}
 	return out
-}
-
-// matchChildren returns sorted completions for children matching prefix.
-// Includes both static children and dynamic suggestions from DynamicChildren callback.
-func (c *TreeCompleter) matchChildren(node *Node, prefix string) []Suggestion {
-	return c.matchChildrenForBound(node, prefix, nil, nil)
 }
 
 func (c *TreeCompleter) matchChildrenForBound(node *Node, prefix string, regPath []string, bound map[string]string) []Suggestion {

@@ -516,7 +516,7 @@ func (s *ManagedServer) dispatchRelayCompletionSession(
 	case <-opCtx.Done():
 		stopWatch()
 		if cancelSent.CompareAndSwap(false, true) {
-			go s.sendRelayCancel(mc, sessionDone, wireReq.ID)
+			go s.sendRelayCancel(mc, sessionDone, wireReq.ID) //nolint:gosec // G118: best-effort cancel must outlive expired completion opCtx
 		}
 		cause := relayEndCause(endCause.Load())
 		if cause != relayEndNone {
@@ -540,7 +540,7 @@ func (s *ManagedServer) dispatchRelayCompletionSession(
 		}
 		if res.hubCut {
 			if cancelSent.CompareAndSwap(false, true) {
-				go s.sendRelayCancel(mc, sessionDone, wireReq.ID)
+				go s.sendRelayCancel(mc, sessionDone, wireReq.ID) //nolint:gosec // G118: best-effort cancel must outlive cut completion stream
 			}
 		}
 		return s.buildRelayResponse(req, wireReq.ID, res.answer, res.records, res.hubCut, relayEndCause(endCause.Load()), opCtx.Err() != nil, budget, mc, sessionDone, &cancelSent)

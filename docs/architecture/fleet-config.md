@@ -1954,7 +1954,7 @@ again.
 | `bus/hub/client/<name>/secret` | string (min 32 chars) | Auth token |
 | `bus/hub/client/<name>/source-address` | `source-address-value` (`ip-address` or `auto`) | Required local source IP for outbound hub connections, or `auto` (`0.0.0.0` and `::` refused) |
 | `bus/hub/client/<name>/ca` | string (`pki-ca`) | Optional PKI CA entry anchoring the hub certificate |
-| `bus/hub/client/<name>/relay-profile` | string | Optional authorization profile for the commands the hub runs on this device: defined under `system authorization`, or the built-in `admin` or `read-only`. Absent grants none. An unknown name, one of more than 256 bytes and one with a character that does not print are refused at commit; a start keeps the leaf with the client block and reports `doctor-managed-relay-profile-invalid`. The hub has no command that uses the grant yet (see "What a device lets its hub run") |
+| `bus/hub/client/<name>/relay-profile` | string | Optional authorization profile for the commands the hub runs on this device: defined under `system authorization`, or the built-in `admin` or `read-only`. Absent grants none. An unknown name, one of more than 256 bytes and one with a character that does not print are refused at commit; a start keeps the leaf with the client block and reports `doctor-managed-relay-profile-invalid` (see "What a device lets its hub run" and "Hub-side command relay") |
 | `bus/hub/history` | container | Managed device metric sampling and hub-side history store settings |
 | `bus/hub/history/interval` | uint32 (`0..3600`, default `60`) | Advertised sample report interval in seconds (`0` disables sampling) |
 | `bus/hub/history/retention-days` | uint8 (`1..7`, default `7`) | Maximum coarse history retention in days |
@@ -2265,24 +2265,39 @@ password still works after the grant is removed.
 ### Hub-side command relay
 
 An operator on the hub runs single-device finite commands via
-`request fleet command device <name> run "<line>"` and
-`request fleet command device <name> operate "<line>"`, or consumes the
-exported per-device dispatcher (`NewDeviceDispatcher` /
+`request fleet command device <name> run "<line>"`,
+`request fleet command device <name> operate "<line>"`, and
+`request fleet command device <name> help ["<line>"]`, group reads via
+`request fleet command label <k=v> run "<line>"` (`ExecuteRelayGroupRead`),
+live monitors via `monitor fleet command device <name> run "<line>"`, or consumes
+the exported per-device dispatcher (`NewDeviceDispatcher` /
 `NewServerDeviceDispatcher`), which presents the same `plugin.CommandDispatcher`
 contract used by web and CLI consumers.
 
 - **Admission and visibility:** `ManagedServer.RelayExecute` (and
-  `ManagedRelayExecute`) checks caller identity, rejects nested relays
-  (`RelaySurface`), enforces device visibility (`AuthorizeFleetDevice`) and
-  class authorization (`AuthorizeFleetRelayClass`, projected locally via
-  `aaa.FleetRelayClassTokens`), resolves the connected session without holding
-  `s.mu` across I/O, and fails fast if the device's `ManagedRelayState` is
-  `ManagedRelayUnsupported` or `ManagedRelayUnknown`. Streaming-only commands
-  are refused on the finite path before dispatch, directing the caller to
-  `monitor fleet command`. Both `run` and `operate` declare
-  `AnswersCallerAtOnce: true` (answering the caller directly with `command.relay`
-  audit records instead of opening a task) and `HandlerTimeout` (`5m10s`)
-  above the relay deadline plus grace.
+  `ManagedRelayExecute`, plus `ManagedRelayHelp` / `ManagedRelayComplete`) checks
+  caller identity, rejects nested relays (`RelaySurface`), enforces device
+  visibility (`AuthorizeFleetDevice`) and class authorization
+  (`AuthorizeFleetRelayClass`, projected locally via `aaa.FleetRelayClassTokens`),
+  resolves the connected session without holding `s.mu` across I/O, and fails
+  fast if the device's `ManagedRelayState` is `ManagedRelayUnsupported` or
+  `ManagedRelayUnknown`. Streaming-only commands are refused on finite and group
+  paths before dispatch, directing the caller to `monitor fleet command`. Single-device
+  `run`, `operate`, and `help` declare `AnswersCallerAtOnce: true` (answering
+  the caller directly with `command.relay` audit records instead of opening a
+  task), while `label run` (`AnswersCallerAtOnce: false`) fans out read-only
+  operations in deterministic sorted device-name order (max 8 in-flight,
+  truncating once total output exceeds 4 MiB). All handlers set `HandlerTimeout`
+  (`5m10s`) above the relay deadline plus grace.
+- **On-request completion and help:** Hub path values (`CompleteRelayDevices`,
+  `CompleteRelayLabels`) answer directly from hub state with zero device RPCs and
+  exclude reserved verbs (`run`, `operate`, `help`). Inner-line Tab or `?` completion
+  is requested on demand (`CompleteOnRequest: true`, `ArgumentCommandLine: true`),
+  bounded to `HubRelayCompletionTimeout` (2 seconds) with fire-and-forget
+  `relay-cancel` on timeout or wedged writes and zero hub audit entries on pre-send
+  refusals. `SanitizeRelayCompletions` rejects lists above 1,024 entries, drops
+  empty/over-long (>256B)/non-UTF-8/non-printable values, and clears invalid
+  summaries before label completion prefixes `<device>: `.
 - **Bounds and early detach:** The hub enforces at most 4 in-flight operations
   per device (`HubRelayMaxPerDevice`) and 64 across the hub (`HubRelayMaxTotal`),
   refusing excess requests immediately without blocking config pushes. While
@@ -2313,11 +2328,14 @@ contract used by web and CLI consumers.
 <!-- source: internal/component/managed/hub/managed_relay_refusals.go -- RelayRefusalHourLimit, relayRefusalRecorder, ManagedObserveRelayRefusal, ManagedRecordRelayRefusal -->
 <!-- source: internal/component/managed/cmd_relay.go -- registerRelayCommands, observeRelayCommandRefusal, NewDeviceDispatcher, NewServerDeviceDispatcher -->
 <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- relay-device-name, relay-command-line -->
+<!-- source: cmd/ze/hub/relay_completion.go -- relayCommandCompleter, relayCommandHelper -->
 <!-- test: internal/component/aaa/local_scope_test.go TestFleetRelayClassTokens -->
 <!-- test: internal/component/managed/hub/fleet_visibility_test.go TestFleetRelayClassCheck, TestFleetHubScope -->
 <!-- test: internal/component/managed/hub/managed_relay_test.go TestRelayAdmissionAndCancel, TestRelayAnswerBounds, TestRelayAuditAndCapabilities -->
 <!-- test: internal/component/managed/hub/managed_relay_refusals_test.go TestRelayRefusalRecorder -->
-<!-- test: internal/component/managed/cmd_relay_test.go TestRelayCommandGrantAndHubScope, TestRelayCommandObserverAndRefusalAudit -->
+<!-- test: internal/component/managed/cmd_relay_test.go TestRelayCommandGrantAndHubScope, TestRelayCommandObserverAndRefusalAudit, TestRelayGroupResult -->
+<!-- test: cmd/ze/hub/relay_refusal_audit_test.go TestRelayRefusedLineAudit -->
+<!-- test: test/web/completion-path-value.wb -->
 <!-- test: test/managed/fleet-command-relay.ci -->
 
 ### Hub certificate and client trust

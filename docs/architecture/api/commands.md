@@ -7333,9 +7333,9 @@ over MuxConn after auth, separate from the plugin 5-stage protocol.
 | `health-report` | Client to hub | Compact JSON `HealthReport` (max 64 KiB, matching `/health` JSON shape) | `{}` |
 | `sample-report` | Client to hub | Compact JSON `SampleReport` (max 8 KiB, `schema-version: 1`, up to 16 registered finite readings) | `{}` |
 | `ping` | Either direction | `{}`, or `{"relay":{...}}` from a client | `{}` |
-| `relay-command` | Hub to client | `RelayCommandRequest`: identifier, kind, class, hub user, command line and time left | The records of the command, or the text of its failure or refusal, as an answer of several lines. A client serves the kind `run`. No hub sends it yet |
-| `relay-cancel` | Hub to client | `{"id":<N>}` | `ok`, also for a command that already ended. No hub sends it yet |
-| `relay-event` | Client to hub | `RelayEvent`: a piece of the output of a monitor, or its end | No side sends or serves it yet |
+| `relay-command` | Hub to client | `RelayCommandRequest`: identifier, kind, class, hub user, command line and time left | The records of the command, completion candidates, help rows, or the text of a failure or refusal, as an answer of several lines. A client serves `run`, `complete`, `help`, and `monitor`; the hub sends it for `request fleet command` and `monitor fleet command` |
+| `relay-cancel` | Hub to client | `{"id":<N>}` | `ok`, also for a command that already ended; sent when a finite command, completion, or monitor ends early or is cancelled |
+| `relay-event` | Client to hub | `RelayEvent`: a piece of the output of a monitor, or its end | `{}` after handing each chunk or terminal end event to the hub monitor reader |
 
 Version hash is truncated SHA-256 (16 hex characters) of config bytes. The `relay`
 field is what the client states of the command relay: its version, whether it
@@ -7344,7 +7344,10 @@ serve with `unknown method: <verb>`. The
 [fleet configuration page](../fleet-config.md#rpcs) gives every field.
 <!-- source: pkg/fleet/relay.go -- RelayAdvertisement, RelayCommandRequest, RelayCancelRequest, RelayEvent -->
 <!-- source: internal/component/managed/client.go -- refuseUnknownMethod -->
-<!-- source: internal/component/managed/relay.go -- startRelaySession -->
+<!-- source: internal/component/managed/relay.go -- startRelaySession, execute, executeComplete, executeHelp -->
+<!-- source: internal/component/managed/relay_stream.go -- runMonitor -->
+<!-- source: internal/component/managed/hub/managed_relay.go -- ManagedServer.RelayExecute -->
+<!-- source: internal/component/managed/hub/managed_relay_monitor.go -- ManagedServer.RelayMonitor, handleInboundRelayEvent -->
 
 <!-- source: pkg/fleet/envelope.go -- RPC payload types -->
 <!-- source: pkg/fleet/report.go -- InventoryReport, HealthReport, ReportBodyMax -->

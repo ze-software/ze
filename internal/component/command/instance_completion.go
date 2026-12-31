@@ -88,17 +88,6 @@ func (c *TreeCompleter) instanceNames(words []string, partial string) ([]Suggest
 	return names, nil
 }
 
-// completeInInstance answers the candidates that follow bare, the words of the
-// bare command typed for instance. It offers a command word that leads to a
-// command that answers in an instance, and the words of a command that is one.
-func (c *TreeCompleter) completeInInstance(bare []string, instance, partial string) ([]Suggestion, error) {
-	ans, err := c.completeInInstanceAnswer("", bare, instance, partial, false, true)
-	if err != nil {
-		return nil, err
-	}
-	return ans.Suggestions, nil
-}
-
 func (c *TreeCompleter) completeInInstanceAnswer(rawInput string, bare []string, instance, partial string, quoteOpen, onRequest bool) (CompletionAnswer, error) {
 	path := c.commandPath(bare)
 	answers := AnswersInInstance(path)

@@ -1742,7 +1742,11 @@ The command stores the managed flag (`meta/instance/managed`) as false, then
 ends the hub connection, and answers once the connection has ended. A
 configuration the device was applying is applied first. The device keeps the
 configuration it runs. The command needs no hub and no connection, so it also
-works on a managed device whose configuration names no hub.
+works on a managed device whose configuration names no hub. When sent over a
+hub command relay (`request fleet command`), it is refused because severing the
+connection requires local access on the device (`ze request fleet disable`).
+
+<!-- source: internal/component/managed/cmd_fleet.go -- handleFleetDisable -->
 
 With no daemon running, `ze request fleet disable` writes the flag into the
 store and the next `ze start` follows it. While a daemon owns the store, the
@@ -2023,6 +2027,65 @@ only the running hub records the decision in its audit log and offers it.
 <!-- source: internal/component/managed/hub/managed.go -- HandleConfigFetch -->
 <!-- source: internal/component/managed/register.go -- ze-managed:fleet-divergence-revert, request fleet divergence name revert registration -->
 <!-- test: internal/component/managed/cmd_divergence_revert_test.go TestRevertStoresDecisionAndNotifies, TestRevertRefusesStaleHash, TestRevertRefusesHubWrittenSinceShow, TestRevertThroughDaemonSendsBothHashes, TestRevertRefusesUndeclaredClient, TestRevertLocalOnStoppedHubRefused, TestShowDivergenceReportsVoidDecision -->
+
+### request fleet command
+
+On a hub: relay an operational command, help lookup, or labeled group read to
+connected managed devices over their existing hub-client session. A device only
+accepts relayed commands when its own configuration sets `relay-profile` under
+its `hub client` block.
+
+```
+ze cli -c 'request fleet command device edge-01 run "show system uptime"'
+ze cli -c 'request fleet command device edge-01 operate "clear bgp peer 192.0.2.1"'
+ze cli -c 'request fleet command device edge-01 help "show fleet"'
+ze cli -c 'request fleet command label rack=r1 run "show fleet"'
+```
+
+| Subcommand | Meaning |
+|------------|---------|
+| `device <name> run "<cmd>"` | Execute a read-only command on `<name>` (`read` class). Streaming-only commands are refused (`monitor fleet command` runs monitors). |
+| `device <name> operate "<cmd>"` | Execute a state-changing or operational command on `<name>` (`operate` class), subject to the device's `relay-profile`. |
+| `device <name> help ["<prefix>"]` | Fetch command help from `<name>` for an optional command prefix (`read` class). |
+| `label <key=value> run "<cmd>"` | Fan out a read-only command across every connected, authorized device carrying `<key=value>` (returning per-device results bounded at 4 MiB total). |
+
+Single-device `run`, `operate`, and `help` answer their caller at once and open no
+background task; each relayed execution is bounded on the device by up to four
+concurrent relay slots, 1 MiB response output, and a 5-minute deadline. On-request
+Tab and `?` completion after the device or label name completes the inner line
+from the target device within a 2-second timeout. Every accepted attempt writes a
+`command.relay` audit entry on both the hub and the device; pre-dispatch refusals
+and hub admission denials are audited on the hub (up to 24 entries per account
+per hour, followed by a counted summary entry). Devices named `run`, `operate`,
+or `help` cannot be addressed by relay commands until renamed.
+
+<!-- source: internal/component/managed/cmd_relay.go -- registerRelayCommands, executeSingleDeviceRelay, handleFleetCommandDeviceRun, handleFleetCommandDeviceOperate, handleFleetCommandDeviceHelp, handleFleetCommandLabelRun, ExecuteRelayGroupRead, completeRelayDeviceWithClass, completeRelayLabelRun -->
+<!-- source: internal/component/managed/relay.go -- startRelaySession, execute, executeComplete, executeHelp -->
+<!-- source: internal/component/managed/hub/managed_relay.go -- ManagedServer.RelayExecute, ManagedServer.RelayHelp, ManagedServer.RelayComplete -->
+<!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container command -->
+<!-- test: test/managed/fleet-command-relay.ci -->
+
+### monitor fleet command
+
+On a hub: stream a continuous monitoring command from one connected managed
+device over SSH, the web terminal stream (`/cli/stream`), REST stream, or gRPC
+stream until stopped by the caller or device disconnect.
+
+```
+ze cli -c 'monitor fleet command device edge-01 run "monitor event"'
+```
+
+Only streaming-capable monitor commands are accepted under `monitor fleet
+command device <name> run "<cmd>"`. Each hub and device authorization check and
+`command.relay` audit rule matches `request fleet command`, bounded on the device
+by one of the four concurrent relay slots, 16 MiB total streamed output, and a
+30-minute maximum stream duration.
+
+<!-- source: internal/component/managed/cmd_relay.go -- registerRelayCommands, handleMonitorFleetCommandDeviceRun, completeRelayDeviceMonitor -->
+<!-- source: internal/component/managed/relay_stream.go -- runMonitor -->
+<!-- source: internal/component/managed/hub/managed_relay_monitor.go -- ManagedServer.RelayMonitor, handleInboundRelayEvent -->
+<!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container monitor -->
+<!-- test: test/managed/fleet-command-relay.ci -->
 <!-- test: internal/component/managed/cmd_fleet_test.go TestFleetStatusHeldFields -->
 <!-- source: internal/component/managed/baseline.go -- ManagedFlag, ActiveVersion, BaselineVersion -->
 <!-- source: internal/component/config/storage/freeze.go -- refuseFrozenConfigLocked -->

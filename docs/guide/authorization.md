@@ -875,7 +875,12 @@ projects a canonical state-changing line evaluated against the **`edit`** sectio
   fails closed.
 - **Hub vs. device authorization:** A hub profile gates which devices and relay
   classes a hub operator may target; the device's own `relay-profile`
-  independently bounds which commands actually execute on that device.
+  independently bounds which commands actually execute on that device. For relay
+  commands, the hub authorizer receives the words of the inner command line as
+  typed (both quoted and unquoted, both on execution and on Tab completion),
+  so a hub-side `match` entry compares typed words literally (for example `show bgp`
+  does not match `show network instance red bgp`, and TACACS+ receives the typed
+  case), whereas the device's `relay-profile` evaluates the resolved command.
 
 ```ze
 system {

@@ -1363,7 +1363,7 @@ for a first start and for troubleshooting.
 | `secret` | The client's secret on the hub |
 | `ca <name>` | Optional. A `pki ca` entry that holds the hub's root. It replaces the root the client's store keeps |
 | `source-address <ip \| auto>` | Required. The local address the client connects from, or `auto` to let the operating system choose (`0.0.0.0` and `::` are refused). At `ze start`, a client block without a usable source stays in the configuration and is not contacted while the device runs its local configuration; the first start before any configuration exists uses the operating system's choice |
-| `relay-profile <profile>` | Optional. The authorization profile that limits the commands the hub may run on this client: a profile under `system authorization`, or the built-in `read-only` or `admin`. Without it the hub may run none. The client runs at most four of them at once. This version of Ze has no command on the hub that sends one yet. The leaf changes nothing for the users who log in to the client |
+| `relay-profile <profile>` | Optional. The authorization profile that limits the commands the hub may run on this client: a profile under `system authorization`, or the built-in `read-only` or `admin`. Without it the hub may run none. The client runs at most four of them at once. Operators run commands from the hub via `request fleet command device <name> run|operate|help`, `request fleet command label <k=v> run`, and `monitor fleet command device <name> run`. The leaf changes nothing for the users who log in to the client |
 
 Ze refuses a commit whose `relay-profile` names no profile. It also refuses a name
 of more than 256 bytes, or one with a character that does not print, because the

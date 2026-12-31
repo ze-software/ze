@@ -798,10 +798,10 @@ func groupDeviceResultFromResponse(device string, resp *plugin.Response, err err
 		}
 	}
 	if row.Status == "" {
-		if row.Error != "" {
-			row.Status = plugin.StatusError
-		} else {
+		if row.Error == "" {
 			row.Status = plugin.StatusDone
+		} else {
+			row.Status = plugin.StatusError
 		}
 	}
 	return row
