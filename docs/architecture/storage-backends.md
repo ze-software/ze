@@ -406,7 +406,7 @@ sessions that close withdraw none of these routes.
 <!-- test: internal/component/bgp/retainedroutes/codec_test.go TestRetainedRoutesCodecAndBootIdentity -->
 <!-- test: internal/component/bgp/config/rfc4724_prepare_test.go TestPrepareWritesRetainedRoutes -->
 <!-- test: internal/component/bgp/config/retained_routes_test.go TestPrepareWritesRecordWithNoRoutes -->
-<!-- test: internal/component/bgp/reactor/restart_start_test.go TestStopForRestartRefusesBGPBeforeFirstClose -->
+<!-- test: internal/component/bgp/reactor/rfc4724_restart_start_test.go TestStopForRestartRefusesBGPBeforeFirstClose -->
 
 The 49 bytes are an IPv4 route with no next hop address. With one next hop address a route
 takes 53 bytes for IPv4 and 77 for IPv6, so 1,000,000 IPv4 and 250,000 IPv6 routes take

@@ -24,7 +24,7 @@
   {
     "rid": "RFC4724-4.1-1",
     "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/restart_start_test.go::TestStopForRestartRefusesBGPBeforeFirstClose",
+    "unit": "internal/component/bgp/reactor/rfc4724_restart_start_test.go::TestStopForRestartRefusesBGPBeforeFirstClose",
     "unit-sha": "7eada5ecac2a4a4e",
     "claim-sha": "2e87082dcc1efcd8",
     "route": "mutant",

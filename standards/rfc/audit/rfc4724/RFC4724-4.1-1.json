@@ -24,7 +24,7 @@
   "tests": {
     "internal/component/bgp/config/rfc4724_prepare_test.go::TestPrepareWritesRetainedRoutes": "02f0e26522b53625",
     "internal/component/bgp/config/rfc4724_prepare_test.go::TestPrepareWritesRetainedRoutes#2": "02f0e26522b53625",
-    "internal/component/bgp/reactor/restart_start_test.go::TestStopForRestartRefusesBGPBeforeFirstClose": "642e829a10ebd4c0",
+    "internal/component/bgp/reactor/rfc4724_restart_start_test.go::TestStopForRestartRefusesBGPBeforeFirstClose": "642e829a10ebd4c0",
     "internal/component/bgp/retainedroutes/rfc4724_start_test.go::TestStartHookSeedsOnlyHeldPrefixes": "3e03dcc972974844",
     "internal/component/bgp/retainedroutes/rfc4724_start_test.go::TestStartHookSeedsOnlyHeldPrefixes#2": "3e03dcc972974844",
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "912ba720e404075f",
@@ -35,7 +35,7 @@
   "units": {
     "internal/component/bgp/config/rfc4724_prepare_test.go::TestPrepareWritesRetainedRoutes": "7e3b5ba45c38c686",
     "internal/component/bgp/config/rfc4724_prepare_test.go::TestPrepareWritesRetainedRoutes#2": "7e3b5ba45c38c686",
-    "internal/component/bgp/reactor/restart_start_test.go::TestStopForRestartRefusesBGPBeforeFirstClose": "343085a6c31a08fa",
+    "internal/component/bgp/reactor/rfc4724_restart_start_test.go::TestStopForRestartRefusesBGPBeforeFirstClose": "343085a6c31a08fa",
     "internal/component/bgp/retainedroutes/rfc4724_start_test.go::TestStartHookSeedsOnlyHeldPrefixes": "4e43e9f7bab032bc",
     "internal/component/bgp/retainedroutes/rfc4724_start_test.go::TestStartHookSeedsOnlyHeldPrefixes#2": "4e43e9f7bab032bc",
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "62409be9daf4f44a",
