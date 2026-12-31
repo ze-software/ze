@@ -61,38 +61,38 @@ EOF_PEER_INSTALLED
 
 tmpfs=stages.script:terminator=EOF_SCRIPT
 # Stage 1 (AC-1): verify offered metrics on 127.0.0.1 and installed metrics on 127.0.0.2.
-has show metrics values => ze_bgp_prefix_count{family=\"ipv4/unicast\",mode=\"offered\",peer=\"127.0.0.1\"} 3
-has show metrics values => ze_bgp_prefix_ratio{family=\"ipv4/unicast\",mode=\"offered\",peer=\"127.0.0.1\"} 1.5
-has show metrics values => ze_bgp_prefix_warning_exceeded{family=\"ipv4/unicast\",mode=\"offered\",peer=\"127.0.0.1\"} 1
-has show metrics values => ze_bgp_prefix_maximum_exceeded_total{family=\"ipv4/unicast\",mode=\"offered\",peer=\"127.0.0.1\"} 1
-has show metrics values => ze_bgp_prefix_maximum{family=\"ipv4/unicast\",peer=\"127.0.0.1\"} 2
-has show metrics values => ze_bgp_prefix_warning{family=\"ipv4/unicast\",peer=\"127.0.0.1\"} 1
-has show metrics values => ze_bgp_prefix_stale{peer=\"127.0.0.1\"} 0
-lacks show metrics values => mode=\"installed\",peer=\"127.0.0.1\"
+has show metrics values => ze_bgp_prefix_count{family=\"ipv4/unicast\",mode=\"offered\",network_instance=\"default\",peer=\"127.0.0.1\"} 3
+has show metrics values => ze_bgp_prefix_ratio{family=\"ipv4/unicast\",mode=\"offered\",network_instance=\"default\",peer=\"127.0.0.1\"} 1.5
+has show metrics values => ze_bgp_prefix_warning_exceeded{family=\"ipv4/unicast\",mode=\"offered\",network_instance=\"default\",peer=\"127.0.0.1\"} 1
+has show metrics values => ze_bgp_prefix_maximum_exceeded_total{family=\"ipv4/unicast\",mode=\"offered\",network_instance=\"default\",peer=\"127.0.0.1\"} 1
+has show metrics values => ze_bgp_prefix_maximum{family=\"ipv4/unicast\",network_instance=\"default\",peer=\"127.0.0.1\"} 2
+has show metrics values => ze_bgp_prefix_warning{family=\"ipv4/unicast\",network_instance=\"default\",peer=\"127.0.0.1\"} 1
+has show metrics values => ze_bgp_prefix_stale{network_instance=\"default\",peer=\"127.0.0.1\"} 0
+lacks show metrics values => mode=\"installed\",network_instance=\"default\",peer=\"127.0.0.1\"
 
-has show metrics values => ze_bgp_prefix_count{family=\"ipv4/unicast\",mode=\"installed\",peer=\"127.0.0.2\"} 2
-has show metrics values => ze_bgp_prefix_ratio{family=\"ipv4/unicast\",mode=\"installed\",peer=\"127.0.0.2\"} 1
-has show metrics values => ze_bgp_prefix_warning_exceeded{family=\"ipv4/unicast\",mode=\"installed\",peer=\"127.0.0.2\"} 1
-has show metrics values => ze_bgp_prefix_maximum_exceeded_total{family=\"ipv4/unicast\",mode=\"installed\",peer=\"127.0.0.2\"} 1
-has show metrics values => ze_bgp_prefix_maximum{family=\"ipv4/unicast\",peer=\"127.0.0.2\"} 2
-has show metrics values => ze_bgp_prefix_warning{family=\"ipv4/unicast\",peer=\"127.0.0.2\"} 1
-has show metrics values => ze_bgp_prefix_stale{peer=\"127.0.0.2\"} 0
-lacks show metrics values => mode=\"offered\",peer=\"127.0.0.2\"
+has show metrics values => ze_bgp_prefix_count{family=\"ipv4/unicast\",mode=\"installed\",network_instance=\"default\",peer=\"127.0.0.2\"} 2
+has show metrics values => ze_bgp_prefix_ratio{family=\"ipv4/unicast\",mode=\"installed\",network_instance=\"default\",peer=\"127.0.0.2\"} 1
+has show metrics values => ze_bgp_prefix_warning_exceeded{family=\"ipv4/unicast\",mode=\"installed\",network_instance=\"default\",peer=\"127.0.0.2\"} 1
+has show metrics values => ze_bgp_prefix_maximum_exceeded_total{family=\"ipv4/unicast\",mode=\"installed\",network_instance=\"default\",peer=\"127.0.0.2\"} 1
+has show metrics values => ze_bgp_prefix_maximum{family=\"ipv4/unicast\",network_instance=\"default\",peer=\"127.0.0.2\"} 2
+has show metrics values => ze_bgp_prefix_warning{family=\"ipv4/unicast\",network_instance=\"default\",peer=\"127.0.0.2\"} 1
+has show metrics values => ze_bgp_prefix_stale{network_instance=\"default\",peer=\"127.0.0.2\"} 0
+lacks show metrics values => mode=\"offered\",network_instance=\"default\",peer=\"127.0.0.2\"
 
 # Stage 2 (AC-2): reload 127.0.0.1 from count offered -> count installed.
 reload config2.conf
 
 # Wait for 127.0.0.1 to re-establish and publish all four metrics under mode="installed",
 # and assert every retired mode="offered" series for 127.0.0.1 is absent.
-has show metrics values => ze_bgp_prefix_count{family=\"ipv4/unicast\",mode=\"installed\",peer=\"127.0.0.1\"} 2
-has show metrics values => ze_bgp_prefix_ratio{family=\"ipv4/unicast\",mode=\"installed\",peer=\"127.0.0.1\"} 1
-has show metrics values => ze_bgp_prefix_warning_exceeded{family=\"ipv4/unicast\",mode=\"installed\",peer=\"127.0.0.1\"} 1
-has show metrics values => ze_bgp_prefix_maximum_exceeded_total{family=\"ipv4/unicast\",mode=\"installed\",peer=\"127.0.0.1\"} 1
-lacks show metrics values => ze_bgp_prefix_count{family=\"ipv4/unicast\",mode=\"offered\",peer=\"127.0.0.1\"}
-lacks show metrics values => ze_bgp_prefix_ratio{family=\"ipv4/unicast\",mode=\"offered\",peer=\"127.0.0.1\"}
-lacks show metrics values => ze_bgp_prefix_warning_exceeded{family=\"ipv4/unicast\",mode=\"offered\",peer=\"127.0.0.1\"}
-lacks show metrics values => ze_bgp_prefix_maximum_exceeded_total{family=\"ipv4/unicast\",mode=\"offered\",peer=\"127.0.0.1\"}
-has show metrics values => ze_bgp_prefix_count{family=\"ipv4/unicast\",mode=\"installed\",peer=\"127.0.0.2\"} 2
+has show metrics values => ze_bgp_prefix_count{family=\"ipv4/unicast\",mode=\"installed\",network_instance=\"default\",peer=\"127.0.0.1\"} 2
+has show metrics values => ze_bgp_prefix_ratio{family=\"ipv4/unicast\",mode=\"installed\",network_instance=\"default\",peer=\"127.0.0.1\"} 1
+has show metrics values => ze_bgp_prefix_warning_exceeded{family=\"ipv4/unicast\",mode=\"installed\",network_instance=\"default\",peer=\"127.0.0.1\"} 1
+has show metrics values => ze_bgp_prefix_maximum_exceeded_total{family=\"ipv4/unicast\",mode=\"installed\",network_instance=\"default\",peer=\"127.0.0.1\"} 1
+lacks show metrics values => ze_bgp_prefix_count{family=\"ipv4/unicast\",mode=\"offered\",network_instance=\"default\",peer=\"127.0.0.1\"}
+lacks show metrics values => ze_bgp_prefix_ratio{family=\"ipv4/unicast\",mode=\"offered\",network_instance=\"default\",peer=\"127.0.0.1\"}
+lacks show metrics values => ze_bgp_prefix_warning_exceeded{family=\"ipv4/unicast\",mode=\"offered\",network_instance=\"default\",peer=\"127.0.0.1\"}
+lacks show metrics values => ze_bgp_prefix_maximum_exceeded_total{family=\"ipv4/unicast\",mode=\"offered\",network_instance=\"default\",peer=\"127.0.0.1\"}
+has show metrics values => ze_bgp_prefix_count{family=\"ipv4/unicast\",mode=\"installed\",network_instance=\"default\",peer=\"127.0.0.2\"} 2
 say BGP-PREFIX-COUNT-MODE: offered and installed mode labels verified across live reload
 EOF_SCRIPT
 

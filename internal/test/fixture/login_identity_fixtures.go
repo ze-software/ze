@@ -209,9 +209,9 @@ func liAssertRedirectToLGLogin(resp liHTTPResponse, wantFailed bool) error {
 	return nil
 }
 
-func liMetricValue(metricsText, metricName, labelKey, labelVal string) (float64, bool, error) {
+func liMetricValue(metricsText, metricName, reason string) (float64, bool, error) {
 	var tb textbuf.Buffer
-	prefix := tb.Str(metricName).Byte('{').Str(labelKey).Str(`="`).Str(labelVal).Str(`"} `).String()
+	prefix := tb.Str(metricName).Byte('{').Str(`reason="`).Str(reason).Str(`"} `).String()
 	for line := range strings.SplitSeq(metricsText, "\n") {
 		rest, ok := strings.CutPrefix(line, prefix)
 		if !ok {
@@ -913,7 +913,7 @@ func liFixtureLGUserLogin(ctx context.Context, args []string) error {
 	if lsCount < 2 {
 		return fmt.Errorf("%s{service=%q} = %v, want >= 2", lsRefusedMetric, liSurfaceLookingGlass, lsCount)
 	}
-	lgCount, lgFound, err := liMetricValue(metricsText, liLGRefusedMetric, "reason", "credential")
+	lgCount, lgFound, err := liMetricValue(metricsText, liLGRefusedMetric, "credential")
 	if err != nil {
 		return err
 	}

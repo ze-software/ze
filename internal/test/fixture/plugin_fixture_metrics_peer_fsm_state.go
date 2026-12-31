@@ -65,6 +65,7 @@ func metricsPeerFSMStateDriver(ctx context.Context, args []string) error {
 }
 
 func waitPeerFSMMetric(ctx context.Context, metricsPort, peerLabel string, want int) error {
+	labels := promPeerLabels(peerLabel)
 	lastErr := errors.New("no Prometheus response observed")
 	if Poll(ctx, 45, 200*time.Millisecond, func() bool {
 		body, err := lsScrapePrometheus(ctx, metricsPort)
@@ -72,11 +73,8 @@ func waitPeerFSMMetric(ctx context.Context, metricsPort, peerLabel string, want 
 			lastErr = err
 			return false
 		}
-		value, found, err := liMetricValue(body, peerFSMMetric, "peer", peerLabel)
-		if err != nil {
-			lastErr = err
-			return false
-		}
+		snapshot := parsePromMetrics(body)
+		value, found := snapshot.value(peerFSMMetric, labels)
 		if !found {
 			lastErr = errors.New("series missing from scrape")
 			return false
@@ -89,5 +87,5 @@ func waitPeerFSMMetric(ctx context.Context, metricsPort, peerLabel string, want 
 	}) {
 		return nil
 	}
-	return fmt.Errorf("%s{peer=%q} never reached %d: %w", peerFSMMetric, peerLabel, want, errors.Join(lastErr, ctx.Err()))
+	return fmt.Errorf("%s%v never reached %d: %w", peerFSMMetric, labels, want, errors.Join(lastErr, ctx.Err()))
 }

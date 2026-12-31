@@ -132,8 +132,11 @@ const (
 	deviceBestFixture          = "best-fixture0" // The interface the next-hop covers of the best-path scenarios name.
 	distanceKeyIBGP            = "ibgp"          // The rib distance a routing participant declares to apply at the iBGP distance.
 	hostnamePyPeer             = "py-peer"
+	metricPeerSessionsUp       = "ze_peer_sessions_established_total"
 	metricPeerStateTransitions = "ze_peer_state_transitions_total"
 	metricPoolUsedRatio        = "ze_bgp_pool_used_ratio"
+	metricWireBytesReceived    = "ze_wire_bytes_received_total"
+	metricWireBytesSent        = "ze_wire_bytes_sent_total"
 	peerNameOne                = "peer1"
 	peerNameSource             = "source" // The configured BGP peer a scenario sends its routes from.
 	portL2TP                   = "1701"

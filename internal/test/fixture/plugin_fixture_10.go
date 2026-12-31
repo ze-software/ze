@@ -701,25 +701,21 @@ func fixture10OriginatedNextHop(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func fixture10OpenInEstablished(ctx context.Context, plugin *sdk.Plugin) error {
-	const metric = `ze_bgp_open_in_established_total{peer="127.0.0.1"}`
-	var observed string
+	const metric = "ze_bgp_open_in_established_total"
+	labels := promPeerLabels(addrLoopback)
+	var observed error
 	if !Poll(ctx, 60, 250*time.Millisecond, func() bool {
 		data, err := fixture10Object(fixture10Call(ctx, plugin, "show metrics values"), "show metrics values")
 		if err != nil {
-			observed = err.Error()
+			observed = err
 			return false
 		}
 		text, _ := data["metrics"].(string)
-		for line := range strings.SplitSeq(text, "\n") {
-			if strings.HasPrefix(line, metric) {
-				observed = line
-				return strings.HasSuffix(line, " 1")
-			}
-		}
-		observed = "metric absent"
-		return false
+		snapshot := parsePromMetrics(text)
+		observed = snapshot.requireExact(metric, labels, 1)
+		return observed == nil
 	}) {
-		return fmt.Errorf("the refused OPEN did not increment %s: %s", metric, observed)
+		return fmt.Errorf("the refused OPEN did not increment %s: %w", metric, observed)
 	}
 	if !plugin01WaitCounter(ctx, plugin, "peer1", "connections-dropped", 1, 60) {
 		return fmt.Errorf("peer1 never finished dropping the refused OPEN session")

@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -312,23 +311,20 @@ func fixture06DDOSShow(ctx context.Context, p *sdk.Plugin) error {
 }
 
 func fixture06DeadpeerHolddown(ctx context.Context, p *sdk.Plugin) error {
-	const metric = `ze_peer_session_flaps_total{peer="127.0.0.1"}`
+	labels := promPeerLabels(addrLoopback)
+	var snapshot promMetricsSnapshot
 	_, err := fixture06PollObject(ctx, p, "show metrics values", 20, func(data map[string]any) bool {
 		text, _ := data["metrics"].(string)
-		for line := range strings.SplitSeq(text, "\n") {
-			if strings.HasPrefix(line, "#") || !strings.Contains(line, metric) {
-				continue
-			}
-			parts := strings.Fields(line)
-			if len(parts) == 0 {
-				continue
-			}
-			value, parseErr := strconv.ParseFloat(parts[len(parts)-1], 64)
-			return parseErr == nil && value >= 1
-		}
-		return false
+		snapshot = parsePromMetrics(text)
+		flaps, found := snapshot.value("ze_peer_session_flaps_total", labels)
+		return found && flaps >= 1
 	})
 	if err != nil {
+		// The flap series does not exist before the first drop, so its absence
+		// is a session that is still up only when the session came up.
+		if _, established := snapshot.value(metricPeerSessionsUp, labels); !established {
+			return fmt.Errorf("no session to judge: %s%v is not in the metrics: %w", metricPeerSessionsUp, labels, err)
+		}
 		return errors.New("silent peer still up 5.0s after establishing, with a 3s hold time: RFC 4271 Section 8.2.2 Event 10 requires teardown on the first expiry")
 	}
 	fmt.Fprintln(os.Stderr, "OK: silent peer torn down on its first hold expiry, within 5.0s")

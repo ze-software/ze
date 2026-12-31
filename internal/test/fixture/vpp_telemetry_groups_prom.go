@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -320,6 +321,12 @@ func (s *promMetricsSnapshot) vppLinesSummary() string {
 		}
 	}
 	return tb.String()
+}
+
+// promPeerLabels names the series one BGP peer of the default network instance
+// has in a per-peer metric.
+func promPeerLabels(peer string) map[string]string {
+	return map[string]string{"network_instance": networkinstance.DefaultName, "peer": peer}
 }
 
 func promLabelsEqual(got, want map[string]string) bool {

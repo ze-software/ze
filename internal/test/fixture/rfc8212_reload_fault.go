@@ -68,13 +68,16 @@ func rfc8212SourceUpdates(ctx context.Context, p *sdk.Plugin) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	const series = `ze_peer_messages_received_total{peer="` + addrLoopback + `",type="update"}`
-	number, ok := counter07(metricsText07(data), series)
+	const metric = "ze_peer_messages_received_total"
+	labels := promPeerLabels(addrLoopback)
+	labels["type"] = eventUpdate
+	snapshot := parsePromMetrics(metricsText07(data))
+	number, ok := snapshot.value(metric, labels)
 	if !ok {
-		return 0, errors.New("missing " + series)
+		return 0, fmt.Errorf("missing %s%v", metric, labels)
 	}
 	if number != float64(uint32(number)) {
-		return 0, fmt.Errorf("%s=%v, want a uint32 UPDATE count", series, number)
+		return 0, fmt.Errorf("%s%v=%v, want a uint32 UPDATE count", metric, labels, number)
 	}
 	return int64(number), nil
 }

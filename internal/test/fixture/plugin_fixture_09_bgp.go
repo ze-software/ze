@@ -525,19 +525,24 @@ func metricsLifecycle09(ctx context.Context, _ []string) error {
 		if err := p12WaitPeersEOR(ctx, p, "peer1"); err != nil {
 			return err
 		}
+		labels := promPeerLabels(addrLoopback)
 		var metrics string
+		var snapshot promMetricsSnapshot
 		if !Poll(ctx, 20, 250*time.Millisecond, func() bool {
 			metrics = metricText09(ctx, p)
-			return strings.Contains(metrics, `ze_peer_sessions_established_total{peer="127.0.0.1"} 1`) && strings.Contains(metrics, `type="eor"`)
+			snapshot = parsePromMetrics(metrics)
+			return snapshot.hasExact(metricPeerSessionsUp, labels, 1) && strings.Contains(metrics, `type="eor"`)
 		}) {
 			return fmt.Errorf("session-up and EOR metrics never became ready")
 		}
 		checks := []string{
-			`ze_peer_sessions_established_total{peer="127.0.0.1"} 1`,
 			metricPeerStateTransitions, `to="established"`,
 			`ze_peer_messages_received_total`, `type="keepalive"`, `type="eor"`,
-			`ze_wire_bytes_received_total{peer="127.0.0.1"}`,
-			`ze_wire_bytes_sent_total{peer="127.0.0.1"}`,
+		}
+		for _, metric := range []string{metricWireBytesReceived, metricWireBytesSent} {
+			if _, found := snapshot.value(metric, labels); !found {
+				return fmt.Errorf("session lifecycle metrics missing %s%v", metric, labels)
+			}
 		}
 		for _, needle := range checks {
 			if !strings.Contains(metrics, needle) {

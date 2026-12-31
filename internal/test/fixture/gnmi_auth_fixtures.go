@@ -232,7 +232,7 @@ func gaFixtureGNMILoginSetExcludes(ctx context.Context, args []string) error {
 	if aaaRefused < 1 {
 		return fmt.Errorf("ze_aaa_login_service_refused_total{service=\"gnmi\"} = %v, want >= 1", aaaRefused)
 	}
-	gnmiRefused, foundGNMI, err := liMetricValue(metricsText, gaGNMIRefusedMetric, "reason", gaReasonCredential)
+	gnmiRefused, foundGNMI, err := liMetricValue(metricsText, gaGNMIRefusedMetric, gaReasonCredential)
 	if err != nil {
 		return err
 	}
@@ -780,7 +780,7 @@ func gaFixtureGNMIRefusedLoginLimit(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("scrape Prometheus: %w", err)
 	}
-	credCount, foundCred, err := liMetricValue(metricsText, gaGNMIRefusedMetric, "reason", gaReasonCredential)
+	credCount, foundCred, err := liMetricValue(metricsText, gaGNMIRefusedMetric, gaReasonCredential)
 	if err != nil {
 		return err
 	}
@@ -791,7 +791,7 @@ func gaFixtureGNMIRefusedLoginLimit(ctx context.Context, args []string) error {
 		return fmt.Errorf("ze_gnmi_login_refused_total{reason=\"credential\"} = %v, want >= %d",
 			credCount, authlimit.DefaultMaxFailures)
 	}
-	limitCount, foundLimit, err := liMetricValue(metricsText, gaGNMIRefusedMetric, "reason", gaReasonLimit)
+	limitCount, foundLimit, err := liMetricValue(metricsText, gaGNMIRefusedMetric, gaReasonLimit)
 	if err != nil {
 		return err
 	}

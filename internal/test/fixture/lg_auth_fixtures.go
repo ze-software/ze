@@ -733,7 +733,7 @@ func lgaFixtureRefusedLoginLimit(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	credCount, credFound, err := liMetricValue(metricsText, liLGRefusedMetric, "reason", "credential")
+	credCount, credFound, err := liMetricValue(metricsText, liLGRefusedMetric, "credential")
 	if err != nil {
 		return err
 	}
@@ -743,7 +743,7 @@ func lgaFixtureRefusedLoginLimit(ctx context.Context, args []string) error {
 	if credCount != lgaRefusedLimitWindow {
 		return fmt.Errorf("%s{reason=\"credential\"} = %v, want %d", liLGRefusedMetric, credCount, lgaRefusedLimitWindow)
 	}
-	limitCount, limitFound, err := liMetricValue(metricsText, liLGRefusedMetric, "reason", liReasonLimit)
+	limitCount, limitFound, err := liMetricValue(metricsText, liLGRefusedMetric, liReasonLimit)
 	if err != nil {
 		return err
 	}

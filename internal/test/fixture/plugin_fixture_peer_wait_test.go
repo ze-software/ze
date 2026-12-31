@@ -173,7 +173,7 @@ var observerWaitFamilies = []observerWaitFamily{
 	{id: "05", prefix: "plugin_fixture_05", waits: map[string]observerWait{}},
 	{id: "06", prefix: "plugin_fixture_06", waits: map[string]observerWait{
 		"fixture06WaitEOR": {kind: observerWaitFixed, fixed: []string{"peer1"}},
-		// It polls ze_peer_session_flaps_total{peer="127.0.0.1"} until the
+		// It polls ze_peer_session_flaps_total for 127.0.0.1 until the
 		// session it established is torn down: the peer state its
 		// NOTIFICATION assertion requires.
 		"fixture06DeadpeerHolddown": {kind: observerWaitFixed, fixed: []string{addrLoopback}},

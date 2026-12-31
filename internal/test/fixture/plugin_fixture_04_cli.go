@@ -245,12 +245,12 @@ func metricsList04(ctx context.Context, p *sdk.Plugin) error {
 
 func metricsListDeep04(ctx context.Context, p *sdk.Plugin) error {
 	required := []string{
-		"ze_peer_sessions_established_total", "ze_peer_session_flaps_total", metricPeerStateTransitions,
+		metricPeerSessionsUp, "ze_peer_session_flaps_total", metricPeerStateTransitions,
 		"ze_peer_notifications_sent_total", "ze_peer_notifications_received_total", "ze_peer_session_duration_seconds",
 		"ze_bgp_connect_retry_counter", "ze_forward_congestion_events_total", "ze_forward_congestion_resumed_total",
 		metricPoolUsedRatio, "ze_bgp_overflow_items", "ze_bgp_overflow_ratio", "ze_config_reloads_total",
-		"ze_config_reload_errors_total", "ze_peers_added_total", "ze_peers_removed_total", "ze_wire_bytes_received_total",
-		"ze_wire_bytes_sent_total", "ze_wire_read_errors_total", "ze_wire_write_errors_total",
+		"ze_config_reload_errors_total", "ze_peers_added_total", "ze_peers_removed_total", metricWireBytesReceived,
+		metricWireBytesSent, "ze_wire_read_errors_total", "ze_wire_write_errors_total",
 	}
 	names, err := waitMetricsNames04(ctx, p, required)
 	if err != nil {
@@ -304,9 +304,9 @@ func metricsDeepShow04(ctx context.Context, p *sdk.Plugin) error {
 		return err
 	}
 	required := []string{
-		"ze_peer_sessions_established_total", metricPeerStateTransitions, metricPoolUsedRatio,
-		"ze_config_reloads_total", "ze_peers_added_total", "ze_peers_removed_total", "ze_wire_bytes_received_total",
-		"ze_wire_bytes_sent_total", "ze_uptime_seconds", "ze_peers_configured",
+		metricPeerSessionsUp, metricPeerStateTransitions, metricPoolUsedRatio,
+		"ze_config_reloads_total", "ze_peers_added_total", "ze_peers_removed_total", metricWireBytesReceived,
+		metricWireBytesSent, "ze_uptime_seconds", "ze_peers_configured",
 	}
 	_, value, err := pollCommand04(ctx, p, 40, "show metrics values", func(status string, value any) bool {
 		data, _ := value.(map[string]any)
