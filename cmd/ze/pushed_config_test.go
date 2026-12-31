@@ -110,10 +110,10 @@ func TestJudgeConfigBeforeBootHandsLoadConfigThePlugins(t *testing.T) {
 	}
 
 	optionalCandidate := []byte("pushed-optional { }\n")
-	if judgedAtBoot, err := judgeConfigBeforeBoot(optionalCandidate, nil, nil); err != nil || judgedAtBoot {
+	if judgedAtBoot, err := judgeConfigBeforeBoot(optionalCandidate, nil, nil, config.ReadConfig); err != nil || judgedAtBoot {
 		t.Fatalf("candidate with compiled plugin root and no selector = (%v, %v)", judgedAtBoot, err)
 	}
-	judgedAtBoot, err := judgeConfigBeforeBoot(optionalCandidate, nil, []string{"ze.pushed-optional"})
+	judgedAtBoot, err := judgeConfigBeforeBoot(optionalCandidate, nil, []string{"ze.pushed-optional"}, config.ReadConfig)
 	if err != nil {
 		t.Fatalf("judgeConfigBeforeBoot with optional plugin failed: %v", err)
 	}
@@ -122,10 +122,10 @@ func TestJudgeConfigBeforeBootHandsLoadConfigThePlugins(t *testing.T) {
 	}
 
 	minimalCandidate := []byte("set system log level info\n")
-	if judgedAtBoot, err := judgeConfigBeforeBoot(minimalCandidate, nil, nil); err != nil || judgedAtBoot {
+	if judgedAtBoot, err := judgeConfigBeforeBoot(minimalCandidate, nil, nil, config.ReadConfig); err != nil || judgedAtBoot {
 		t.Fatalf("minimal candidate without plugins = (judgedAtBoot=%v, err=%v), want (false, nil)", judgedAtBoot, err)
 	}
-	judgedAtBoot, err = judgeConfigBeforeBoot(minimalCandidate, nil, []string{"ze.pushed-needs-missing"})
+	judgedAtBoot, err = judgeConfigBeforeBoot(minimalCandidate, nil, []string{"ze.pushed-needs-missing"}, config.ReadConfig)
 	if err == nil {
 		t.Fatal("judgeConfigBeforeBoot must refuse a command-line plugin with a missing dependency")
 	}

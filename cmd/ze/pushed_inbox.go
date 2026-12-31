@@ -102,7 +102,7 @@ func (in *pushedInbox) take(stored []byte) *hub.PushedTry {
 	// A verdict left to the boot comes back as a refusal of this start
 	// (hub.RescueRequest.Pushed), so nothing is armed for it here.
 	// refuse-by-default: guards cmdStart -- nil runs the stored configuration, and refuse reported the cause
-	if _, err := judgeConfigBeforeBoot(text, stored, in.plugins); err != nil {
+	if _, err := judgeConfigBeforeBoot(text, stored, in.plugins, config.ReadConfigToStore); err != nil {
 		in.refuse(err, in.refusedBeforeBoot)
 		return nil
 	}

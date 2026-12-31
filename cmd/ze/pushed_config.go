@@ -15,12 +15,13 @@ var pushedConfigPath = "/perm/ze/config-pushed.conf"
 // judgeConfigBeforeBoot gives the verdict on candidate that can be given
 // before the daemon boots, and says whether the rest of it is boot's.
 //
-// The full verdict (config.ReadConfig) is given here only when no external
+// The full verdict (read) is given here only when no external
 // plugin is declared: not by candidate, not by plugins (the command line), and
 // not by fallback, the config that boots when candidate is refused (nil when
-// there is none). config.ReadConfig checks what config.LoadConfig checks and
-// publishes no setting of candidate: the boot publishes those of the text it
-// runs. When no external plugin is declared, it
+// there is none). read is config.ReadConfig, or config.ReadConfigToStore for a
+// pushed file. Both check what config.LoadConfig checks and
+// publish no setting of candidate: the boot publishes those of the text it
+// runs. When no external plugin is declared, read
 // receives plugins so the pushed candidate is parsed with the module text of
 // any command-line plugin and resolved and judged with the same command-line
 // plugin selection that boot uses. A config that declares an external plugin is
@@ -33,7 +34,7 @@ var pushedConfigPath = "/perm/ze/config-pushed.conf"
 // candidate then. A caller that stored candidate before the boot MUST set
 // hub.ConfigRefused to undo that. A pushed file is stored only once Ze serves,
 // so it needs no undo (hub.PushedTry).
-func judgeConfigBeforeBoot(candidate, fallback []byte, plugins []string) (judgedAtBoot bool, err error) {
+func judgeConfigBeforeBoot(candidate, fallback []byte, plugins []string, read configReader) (judgedAtBoot bool, err error) {
 	firstPass, err := config.FirstPass(string(candidate), "", plugins)
 	if err != nil {
 		return false, err
@@ -46,9 +47,13 @@ func judgeConfigBeforeBoot(candidate, fallback []byte, plugins []string) (judged
 			return true, nil
 		}
 	}
-	_, err = config.ReadConfig(string(candidate), "", plugins)
+	_, err = read(string(candidate), "", plugins)
 	return false, err
 }
+
+// configReader is a load that publishes nothing: config.ReadConfig or
+// config.ReadConfigToStore.
+type configReader func(input, configPath string, cliPlugins []string) (*config.LoadConfigResult, error)
 
 // mayDeclareExternalPlugin reports whether text, with the command line's
 // plugins, declares an external plugin. A text whose plugin declarations

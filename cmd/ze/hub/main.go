@@ -754,10 +754,10 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	var recovered *recoveredBootConfig
 	load := zeconfig.ReadConfigForStart
 	if pushed != nil {
-		// A pushed text becomes the active version, so it passes what a commit
-		// passes: a block that a start leaves out refuses it here, and Ze runs
-		// the stored configuration, which leaves the router reachable.
-		load = zeconfig.ReadConfig
+		// A pushed text becomes the active version, so it is judged as one: a
+		// block that a start leaves out refuses it here, and Ze runs the
+		// stored configuration, which leaves the router reachable.
+		load = zeconfig.ReadConfigToStore
 	}
 	loadResult, err := load(string(data), configPath, plugins)
 	if err != nil {

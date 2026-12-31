@@ -504,7 +504,7 @@ func cmdStartManaged(store storage.Storage, plugins []string, chaosSeed int64, c
 	// The fetched config is judged before it is cached. When it declares an
 	// external plugin the full verdict is boot's (judgeConfigBeforeBoot), and
 	// a refusal there removes the cached copy, below.
-	judgedAtBoot, parseErr := judgeConfigBeforeBoot(configData, nil, plugins)
+	judgedAtBoot, parseErr := judgeConfigBeforeBoot(configData, nil, plugins, config.ReadConfig)
 	if parseErr != nil {
 		return firstStartRefused(opererr.Wrap(parseErr, "hub config failed validation",
 			"a config that does not pass is never cached or started",

@@ -85,10 +85,41 @@ func LoadReloadConfig(input, configPath string, cliPlugins []string, running map
 	if err != nil {
 		return nil, err
 	}
-	if schema, schemaErr := YANGSchema(); schemaErr == nil {
-		if c := FindListenerConflict(CollectListenersWithDefaults(res.Tree, schema)); c != nil {
-			return nil, &CodedError{Code: CodeConfigListenerConflict, Err: c.Err}
-		}
+	if err := refuseListenerConflict(res.Tree); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// refuseListenerConflict refuses two services that open one address and port,
+// the default address of a service with an empty server list included.
+func refuseListenerConflict(tree *Tree) error {
+	schema, err := YANGSchema()
+	if err != nil {
+		return fmt.Errorf("YANG schema: %w", err)
+	}
+	if c := FindListenerConflict(CollectListenersWithDefaults(tree, schema)); c != nil {
+		return &CodedError{Code: CodeConfigListenerConflict, Err: c.Err}
+	}
+	return nil
+}
+
+// ReadConfigToStore is ReadConfig for a text that a start runs and then makes
+// the active version, such as a pushed file. It also refuses the listener
+// conflict that a reload refuses, and what the in-process plugin verifiers
+// refuse, because each later commit that keeps the text would be refused for it.
+// It does not ask for the credential of an API listener: the users and secrets
+// of the daemon are not known yet, and such a listener stays down.
+func ReadConfigToStore(input, configPath string, cliPlugins []string) (*LoadConfigResult, error) {
+	res, err := ReadConfig(input, configPath, cliPlugins)
+	if err != nil {
+		return nil, err
+	}
+	if err := refuseListenerConflict(res.Tree); err != nil {
+		return nil, err
+	}
+	if err := JoinPluginConfigVerifyErrors(VerifyPluginConfig(res.Tree)); err != nil {
+		return nil, err
 	}
 	return res, nil
 }

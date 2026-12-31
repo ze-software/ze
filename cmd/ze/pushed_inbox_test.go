@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/cmd/ze/hub"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -284,6 +285,10 @@ func TestPushedConfigRefusedKeepsTheFile(t *testing.T) {
 		{name: "malformed", text: inboxMalformed, reason: "this"},
 		{name: "empty", text: "", reason: "holds no setting"},
 		{name: "comments alone", text: "# ze-schema: 26.18.51\n\n# nothing here\n", reason: "holds no setting"},
+		// A start accepts this one and leaves a listener down, and every later commit is refused for it.
+		{name: "two services on one port", reason: "bind to the same endpoint",
+			text: "set environment ssh enabled true\nset environment ssh server main ip 127.0.0.1\nset environment ssh server main port 18099\n" +
+				"set environment web enabled true\nset environment web server main ip 127.0.0.1\nset environment web server main port 18099\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newInboxFixture(t, true)
@@ -591,7 +596,7 @@ func TestPushedConfigReasonHoldsNoValue(t *testing.T) {
 func TestJudgeConfigBeforeBootPublishesNothing(t *testing.T) {
 	newInboxFixture(t, true)
 	before := env.Get("ze.log")
-	judgedAtBoot, err := judgeConfigBeforeBoot([]byte("set system log level debug\n"), []byte(inboxStored), nil)
+	judgedAtBoot, err := judgeConfigBeforeBoot([]byte("set system log level debug\n"), []byte(inboxStored), nil, config.ReadConfigToStore)
 	require.NoError(t, err)
 	require.False(t, judgedAtBoot, "the full verdict is given here, by a full load")
 	require.Equal(t, before, env.Get("ze.log"))

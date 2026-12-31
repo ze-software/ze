@@ -78,12 +78,20 @@ takes no file and runs the stored configuration.
 | Another failure before Ze serves, such as a plugin that does not start | Ze exits 1. The next start keeps the file as `.refused` |
 | A crash, a kill or a power failure | The next start does the same |
 
-Both checks refuse what a commit refuses. A start with the stored configuration or an
-explicit file leaves out an invalid service block and goes on, because the router must
-stay reachable. A pushed file with such a block is refused whole, because the stored
-configuration is there to run and an invalid text must not become the active version.
+Both checks load the text with `ReadConfigToStore`. A start with the stored
+configuration or an explicit file leaves out an invalid service block, or leaves down
+one of two services on one port, and goes on, because the router must stay reachable. A
+pushed file with such a fault is refused whole: the stored configuration is there to
+run, and each later commit would be refused for the fault. One fault is left to the
+start: an API listener with no credential stays down and is reported, because the users
+and secrets of the daemon are not known at the time of the check.
+
+A refusal that depends on the host, such as a feature this machine cannot run, takes
+the way of "another failure" in the table: Ze exits 1.
+<!-- source: internal/component/config/loader.go -- ReadConfigToStore -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
-<!-- test: test/reload/pushed-config-invalid-service.ci -->
+<!-- source: cmd/ze/hub/rescue.go -- newRescueRequest -->
+<!-- test: test/reload/pushed-config-invalid-service.ci, test/reload/pushed-config-port-conflict.ci -->
 
 gokrazy and the systemd unit of Ze start Ze again after exit 1. After a start by
 hand, the message ends with `ze start`. Once Ze served with the text
