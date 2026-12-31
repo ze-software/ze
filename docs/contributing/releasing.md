@@ -64,7 +64,7 @@ gh auth status
 
 Every Linux download carries Ze's own VPP, so `build` and `rebuild` refuse a
 Linux target unless the tagged commit holds a VPP pin,
-`deploy/release/vpp-bundle.json`, written for its VPP patches. The pin names <!-- doc-links: ignore (the pin file does not exist until the first bundles are hosted) -->
+`deploy/release/vpp-bundle.json`, written for its VPP patches. The pin names
 files that are already online when the release is built. Write it again after
 each change to the patches, the build recipe or the plugin list in
 `third_party/vpp-patches-v26.06/`:
@@ -89,7 +89,7 @@ each change to the patches, the build recipe or the plugin list in
 4. Upload every file of `tmp/vpp-assets/` to that location, under its own name. <!-- doc-links: ignore (tmp/vpp-assets/ is the output directory of the step above) -->
    The CI rebuild fetches them without credentials while the release is still a
    draft, so they cannot be assets of that draft.
-5. Commit `deploy/release/vpp-bundle.json`, and wait for `verify.yml` to succeed <!-- doc-links: ignore (the pin file does not exist until the first bundles are hosted) -->
+5. Commit `deploy/release/vpp-bundle.json`, and wait for `verify.yml` to succeed
    on that commit before you tag it.
 <!-- source: internal/le/build/release/vpppin_write.go -- WriteVPPBundlePin -->
 <!-- source: internal/le/build/release/vpppin.go -- loadVPPBundlePin -->

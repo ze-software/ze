@@ -124,7 +124,7 @@ macOS formula smoke verification (`smoke.go`). Maintainer runbook:
 
 ### The VPP pin
 
-`deploy/release/vpp-bundle.json` is the VPP pin. `build` and `rebuild` read it <!-- doc-links: ignore (the pin file does not exist until the first bundles are hosted) -->
+`deploy/release/vpp-bundle.json` is the VPP pin. `build` and `rebuild` read it
 from the extracted tree of the tag, never from the working tree, so the
 maintainer and the CI witness embed the same VPP. It holds the VPP version, the
 source commit, the patch digest, the bundle key, name, URL and SHA-256 of the

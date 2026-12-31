@@ -448,7 +448,7 @@ Measured `linux/amd64` figures (DPDK `DPDK_MACHINE=generic`,
 ### The ready-built bundle
 
 A download fills the same entry. `PinnedVPPBundle` reads the pin of the release
-build, `deploy/release/vpp-bundle.json`, and answers it only when its bundle key <!-- doc-links: ignore (the pin file does not exist until the first bundles are hosted) -->
+build, `deploy/release/vpp-bundle.json`, and answers it only when its bundle key
 equals the key of the checkout. `Download` fetches the manifest, the archive and
 the source archives, and checks each SHA-256. It publishes through
 `PublishVPPBundle`, so an entry is whole whichever way it was filled. Only
