@@ -78,6 +78,12 @@ func TestModelCompletionOnRequest(t *testing.T) {
 		m.UpdateCompletions()
 		return *m
 	}
+	asModel := func(t *testing.T, next tea.Model) Model {
+		t.Helper()
+		m, ok := next.(Model)
+		require.True(t, ok)
+		return m
+	}
 
 	t.Run("forty_typed_letters_do_not_query_and_tab_asks_once", func(t *testing.T) {
 		for _, tc := range []struct {
@@ -99,7 +105,7 @@ func TestModelCompletionOnRequest(t *testing.T) {
 				m := newOnRequestModel(tc.prefix)
 				for range 40 {
 					updated, _ := m.Update(tea.KeyPressMsg(tea.Key{Code: 'a', Text: "a"}))
-					m = updated.(Model)
+					m = asModel(t, updated)
 				}
 				assert.Equal(t, tc.prefix+typed40, m.InputValue())
 				assert.Equal(t, 0, queries)
@@ -109,19 +115,19 @@ func TestModelCompletionOnRequest(t *testing.T) {
 
 				// First Tab asks once and opens the completion dropdown (common prefix already typed).
 				next, _ := m.handleTab()
-				m = next.(Model)
+				m = asModel(t, next)
 				assert.Equal(t, 1, queries)
 				require.Len(t, m.Completions(), 2)
 
 				// Tab in the already-open dropdown cycles without sending another query.
 				next, _ = m.handleTab()
-				m = next.(Model)
+				m = asModel(t, next)
 				assert.Equal(t, 1, queries)
 				assert.Len(t, m.Completions(), 2)
 
 				// '?' on a selected candidate in the open list sends no remote query.
 				updated, _ := m.Update(tea.KeyPressMsg(tea.Key{Code: '?', Text: "?"}))
-				m = updated.(Model)
+				_ = asModel(t, updated)
 				assert.Equal(t, 1, queries)
 			})
 		}
@@ -155,7 +161,7 @@ func TestModelCompletionOnRequest(t *testing.T) {
 				assert.Equal(t, 0, queries)
 
 				next, _ := m.handleTab()
-				m = next.(Model)
+				m = asModel(t, next)
 				assert.Equal(t, 1, queries)
 				assert.Equal(t, base+wantInsert+" ", m.InputValue())
 			}
@@ -175,7 +181,7 @@ func TestModelCompletionOnRequest(t *testing.T) {
 		assert.Equal(t, 0, queries)
 
 		next, _ := m.handleTab()
-		m = next.(Model)
+		m = asModel(t, next)
 		assert.Equal(t, 1, queries)
 		assert.Equal(t, `request fleet command device edge-01 run "sh`, m.InputValue())
 		require.Len(t, m.Completions(), 3)
@@ -191,7 +197,7 @@ func TestModelCompletionOnRequest(t *testing.T) {
 
 		m := newOnRequestModel("request fleet command device edge-01 run a")
 		next, _ := m.handleTab()
-		m = next.(Model)
+		m = asModel(t, next)
 		assert.Equal(t, 1, queries)
 		assert.Equal(t, "request fleet command device edge-01 run a", m.InputValue())
 		require.Len(t, m.Completions(), 2)
@@ -208,7 +214,7 @@ func TestModelCompletionOnRequest(t *testing.T) {
 
 		m := newOnRequestModel(`request fleet command device edge-01 run "sh`)
 		next, _ := m.handleTab()
-		m = next.(Model)
+		m = asModel(t, next)
 		assert.Equal(t, 1, queries)
 		assert.Equal(t, `request fleet command device edge-01 run "show `, m.InputValue())
 		assert.Empty(t, m.Completions())
@@ -219,7 +225,7 @@ func TestModelCompletionOnRequest(t *testing.T) {
 			{Text: "system", Type: command.SuggestionValue},
 		}
 		next, _ = m.handleTab()
-		m = next.(Model)
+		m = asModel(t, next)
 		assert.Equal(t, 2, queries)
 		require.Len(t, m.Completions(), 2)
 	})
@@ -231,14 +237,14 @@ func TestModelCompletionOnRequest(t *testing.T) {
 
 		m := newOnRequestModel("request fleet command device edge-01 run ")
 		next, _ := m.handleTab()
-		m = next.(Model)
+		m = asModel(t, next)
 		assert.Equal(t, 1, queries)
 		assert.NotEmpty(t, m.StatusMessage())
 		assert.NotContains(t, m.StatusMessage(), "\n")
 		assert.NotContains(t, m.StatusMessage(), "Run a command on a fleet device.")
 
 		updated, _ := m.Update(tea.KeyPressMsg(tea.Key{Code: 'x', Text: "x"}))
-		m = updated.(Model)
+		m = asModel(t, updated)
 		assert.Empty(t, m.StatusMessage())
 	})
 
@@ -250,14 +256,14 @@ func TestModelCompletionOnRequest(t *testing.T) {
 		// Inside an open quote, '?' is typed literally instead of opening help.
 		m := newOnRequestModel(`request fleet command device edge-01 run "show`)
 		updated, _ := m.Update(tea.KeyPressMsg(tea.Key{Code: '?', Text: "?"}))
-		m = updated.(Model)
+		m = asModel(t, updated)
 		assert.Equal(t, `request fleet command device edge-01 run "show?`, m.InputValue())
 		assert.Equal(t, 0, queries)
 
 		// Outside quotes before any inner word, '?' reveals the command's help.
 		mOutside := newOnRequestModel("request fleet command device edge-01 run ")
 		updated, _ = mOutside.Update(tea.KeyPressMsg(tea.Key{Code: '?', Text: "?"}))
-		mOutside = updated.(Model)
+		mOutside = asModel(t, updated)
 		assert.Contains(t, mOutside.explanation, "Run a command on a fleet device.")
 
 		// Explain returns none once an inner word has started.
