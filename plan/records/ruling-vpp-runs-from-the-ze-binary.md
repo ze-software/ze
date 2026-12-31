@@ -33,6 +33,11 @@ Thomas Mangin, 2026-12-31 (voice-transcribed).
   what would stop you to have this library in the binary open it and use the fd trick for
   the ld file again?"; shown that version beside a ze process that answers from outside,
   with the library in ze recommended: "lgtm"
+- on the compiler: "as we require a C compiler for vpp, requiring it for the feature
+  which allows this trick is fine but if we do not compile with VPP no C compiler should
+  be required - right?"; "can we use/require zig-cc to have cross compilation and not
+  require a container ?"; "zig cc would be used to compile everything - so no need to
+  install another C compiler - we only use one"; "zig-cc provide libc and target"
 
 So a preloaded wrapper answers the file calls, VPP is not patched for this, and the
 mechanism is not tied to VPP: another daemon that Ze carries can start the same way.

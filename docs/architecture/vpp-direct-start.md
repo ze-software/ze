@@ -88,6 +88,10 @@ The wrapper is part of `ze`. Its library is embedded in the binary, goes into a 
 file of its own, and reaches the loader as the first `--preload` path. `ze` stays the
 only file on the drive, and the command that fills the memory files is a `ze` command.
 
+Only a build of `ze` that carries VPP holds the library. A build without VPP needs no C
+compiler. The library is compiled with `zig cc`, the one C compiler Ze uses for this,
+because it brings the C library and the target of both architectures.
+
 **A call the wrapper misses gives no error.** The first version did not answer
 `readlink`, and VPP ran with no crypto engine. So Ze checks after each start that the
 engines and the plugins it asked for are loaded, and a new version of VPP needs that
@@ -164,6 +168,20 @@ crypto engines openssl, native and ipsecmb; created a loopback, gave it an addre
 and showed its route; created a WireGuard interface; added an AES-GCM IPsec SA. It
 stopped with exit status 0. No packet was sent.
 
+### Both architectures, with a library built by zig
+
+The same day, `zig cc` 0.17.1 on macOS compiled the wrapper library for amd64 and arm64
+against glibc 2.39, with no container. Each file is about 7 KB, and two builds in two
+folders gave the same bytes. Real VPP then started with each one, as uid 1000 with no
+capability and with no file mapped from a drive:
+
+| | amd64, on the server | arm64, in a container on the Mac |
+|---|---|---|
+| VPP opened its CLI socket after | 346 ms | 229 ms |
+| Files in memory | 56.2 MB | 50.0 MB |
+| Crypto engines | openssl, native, ipsecmb | openssl, native, which are all that the arm64 bundle holds |
+| Plugins | the five asked for | the five asked for |
+
 ### Under systemd, with a stand-in for VPP
 
 A second test on the same server and day used a small program in place of VPP: a
@@ -188,7 +206,7 @@ The process name that `ps` shows is the number of the loader's memory file (`8`)
 until the program sets its own. VPP names itself `vpp_main`.
 
 **Not proven:** VPP itself under the unit, with its card steps; DPDK and hugepages;
-arm64; a Red Hat kernel with SELinux; the restart that adopts a running VPP; and the
+arm64 outside a container; a Red Hat kernel with SELinux; the restart that adopts a running VPP; and the
 time to decompress the bundle, which the 255 ms leaves out.
 
 ## What the code does today
@@ -224,4 +242,5 @@ The functions a change starts from:
 |----------|------------|--------|------|
 | Ze starts VPP directly from the bytes in the ze binary. In Thomas's words (voice-transcribed), on the design that mounted an image from the ze file as root: "This is not the design I want. I want you to try to pass it through directly. And if you can't, you must explain you why you can't." | A design that mounts VPP, or that needs root to start it, while the direct start works | plan/records/ruling-vpp-runs-from-the-ze-binary.md | 2026-12-31 |
 | A preloaded wrapper answers the file calls of a program that starts from memory, and the mechanism is not tied to VPP. In Thomas's words (voice-transcribed), offered a patch to VPP or the wrapper: "that way we can use it with other daemons" | A change to VPP for this purpose, and a wrapper or a start that names VPP in shared code | plan/records/ruling-vpp-runs-from-the-ze-binary.md | 2026-12-31 |
+| A build of Ze without VPP needs no C compiler, and `zig cc` is the one C compiler for what VPP support needs. In Thomas's words (voice-transcribed): "if we do not compile with VPP no C compiler should be required"; "zig cc would be used to compile everything - so no need to install another C compiler - we only use one" | A C compiler or a container as a condition of building Ze without VPP, and a second C compiler beside zig for the wrapper | plan/records/ruling-vpp-runs-from-the-ze-binary.md | 2026-12-31 |
 | One program is on the disk, `ze`. Two services may run it. In Thomas's words (voice-transcribed): "you can have two services but one binary, you can not have ze-vpp and ze on the disk you have only ze" | A second Ze program on the disk for VPP | plan/records/ruling-vpp-runs-from-the-ze-binary.md | 2026-12-31 |
