@@ -138,6 +138,7 @@ func TestCommandListSchemaMatchesStream(t *testing.T) {
 	encoded, err := json.Marshal(dispatch.Completion{
 		Value: cmdSystemCommandList, ShortHelp: "List commands", Description: "List the commands.",
 		Source: sourceBuiltin, Hidden: true, Completable: true,
+		CompleteOnRequest: true, ArgumentCommandLine: true, CompletePathValues: []string{"name"},
 	})
 	require.NoError(t, err)
 	var row map[string]any

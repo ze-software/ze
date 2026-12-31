@@ -358,8 +358,10 @@ ze-ldp:show-neighbor
 ze-log:bgp-log-levels
 ze-log:bgp-log-recent
 ze-log:bgp-log-set
+ze-managed:fleet-command-device-help
 ze-managed:fleet-command-device-operate
 ze-managed:fleet-command-device-run
+ze-managed:fleet-command-label-run
 ze-managed:fleet-device
 ze-managed:fleet-device-health
 ze-managed:fleet-device-inventory
@@ -371,6 +373,8 @@ ze-managed:fleet-divergence-revert
 ze-managed:fleet-divergence-show
 ze-managed:fleet-enable
 ze-managed:fleet-health
+ze-managed:fleet-task-cancel
+ze-managed:fleet-task-retry
 ze-managed:monitor-fleet-command-device-run
 ze-managed:show-fleet-alarm
 ze-managed:show-fleet-alarm-history
@@ -378,6 +382,7 @@ ze-managed:show-fleet-audit
 ze-managed:show-fleet-sample-latest
 ze-managed:show-fleet-sample-series
 ze-managed:show-fleet-sample-storage
+ze-managed:show-fleet-task
 ze-meta:bgp-command-complete
 ze-meta:bgp-command-help
 ze-meta:bgp-event-list
