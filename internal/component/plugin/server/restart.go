@@ -96,7 +96,7 @@ var errRestartHandshakeLate = errors.New("the new process did not finish its sta
 // transaction lock lets its replacement's handshake run: one stage timeout
 // for each of its five stages. The stage timeout is the one the tiered
 // startup uses for a stage that does not answer (stageTransition): the
-// plugin's own `stage-timeout`, else ze.plugin.stage.timeout, else
+// plugin's own `timeout` leaf, else ze.plugin.stage.timeout, else
 // defaultStageTimeout, so 25s by default. The unbarriered handshake has no
 // stall timeout of its own (runUnbarrieredStartupHandshake), so without this
 // a replacement that connects and never sends Stage 1, or never answers its

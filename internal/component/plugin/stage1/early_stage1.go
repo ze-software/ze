@@ -308,11 +308,16 @@ func notDeclaredRefusal(cfg plugin.PluginConfig, reason string) error {
 }
 
 // silentRefusal is the outcome of a plugin that connected and sent nothing
-// within its bound. It names the timeout as well, because a plugin that is
-// only slow to start is fixed by a longer one.
+// within its bound. It names the setting that gave the bound as well
+// (earlyDeclarationBound), because a plugin that is only slow to start is fixed
+// by a longer one, and the environment has no effect beside the endpoint's leaf.
 func silentRefusal(cfg plugin.PluginConfig) error {
+	longer := "ze.plugin.stage.timeout (environment ZE_PLUGIN_STAGE_TIMEOUT)"
+	if cfg.StageTimeout != 0 {
+		longer = "timeout in bus { endpoint " + cfg.Name + " { external { } } }"
+	}
 	return opererr.New(
 		"external plugin \""+cfg.Name+"\" connected and sent no declaration within "+earlyDeclarationBound(cfg).String()+", so it was stopped",
-		earlyDeclarationWhy+"; a plugin that is only slow to start needs a longer ze.plugin.stage.timeout (environment ZE_PLUGIN_STAGE_TIMEOUT)",
+		earlyDeclarationWhy+"; a plugin that is only slow to start needs a longer "+longer,
 		conformanceFix(cfg))
 }

@@ -13,6 +13,7 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -158,9 +159,30 @@ func TestEarlyStage1KeepsFailureOutcome(t *testing.T) {
 		require.Len(t, declarations, 1)
 		require.Error(t, declarations[0].Err, "a silent plugin is bounded, not waited for")
 		assert.ErrorContains(t, declarations[0].Err, `external plugin "silent" connected and sent no declaration within 50ms`)
-		assert.ErrorContains(t, declarations[0].Err, "ze.plugin.stage.timeout")
+		assert.ErrorContains(t, declarations[0].Err, "needs a longer timeout in bus { endpoint silent { external { } } }")
+		assert.NotContains(t, declarations[0].Err.Error(), "ze.plugin.stage.timeout", "the environment has no effect beside the leaf")
 		assert.Less(t, time.Since(begun), 5*time.Second, "the wait is the plugin's stage timeout")
 		assert.Same(t, declarations[0].Err, spawner.failed["silent"], "the stopped plugin keeps the reason the load reports")
+	})
+
+	t.Run("connected and silent, bound from the environment", func(t *testing.T) {
+		// Setenv restores the process environment before this cleanup clears
+		// the cached value, so later tests read their own environment.
+		t.Cleanup(env.ResetCache)
+		t.Setenv("ZE_PLUGIN_STAGE_TIMEOUT", "50ms")
+		env.ResetCache()
+		cfg := plugin.PluginConfig{Name: "silent", Run: "silent-plugin"}
+		manager := process.NewProcessManager(nil)
+		heldPlugin(t, manager, cfg)
+		spawner := &fakeDeclaredSpawner{manager: manager}
+
+		declarations := HoldDeclaredPlugins(context.Background(), spawner, []plugin.PluginConfig{cfg}, nil)
+
+		require.Len(t, declarations, 1)
+		require.Error(t, declarations[0].Err)
+		assert.ErrorContains(t, declarations[0].Err, "within 50ms")
+		assert.ErrorContains(t, declarations[0].Err, "needs a longer ze.plugin.stage.timeout")
+		assert.NotContains(t, declarations[0].Err.Error(), "bus { endpoint silent", "the endpoint has no timeout leaf")
 	})
 
 	t.Run("connection ended", func(t *testing.T) {
