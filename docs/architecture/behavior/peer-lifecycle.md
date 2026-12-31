@@ -823,8 +823,9 @@ forwards parked behind it first. So a replay that was parked there goes out, and
 route waits for an owner's report. With no owner the marker is written at once, and the
 parked forwards follow it. A process
 that only creates routes stands where a peer stands (owner ruling, 2026-09-18). Ze
-does not hold its marker for a peer's, so it does not hold it for that process
-either: it declares no fence, and its routes reach the peer before or after the
+does not hold its marker for a peer's, outside the startup hold
+([The startup convergence hold](#the-startup-convergence-hold)), so it does not hold it
+for that process either: it declares no fence, and its routes reach the peer before or after the
 marker as timing decides. The same is true of a route forwarded from another peer.
 An owner answers for what was owed when the session came up, not for routes that are
 created later.
@@ -2289,6 +2290,18 @@ Established, the wire carries only the Cease / Unspecific NOTIFICATION, and the
 route is still queued.
 <!-- source: internal/component/bgp/reactor/peer_initial_sync_unwind_test.go — TestInitialSyncPanicReleasesPeerLocks, TestInitialSyncQueuedWritePanicRunsUnlocked, TestInitialSyncPanicEndsTheSession -->
 <!-- source: internal/component/bgp/reactor/peer_initial_sync.go — endSessionAfterSyncPanic -->
+
+## Design decisions
+
+The replay-fence owners (`bgp-rib`, `bgp-rs`, `bgp-rr`) are no such process: they send
+the part of Ze's own table that the initial sync does not hold. That the marker waits
+for them follows from RFC 4724 Section 4 and is no ruling of Thomas
+(["What the End-of-RIB marker orders, and what it does not"](#what-the-end-of-rib-marker-orders-and-what-it-does-not)).
+<!-- source: internal/component/bgp/reactor/initial_sync_marker.go -- awaitFirstRoutes -->
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| "we should treat process creating routes like peers when looking at the EOR marker. We will not wait for peers to have sent us EOR for sending ours." | Holding Ze's End-of-RIB for the End-of-RIB of a neighbor, or for a process that only creates routes. It leaves alone the wait of route selection after Ze's own restart, which RFC 4724 Section 4.1 asks for, and the startup hold of an operator who wrote `bgp update-delay max-delay` | 9c93f82bb4 | 2026-09-18 |
 
 ## Facts
 
