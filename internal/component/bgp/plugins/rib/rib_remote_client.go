@@ -18,7 +18,7 @@ import (
 // that starts it again.
 const (
 	routeRequestProblem = "The BGP RIB sent route changes to the engine and got no answer, so it stops and the engine withdraws its routes."
-	routeSendProblem    = "The BGP RIB could not send route changes to the engine, because their connection takes no more data. It stops and the engine withdraws its routes."
+	routeSendProblem    = "The BGP RIB could not send route changes to the engine, because their connection did not take them in time. It stops and the engine withdraws its routes."
 	routeRefusedProblem = "The engine refused route changes of the BGP RIB, so the BGP RIB stops and the engine withdraws its routes."
 )
 
@@ -27,8 +27,10 @@ const (
 // sink waits as long as the plugin runs. routeClient ends the plugin after
 // metricSilenceMax instead. It does not send an unanswered batch again: the engine serves
 // each request in a goroutine of its own, so a late first copy could undo a later change
-// of a route. A batch that the engine refused has its answer, and the sink repeats it.
-// When the sink gives up, it calls Close, which reports the refusal.
+// of a route. It ends the plugin also when the batch was never sent (requestNotSent): an
+// engine that took no message for that long is stuck. A batch that the engine refused has
+// its answer, and the sink repeats it. When the sink gives up, it calls Close, which
+// reports the refusal.
 //
 // NOT safe for concurrent use. Each sink MUST have its own, and Flush sends one request
 // at a time.
@@ -62,7 +64,7 @@ func (c *routeClient) RouteRemove(ctx context.Context, routes []rpc.RouteRemoveE
 // else does.
 func (c *routeClient) Close() error {
 	if c.refusalEndsPlugin() {
-		c.report(c.ctx, routeRefusedProblem, c.refused)
+		c.report(routeRefusedProblem, c.refused)
 	}
 	return c.plugin.Close()
 }
@@ -80,10 +82,9 @@ func (c *routeClient) refusalEndsPlugin() bool {
 }
 
 // send runs call under the bound. A deadline ends the plugin, and the cause says which
-// one it was: the answer did not come within the bound, or the request could not be sent
-// whole. The second can come at once, because after one write that timed out, also one of
-// another request, a TLS connection fails every later write with the same deadline. The
-// sink handles any other error.
+// one it was: the answer did not come within the bound, the request never got the
+// connection, or its write timed out, which closes the connection. The sink handles any
+// other error.
 func (c *routeClient) send(ctx context.Context, op string, call func(context.Context) error) error {
 	if c.ended != nil {
 		return c.ended
@@ -105,21 +106,24 @@ func (c *routeClient) send(ctx context.Context, op string, call func(context.Con
 		return err
 	}
 	problem := routeSendProblem
-	if metricAnswerLate(err) {
+	switch {
+	case metricAnswerLate(err):
 		problem = routeRequestProblem
 		c.ended = fmt.Errorf("route table %d: the engine did not answer a route %s for %s: %w", c.table, op, elapsed, err)
-	} else {
+	case requestNotSent(err):
+		c.ended = fmt.Errorf("route table %d: a route %s was not sent, because other messages held the connection for %s: %w", c.table, op, elapsed, err)
+	default: // The write timed out.
 		c.ended = fmt.Errorf("route table %d: a route %s could not be sent whole, tried for %s: %w", c.table, op, elapsed, err)
 	}
-	c.report(ctx, problem, c.ended)
+	c.report(problem, c.ended)
 	_ = c.plugin.Close() //nolint:errcheck // the cause is kept, and the plugin ends
 	return c.ended
 }
 
 // report logs the failure, keeps its cause for the exit status and raises the error
 // report. The caller MUST close the connection after it, not before.
-func (c *routeClient) report(ctx context.Context, problem string, cause error) {
+func (c *routeClient) report(problem string, cause error) {
 	logger().Error(endedMessage(problem, c.plugin), "code", codeRemoteMetricFailure, "error", cause)
 	c.failure.CompareAndSwap(nil, &cause)
-	raiseEngineFailure(ctx, c.plugin, c.networkInstance, problem)
+	raiseEngineFailure(c.ctx, c.plugin, c.networkInstance, problem)
 }

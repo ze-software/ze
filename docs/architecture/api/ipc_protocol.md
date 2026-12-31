@@ -239,13 +239,105 @@ closes without responding still fails the call. Waiting calls remain cancelable
 through their context.
 <!-- source: pkg/plugin/rpc/mux.go -- MuxConn.CallRPC, MuxConn.queuedResponse -->
 
+One connection carries the messages of many callers, so the expiry of one
+caller's context does not end a connection whose peer reads. The rule is the
+same for the engine and for a plugin, and for a single message and a batch:
+
+| When the caller's context ends | What the sender does |
+|--------------------------------|----------------------|
+| Before the write begins, the wait behind another writer included | It writes nothing and returns `NotSentError`, which wraps the context error. The connection stays open |
+| During the write | The write keeps at least one second from the moment it began, so a peer that reads still gets the whole line |
+
+On a transport with write deadlines, the write of a caller ends no later than one
+second past the caller's deadline, and never later than 30 seconds after it began
+(`WriteTimeMax`). A caller can wait minutes for its answer, as a config callback does,
+and its write would otherwise hold the connection for as long. A line of 16 MiB
+therefore needs a peer that reads 560 KB in a second. The wait behind other writers is
+not bounded by the caller's deadline: a caller learns that its deadline passed only when
+it gets the connection.
+
+The engine sends a batch of events that was never written again, until the plugin takes
+it, its connection ends or its process stops. The connection stays open, so the plugin
+would otherwise go on without those events. The first try has
+`ze.plugin.delivery.timeout`. Each repeat has twice the time of the one before, up to 60
+seconds, or up to the setting when that is longer: the wait for the connection uses up
+this time, and the write ahead can hold the connection for 30 seconds. One goroutine
+sends all events of a process, so their order stands. A WARN line under
+`doctor-plugin-delivery-failed` names the plugin and the time that has passed, after the
+first try and then at most once in 30 seconds. An event that was written is not sent
+again.
+<!-- source: internal/component/plugin/process/delivery.go -- Process.deliverUntilSent, longerDeliveryTimeout -->
+<!-- test: internal/component/plugin/process/delivery_unsent_test.go TestUnsentEventsAreSentAgain, TestRepeatsOfUnsentEventsGetMoreTime, TestStopEndsTheRepeats -->
+<!-- test: pkg/plugin/rpc/conn_write_expiry_test.go TestNoWriteGetsMoreThanItsCap -->
+
+A write that times out, because the peer did not read, closes both halves of the
+connection at once. A WARN line under `doctor-plugin-crashed` names the other side: a
+plugin, a hub or a managed device. A write that stops part-way through a line ends the
+connection in the same way.
+
+A timed-out caller with a deadline gets its context error. One
+without a deadline has 30 seconds, and gets an error that wraps
+`os.ErrDeadlineExceeded`. The next caller is told that the connection is closed, and
+why. The sender never goes on after such a write: TLS returns the same timeout for every
+later write, and a line cannot follow a part of another one. The transport under TLS is
+closed first, because a TLS close alert would wait five more seconds for a peer that does
+not read.
+
+`CloseCause` keeps the timeout. `Run` of a plugin returns it, so the plugin does not exit
+as after a stop by the engine. When the engine was the side that closed, the
+`doctor-plugin-crashed` event says so first, and then how the process ended.
+
+The two acknowledged-cancellation calls below give up the one second: their context
+interrupts a write that has begun at once. The 30 seconds bound them too. They close the connection without the WARN
+line, and the `CancellationUnsettledError` of the caller names the write.
+<!-- source: pkg/plugin/rpc/conn.go -- Conn.writeFrame, Conn.writeBatchWithDeadline, Conn.writeFailure -->
+<!-- source: pkg/plugin/rpc/write_cancel.go -- NotSentError, callEnded, Conn.armWriteCancellation, Conn.finishWrite, Conn.CloseCause, closeWithoutAlert -->
+<!-- source: pkg/plugin/sdk/sdk_dispatch.go -- Plugin.connectionEnd -->
+<!-- source: internal/component/plugin/process/manager.go -- ProcessManager.RecordCrash -->
+<!-- test: pkg/plugin/rpc/conn_write_expiry_test.go TestConnSurvivesACallerWhoseDeadlinePassed, TestConnSurvivesAnExpiryDuringTheWrite, TestConnClosesWhenThePeerNeverReads -->
+<!-- test: pkg/plugin/sdk/sdk_write_expiry_test.go TestRunNamesTheWriteTimeout, TestUnsentAnswerKeepsTheConnection -->
+<!-- test: internal/component/plugin/process/process_connection_cause_test.go TestCrashReportNamesTheWriteTimeout -->
+
 Batched event delivery (`ze-plugin-callback:deliver-batch`) on external TLS
 connections runs through `MuxConn.CallBatchRPC`, which formats frames into a
 pooled buffer via `rpc.WriteBatchFrame` without intermediate `map[string]any`
 marshaling. Batches that would exceed `MaxMessageSize` are split sequentially in
 FIFO order so every frame stays within the limit, while any single event larger
 than the frame budget is refused upfront before registering a pending call or
-writing bytes.
+writing bytes (below).
+
+A split batch can stop between two frames while the connection stays good. The call then
+returns `BatchCutError` and not `NotSentError`. It counts the events that were written,
+and the engine goes on after them, so the plugin gets the rest.
+
+| Why the batch stopped | `BatchCutError.Failure` | Result of the batch once the rest is sent |
+|-----------------------|-------------------------|--------------------------------------------|
+| The caller's context ended before the next frame was written | nil | Success |
+| The plugin answered a frame late | The context error | That error |
+| The plugin refused a frame | The `RPCCallError` | That error |
+
+An event that fits in no frame, even alone, refuses the batch before anything is written:
+`EventsTooLargeError` names the place and the size of each such event. The engine drops
+those events alone, logs a WARN line with the start and the size of each, and sends the
+others in order. Only the caller of a dropped event gets that error. The callers of the
+others get the result of the batch, which a dropped event does not fail, so the engine
+does not stop a plugin over it. `DrainEventsApplied` fails after a dropped event.
+
+The first failed frame is the result of a split batch, whatever comes after it, so `DrainEventsApplied` never
+reports such a batch as applied. A caller that waits for the result hears that failure at
+once, while the engine still sends the rest. The engine stops a plugin that missed the
+state of a peer, which ends the batch, so a plugin that reads and does not answer costs
+that caller one `ze.plugin.delivery.timeout`. When nobody waits, the plugin is not stopped,
+and each frame that it does not answer costs one timeout. The timeout after a failed frame
+is the configured one again. A frame whose write failed, and
+a connection that ended, give their own error: nothing can follow. A `Conn` with no
+`MuxConn` on it cannot match a late answer to its call. It returns `BatchCutError` only
+for the first row of the table.
+<!-- source: pkg/plugin/rpc/write_cancel.go -- BatchCutError, splitBatchError -->
+<!-- source: internal/component/plugin/process/delivery.go -- Process.deliverUntilSent, firstFailure, dropOversized, answerWaiters -->
+<!-- source: pkg/plugin/rpc/batch.go -- EventsTooLargeError, refuseOversized -->
+<!-- test: pkg/plugin/rpc/conn_write_expiry_test.go TestSplitBatchThatStopsNamesWhatWasSent, TestSplitBatchNamesAFailedPart -->
+<!-- test: internal/component/plugin/process/delivery_unsent_test.go TestSplitBatchGoesOnWhereItStopped, TestSplitBatchGoesOnAfterAFailedPart, TestFailedPartGivesBackTheConfiguredTimeout, TestWaiterHearsTheFirstFailureAtOnce, TestOversizedEventIsDroppedAlone -->
 <!-- source: pkg/plugin/rpc/mux.go -- MuxConn.CallBatchRPC -->
 <!-- source: pkg/plugin/rpc/batch.go -- WriteBatchFrame -->
 <!-- source: internal/component/plugin/ipc/rpc.go -- PluginConn.CallBatchRPC -->
@@ -274,9 +366,11 @@ gets its receipt
 <!-- source: internal/component/plugin/server/dispatch_cached_bound.go -- cachedWriteScope -->
 
 The peer can read a complete request before the sender's `Write` returns.
-On a transport with write deadlines, cancellation interrupts the write with
-an immediate deadline. The sender joins that interrupt before clearing the
-deadline. A successful full write can then send the cancellation request on
+For these two calls, on a transport with write deadlines, cancellation
+interrupts the write with an immediate deadline. A call whose deadline passed
+before its write began writes nothing, and the connection stays open. The sender
+joins the interrupt of a write that has begun before clearing the deadline. A
+successful full write can then send the cancellation request on
 the same connection. A short or failed write closes both halves before the
 next writer can use the stream. If a transport lacks deadline support or
 refuses the interrupt, the sender closes both halves to unblock the write.

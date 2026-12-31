@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -139,33 +140,41 @@ func (w *currentSelectionWorker) serve(ctx context.Context, query currentSelecti
 		})
 }
 
-func sendIndependentWireReply(ctx context.Context, mux *rpc.MuxConn, failure *atomic.Pointer[error], req *rpc.Request, output any, answerErr error) {
-	// Malformed input must also get a bounded error response. A valid request's
-	// own deadline further shortens the connection's response budget.
-	ctx, cancel := context.WithTimeout(ctx, rpc.CancellableRequestTimeout)
+// codeAnswerUndelivered is the doctor code of an answer that the engine never got.
+// internal/component/plugin/dispatch describes it.
+const codeAnswerUndelivered = "doctor-plugin-answer-undelivered"
+
+// sendIndependentWireReply writes the answer of one snapshot request that came on
+// the wire. The deadline of the request bounds the work and not this reply: a work
+// deadline that passed is a refused read, and the caller must learn that. So the
+// reply has a budget of its own, from ctx, which the stop of the worker cancels.
+//
+// An answer that was never written leaves the connection good, so it is dropped
+// with a warning, and the caller's own deadline ends its wait. A write that failed
+// ends the connection.
+func sendIndependentWireReply(ctx context.Context, plugin *Plugin, failure *atomic.Pointer[error], req *rpc.Request, output any, answerErr error) {
+	replyCtx, cancel := context.WithTimeout(ctx, rpc.CancellableRequestTimeout)
 	defer cancel()
-	var header struct {
-		DeadlineMS int64 `json:"deadline-ms"`
-	}
-	if err := json.Unmarshal(req.Params, &header); err == nil {
-		if header.DeadlineMS > 0 {
-			var deadlineCancel context.CancelFunc
-			ctx, deadlineCancel = context.WithDeadline(ctx, time.UnixMilli(header.DeadlineMS))
-			defer deadlineCancel()
-		}
-	}
 	var err error
 	if answerErr != nil {
-		err = mux.SendError(ctx, req.ID, answerErr.Error())
+		err = plugin.engineMux.SendError(replyCtx, req.ID, answerErr.Error())
 	} else {
-		err = mux.SendResult(ctx, req.ID, output)
+		err = plugin.engineMux.SendResult(replyCtx, req.ID, output)
 	}
-	if err != nil {
-		if ctx.Err() == nil {
-			failure.CompareAndSwap(nil, &err)
+	if err == nil {
+		return
+	}
+	if ctx.Err() == nil {
+		if _, unsent := errors.AsType[*rpc.NotSentError](err); unsent {
+			slogutil.Logger("plugin.sdk").Warn("answer to the engine dropped: other messages held the connection until its time ran out, "+
+				"so the engine gets no answer to this request; the connection stays open",
+				"plugin", plugin.name, "method", req.Method, "request-id", req.ID, "error", err,
+				"code", codeAnswerUndelivered, "fix", "ze show system goroutines | limit plugin "+plugin.name)
+			return
 		}
-		mux.Close() //nolint:errcheck // failed reply means this transport cannot continue
+		failure.CompareAndSwap(nil, &err)
 	}
+	plugin.engineMux.Close() //nolint:errcheck // failed reply means this transport cannot continue
 }
 
 func (w *currentSelectionWorker) answer(ctx context.Context, job currentSelectionJob, output *rpc.CurrentSelectionOutput, answerErr error) {
@@ -173,7 +182,7 @@ func (w *currentSelectionWorker) answer(ctx context.Context, job currentSelectio
 		job.reply <- currentSelectionAnswer{output: output, err: answerErr}
 		return
 	}
-	sendIndependentWireReply(ctx, w.plugin.engineMux, &w.failure, job.wire, output, answerErr)
+	sendIndependentWireReply(ctx, w.plugin, &w.failure, job.wire, output, answerErr)
 }
 
 func (w *currentSelectionWorker) refuse(job currentSelectionJob) {

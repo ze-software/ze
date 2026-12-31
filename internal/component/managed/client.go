@@ -638,6 +638,7 @@ func runConnection(ctx context.Context, cfg *ClientConfig, backoff *Backoff) err
 
 	// Wrap in MuxConn for multiplexed RPCs.
 	rc := rpc.NewConn(conn, conn)
+	rc.SetLabel("hub " + cfg.Server) // Before the mux starts the reader, which reads the label.
 	mc := rpc.NewMuxConn(rc)
 	defer mc.Close() //nolint:errcheck // cleanup
 

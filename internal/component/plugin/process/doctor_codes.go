@@ -65,7 +65,9 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  CodeDoctorPluginDeliveryFailed,
 		Title: "Event delivery to a plugin failing or slow",
 		Description: "Batches of events sent to a plugin failed, or took more than 500 ms to deliver, in the recent window, so the plugin runs behind or without those events. " +
-			"The row names the plugin, the failures and the slowest delivery.",
+			"The row names the plugin, the failures and the slowest delivery. " +
+			"A log line with this code can also say that one event was dropped, because it is larger than the 16 MiB that one message to an external plugin can hold. " +
+			"The plugin gets every other event, and a plugin that runs inside the daemon has no such limit.",
 		Examples: []string{exampleShowDoctor, "ze show diagnostic doctor-plugin-delivery-failed"},
 	},
 	{

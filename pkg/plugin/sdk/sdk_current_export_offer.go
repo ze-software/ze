@@ -141,7 +141,7 @@ func (w *currentExportOfferWorker) answer(ctx context.Context, job currentExport
 		job.reply <- currentExportOfferAnswer{output: output, err: answerErr}
 		return
 	}
-	sendIndependentWireReply(ctx, w.plugin.engineMux, &w.failure, job.wire, output, answerErr)
+	sendIndependentWireReply(ctx, w.plugin, &w.failure, job.wire, output, answerErr)
 }
 
 func (w *currentExportOfferWorker) refuse(job currentExportOfferJob) {

@@ -524,16 +524,17 @@ func (s *relaySession) send(write func(ctx context.Context) error) error {
 	ctx, cancel := context.WithTimeout(s.ctx, s.lineBound)
 	defer cancel()
 	if err := write(ctx); err != nil {
-		return s.notSent(err) // still under line, so nothing follows a part of this one
+		return s.notSent(err) // still under line, so no relay line goes out before notSent closes for a dropped one
 	}
 	return nil
 }
 
-// notSent marks err as errRelayNotSent. It closes the connection when the hub did
-// not take a line in time while the session is alive: part of the line may be
-// written, so nothing can follow it. It never does so for a session that ends: the
-// client can be writing the acknowledgement of a configuration then, and it closes
-// the connection after that (stop).
+// notSent marks err as errRelayNotSent. A line that was cut or that timed out has
+// closed the connection already (rpc.Conn). The Close here is only for the line that
+// waited behind another write of the connection until its bound passed, and was
+// never written: the hub would wait for the rest of that answer. It never closes for
+// a session that ends: the client can be writing the acknowledgement of a
+// configuration then, and it closes the connection after that (stop).
 func (s *relaySession) notSent(err error) error {
 	if s.ctx.Err() == nil {
 		if errors.Is(err, context.DeadlineExceeded) {

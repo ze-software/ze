@@ -2141,8 +2141,11 @@ the bound of a ping. The answers of several commands take turns, one line at a t
 and the time a line waits for the lines of other commands does not count: a hub that
 reads slowly but steadily keeps its connection (`relaySession.send`). After the 10
 seconds the device closes the connection, because a part of the line may be written.
-It does not do so when the client itself is ending: the client may be writing the
-acknowledgement of a configuration, and it closes the connection after that.
+When the client itself is ending, a line that still waits behind another write is
+dropped and the connection stays open: the client may be writing the acknowledgement
+of a configuration, and it closes the connection after that. A write that the hub does
+not take in time closes the connection then too, because nothing can follow a part of a
+line, and TLS takes no write after one that timed out.
 <!-- source: internal/component/managed/relay.go -- RelayDaemon, startRelaySession, relaySession, send -->
 <!-- source: internal/component/managed/relay_operation.go -- relayOperation, relayStop -->
 <!-- source: internal/component/managed/relay_pool.go -- RelayPool, relaySlots, relayStopGrace -->

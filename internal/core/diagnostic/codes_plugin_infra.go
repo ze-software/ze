@@ -62,7 +62,9 @@ var pluginInfraCodes = []CodeMeta{
 		Code:  CodeDoctorPluginCrashed,
 		Title: "Plugin process ended unexpectedly",
 		Description: "A plugin process exited when nothing asked it to stop. The event names the plugin, its exit status and the failure policy applied to it. " +
-			"A plugin that was restarted may have recovered; one that stays stopped is also reported as doctor-plugin-stopped.",
+			"A plugin that was restarted may have recovered; one that stays stopped is also reported as doctor-plugin-stopped. " +
+			"A log line carries this code too when one side closed a message connection because the other side stopped reading. " +
+			"Its label names the plugin, or the hub or the managed device: those two connect again by themselves.",
 		Examples:     []string{exampleShowDoctor, exampleShowErrors, "ze show diagnostic doctor-plugin-crashed"},
 		RelatedCodes: []string{CodeDoctorPluginStopped},
 	},

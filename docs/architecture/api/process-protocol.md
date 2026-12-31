@@ -4287,9 +4287,13 @@ the handler and joins the worker.
 
 An expired read keeps its strict work deadline. Its refusal uses a fresh bounded
 response budget from the same process lifetime, so expiry leaves the connection
-usable. Process stop still cancels that reply. An actual writer failure closes
-the unusable stream.
+usable. Process stop still cancels that reply. A reply whose budget ends before its
+write is dropped with a warning, and the connection stays open. An actual writer failure
+closes the unusable stream. The `current-selection` and `current-export-offer` workers
+reply through the same function.
 <!-- source: pkg/plugin/sdk/sdk_origin_admission_lookup.go -- answer, serve -->
+<!-- source: pkg/plugin/sdk/sdk_current_selection.go -- sendIndependentWireReply -->
+<!-- test: pkg/plugin/sdk/sdk_write_expiry_test.go TestSnapshotRefusalOutlivesTheRequestDeadline -->
 
 The snapshot carries at most 65535 communities. The shared validator and YANG
 declare the same cardinality, separate from the encoded-frame bound.
@@ -5460,7 +5464,7 @@ at `64` slots, doubles on demand up to its configured ceiling (`65,536` by
 default for ordinary endpoints, `256` for `CacheConsumer` plugins such as
 `bgp-rs` and `bgp-rr`, overridable per endpoint via `delivery-queue-max` in
 `64..1048576`), and shrinks back to `64` slots once drained empty from
-capacities above `256`. Engine-to-plugin event delivery never drops events: when
+capacities above `256`. The queue never drops an event: when
 the queue reaches its ceiling, producers block with backpressure (cancellable
 via `DeliverContext` or process stop) until the consumer frees slots.
 
@@ -5474,6 +5478,17 @@ a process always handles its events in the order they were queued. That order
 is what lets a bus event a plugin emits inside its state handler
 (`bgp-gr/retention` inside `bgp-gr`'s DOWN handler) reach another plugin ahead
 of the state event the engine delivers after it.
+
+The `ze.plugin.delivery.timeout` of a batch covers the wait for the connection, the write
+and the answer. When it ends before the write, the engine sends the batch again with twice
+the time, up to 60 seconds, and what waits for the result waits on. When the batch needed
+several frames and one was answered late or refused, what waits for the result hears that
+failure at once, and the engine sends the rest. An event too large for one frame is dropped
+alone, and only what waits for that event hears it
+([one caller's expiry](ipc_protocol.md#rpc-response-either-direction)). A value that is not
+above zero is replaced by the default, 5 seconds, with a WARN line.
+<!-- source: internal/component/plugin/process/delivery.go -- Process.deliverUntilSent, usableDeliveryTimeout -->
+<!-- test: internal/component/plugin/process/delivery_unsent_test.go TestUnsentEventsAreSentAgain, TestDeliveryTimeoutLeavesTime -->
 
 A `state` event goes to one plugin at a time, a plugin before the ones it depends
 on, and the engine waits until each one has handled it. An `eor` event joins the

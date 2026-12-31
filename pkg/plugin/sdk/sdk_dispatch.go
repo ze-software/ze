@@ -78,14 +78,24 @@ func (p *Plugin) readCallback(ctx context.Context) (*rpc.Request, error) {
 	select {
 	case req, ok := <-p.engineMux.Requests():
 		if !ok {
-			return nil, rpc.ErrMuxConnClosed
+			return nil, p.connectionEnd()
 		}
 		return req, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-p.engineMux.Done():
-		return nil, rpc.ErrMuxConnClosed
+		return nil, p.connectionEnd()
 	}
+}
+
+// connectionEnd says why the connection to the engine ended: the write timeout
+// that made this side close it, or rpc.ErrMuxConnClosed. eventLoop reads only the
+// second as a clean stop by the engine.
+func (p *Plugin) connectionEnd() error {
+	if cause := p.engineMux.CloseCause(); cause != nil {
+		return cause
+	}
+	return rpc.ErrMuxConnClosed
 }
 
 // sendCallbackOK sends a successful response to an engine-initiated request.
@@ -312,7 +322,9 @@ func (p *Plugin) eventLoop(ctx context.Context) error {
 			}
 			// Context canceled or connection closed = clean shutdown.
 			// The engine closes the socket to signal internal plugins to exit;
-			// this races with context cancellation, so check both.
+			// this races with context cancellation, so check both. A connection
+			// this side closed after a write timeout carries that cause
+			// (connectionEnd), and it is no clean shutdown.
 			if ctx.Err() == nil && !isConnectionClosed(err) && !errors.Is(err, rpc.ErrMuxConnClosed) {
 				return fmt.Errorf("event loop read: %w", err)
 			}

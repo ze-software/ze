@@ -254,6 +254,10 @@ func (m *MuxConn) AnswerWriter(ctx context.Context) io.Writer {
 	return m.conn.AnswerWriter(ctx)
 }
 
+// CloseCause returns the write timeout that made this side close the connection,
+// or nil. See Conn.CloseCause.
+func (m *MuxConn) CloseCause() error { return m.conn.CloseCause() }
+
 // Close stops the background reader and closes the underlying connection.
 // Pending CallRPC callers receive a queued response or the reader's terminal error.
 // Safe to call multiple times.
@@ -319,8 +323,14 @@ func (m *MuxConn) CallRPC(ctx context.Context, method string, params any) (json.
 // CallBatchRPC writes deliver-batch frame(s) using pooled rpc.WriteBatchFrame
 // and waits for the matching response(s). If the events would produce a frame
 // exceeding MaxMessageSize, the batch is split into sequential FIFO chunks that
-// each fit within the limit. Any single event that alone cannot fit within
-// MaxMessageSize is refused before registering a pending call or writing bytes.
+// each fit within the limit. A batch with an event that alone cannot fit within
+// MaxMessageSize is refused before registering a pending call or writing bytes, with
+// an *EventsTooLargeError that names each such event, so the caller can send the others.
+// A batch of which nothing was written returns a *NotSentError, and one that stopped
+// between two chunks a *BatchCutError, which says where to go on. A chunk that was
+// answered late or refused stops the batch that way too: its answer is matched by id,
+// so it cannot be taken for the answer to a later chunk. A failed write, and a
+// connection that ended, return their own error: nothing can follow.
 // Safe for concurrent use by multiple goroutines.
 func (m *MuxConn) CallBatchRPC(ctx context.Context, events [][]byte) (json.RawMessage, error) {
 	if len(events) == 0 {
@@ -330,15 +340,14 @@ func (m *MuxConn) CallBatchRPC(ctx context.Context, events [][]byte) (json.RawMe
 		return nil, fmt.Errorf("mux conn read error: %w", *errPtr)
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, &NotSentError{cause: err}
 	}
 
-	maxSingleEvent := MaxMessageSize - eventDeliveryPrefix
+	if err := refuseOversized(events); err != nil {
+		return nil, err
+	}
 	frameSize := batchFrameOverhead
 	for i, e := range events {
-		if len(e) > maxSingleEvent {
-			return nil, fmt.Errorf("batch event %d (%d bytes) exceeds maximum frame size %d: %w", i, len(e), MaxMessageSize, ErrMessageTooLong)
-		}
 		if i > 0 {
 			frameSize++ // comma separator
 		}
@@ -347,7 +356,8 @@ func (m *MuxConn) CallBatchRPC(ctx context.Context, events [][]byte) (json.RawMe
 
 	// Fast path: single frame (common case).
 	if frameSize <= MaxMessageSize {
-		return m.callBatchOnce(ctx, events)
+		resp, _, err := m.callBatchOnce(ctx, events)
+		return resp, err
 	}
 
 	// Slow path: split into sequential FIFO sub-batches fitting within MaxMessageSize.
@@ -373,9 +383,12 @@ func (m *MuxConn) CallBatchRPC(ctx context.Context, events [][]byte) (json.RawMe
 			end++
 		}
 
-		resp, err := m.callBatchOnce(ctx, events[start:end])
+		resp, open, err := m.callBatchOnce(ctx, events[start:end])
 		if err != nil {
-			return nil, err
+			if open && end < len(events) {
+				return nil, &BatchCutError{Sent: end, Failure: err}
+			}
+			return nil, splitBatchError(err, start)
 		}
 		lastResp = resp
 		start = end
@@ -385,13 +398,15 @@ func (m *MuxConn) CallBatchRPC(ctx context.Context, events [][]byte) (json.RawMe
 }
 
 // callBatchOnce writes one deliver-batch frame via pooled WriteBatchFrame under
-// m.conn.mu and waits for its correlated response.
-func (m *MuxConn) callBatchOnce(ctx context.Context, events [][]byte) (json.RawMessage, error) {
+// m.conn.mu and waits for its correlated response. open reports that the whole frame
+// was written and that the wait for its answer did not see the connection end, so a
+// later frame can follow whatever err says about this one.
+func (m *MuxConn) callBatchOnce(ctx context.Context, events [][]byte) (resp json.RawMessage, open bool, err error) {
 	if errPtr := m.readerErr.Load(); errPtr != nil {
-		return nil, fmt.Errorf("mux conn read error: %w", *errPtr)
+		return nil, false, fmt.Errorf("mux conn read error: %w", *errPtr)
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, false, &NotSentError{cause: err}
 	}
 
 	id := m.conn.NextID()
@@ -402,18 +417,20 @@ func (m *MuxConn) callBatchOnce(ctx context.Context, events [][]byte) (json.RawM
 
 	if writeErr := m.conn.writeBatchWithDeadline(ctx, id, events); writeErr != nil {
 		m.pending.Delete(idStr)
-		return nil, fmt.Errorf("send batch: %w", writeErr)
+		return nil, false, fmt.Errorf("send batch: %w", writeErr)
 	}
 
 	select {
 	case body := <-respCh:
-		return interpretResponse(body)
+		resp, err = interpretResponse(body)
+		return resp, true, err
 	case <-ctx.Done():
 		m.pending.Delete(idStr)
-		return nil, ctx.Err()
+		return nil, true, ctx.Err()
 	case <-m.done:
 		m.pending.Delete(idStr)
-		return m.queuedResponse(respCh)
+		resp, err = m.queuedResponse(respCh)
+		return resp, false, err
 	}
 }
 

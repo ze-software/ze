@@ -124,9 +124,10 @@ func (w *filterWorker) panicError(recovered any, stack []byte) error {
 
 // answer writes the verdicts of one exchange, or the error that failed it. The
 // write ends with ctx, so a stop never waits for an engine that does not read,
-// and with rpc.FilterUpdateTimeout, after which the engine takes no answer. A
-// write that fails on a live connection ends the plugin, as a failed reply of
-// the event loop does.
+// and with rpc.FilterUpdateTimeout, after which the engine takes no answer. An
+// answer that was still waiting for the connection then is dropped with a warning,
+// because the connection is good. A write that fails on a live connection ends the
+// plugin, as a failed reply of the event loop does.
 func (w *filterWorker) answer(ctx context.Context, request *rpc.Request, output *json.RawMessage, answerErr error) {
 	writeCtx, cancel := context.WithTimeout(ctx, rpc.FilterUpdateTimeout)
 	defer cancel()
@@ -141,6 +142,13 @@ func (w *filterWorker) answer(ctx context.Context, request *rpc.Request, output 
 	}
 	if ctx.Err() != nil {
 		return // The plugin stops: the question fails with the connection.
+	}
+	if _, unsent := errors.AsType[*rpc.NotSentError](err); unsent {
+		slogutil.Logger("plugin.sdk").Warn("filter answer dropped: other messages held the connection until Ze stopped waiting for this answer, "+
+			"so the on-error setting of the filter decides these routes; the plugin goes on",
+			"plugin", w.plugin.name, "request-id", request.ID, "error", err,
+			"code", codeFilterFailing, "fix", "ze show system goroutines | limit plugin "+w.plugin.name)
+		return
 	}
 	if isConnectionClosed(err) {
 		return // The event loop reads the same end and returns.

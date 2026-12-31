@@ -195,11 +195,13 @@ func (r *RIBManager) setupRemoteRIB(ctx context.Context) {
 }
 
 // runRemoteMetrics polls the routing revision of the engine once per second until ctx
-// ends. A late answer is an outage that the next answered poll ends. A refusal, a
-// request that was not sent whole, a closed connection and an engine that answers no
-// poll in time for metricSilenceMax end the feed, and with it the plugin: the engine
-// withdraws its routes at the disconnect. During an outage one round sends at most one report and
-// one poll, each bounded by nextHopMetricTimeout.
+// ends. A late answer, and a poll that was never sent because other messages held the
+// connection, are an outage that the next answered poll ends. A refusal, a poll whose
+// write failed, a closed connection and an engine that answers no poll in time for
+// metricSilenceMax end the feed, and with it the plugin: the engine withdraws its routes
+// at the disconnect. During an outage one round sends at most one report and one poll.
+// Each has nextHopMetricTimeout, and learns that it is over only once it gets the
+// connection.
 func (r *RIBManager) runRemoteMetrics(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -219,11 +221,12 @@ func (r *RIBManager) runRemoteMetrics(ctx context.Context) {
 				if ctx.Err() != nil {
 					return
 				}
-				if metricAnswerLate(err) {
+				if metricAnswerLate(err) || requestNotSent(err) {
 					silence := time.Since(heard)
 					if silence < metricSilenceMax {
-						// The engine is busy, and the connection still works. The
-						// cached distances stay in use until a poll answers.
+						// The engine or the connection is busy, and the connection
+						// still works. The cached distances stay in use until a poll
+						// answers.
 						r.forkRIB.mu.Lock()
 						began := r.forkRIB.noteMetricFailure(true)
 						r.forkRIB.mu.Unlock()
@@ -468,11 +471,19 @@ func raiseEngineFailure(ctx context.Context, plugin *sdk.Plugin, networkInstance
 
 // metricAnswerLate reports whether the request that returned err was sent whole and
 // only its answer did not come in time. The connection is then good for the next
-// request. MuxConn.CallRPC returns that deadline bare, and wraps the one that ends the
-// write ("send request: "). After a deadline in the write the request can be half
-// written, and a TLS connection refuses every later write.
+// request. MuxConn.CallRPC returns that deadline bare. It wraps the one that ends the
+// write ("send request: "), which closes the connection, and the one of a request that
+// was never sent (requestNotSent).
 func metricAnswerLate(err error) bool {
-	return err == context.DeadlineExceeded //nolint:errorlint // identity: a wrapped deadline is one of the write
+	return err == context.DeadlineExceeded //nolint:errorlint // identity: a wrapped deadline is not one of the answer
+}
+
+// requestNotSent reports whether the request that returned err was never written,
+// because its time ran out while other messages held the connection. The engine knows
+// nothing of it, so it can be sent again, and the connection is good for that.
+func requestNotSent(err error) bool {
+	_, unsent := errors.AsType[*rpc.NotSentError](err)
+	return unsent
 }
 
 // bgpLocRIBInstanceLabeled is the Loc-RIB Instance BGP labeled-unicast

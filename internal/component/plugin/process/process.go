@@ -144,6 +144,9 @@ type Process struct {
 	// exit records how the process ended (stopped.go, ExitStatus): the
 	// runner's return code for an internal plugin, the reaped state for a fork.
 	exit exitRecord
+	// transport is the connection attachTransportLocked made. It outlives conn,
+	// which a stop clears, so connectionCloseCause still answers after the exit.
+	transport atomic.Pointer[rpc.Conn]
 	// terminal holds cleanup reporting custody for this exact Process only.
 	terminal terminalCleanup
 
@@ -449,7 +452,21 @@ func (p *Process) inheritedEnvironment(daemon []string) []string {
 // can wait longer than the writer's deadline. The mux queues the request until
 // the handshake owner is ready to answer it. The caller owns p.mu.
 func (p *Process) attachTransportLocked(conn net.Conn) {
-	p.pendingConn = ipc.NewMuxPluginConn(rpc.NewMuxConn(rpc.NewConn(conn, conn)))
+	transport := rpc.NewConn(conn, conn)
+	transport.SetLabel(p.config.Name) // Before the mux starts the reader, which reads the label.
+	p.transport.Store(transport)
+	p.pendingConn = ipc.NewMuxPluginConn(rpc.NewMuxConn(transport))
+}
+
+// connectionCloseCause returns the write timeout after which ze closed the
+// connection of this plugin, or nil. A plugin that loses its connection this way
+// exits as after a stop, so its exit status hides the cause. Safe for concurrent use.
+func (p *Process) connectionCloseCause() error {
+	transport := p.transport.Load()
+	if transport == nil {
+		return nil // No transport was attached, so ze closed none.
+	}
+	return transport.CloseCause()
 }
 
 // InitConns makes the pending connection available for the handshake.

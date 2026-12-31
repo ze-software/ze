@@ -806,7 +806,10 @@ Ze stops `bgp-gr` when it does not finish the start or the end of a session
 within `ze.plugin.delivery.timeout` (5 seconds by default). The same holds for
 `bgp-rib` in a child process, and one long command of `bgp-rib` can use up that
 time. So can the wait of `bgp-gr` for the UPDATEs queued for `bgp-rib`. Raise the setting, or keep both in the daemon, which is the default.
+Ze does not stop a plugin for an event that it could not write, because other messages held the connection of the plugin
+for that time. It tries again with more time, up to 60 seconds, and logs a warning that events wait for the connection.
 <!-- source: internal/component/bgp/server/events.go -- endFailedStateRecipient -->
+<!-- source: internal/component/plugin/process/delivery.go -- Process.deliverUntilSent -->
 
 The route server and reflector decide which families to retain from `bgp-gr`'s
 bus verdict for that DOWN, not an in-process query. After draining that source's
@@ -1208,7 +1211,7 @@ GR ahead of `bgp-adj-rib-in` and `bgp-rpki` when either is loaded; enabling GR
 does not load optional receive validation.
 
 If a peer-state delivery to `bgp-gr` (or any other state-event recipient) fails
-while the daemon is running — because a forked plugin did not answer within
+while the daemon is running — because a forked plugin got the event and did not answer within
 `ze.plugin.delivery.timeout` (default `5s`), or because its handler returned an
 error or panicked — `deliverPeerState` logs a `Warn` naming the plugin, the
 peer, the missed state event, and `ze.plugin.delivery.timeout`, raises

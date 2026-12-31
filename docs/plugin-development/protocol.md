@@ -1843,7 +1843,24 @@ closes the socket to signal a clean shutdown. Canceling `Run` also stops the
 loop cleanly when that cancellation interrupts a synchronous callback reply.
 A reply that fails to write while `Run` is still active returns an error,
 including when the peer disconnects during the callback.
-<!-- source: pkg/plugin/sdk/sdk_dispatch.go -- eventLoop, isConnectionClosed -->
+
+All calls and replies of your plugin share one connection. One write that times out,
+because Ze did not read, ends that connection for all of them. `Run` then returns an
+error that wraps `os.ErrDeadlineExceeded` and says that a write did not end in time.
+Exit with a non-zero status then, as for any other error of `Run`.
+
+Keep reading while your handlers work: when your plugin does not take a whole message
+within the time Ze has for it, 30 seconds at most, Ze closes the connection without a TLS
+close alert, so your TLS library can report an unexpected end instead of a clean one.
+<!-- source: pkg/plugin/rpc/write_cancel.go -- Conn.armWriteCancellation, closeWithoutAlert -->
+
+A call whose context ends before its message is written costs nothing. It returns an
+error that `errors.As` finds as `*rpc.NotSentError`, Ze has seen nothing of it, and you
+can send it again on the same connection. A deadline that passes while the message is
+being written leaves the write at least one second to end.
+<!-- source: pkg/plugin/sdk/sdk_dispatch.go -- eventLoop, connectionEnd, isConnectionClosed -->
+<!-- source: pkg/plugin/rpc/write_cancel.go -- NotSentError, writeInterruptGrace -->
+<!-- test: pkg/plugin/sdk/sdk_write_expiry_test.go TestRunNamesTheWriteTimeout -->
 
 **Config reload errors and risk warnings:** `config-verify` and `config-apply` return structured results
 with `{"status":"ok"}` or `{"status":"error","error":"..."}`. A plugin with no

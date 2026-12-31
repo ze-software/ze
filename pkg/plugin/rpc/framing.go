@@ -335,13 +335,3 @@ func (fw *FrameWriter) Write(msg []byte) error {
 	}
 	return nil
 }
-
-// WriteRaw writes pre-framed data directly. The caller must include the newline
-// terminator. Used by batch delivery to bypass the per-frame allocation.
-func (fw *FrameWriter) WriteRaw(data []byte) error {
-	_, err := fw.w.Write(data)
-	if err != nil {
-		return fmt.Errorf("write raw frame: %w", err)
-	}
-	return nil
-}

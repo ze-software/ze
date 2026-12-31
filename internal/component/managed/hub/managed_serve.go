@@ -825,6 +825,7 @@ func (s *ManagedServer) handleConn(conn net.Conn, bound *managedBound, handshake
 		return
 	}
 	rc := rpc.NewConnWithMaxRead(conn, conn, managedReadMax)
+	rc.SetLabel("managed device " + name) // Before the mux starts the reader, which reads the label.
 	mc := rpc.NewMuxConn(rc)
 	defer mc.Close() //nolint:errcheck // cleanup
 	if regErr := s.admitOnListener(name, remote.Addr(), mc, bound, verifiedSecret); regErr != nil {

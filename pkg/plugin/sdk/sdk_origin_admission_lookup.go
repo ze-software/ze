@@ -164,23 +164,7 @@ func (worker *originAdmissionLookupWorker) answer(ctx context.Context, job origi
 	case originAdmissionLookupTyped:
 		value.reply <- originAdmissionLookupAnswer{output: output, err: answerErr}
 	case originAdmissionLookupWire:
-		// Work expiry is a refused read, not a broken stream. Reply on a
-		// fresh bounded budget derived from this worker's process lifetime,
-		// never the expired request deadline. Process stop still cancels I/O.
-		ctx, cancel := context.WithTimeout(ctx, rpc.CancellableRequestTimeout)
-		defer cancel()
-		var err error
-		if answerErr != nil {
-			err = worker.plugin.engineMux.SendError(ctx, value.request.ID, answerErr.Error())
-		} else {
-			err = worker.plugin.engineMux.SendResult(ctx, value.request.ID, output)
-		}
-		if err != nil {
-			if ctx.Err() == nil {
-				worker.failure.CompareAndSwap(nil, &err)
-			}
-			worker.plugin.engineMux.Close() //nolint:errcheck // A failed reply closes this unusable transport.
-		}
+		sendIndependentWireReply(ctx, worker.plugin, &worker.failure, value.request, output, answerErr)
 	}
 }
 

@@ -6,6 +6,7 @@
 package process
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
@@ -88,6 +90,18 @@ type EventDelivery struct {
 	// DrainEvents ignores that error for soft quiesce; DrainEventsApplied
 	// requires successful application for recovery.
 	Barrier bool
+	// answered says that Result already got its one result (answerWaiters). Only the
+	// delivery goroutine reads and writes it.
+	answered bool
+	// refusal is why this event alone was dropped (dropOversized), nil for any other.
+	// Only the delivery goroutine reads and writes it.
+	refusal error
+}
+
+// failure returns why this event did not reach the plugin or was not confirmed, or nil.
+// batchErr is the failure of the batch that carried it.
+func (d *EventDelivery) failure(batchErr error) error {
+	return cmp.Or(d.refusal, batchErr)
 }
 
 // EventResult is sent back to the caller after delivery completes.
@@ -154,9 +168,21 @@ var (
 // or invalid values. Result is cached via sync.Once.
 func deliveryTimeoutFromEnv() time.Duration {
 	deliveryTimeoutOnce.Do(func() {
-		deliveryTimeout = env.GetDuration("ze.plugin.delivery.timeout", defaultDeliveryTimeout)
+		deliveryTimeout = usableDeliveryTimeout(env.GetDuration("ze.plugin.delivery.timeout", defaultDeliveryTimeout))
 	})
 	return deliveryTimeout
+}
+
+// usableDeliveryTimeout returns configured, or the default when configured leaves no
+// time to deliver anything: deliverViaConn would then repeat with no pause.
+func usableDeliveryTimeout(configured time.Duration) time.Duration {
+	if configured > 0 {
+		return configured
+	}
+	logger().Warn("ze.plugin.delivery.timeout is not above zero, so no event could reach an external plugin; ze uses the default",
+		"value", configured, "used", defaultDeliveryTimeout,
+		"code", diagnostic.CodeDoctorEnvInvalidValue, "fix", "export ZE_PLUGIN_DELIVERY_TIMEOUT=5s")
+	return defaultDeliveryTimeout
 }
 
 // deliveryLoop is the long-lived goroutine that processes event deliveries.
@@ -217,6 +243,9 @@ func (p *Process) safeDeliverBatch(batch []EventDelivery, eventsBuf []string, ti
 			)
 			// Signal all waiting callers so they are not blocked forever.
 			for _, req := range batch {
+				if req.answered {
+					continue
+				}
 				if req.Result != nil {
 					deliveryErr := panicErr
 					if req.Barrier {
@@ -259,19 +288,25 @@ func (p *Process) deliverBatch(batch []EventDelivery, eventsBuf []string, timeou
 	if len(events) != 0 {
 		start := time.Now()
 		batchErr = p.sendBatch(batch, events, timeout)
-		p.noteBatch(time.Since(start), len(events), batchErr, hasUnwaited(batch))
-		if batchErr != nil {
+		failure, unwaited := batchFailure(batch, batchErr)
+		p.noteBatch(time.Since(start), len(events), cmp.Or(unwaited, failure), unwaited != nil)
+		if failure != nil {
 			if p.projectionErr == nil {
-				p.projectionErr = batchErr
-				p.recordProjectionErr(batchErr)
+				p.projectionErr = failure
+				p.recordProjectionErr(failure)
 			}
 		}
 	}
 
 	isCacheConsumer := p.IsCacheConsumer()
-	for _, req := range batch {
-		if req.Result != nil {
-			deliveryErr := batchErr
+	for i := range batch {
+		req := &batch[i]
+		failure := req.failure(batchErr)
+		switch {
+		case req.answered:
+			// Its caller heard the failure while the batch was still being sent.
+		case req.Result != nil:
+			deliveryErr := failure
 			if req.Barrier {
 				deliveryErr = p.projectionErr
 			}
@@ -280,12 +315,15 @@ func (p *Process) deliverBatch(batch []EventDelivery, eventsBuf []string, timeou
 				Err:           deliveryErr,
 				CacheConsumer: deliveryErr == nil && isCacheConsumer,
 			}
-		} else if batchErr != nil {
+		case failure != nil:
 			// Fire-and-forget delivery (no Result channel): log errors here
 			// since no caller is waiting to collect them. This covers sent
 			// event delivery which uses nil Result to avoid re-entrant deadlock.
-			logger().Warn("event delivery failed (fire-and-forget)", "plugin", p.config.Name, "error", batchErr,
-				"code", CodeDoctorPluginDeliveryFailed)
+			// dropOversized already logged an event that it dropped.
+			if req.refusal == nil {
+				logger().Warn("event delivery failed (fire-and-forget)", "plugin", p.config.Name, "error", failure,
+					"code", CodeDoctorPluginDeliveryFailed)
+			}
 			if req.OnFailure != nil {
 				req.OnFailure()
 			}
@@ -301,19 +339,42 @@ func (p *Process) deliverBatch(batch []EventDelivery, eventsBuf []string, timeou
 	return eventsBuf
 }
 
-// hasUnwaited reports whether any item of a carried batch has no caller
-// waiting for its result, so a failure of the batch reaches nobody but the
-// log and the doctor record.
-func hasUnwaited(batch []EventDelivery) bool {
+// answerWaiters gives err to every caller that waits for the result of batch, while the
+// rest of the batch is still being sent. The result of the batch cannot get better than
+// err, and a caller can stop a plugin that does not answer, which ends the batch. A
+// barrier waits for the end of the batch, because it reports on every event before it.
+// deliverBatch and safeDeliverBatch skip an item that was answered here, so each caller
+// gets one result.
+func (p *Process) answerWaiters(batch []EventDelivery, err error) {
 	for i := range batch {
-		if batch[i].Barrier {
-			continue
-		}
-		if batch[i].Result == nil {
-			return true
+		item := &batch[i]
+		waits := item.Result != nil && !item.Barrier
+		if waits && !item.answered {
+			item.answered = true
+			item.Result <- EventResult{ProcName: p.config.Name, Err: item.failure(err)}
 		}
 	}
-	return false
+}
+
+// batchFailure returns the first failure among the events of a carried batch, and the
+// first one of an event that has no caller waiting for its result, which reaches nobody
+// but the log and the doctor record.
+func batchFailure(batch []EventDelivery, batchErr error) (first, unwaited error) {
+	for i := range batch {
+		item := &batch[i]
+		if item.Barrier {
+			continue
+		}
+		err := item.failure(batchErr)
+		if err == nil {
+			continue
+		}
+		first = cmp.Or(first, err)
+		if item.Result == nil {
+			unwaited = cmp.Or(unwaited, err)
+		}
+	}
+	return first, unwaited
 }
 
 // stopEventChan closes the event queue, causing deliveryLoop to drain and exit.
@@ -384,7 +445,7 @@ func (p *Process) sendBatch(batch []EventDelivery, events []string, timeout time
 	if bridgeReady {
 		return safeBridgeCallFor(p.config.Name, func() error { return p.bridge.DeliverEvents(events) })
 	}
-	return p.deliverViaConn(events, timeout)
+	return p.deliverViaConn(batch, events, timeout)
 }
 
 // deliverMixedBatch handles batches with both structured and text events. It
@@ -443,13 +504,163 @@ func (p *Process) flushTextRun(run *[]string) error {
 	return safeBridgeCallFor(p.config.Name, func() error { return p.bridge.DeliverEvents(events) })
 }
 
-// deliverViaConn sends events through the socket connection.
-func (p *Process) deliverViaConn(events []string, timeout time.Duration) error {
+// deliveryTimeoutMax is the longest time that repeats of unsent events grow to, unless
+// the configured timeout is longer. The write ahead of a try holds the connection for
+// rpc.WriteTimeMax at most, so a try of twice that time gets its turn behind it.
+const deliveryTimeoutMax = 2 * rpc.WriteTimeMax
+
+// longerDeliveryTimeout returns the timeout for the repeat of a try that spent timeout
+// and wrote nothing: twice as long, up to deliveryTimeoutMax, and never less than
+// timeout.
+func longerDeliveryTimeout(timeout time.Duration) time.Duration {
+	if timeout < deliveryTimeoutMax/2 {
+		return 2 * timeout
+	}
+	return max(timeout, deliveryTimeoutMax)
+}
+
+// unsentWarnInterval is the least time between two warnings that the events of one
+// batch still wait for the connection.
+const unsentWarnInterval = 30 * time.Second
+
+// deliverViaConn sends events, the payloads of batch, through the socket connection.
+func (p *Process) deliverViaConn(batch []EventDelivery, events []string, timeout time.Duration) error {
 	conn := p.Conn()
 	if conn == nil {
 		return ErrConnectionClosed
 	}
 	// deliverBatch times every transport, so the slow-batch line is there.
+	return p.deliverUntilSent(batch, events, timeout, func(events []string, timeout time.Duration) error {
+		return p.sendEvents(conn, events, timeout)
+	})
+}
+
+// deliverUntilSent calls try until every event was written once. try makes one attempt
+// to deliver events within timeout. events are the payloads of batch, without its
+// barriers.
+//
+// Events that were never written, because other messages held the connection for the
+// whole timeout, are sent again: the plugin goes on, so it must not miss them. The wait
+// for the connection uses up the timeout of a try, so each repeat gets a longer one, or
+// a busy connection could refuse them for ever.
+//
+// Nothing else is repeated. An event that was written can have reached the plugin. When
+// the plugin answers one part of a split batch late, or refuses it, the parts behind it
+// are still sent, for the same reason as above. The first such failure is then the
+// result, also when the rest succeeds: the plugin did not confirm the whole batch, and
+// nil would let DrainEventsApplied claim that it was applied.
+//
+// An event that fits in no frame is dropped alone, and the others are sent. It is no
+// failure of the batch: only its own caller gets the refusal (EventDelivery.refusal), so
+// nobody stops the plugin over an event that it did get. deliverBatch keeps the refusal
+// for DrainEventsApplied.
+//
+// A plugin that reads and never answers costs one timeout for each part. So the callers
+// that wait hear the first failure at once (answerWaiters), and one that then stops the
+// plugin ends the loop. The parts after a failure have the configured timeout again,
+// however long a repeat before it had become.
+//
+// The delivery goroutine is the only sender of events, so their order stands.
+//
+// The loop ends with the process, and with the connection. Every try waits for the
+// writers before it, and each of those completes, or closes the connection at its write
+// deadline. The next try then gets that error.
+func (p *Process) deliverUntilSent(batch []EventDelivery, events []string, timeout time.Duration, try func([]string, time.Duration) error) error {
+	start := time.Now()
+	configured := timeout
+	var warned time.Time // The last warning about the wait, zero before the first.
+	var failure error    // The first part that the plugin did not confirm.
+	for {
+		err := try(events, timeout)
+		if tooLarge, refused := errors.AsType[*rpc.EventsTooLargeError](err); refused {
+			events = p.dropOversized(batch, events, tooLarge)
+			if len(events) == 0 {
+				return nil // Each event has its own refusal.
+			}
+			continue // The call refused the batch before any wait.
+		}
+		cut, stopped := errors.AsType[*rpc.BatchCutError](err)
+		if stopped {
+			events = events[cut.Sent:]
+			failure = p.firstFailure(failure, cut.Failure)
+		} else if _, unsent := errors.AsType[*rpc.NotSentError](err); !unsent {
+			return p.firstFailure(failure, err)
+		}
+		if p.ctx.Err() != nil {
+			return cmp.Or(failure, err) // The process stops.
+		}
+		if stopped && cut.Failure != nil {
+			p.answerWaiters(batch, failure)
+			timeout = configured
+			continue
+		}
+		if now := time.Now(); warned.IsZero() || now.Sub(warned) >= unsentWarnInterval {
+			warned = now
+			why := "other messages held it for the whole delivery timeout"
+			if stopped {
+				why = "the delivery timeout ended before ze could write all of them"
+			}
+			logger().Warn("events wait for the connection of the plugin: "+why+
+				", so the plugin works on old state; ze sends the events again until the plugin takes them or its connection ends",
+				"plugin", p.config.Name, "events", len(events), "timeout", timeout, "elapsed", now.Sub(start), "error", err,
+				"code", CodeDoctorPluginDeliveryFailed, "fix", "ze show system goroutines | limit plugin "+p.config.Name)
+		}
+		timeout = longerDeliveryTimeout(timeout)
+	}
+}
+
+// firstFailure returns first, or next when nothing failed before it. The caller of the
+// batch gets one error, so a failure that comes after another one is logged here. A stop
+// of the process fails the part that is under way, which is no news to anyone.
+func (p *Process) firstFailure(first, next error) error {
+	if first == nil {
+		return next
+	}
+	if next != nil && p.ctx.Err() == nil {
+		logger().Warn("a second part of a large batch of events failed, so the plugin can miss events of both parts",
+			"plugin", p.config.Name, "error", next, "first-error", first,
+			"code", CodeDoctorPluginDeliveryFailed, "fix", "ze request plugin restart "+p.config.Name)
+	}
+	return first
+}
+
+// droppedEventTextMax bounds the text of a dropped event in the log. The start of an
+// event names its type and its peer.
+const droppedEventTextMax = 200
+
+// dropOversized returns events without the ones that refusal names. It logs each of
+// those, and gives its item in batch the refusal. No repeat can deliver such an event,
+// and the others MUST NOT be lost with it.
+//
+// A call looks at the size of every event before it writes one, so the refusal comes
+// before any part was sent, and events still has one entry for each item of batch that is
+// no barrier.
+func (p *Process) dropOversized(batch []EventDelivery, events []string, refusal *rpc.EventsTooLargeError) []string {
+	kept := make([]string, 0, len(events))
+	place, next := 0, 0 // The event of batch[item], and the refused event to find.
+	for item := range batch {
+		if batch[item].Barrier {
+			continue
+		}
+		event := events[place]
+		if next < len(refusal.Events) && refusal.Events[next].Index == place {
+			batch[item].refusal = refusal
+			logger().Warn("an event was dropped, because it is larger than one message to an external plugin can be; "+
+				"the plugin goes on without it; run the plugin inside the daemon, where an event has no such limit",
+				"plugin", p.config.Name, "event", boundDoctorText(event, droppedEventTextMax),
+				"event-bytes", refusal.Events[next].Size, "max-bytes", rpc.MaxMessageSize,
+				"code", CodeDoctorPluginDeliveryFailed, "fix", "ze show diagnostic "+CodeDoctorPluginDeliveryFailed)
+			next++
+		} else {
+			kept = append(kept, event)
+		}
+		place++
+	}
+	return kept
+}
+
+// sendEvents makes one try to deliver events within timeout.
+func (p *Process) sendEvents(conn *ipc.PluginConn, events []string, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(p.ctx, timeout)
 	defer cancel()
 	return conn.SendDeliverBatch(ctx, events)

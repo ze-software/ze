@@ -2,6 +2,7 @@
 // Related: message.go — Request type, line parsing/formatting
 // Related: framing.go — newline-delimited FrameReader/FrameWriter
 // Related: mux.go — MuxConn multiplexer (consumes readFrame)
+// Related: write_cancel.go — admission, bound and end of one write
 // Related: bridge.go — DirectBridge for internal plugins
 //
 // Package rpc defines the canonical wire-format types and shared connection
@@ -41,10 +42,19 @@ type writeDeadliner interface {
 	SetWriteDeadline(time.Time) error
 }
 
-// defaultWriteDeadline is used when the context has no deadline.
-// Generous enough to never trigger during normal operation, but prevents
-// writes from blocking indefinitely if the peer hangs.
-const defaultWriteDeadline = 30 * time.Second
+// WriteTimeMax is the longest one write may hold a connection, whatever time its
+// caller has left, and the time of a write whose context has no deadline. Then the
+// write fails and the connection is closed. Whoever waits for the connection can rely
+// on it: the write ahead of it has ended by then.
+//
+// It is generous enough to never trigger while the peer reads: a line of
+// MaxMessageSize needs a peer that takes 560 KB in a second.
+const WriteTimeMax = 30 * time.Second
+
+// codeConnectionClosed is the doctor code of a connection that this side closed after
+// a failed write. A plugin that loses its connection ends, which the daemon reports
+// under the same code. internal/core/diagnostic describes it, and imports this package.
+const codeConnectionClosed = "doctor-plugin-crashed"
 
 // Conn provides newline-framed RPC communication over a network connection.
 //
@@ -52,8 +62,19 @@ const defaultWriteDeadline = 30 * time.Second
 //
 // A persistent reader goroutine (started lazily on first read operation) owns
 // the FrameReader exclusively. Callers receive frames via a channel, avoiding
-// per-call goroutine spawning. Writes use SetWriteDeadline for context
-// cancellation instead of a goroutine bridge.
+// per-call goroutine spawning. Writes use SetWriteDeadline for a time limit
+// instead of a goroutine bridge.
+//
+// One connection carries the messages of many callers, so the end of one
+// caller's context never costs the others the connection while the peer reads.
+// A caller whose context ended before its write began writes nothing, and a
+// write that has begun keeps at least writeInterruptGrace. No write holds the
+// connection for longer than WriteTimeMax. A write that then
+// times out, or that stops part-way through a line, closes the connection.
+// NotSentError tells the first caller that the connection is good, and CloseCause
+// keeps the timeout that closed one.
+// CallRPCCancellable and CallCachedWrite opt out of the grace: their context
+// interrupts the write at once.
 //
 // Conn supports two wiring modes:
 //   - Single-socket: NewConn(conn, conn) -- read and write on the same socket.
@@ -80,6 +101,10 @@ type Conn struct {
 	frameCh    chan []byte           // Successful frames from reader goroutine.
 	readerDone chan struct{}         // Closed when reader goroutine exits.
 	readerErr  atomic.Pointer[error] // Terminal error stored by reader on exit.
+
+	// closeCause is the write timeout after which this side closed the connection
+	// (keepCloseCause). It is stored before the close, and never cleared.
+	closeCause atomic.Pointer[error]
 
 	// Write watchdog for transports that do NOT implement SetWriteDeadline
 	// (stdio via NewWithIO, SSH channels via adhoc.go). Deadline-capable
@@ -113,7 +138,7 @@ func NewConnWithMaxRead(reader io.ReadCloser, writer io.WriteCloser, maxRead int
 		writer:         NewFrameWriter(writer),
 		readCloser:     reader,
 		writeCloser:    writer,
-		watchdogWindow: defaultWriteDeadline,
+		watchdogWindow: WriteTimeMax,
 	}
 }
 
@@ -209,6 +234,7 @@ func (c *Conn) fireWatchdog() {
 	if p := writeWatchdogHook.Load(); p != nil {
 		(*p)(kind, c.label)
 	}
+	c.keepCloseCause(os.ErrDeadlineExceeded)
 	_ = c.readCloser.Close()
 	_ = c.writeCloser.Close()
 }
@@ -346,9 +372,16 @@ func (c *Conn) writeAppended(ctx context.Context, appender func([]byte) []byte) 
 }
 
 // writeFrame writes one already-framed message, its newline terminator
-// included, to the underlying writer under c.mu. The lock spans the deadline
-// set, the write, and the deadline clear, so two goroutines writing at once
-// never interleave a partial frame.
+// included, to the underlying writer under c.mu. The lock spans
+// armWriteCancellation, the write, and finishWrite, so two goroutines writing at
+// once never interleave a partial frame, and a write that failed part-way closes
+// the connection before the next one begins.
+//
+// A call whose context ended, or whose deadline passed, before its write began
+// writes nothing and gets a *NotSentError: ctx is checked before the lock, so an
+// ended call does not wait for it, and again once the lock is held. A write that
+// has begun can finish up to writeInterruptGrace after the context's deadline, and
+// it then answers nil.
 //
 // It is the shared write core: writeAppended formats into a pooled buffer and
 // calls it, and answerWriter hands it a line another package framed.
@@ -359,12 +392,7 @@ func (c *Conn) writeAppended(ctx context.Context, appender func([]byte) []byte) 
 // deadline: %w".
 func (c *Conn) writeFrame(ctx context.Context, buf []byte) error {
 	if err := ctx.Err(); err != nil {
-		return err
-	}
-	dl, hasDeadline := ctx.Deadline()
-	deadline := dl
-	if !hasDeadline {
-		deadline = time.Now().Add(defaultWriteDeadline)
+		return &NotSentError{cause: err}
 	}
 
 	if len(buf) > MaxMessageSize+1 {
@@ -372,40 +400,43 @@ func (c *Conn) writeFrame(ctx context.Context, buf []byte) error {
 	}
 
 	c.mu.Lock()
-	guard, err := c.armWriteCancellation(ctx, deadline)
+	guard, err := c.armWriteCancellation(ctx)
 	if err != nil {
 		c.mu.Unlock()
 		return err
 	}
 	n, writeErr := c.writer.RawWriter().Write(buf)
-	if guard.join != nil && writeErr == nil && n != len(buf) {
+	if writeErr == nil && n != len(buf) {
 		writeErr = io.ErrShortWrite
 	}
-	watchdogFired := c.finishWrite(guard, writeErr)
+	end := c.finishWrite(guard, writeErr, n > 0 && n < len(buf))
 	c.mu.Unlock()
 
 	if writeErr == nil {
 		return nil
 	}
-	return writeFailure(ctx, hasDeadline, watchdogFired, fmt.Errorf("write frame: %w", writeErr))
+	return c.writeFailure(ctx, end, fmt.Errorf("write frame: %w", writeErr))
 }
 
 // writeFailure answers for a write that failed. It is the one decision every
 // write path takes (writeFrame, which writeAppended, answerWriter and
 // writeLineWithContext reach, and writeBatchWithDeadline), so one dead plugin
 // reads the same cause on every call. writeErr is the failure as its path
-// wrapped it. hasDeadline reports whether ctx carries a deadline, and
-// watchdogFired whether disarmWatchdogLocked found the watchdog had fired.
+// wrapped it, and end is what finishWrite learned about the write. It MUST be
+// called without c.mu: it logs.
 //
 // The answer, in order:
 //   - ctx.Err(), once the context has ended.
 //   - context.DeadlineExceeded, under a context deadline, when the write itself
 //     timed out: the transport ended it at its write deadline
-//     (os.ErrDeadlineExceeded), or the watchdog fired on a transport with no
-//     write deadline.
+//     (os.ErrDeadlineExceeded), which armWriteCancellation sets, or the watchdog
+//     fired on a transport with no write deadline.
 //   - writeErr for any other failure, above all a socket whose peer closed
 //     (EPIPE, ECONNRESET), so the caller learns the connection is gone rather
 //     than that it was slow.
+//
+// With no context deadline, a write that the transport ended answers writeErr too,
+// which then wraps os.ErrDeadlineExceeded: WriteTimeMax has passed.
 //
 // With no context deadline, a write the watchdog ended answers writeErr: the
 // error the write returned once fireWatchdog closed the writer (io.ErrClosedPipe
@@ -415,24 +446,32 @@ func (c *Conn) writeFrame(ctx context.Context, buf []byte) error {
 // On TLS, a timeout is not confined to the write that timed out. A forked plugin
 // reaches the engine over TLS (sdk dialAndAuth), and crypto/tls documents:
 // "After a [Conn.Write] has timed out, the TLS state is corrupt and all future
-// writes will return the same error." That error unwraps to
-// os.ErrDeadlineExceeded, so under a context deadline every later write on the
-// connection is reported as a timeout too, though none of them waited for its
-// own deadline: from the first timeout on, the connection is unusable.
-func writeFailure(ctx context.Context, hasDeadline, watchdogFired bool, writeErr error) error {
+// writes will return the same error." finishWrite therefore closed the connection
+// (end.streamClosed), and every later call answers that it is closed instead of
+// repeating a timeout it did not have. The caller learns only that it was late,
+// so the WARN line here, one for each connection, and CloseCause are the record of
+// why the connection ended. The two cancellable calls write no such line: the
+// CancellationUnsettledError of their caller names the write.
+func (c *Conn) writeFailure(ctx context.Context, end writeEnd, writeErr error) error {
+	if end.streamClosed {
+		slog.Warn("message connection closed: the other side did not take a whole message, "+
+			"and no later message can follow one that was cut; check why the side that the label names stopped reading",
+			"label", c.label, "error", writeErr, "code", codeConnectionClosed, "fix", "ze show doctor")
+	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}
+	_, hasDeadline := ctx.Deadline()
 	if !hasDeadline {
 		return writeErr
 	}
-	// The kernel or net.Pipe can end the write at the context's deadline before
-	// Go's context timer has updated ctx.Err(), so a timed-out write is that
-	// deadline even while ctx.Err() is still nil.
+	// ctx.Err() can still be nil here for two reasons. The kernel or net.Pipe can end
+	// the write before Go's context timer has updated it, and a caller with more than
+	// WriteTimeMax left has time after the write has none. Both are a timeout.
 	if errors.Is(writeErr, os.ErrDeadlineExceeded) {
 		return context.DeadlineExceeded
 	}
-	if watchdogFired {
+	if end.watchdogFired {
 		return context.DeadlineExceeded
 	}
 	return writeErr
@@ -585,7 +624,20 @@ const batchFrameOverhead = 128
 // CallBatchRPC writes deliver-batch frame(s) and reads response(s). If the
 // events would produce a frame exceeding MaxMessageSize, the batch is split
 // into sub-batches that each fit within the limit. Serialized via callMu.
+//
+// A batch whose context ended before a later sub-batch was written returns a
+// *BatchCutError, and the caller can go on. That is the only cut it reports: a
+// sub-batch that was answered late or refused ends the batch with that error, unlike
+// in MuxConn. Nothing here matches an answer to its call, so a late answer would be
+// read as the answer to the next call, and the connection cannot be used further.
+//
+// An event that fits in no frame is refused as in MuxConn (EventsTooLargeError): the
+// peer would end the connection over it.
 func (c *Conn) CallBatchRPC(ctx context.Context, events [][]byte) (json.RawMessage, error) {
+	if err := refuseOversized(events); err != nil {
+		return nil, err
+	}
+
 	c.callMu.Lock()
 	defer c.callMu.Unlock()
 
@@ -626,7 +678,7 @@ func (c *Conn) CallBatchRPC(ctx context.Context, events [][]byte) (json.RawMessa
 
 		resp, err := c.callBatchOnce(ctx, events[start:end])
 		if err != nil {
-			return nil, err
+			return nil, splitBatchError(err, start)
 		}
 		lastResp = resp
 		start = end
@@ -652,46 +704,39 @@ func (c *Conn) callBatchOnce(ctx context.Context, events [][]byte) (json.RawMess
 	return parseResponse(data, id)
 }
 
-// writeBatchWithDeadline writes a batch frame with a write deadline derived
-// from the context. Falls back to defaultWriteDeadline if ctx has no deadline.
-// The deadline set, write, and deadline clear are all performed under c.mu
-// to prevent interleaving when multiple goroutines write concurrently.
-// When the writer does not support SetWriteDeadline, deadline setting is skipped
-// and the watchdog guards the write instead. A failed write is answered by
-// writeFailure, with the error WriteBatchFrame wrapped as "write batch frame:
-// %w", so a closed peer reads the same on event delivery as on CallRPC.
+// writeBatchWithDeadline writes a batch frame under the rules writeFrame states:
+// the same admission, write deadline (armWriteCancellation) and end
+// (finishWrite), all under c.mu. When the writer does not support
+// SetWriteDeadline, the watchdog guards the write instead. A failed write is
+// answered by writeFailure, with the error writeBatchFrame wrapped as "write
+// batch frame: %w", so a closed peer reads the same on event delivery as on
+// CallRPC.
 func (c *Conn) writeBatchWithDeadline(ctx context.Context, id uint64, events [][]byte) error {
 	if err := ctx.Err(); err != nil {
-		return err
-	}
-	dl, hasDeadline := ctx.Deadline()
-	deadline := dl
-	if !hasDeadline {
-		deadline = time.Now().Add(defaultWriteDeadline)
+		return &NotSentError{cause: err}
 	}
 
 	c.mu.Lock()
-	guard, err := c.armWriteCancellation(ctx, deadline)
+	guard, err := c.armWriteCancellation(ctx)
 	if err != nil {
 		c.mu.Unlock()
 		return err
 	}
-	writeErr := WriteBatchFrame(c.writer.RawWriter(), id, events)
-	watchdogFired := c.finishWrite(guard, writeErr)
+	partial, writeErr := writeBatchFrame(c.writer.RawWriter(), id, events)
+	end := c.finishWrite(guard, writeErr, partial)
 	c.mu.Unlock()
 
 	if writeErr == nil {
 		return nil
 	}
-	return writeFailure(ctx, hasDeadline, watchdogFired, writeErr)
+	return c.writeFailure(ctx, end, writeErr)
 }
 
-// WriteRawFrame writes pre-framed data (including newline terminator) directly.
-// Used by batch delivery to bypass json.Marshal and per-frame allocation.
+// WriteRawFrame writes one message that is already framed, its newline terminator
+// included. It has no context, so writeFrame bounds it by WriteTimeMax and
+// closes the connection after a cut write, as for every other message.
 func (c *Conn) WriteRawFrame(data []byte) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.writer.WriteRaw(data)
+	return c.writeFrame(context.Background(), data)
 }
 
 // parseResponse interprets a response line and returns the result payload

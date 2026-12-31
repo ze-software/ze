@@ -113,26 +113,33 @@ the wait on its own side (`routeClient`), also for the VRFs that run no BGP. Whe
 `route-install` or `route-remove` gets no answer for 60 seconds, the plugin raises an
 error report, closes its connection, and ends with status 1. The log holds the cause.
 `bgp-rib` does not send that batch again: the engine serves each request in a goroutine
-of its own, so a late first copy could undo a later change of a route. A request that
-could not be sent whole before its deadline ends the plugin in the same way, and the log
-says so. That can happen at once, because a TLS connection fails every write after one
-that timed out. The error report then cannot arrive either.
+of its own, so a late first copy could undo a later change of a route. A request whose
+write timed out ends the plugin in the same way, and the log says so. That write closed
+the connection
+([one caller's expiry](api/ipc_protocol.md#rpc-response-either-direction)), so the error
+report cannot arrive.
+
+A request that was never sent, because other messages held the connection for its 60
+seconds, ends the plugin too. The engine has no copy of it, but an engine that took no
+message for so long is stuck, and the metric feed on the same connection fails after the
+same time. The error report says that the routes could not be sent, and the cause in the
+log names the connection.
 
 A request that the engine refuses is repeated by the sink, three tries in all. When the
-sink gives up, `bgp-rib` ends in the same way too: an error report that says that the
-engine refused the routes, the refusal in the log, and status 1. A connection that had
-ended, and a stop of the plugin, are no failure: there is no report, and the status stays
-0. Each report names the command that starts the plugin again, with the name that the
-operator configured (`restartCommand`).
+sink gives up, `bgp-rib` ends in the same way too, with status 1. The error report says that
+the engine refused the routes, and the log has the cause. A connection that the engine closed, and a stop of the plugin, are no failure: there
+is no report, and the status stays 0. Each report names the command that starts the plugin
+again, with the name that the operator configured (`restartCommand`).
 
 <!-- source: internal/component/sysrib/sysrib_forked_withdraw_test.go -- withdrawal on plugin disconnect -->
 <!-- source: internal/core/rib/routeinstall/sink.go -- Sink.Flush, Sink.replaceLocked -->
 <!-- source: internal/component/bgp/plugins/rib/rib_remote_client.go -- routeClient, routeClient.Close, refusalEndsPlugin -->
-<!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- restartCommand, raiseEngineFailure -->
+<!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- restartCommand, raiseEngineFailure, requestNotSent -->
 <!-- source: pkg/plugin/rpc/conn.go -- writeFailure -->
+<!-- source: pkg/plugin/rpc/write_cancel.go -- NotSentError, finishWrite -->
 <!-- source: internal/component/plugin/server/request_runtime.go -- serveRuntimeRequests -->
 <!-- test: internal/core/rib/routeinstall/sink_test.go TestSinkSendsBoundedRequests, TestSinkKeepsTheLastOperationOfARoute -->
-<!-- test: internal/component/bgp/plugins/rib/rib_remote_issue_test.go TestUnansweredRouteInstallEndsThePlugin, TestUnsentRouteRequestNamesTheConnection, TestRefusedRouteRequestEndsThePlugin, TestRIBPluginExitNamesTheFailedMetricFeed -->
+<!-- test: internal/component/bgp/plugins/rib/rib_remote_issue_test.go TestUnansweredRouteInstallEndsThePlugin, TestUnsentRouteRequestNamesTheConnection, TestRouteRequestThatWasNotSent, TestRefusedRouteRequestEndsThePlugin, TestRIBPluginExitNamesTheFailedMetricFeed -->
 
 ## One BGP event sends its routes together
 
@@ -243,11 +250,12 @@ cancels unanswered lookups promptly. When the routing revision changed, a
 one-second revision poll clears the cached distances and reruns selection without
 another BGP UPDATE. After a failed lookup it reruns selection alone. The feed is
 mandatory in a forked RIB: startup refuses an unavailable RPC, and a live poll that
-the engine refuses, or that cannot be sent whole, closes the plugin connection so
+the engine refuses, or whose write fails, closes the plugin connection so
 engine-side disconnect cleanup removes its routes. So does an engine that answered no
 poll in time for 60 seconds. The plugin then exits with status 1 and logs the cause. One late
-answer is not such a failure: the plugin keeps its connection, its routes and its cached
-distances, and polls again
+answer, or one poll that was never sent because other messages held the connection, is not
+such a failure: the plugin keeps its connection, its routes and its cached distances, and
+polls again
 ([Route Selection](route-selection.md#phase-2-best-path-selection-rfc-4271-section-912)).
 Each query resolves strictly within its requested `table-id`: absent or
 out-of-range `table-id` values and any prospective entry naming another table

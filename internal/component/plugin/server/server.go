@@ -1161,9 +1161,9 @@ func (s *Server) hasStartupPlugins() bool {
 // Daemon termination commands defer their lifecycle action until the response
 // transport completes, but parent cancellation or another concurrent stop can
 // still cancel s.ctx between handler completion and the write. Without this
-// context split, writeAppended (pkg/plugin/rpc/conn.go) returns ctx.Err()
-// without writing the response. The write remains bounded by
-// defaultWriteDeadline, or by the socket error when the plugin is gone.
+// context split, writeAppended (pkg/plugin/rpc/conn.go) returns a
+// *rpc.NotSentError that wraps ctx.Err(), without writing the response. The write remains bounded by
+// rpc.WriteTimeMax, or by the socket error when the plugin is gone.
 func (s *Server) replyContext() context.Context {
 	return context.WithoutCancel(s.ctx)
 }

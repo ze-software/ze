@@ -387,13 +387,16 @@ follows:
 
 | The poll | What follows |
 |----------|--------------|
-| was sent whole, and no answer came in time | The plugin keeps running and polls again. It raises the same warning, and logs it when the warning begins: a lookup that is answered meanwhile ends the warning, and the next late poll begins it again |
+| was sent whole, and no answer came in time, or was never sent, because other messages held the connection until its time was over | The plugin keeps running and polls again. It raises the same warning, and logs it when the warning begins: a lookup that is answered meanwhile ends the warning, and the next late poll begins it again |
 | is the latest of the polls of an instance, and the engine answered none in time for 60 seconds (`metricSilenceMax`) | The feed fails as a refused one does, and the cause says how long the engine was silent |
-| was refused, or was not sent whole | The feed is fatal. The plugin raises an error report, closes its connection, and ends with status 1. Its log names the feed, the network instance and the cause. When the feeds of several instances fail, the first cause stands. After a half-written poll the report cannot arrive, because the connection takes no further request |
+| was refused, or its write timed out or stopped part-way | The feed is fatal. The plugin raises an error report, closes its connection, and ends with status 1. Its log names the feed, the network instance and the cause. When the feeds of several instances fail, the first cause stands. After a failed write the report cannot arrive, because that write closed the connection |
 | met a connection that had ended | The feed ends and the plugin with it. This alone does not make the status 1, because a daemon stop closes the connection in the same way. The log has one line at level info, and nothing asks for a restart |
 
-A half-written poll is fatal because the engine cannot read what follows it, and
-because a TLS connection refuses every write after one that timed out.
+A poll whose write timed out or stopped part-way is fatal, because the engine cannot read
+what follows a part of a message, and the sender then closes the connection. A poll that
+was never sent leaves the connection as it was
+([one caller's expiry](api/ipc_protocol.md#rpc-response-either-direction)).
+<!-- source: pkg/plugin/rpc/write_cancel.go -- NotSentError, finishWrite -->
 
 An answered poll clears the warning. It clears the cached distances only when the
 routing revision changed. It selects the retained paths again when the revision changed,
@@ -407,8 +410,10 @@ plugin installs, so a route can meanwhile stay on a next hop that is gone. A nex
 that is not in the cache stays unresolved until the engine answers.
 
 An UPDATE whose next hop is not in the cache waits up to five seconds for each lookup,
-inside the handler of its delivery, and a route request can hold that handler for up to
-60 seconds. The engine waits five seconds for a delivery, and one that failed stays
+inside the handler of its delivery. A route request that gets no answer holds that handler
+for 60 seconds, and one that waits behind other messages can hold it longer
+([a sink per installer](forked-route-install.md#a-sink-per-installer-not-a-remote-loc-rib)).
+The engine waits five seconds for a delivery, and one that failed stays
 failed until the plugin restarts
 ([one BGP event](forked-route-install.md#one-bgp-event-sends-its-routes-together)). So
 after a long outage `ze show doctor` can report that `bgp-rib` failed to apply an event
@@ -420,13 +425,13 @@ last, more than 100 late answers in a row, with no other line between them, clos
 connection. The plugin can then end with status 0, because it reads the closed connection
 as a stop.
 <!-- source: internal/component/bgp/plugins/rib/rib_next_hop.go -- prospectiveDistance, askProspectiveLocked -->
-<!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- igpDistance, noteMetricFailure, metricFailureActive, runRemoteMetrics, metricSilenceMax, metricAnswerLate, failMetricFeed, metricConnectionClosed, reportRemoteMetricIssue, clearRemovedMetricWarning, reportRemoteMetricFailure -->
+<!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- igpDistance, noteMetricFailure, metricFailureActive, runRemoteMetrics, metricSilenceMax, metricAnswerLate, requestNotSent, failMetricFeed, metricConnectionClosed, reportRemoteMetricIssue, clearRemovedMetricWarning, reportRemoteMetricFailure -->
 <!-- source: internal/component/plugin/process/delivery.go -- deliverBatch, deliveryTimeoutFromEnv, DrainEventsApplied -->
 <!-- source: internal/component/plugin/doctor/checks_delivery.go -- panicRows -->
 <!-- source: internal/component/plugin/server/source_policy.go -- SourcePolicyOwner.Call -->
 <!-- source: pkg/plugin/rpc/mux.go -- discardOrphanResponse, badLine, maxConsecutiveBadLines -->
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- runRIBPlugin -->
-<!-- test: internal/component/bgp/plugins/rib/rib_remote_issue_test.go TestRemoteMetricLateAnswerKeepsTheFeed, TestRemoteMetricFailedLookupIsRetried, TestRemoteMetricOutageEndsWithAChangedRevision, TestRemoteMetricSilentEngineEndsTheFeed, TestRemoteMetricHalfWrittenPollIsFatal, TestMetricFeedKeepsNoCauseForAnEndedConnection, TestRIBPluginExitNamesTheFailedMetricFeed, TestFirstFailedMetricFeedNamesTheCause, TestRemovedInstanceClearsItsMetricWarning, TestEndedConnectionAsksForNoRestart -->
+<!-- test: internal/component/bgp/plugins/rib/rib_remote_issue_test.go TestRemoteMetricLateAnswerKeepsTheFeed, TestRemoteMetricPollThatWasNotSentKeepsTheFeed, TestRemoteMetricFailedLookupIsRetried, TestRemoteMetricOutageEndsWithAChangedRevision, TestRemoteMetricSilentEngineEndsTheFeed, TestRemoteMetricHalfWrittenPollIsFatal, TestMetricFeedKeepsNoCauseForAnEndedConnection, TestRIBPluginExitNamesTheFailedMetricFeed, TestFirstFailedMetricFeedNamesTheCause, TestRemovedInstanceClearsItsMetricWarning, TestEndedConnectionAsksForNoRestart -->
 <!-- test: internal/component/plugin/doctor/checks_delivery_test.go TestDoctorClassChecks -->
 
 Excluded routes remain visible to operators rather than disappearing silently:

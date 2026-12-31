@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
+	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/fleet"
@@ -408,8 +409,9 @@ func TestRelaySlowHub(t *testing.T) {
 // TestRelayHubReadsNothing covers a hub that sends and does not read.
 //
 // VALIDATES: spec-fleet-9 AC-20 -- the end of a session, and a daemon that stops,
-// wait a bounded time. A line the hub does not take ends the connection, and the
-// end of the client never does that while a configuration is acknowledged.
+// wait a bounded time. A line the hub does not take ends the connection. While the
+// client ends, only a line that was cut does that, so the acknowledgement of a
+// configuration arrives, and it never follows a part of another line.
 // PREVENTS: a hub that holds the connection, and with it the configuration and the
 // ping, by reading nothing.
 func TestRelayHubReadsNothing(t *testing.T) {
@@ -446,8 +448,9 @@ func TestRelayHubReadsNothing(t *testing.T) {
 		s.requireStop(t)
 	})
 
-	// MUTATION: write with s.ctx and no lineBound in writeLine, or drop the Close of
-	// notSent.
+	// MUTATION: write under s.ctx with no lineBound in send: the write then has the 30
+	// seconds of rpc.Conn. The Close of notSent has its own case below, because
+	// rpc.Conn closes after this write too.
 	t.Run("a line the hub does not take ends the connection", func(t *testing.T) {
 		s := newPipeSession(t, newRelayDevice(t).daemon(), newTestRelayPool(t), relayTestGrace)
 		require.NoError(t, s.send(t, 1, fleet.VerbRelayCommand, unreadable))
@@ -460,28 +463,95 @@ func TestRelayHubReadsNothing(t *testing.T) {
 		s.requireStop(t)
 	})
 
-	// MUTATION: drop the check of s.ctx in notSent: the acknowledgement finds a
-	// closed connection.
+	// MUTATION: drop the writeInterruptGrace floor in armWriteCancellation (pkg/plugin/rpc):
+	// the refusal is cut at its bound, and the connection closes.
 	t.Run("the end of the client does not cut an acknowledgement", func(t *testing.T) {
-		s := newPipeSession(t, newRelayDevice(t).daemon(), newTestRelayPool(t), relayTestGrace)
+		s := newPipeSession(t, newRelayDevice(t).daemon(), newTestRelayPool(t), relayTestGrace/2)
 		require.NoError(t, s.send(t, 1, fleet.VerbRelayCommand, unreadable))
-		_, err := io.ReadFull(s.hub, make([]byte, 1)) // the write of the refusal is under way
+		first := make([]byte, 1)
+		_, err := io.ReadFull(s.hub, first) // the write of the refusal is under way
 		require.NoError(t, err)
 		s.cancel()
-		// This write waits behind that one, so its own timeout says that the refusal
-		// ended. On a closed connection it fails at once with another error.
-		behind, ended := context.WithTimeout(context.Background(), 2*relayTestGrace)
-		defer ended()
-		require.ErrorIs(t, s.mc.SendOK(behind, 98), context.DeadlineExceeded)
-
 		acknowledged := make(chan error, 1)
 		go func() { acknowledged <- s.mc.SendOK(context.Background(), 99) }()
-		line, err := bufio.NewReader(s.hub).ReadString('\n')
+		time.Sleep(relayTestGrace) // past the bound of the line, and within the second a begun write keeps
+
+		lines := bufio.NewReader(s.hub)
+		rest, err := lines.ReadString('\n')
 		require.NoError(t, err)
-		assert.True(t, strings.HasSuffix(line, "#99 ok\n"), "%q", line)
+		head := string(rpc.AppendAnswerHead(nil, 1, rpc.AnswerTypeDocument, "", nil)) + "\n"
+		assert.Equal(t, head, string(first)+rest, "the line that was under way arrives whole")
+		line, err := lines.ReadString('\n')
+		require.NoError(t, err)
+		assert.Equal(t, "#99 ok\n", line)
 		require.NoError(t, <-acknowledged)
 		s.requireStop(t)
 	})
+
+	// MUTATION: drop the abortRequestStream call of finishWrite (pkg/plugin/rpc): the
+	// connection stays open after the cut, because notSent closes nothing for a session
+	// that ended.
+	t.Run("nothing follows a line that was cut", func(t *testing.T) {
+		s := newPipeSession(t, newRelayDevice(t).daemon(), newTestRelayPool(t), relayTestGrace)
+		require.NoError(t, s.send(t, 1, fleet.VerbRelayCommand, unreadable))
+		_, err := io.ReadFull(s.hub, make([]byte, 1)) // the hub takes this much of the refusal
+		require.NoError(t, err)
+		s.cancel()
+		select {
+		case <-s.mc.Done():
+		case <-time.After(holdWait):
+			t.Fatal("the connection stays open after a line that was cut")
+		}
+		require.ErrorIs(t, s.mc.SendOK(context.Background(), 99), io.ErrClosedPipe)
+		after, err := io.ReadAll(s.hub)
+		require.NoError(t, err)
+		assert.Empty(t, string(after))
+		s.requireStop(t)
+	})
+
+	// MUTATION: drop the check of s.ctx in notSent: "the client ends" finds a closed
+	// connection. Drop the Close of notSent: "the client goes on" stays open.
+	for name, ends := range map[string]bool{"the client ends": true, "the client goes on": false} {
+		t.Run("a refusal waits past its bound behind another write, "+name, func(t *testing.T) {
+			judged := make(chan struct{}, 2)
+			daemon := newRelayDevice(t).daemon()
+			daemon.Audit = func() audit.Recorder { judged <- struct{}{}; return nil } // called just before each refusal is written
+			s := newPipeSession(t, daemon, newTestRelayPool(t), relayTestGrace)
+			sent := make(chan error, 1)
+			go func() { sent <- s.mc.SendOK(context.Background(), 98) }()
+			first := make([]byte, 1)
+			_, err := io.ReadFull(s.hub, first) // the write of 98 is under way
+			require.NoError(t, err)
+			require.NoError(t, s.send(t, 1, fleet.VerbRelayCommand, unreadable))
+			require.NoError(t, s.send(t, 2, fleet.VerbRelayCommand, unreadable))
+			<-judged
+			time.Sleep(4 * relayTestGrace) // the bound of the first refusal passes while it waits for 98
+			if ends {
+				s.cancel()
+			}
+
+			lines := bufio.NewReader(s.hub)
+			rest, err := lines.ReadString('\n')
+			require.NoError(t, err)
+			assert.Equal(t, "#98 ok\n", string(first)+rest)
+			require.NoError(t, <-sent)
+			if !ends {
+				after, err := io.ReadAll(lines)
+				require.NoError(t, err, "the connection stays open")
+				assert.Empty(t, string(after))
+				s.requireStop(t)
+				return
+			}
+			<-judged // the control worker is done with the first refusal
+			acknowledged := make(chan error, 1)
+			go func() { acknowledged <- s.mc.SendOK(context.Background(), 99) }()
+			line, err := lines.ReadString('\n')
+			require.NoError(t, err)
+			assert.Equal(t, "#99 ok\n", line)
+			require.NoError(t, <-acknowledged)
+			s.requireStop(t)
+		})
+	}
 
 	// MUTATION: wait for drained with no grace in Close. Answer nil from Close
 	// before the wait: Close returns while a command that stops still runs.

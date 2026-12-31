@@ -586,14 +586,175 @@ func requireFailureReport(t *testing.T, request *rpc.Request, problem, name stri
 	require.Equal(t, restart, issue.Fix)
 }
 
-// timedOutConn fails every write at once with a deadline, as a TLS connection does after
-// one write that timed out (crypto/tls, Conn.SetWriteDeadline).
+// overdueContext is a context whose deadline has passed and which has not ended, so a
+// request under it is refused before its write. It stands for a request whose time ran
+// out while other messages held the connection.
+type overdueContext struct {
+	context.Context
+	deadline time.Time
+}
+
+func (c overdueContext) Deadline() (time.Time, bool) { return c.deadline, true }
+
+// TestRouteRequestThatWasNotSent lets the time of a route request run out before its
+// write begins.
+//
+// VALIDATES: the first such request ends the plugin. It sends one error report, which says
+// that the routes could not be sent, keeps a cause that names the connection, and closes
+// the connection. The caller gets the rpc.NotSentError, and so does its next try, which
+// sends nothing.
+// PREVENTS: a sink that waits again and again for an engine that takes no message, and a
+// report that blames the engine for a refusal it never made.
+//
+// MUTATION: return err for a requestNotSent before the deadline check of
+// routeClient.send: no report comes. Drop its case in the switch there: the cause says
+// that the request was cut.
+func TestRouteRequestThatWasNotSent(t *testing.T) {
+	live, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	clientSide, engineSide := net.Pipe()
+	plugin := sdk.NewWithConn("bgp-rib", clientSide)
+	engine := rpc.NewMuxConn(rpc.NewConn(engineSide, engineSide))
+	t.Cleanup(func() {
+		cancel()
+		_ = plugin.Close() //nolint:errcheck // the client can have closed it
+		require.NoError(t, engine.Close())
+	})
+	client := &routeClient{ctx: live, plugin: plugin, table: rpc.DefaultRouteTableID, failure: new(atomic.Pointer[error])}
+
+	answered := make(chan error, 1)
+	go func() {
+		late := overdueContext{Context: live, deadline: time.Now().Add(-time.Millisecond)}
+		_, err := client.RouteInstall(late, nil)
+		answered <- err
+	}()
+	report, err := prospectiveMetricRequest(live, engine)
+	require.NoError(t, err, "the plugin ended with no error report")
+	requireFailureReport(t, report, routeSendProblem, pluginName)
+	cause := client.failure.Load()
+	require.NotNil(t, cause, "the cause must stand before the plugin ends")
+	require.ErrorContains(t, *cause, "route table 254: a route install was not sent, because other messages held the connection for ")
+	require.NoError(t, engine.SendOK(live, report.ID))
+	var unsent *rpc.NotSentError
+	require.ErrorAs(t, <-answered, &unsent)
+
+	_, err = client.RouteInstall(live, nil)
+	require.ErrorAs(t, err, &unsent, "the next try must answer the first cause")
+	_, err = prospectiveMetricRequest(live, engine)
+	require.ErrorIs(t, err, io.EOF, "the plugin did not close its connection")
+}
+
+// heldConn holds its first Write until release closes. begun closes when that Write
+// starts, and the connection then carries no other message.
+type heldConn struct {
+	net.Conn
+	first   sync.Once
+	begun   chan struct{}
+	release chan struct{}
+}
+
+func (c *heldConn) Write(frame []byte) (int, error) {
+	c.first.Do(func() {
+		close(c.begun)
+		<-c.release
+	})
+	return c.Conn.Write(frame)
+}
+
+// observedContext closes asked when its deadline is first read, which
+// context.WithTimeout does after it computed the deadline of the new context.
+type observedContext struct {
+	context.Context
+	once  *sync.Once
+	asked chan struct{}
+}
+
+func (c observedContext) Deadline() (time.Time, bool) {
+	c.once.Do(func() { close(c.asked) })
+	return c.Context.Deadline()
+}
+
+// TestRemoteMetricPollThatWasNotSentKeepsTheFeed lets the first poll expire while a route
+// request holds the connection, then answers the next poll.
+//
+// VALIDATES: a poll that was never sent raises the warning that a late answer raises. The
+// connection stays open, the feed polls again, and the answered poll clears the warning.
+// PREVENTS: a bgp-rib that withdraws every route because one poll waited for five seconds
+// behind other messages.
+// METHOD: real time, because the poll waits for the mutex of the connection, which stops
+// the clock of a synctest bubble. The second timeout starts after the poll has its
+// deadline, so that deadline has passed when the connection is released.
+//
+// MUTATION: dropping requestNotSent from the condition in runRemoteMetrics ends the feed.
+// The engine then gets the error report of a failed feed in place of the warning, and the
+// severity check of requireMetricIssue reddens.
+func TestRemoteMetricPollThatWasNotSentKeepsTheFeed(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	clientSide, engineSide := net.Pipe()
+	conn := &heldConn{Conn: clientSide, begun: make(chan struct{}), release: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(conn.release) })
+	client := sdk.NewWithConn("bgp-rib", conn)
+	engine := rpc.NewMuxConn(rpc.NewConn(engineSide, engineSide))
+	manager := newRIBManager(client)
+	manager.setupRemoteRIB(ctx)
+	workerDone := make(chan struct{})
+	held := make(chan error, 1)
+	go func() {
+		_, err := client.RouteInstall(ctx, nil)
+		held <- err
+	}()
+	<-conn.begun
+	polling := observedContext{Context: ctx, once: &sync.Once{}, asked: make(chan struct{})}
+	go func() {
+		defer close(workerDone)
+		manager.runRemoteMetrics(polling)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		release()
+		_ = client.Close() //nolint:errcheck // the worker can have closed it
+		require.NoError(t, engine.Close())
+		<-workerDone
+	})
+
+	select {
+	case <-polling.asked:
+	case <-ctx.Done():
+		t.Fatal("the metric worker sent no poll")
+	}
+	expired, cancelExpired := context.WithTimeout(ctx, nextHopMetricTimeout)
+	defer cancelExpired()
+	<-expired.Done()
+	release()
+
+	next := func() *rpc.Request {
+		t.Helper()
+		request, err := prospectiveMetricRequest(ctx, engine)
+		require.NoError(t, err, "the metric worker ended its connection")
+		return request
+	}
+	install := next()
+	require.Equal(t, rpc.MethodRouteInstall, install.Method)
+	require.NoError(t, engine.SendResult(ctx, install.ID, &rpc.RouteInstallOutput{}))
+	require.NoError(t, <-held)
+	raise := next()
+	requireMetricIssue(t, raise, rpc.ReportRaise)
+	require.NoError(t, engine.SendOK(ctx, raise.ID))
+	poll := next()
+	requireMetricPoll(t, poll)
+	require.NoError(t, engine.SendResult(ctx, poll.ID, &rpc.RouteMetricsOutput{}))
+	clearing := next()
+	requireMetricIssue(t, clearing, rpc.ReportClear)
+	require.NoError(t, engine.SendOK(ctx, clearing.ID))
+	require.Nil(t, manager.feedFailure.Load())
+}
+
+// timedOutConn fails every write at once with the transport's own timeout, as a socket
+// does whose peer reads nothing. The rpc connection closes after the first one.
 type timedOutConn struct{ net.Conn }
 
 func (timedOutConn) Write([]byte) (int, error) { return 0, os.ErrDeadlineExceeded }
 
-// TestUnsentRouteRequestNamesTheConnection sends a route install over a connection on
-// which an earlier write timed out.
+// TestUnsentRouteRequestNamesTheConnection sends a route install whose write times out.
 //
 // VALIDATES: the plugin ends at once. The cause gives the time that really passed, and
 // the log says that the route changes could not be sent.
@@ -613,7 +774,7 @@ func TestUnsentRouteRequestNamesTheConnection(t *testing.T) {
 		manager.insertLocRIB(family.IPv4Unicast, silentRoute, silentRoutePath(), nil)
 		require.Zero(t, time.Since(start))
 		cause := manager.feedFailure.Load()
-		require.NotNil(t, cause, "a request that was never sent did not end the plugin")
+		require.NotNil(t, cause, "a request whose write timed out did not end the plugin")
 		require.ErrorContains(t, *cause, "route table 254: a route install could not be sent whole, tried for 0s: ")
 	})
 	require.Equal(t, 1, strings.Count(logs.String(), restartRequest), "one failure is logged once:\n%s", logs.String())

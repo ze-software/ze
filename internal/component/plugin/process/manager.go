@@ -955,6 +955,9 @@ const reportSourcePlugin = "plugin"
 // A process with no exit recorded within the wait is not said to have ended:
 // the event says its connection closed and its process had not ended, and
 // carries no exit-status detail.
+//
+// When ze itself closed the connection after a write timeout, the event starts with
+// that: the plugin then ends as after a stop, and its exit status names nothing.
 func (pm *ProcessManager) RecordCrash(name string, exit ProcessExit, policy string) error {
 	if name == "" {
 		return ErrEmptyPluginName
@@ -962,16 +965,32 @@ func (pm *ProcessManager) RecordCrash(name string, exit ProcessExit, policy stri
 	report.ClearSource(name)
 	var message textbuf.Buffer
 	detail := map[string]any{"policy": policy}
+	closedByZe := false
+	if proc := pm.Get(name); proc != nil {
+		closedByZe = proc.connectionCloseCause() != nil
+	}
+	if closedByZe {
+		message.Str("ze closed the connection of plugin ").Str(name).
+			Str(", because the plugin did not read a message in time")
+	}
 	switch exit.kind {
 	case exitNone:
-		message.Str("plugin process exited unexpectedly: ").Str(name)
+		if !closedByZe {
+			message.Str("plugin process exited unexpectedly: ").Str(name)
+		}
 	case exitRecorded:
-		message.Str("plugin process exited unexpectedly: ").Str(name).
-			Str("; it ended with ").Str(exit.status)
+		if closedByZe {
+			message.Str("; its process then ended with ").Str(exit.status)
+		} else {
+			message.Str("plugin process exited unexpectedly: ").Str(name).
+				Str("; it ended with ").Str(exit.status)
+		}
 		detail["exit-status"] = exit.status
 	case exitUnrecorded:
-		message.Str("plugin ").Str(name).
-			Str(" closed its connection unexpectedly, and its process had not ended ").
+		if !closedByZe {
+			message.Str("plugin ").Str(name).Str(" closed its connection unexpectedly")
+		}
+		message.Str(", and its process had not ended ").
 			Str(exitStatusWaitMax.String()).Str(" later")
 	}
 	message.Str(", and ze applies its failure policy ").Str(policy)

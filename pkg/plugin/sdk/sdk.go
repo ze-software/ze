@@ -200,6 +200,7 @@ type Plugin struct {
 // the callbacks map (a nil map panics the first On* call). See known-failures
 // entry "SDK NewFromTLSEnv missing initCallbackDefaults" for the original bug.
 func newPlugin(name string, rc *rpc.Conn) *Plugin {
+	rc.SetLabel(name)
 	p := &Plugin{
 		name:       name,
 		engineConn: rc,
@@ -214,7 +215,8 @@ func newPlugin(name string, rc *rpc.Conn) *Plugin {
 // For internal plugins, conn may be a BridgedConn carrying a DirectBridge
 // reference for post-startup direct transport.
 func NewWithConn(name string, conn net.Conn) *Plugin {
-	p := newPlugin(name, rpc.NewConn(conn, conn))
+	transport := transportOf(conn)
+	p := newPlugin(name, rpc.NewConn(transport, transport))
 	// Discover bridge via type assertion (internal plugins only).
 	if bridger, ok := conn.(rpc.Bridger); ok {
 		p.bridge = bridger.Bridge()
@@ -224,6 +226,17 @@ func NewWithConn(name string, conn net.Conn) *Plugin {
 		p.metrics = carrier.publisher
 	}
 	return p
+}
+
+// transportOf returns the connection that carries the plugin's messages: conn, or
+// the one inside a metricsConn, which only hands its publisher over. The rpc.Conn
+// needs the inner one, because it closes the transport under TLS first when the
+// peer stopped reading, and a metricsConn hides that transport.
+func transportOf(conn net.Conn) net.Conn {
+	if carrier, ok := conn.(metricsConn); ok {
+		return carrier.Conn
+	}
+	return conn
 }
 
 // IsInternal reports whether this plugin instance is running in-process with
@@ -504,6 +517,7 @@ func NewFromTLSEnv(name string) (*Plugin, error) {
 	// persistent reader. MuxConn reuses the same reader via sync.Once
 	// -- no competing goroutines.
 	engineConn := rpc.NewConn(conn, conn)
+	engineConn.SetLabel(name) // The auth answer below is read before newPlugin.
 	resp, readErr := engineConn.ReadRequest(ctx)
 	if readErr != nil {
 		conn.Close() //nolint:errcheck,gosec // cleanup on read failure
@@ -609,7 +623,9 @@ var errNilRegistration = errors.New("plugin declaration is nil: the engine needs
 // either a successful `bye` (the plugin's live removal) or the engine closing
 // the connection, which is how a daemon stop ends every plugin: no `bye` comes
 // then (docs/architecture/api/process-protocol.md, "Shutdown"), so cleanup a
-// plugin owes on daemon stop runs after Run returns. Before
+// plugin owes on daemon stop runs after Run returns. A connection that this side
+// closed, because a write did not end in time, is a failure: the error names it
+// and wraps os.ErrDeadlineExceeded. Before
 // returning it fences and drains direct event handlers, so the owner MUST wait
 // for Run to return before releasing state those handlers use.
 //
