@@ -83,8 +83,8 @@ installation commands. The source-building `deploy/docker/Dockerfile` and
 inventories. The preview manifest records the exact tags, immutable IDs, local
 tags and architecture; each final image is exported as a Docker archive.
 Before saving an image, the builder checks the complete `ze version --extended`
-report against the version, commit, build date, Go toolchain, platform and
-CGO setting of the preview. The portable checker compares the recorded
+report against the version, commit, build date, Go toolchain, platform,
+CGO setting and VPP line of the preview. The portable checker compares the recorded
 report and build tags with the manifest without running the image.
 This proves neither a second image architecture nor a running BGP session.
 Each staged runtime recipe is hashed before its Docker build and must match

@@ -15,7 +15,9 @@ if [ ! -x "$binary" ]; then
 
 	# The build steps are shared with ./zem and ./zem-demo (launcher-lib).
 	. "$root/launcher-lib"
-	launcher_build "$binary" "$tags" ze-build
+	# On Linux the build embeds VPP when it is in the cache, and otherwise says
+	# that this ze has none.
+	launcher_build "$binary" "$tags" ze-build vpp
 fi
 
 exec "$binary" "$@"

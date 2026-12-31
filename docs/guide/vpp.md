@@ -573,8 +573,18 @@ name, and commit again.
 
 Ze runs only its own patched VPP v26.06 bundle
 (`third_party/vpp-patches-v26.06/README.md`) and never falls back to `/usr/bin/vpp`.
-- **Appliance images** always carry the bundle. `./le build vpp bundle arch
-  <arch>` prepares it, and `ze appliance build` refuses to make an image without it.
+- **Appliance images** carry the bundle by default. `./le build vpp bundle arch
+  <arch>` prepares it, and `ze appliance build` refuses to make an image without
+  it, unless the appliance's build file sets `"vpp": false` under `"image"`
+  ([An image without VPP](appliance.md#an-image-without-vpp)).
+- **A `ze` you build with `./ze` on Linux** embeds the bundle when your cache
+  holds the one for your checkout. If not, the build succeeds without VPP. It
+  says so, with the command that gets VPP and the command that builds `ze` again.
+  `./le setup install` downloads a ready-built bundle when the checkout names
+  one, and `./le build vpp bundle` compiles it.
+- **To see whether a `ze` has VPP**, run `ze version --extended`. Its `vpp` line
+  gives the version, and says whether VPP is inside the program or in Ze's
+  installation folder. Without VPP it says `none`.
 - **Linux hosts:** The Linux downloads do not carry the bundle yet, so VPP does not
   start from them, and `ze doctor` reports `doctor-vpp-bundle-missing`. A `ze` built
   with the `ze_vpp_runtime` tag embeds the bundle with the SHA-256 digest of each
@@ -617,6 +627,8 @@ Ze runs only its own patched VPP v26.06 bundle
 <!-- source: internal/component/vpp/bundle.go -- resolveVPPBundle, removeVPPBundleRuntime, vppBundleDoctorCheck -->
 <!-- source: internal/component/vpp/startcommand.go -- runVPPRuntimeExec, executeVerifiedVPP, runVPPRuntimeInfo, StartRecord -->
 <!-- source: internal/component/vpp/unit_doctor.go -- vppUnitDoctorCheck, checkVPPUnitSetup -->
+<!-- source: internal/component/vpp/register_version.go -- describeCarriedVPP -->
+<!-- source: launcher-lib -- launcher_find_vpp -->
 <!-- source: internal/component/vpp/doctor_recovery.go -- vppRecoveryDoctorCheck, vppStartMethodDoctorCheck, vppPortAbsentDoctorCheck -->
 <!-- source: internal/component/vpp/process_identity.go -- classifyPeerIdentity, formatOutsideUnitDiagnostic, formatNotOursDiagnostic, runOnceSystemdUnit -->
 <!-- source: internal/component/vpp/vpp.go -- VPPManager.syncCardsFile, VPPManager.removeCardsFile -->

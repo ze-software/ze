@@ -92,6 +92,19 @@ type ImageConfig struct {
 	// Empty = unset (run defaults to 512 MiB and only the static 512 GiB
 	// reservation ceiling applies).
 	Memory string `json:"memory,omitempty"`
+	// VPP says whether the image carries Ze's VPP. nil = yes, the default.
+	// false leaves it out: the build needs neither the VPP bundle nor Docker
+	// for it, and the device forwards with the Linux kernel only.
+	VPP *bool `json:"vpp,omitempty"`
+}
+
+// carriesVPP reports whether the image is built with Ze's VPP: always, unless
+// the build file says "vpp": false.
+func (i ImageConfig) carriesVPP() bool {
+	if i.VPP == nil {
+		return true
+	}
+	return *i.VPP
 }
 
 // Hugepages describes a boot-time hugepage reservation as a total size reserved

@@ -14,7 +14,7 @@
 # and the two managers build from their own fixed tag line.
 #
 # Usage:  . "$root/launcher-lib"
-#         launcher_build "$binary" "$tags" ze-build
+#         launcher_build "$binary" "$tags" ze-build vpp
 #         manager_start zem "$binary" "$ZE_CONFIG_DIR" 7022 7790 7791 7443 "<start line>"
 
 # Makes $root/cache the link to the per-user cache, the one Go build cache of
@@ -95,14 +95,39 @@ export_go_settings() {
 	export GOTMPDIR
 }
 
+# launcher_find_vpp sets launcher_overlay to the file that embeds this host's
+# cached VPP in the build of ze, or to nothing when the build has no VPP, and
+# then says so on standard error. It never stops the build: ze works without VPP
+# and forwards with the Linux kernel.
+launcher_find_vpp() {
+	launcher_overlay=
+	if [ "$(uname -s)" != Linux ]; then
+		echo "ze: VPP runs on Linux only, so this ze has no VPP." >&2
+		return 0
+	fi
+	launcher_vpp_file=$root/bin/ze-vpp-overlay.json
+	# The program explains a build without VPP itself, and then answers nothing.
+	if launcher_vpp=$(cd "$root" && go run ./internal/le/build/vpp/overlay "$launcher_vpp_file"); then
+		if [ "$launcher_vpp" = vpp ]; then
+			launcher_overlay=$launcher_vpp_file
+		fi
+		return 0
+	fi
+	echo "ze: this ze has no VPP, so it forwards packets with the Linux kernel only." >&2
+	echo "The check for a cached VPP failed, and its message is above. Correct what it reports, then build ze again in $root:" >&2
+	echo "rm -f bin/ze && ./ze version" >&2
+}
+
 # launcher_build builds cmd/ze into the binary $1 with the comma-separated build
-# tags $2, admitted through le as the job labelled $3 when bin/le exists. The
+# tags $2, admitted through le as the job labelled $3 when bin/le exists. With
+# the word vpp as $4, the build embeds the cached VPP when there is one. The
 # caller decides whether to build: each launcher builds only when its binary is
 # missing, an existence cache and not a freshness check.
 launcher_build() {
 	launcher_binary=$1
 	launcher_tags=$2
 	launcher_label=$3
+	launcher_wants_vpp=${4:-}
 
 	ensure_cache_link
 	GOCACHE=$root/cache/go-cache
@@ -132,9 +157,17 @@ launcher_build() {
 	(cd "$root" && go run ./internal/le/yang/glue/gen ensure)
 
 	mkdir -p "$root/bin"
+	# From here the arguments are the go command line. The paths in the overlay
+	# are relative, and both branches below run go in $root.
+	set -- build -tags "$launcher_tags" -o "$launcher_binary" ./cmd/ze
+	if [ "$launcher_wants_vpp" = vpp ]; then
+		launcher_find_vpp
+		if [ -n "$launcher_overlay" ]; then
+			set -- build -overlay "$launcher_overlay" -tags "$launcher_tags,ze_vpp_runtime" -o "$launcher_binary" ./cmd/ze
+		fi
+	fi
 	if [ -x "$root/bin/le" ]; then
-		ZE_REPO_ROOT=$root "$root/bin/le" job run label "$launcher_label" command \
-			go build -tags "$launcher_tags" -o "$launcher_binary" ./cmd/ze
+		ZE_REPO_ROOT=$root "$root/bin/le" job run label "$launcher_label" command go "$@"
 	else
 		# A fresh checkout has no le to select the patched standard library.
 		# Use the same bootstrap generator as le and the Docker image builds.
@@ -142,7 +175,7 @@ launcher_build() {
 			echo "$(basename "$launcher_binary"): the patched standard library could not be built; the message above says how to repair it" >&2
 			exit 1
 		}
-		(cd "$root" && GOROOT="$tree" GOTOOLCHAIN=local PATH="$tree/bin:$PATH" "$tree/bin/go" build -tags "$launcher_tags" -o "$launcher_binary" ./cmd/ze)
+		(cd "$root" && GOROOT="$tree" GOTOOLCHAIN=local PATH="$tree/bin:$PATH" "$tree/bin/go" "$@")
 	fi
 }
 

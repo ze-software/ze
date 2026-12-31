@@ -256,12 +256,13 @@ func buildAppliance(name, command string) buildOutcome {
 		fmt.Fprintln(os.Stderr, "error:", err) //nolint:errcheck // CLI output
 		return exitError
 	}
-	if _, err := vppBundleReachableFn(root, cfg.Image.Arch); err != nil {
-		printApplianceOperErr(err,
-			"VPP bundle missing for appliance "+name,
-			"every appliance image carries Ze's VPP bundle for its target architecture",
-			"./le build vpp bundle arch "+cfg.Image.Arch)
-		return exitError
+	if cfg.Image.carriesVPP() {
+		if _, err := vppBundleReachableFn(root, cfg.Image.Arch); err != nil {
+			fmt.Fprintln(os.Stderr, "error:", missingVPPBundle(err, name, ConfigPath(dir, name), cfg.Image.Arch)) //nolint:errcheck // CLI output
+			return exitError
+		}
+	} else {
+		fmt.Println(noVPPNotice(name, ConfigPath(dir, name)))
 	}
 
 	var passphrase []byte
@@ -900,6 +901,23 @@ func buildAll() buildOutcome {
 		return exitError
 	}
 	return exitOK
+}
+
+// missingVPPBundle adds to err, the refusal of CachedVPPBundle, which
+// appliance it stops and how to build its image without VPP.
+func missingVPPBundle(err error, name, configPath, arch string) *opererr.Error {
+	optOut := "An appliance image carries Ze's VPP by default. To build this one without VPP, set \"vpp\": false under \"image\" in " + configPath
+	problem := "appliance " + name + " cannot be built"
+	if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+		return opererr.Wrap(refusal.Unwrap(), problem+": "+refusal.Problem(), optOut+"; "+refusal.Why(), refusal.Fix())
+	}
+	return opererr.Wrap(err, problem+": its VPP bundle cannot be checked", optOut, VPPBundleBuildCommand(arch, ""))
+}
+
+// noVPPNotice is what a build prints for an appliance that opts out of VPP.
+func noVPPNotice(name, configPath string) string {
+	return "appliance " + name + ": this image has no VPP, because \"vpp\" is false under \"image\" in " + configPath +
+		". The device forwards packets with the Linux kernel only, and a configuration that enables VPP does not start it."
 }
 
 func printApplianceOperErr(err error, problem, why, fix string) {

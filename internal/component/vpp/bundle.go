@@ -1,4 +1,5 @@
 // Design: docs/research/vpp-deployment-reference.md -- VPP bundle resolution, unpack, repair, removal, and doctor checks.
+// Design: docs/architecture/vpp-direct-start.md -- how VPP can start from the bytes in the ze binary, with no unpacking.
 package vpp
 
 import (
@@ -24,7 +25,7 @@ const (
 	systemVPPBinaryPath     = "/usr/bin/vpp"
 	bundleArchiveFileName   = "vpp-bundle.tar.zst"
 	bundleDoctorFixCommand  = "ze show diagnostic " + doctorVPPBundleDamagedCode
-	bundleMissingFixPackage = "Install a release package built with VPP runtime support or set ZE_FOLDER to a matching bundle directory"
+	bundleMissingFixPackage = "Install a Ze build that carries VPP, or on an appliance remove \"vpp\": false from \"image\" in its appliance.json and build the image again, or set ZE_FOLDER to a matching bundle directory"
 )
 
 var _ = env.MustRegister(env.EnvEntry{

@@ -163,9 +163,13 @@ func resolveBuildParentDir(cfg *applianceConfig) (string, func(), error) {
 	if err != nil {
 		return "", noop, fmt.Errorf("resolve the %s runtime kernel: %w", cfg.Image.Arch, err)
 	}
-	bundle, err := vppBundleReachableFn(repoRoot, cfg.Image.Arch)
-	if err != nil {
-		return "", noop, err
+	// An empty archive path leaves VPP out of the image.
+	var bundle VPPBundleEntry
+	if cfg.Image.carriesVPP() {
+		bundle, err = vppBundleReachableFn(repoRoot, cfg.Image.Arch)
+		if err != nil {
+			return "", noop, err
+		}
 	}
 	prepared, cleanup, err := instance.Prepare(parentDir, instance.Options{
 		RepoRoot:         repoRoot,

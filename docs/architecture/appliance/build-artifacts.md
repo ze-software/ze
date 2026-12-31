@@ -427,10 +427,10 @@ entry instead of reusing a stale one (`docker-host.md`, "Building the image").
 
 `./le build vpp bundle` caches the self-contained VPP v26.06 + DPDK 26.03
 runtime archive under `~/.cache/ze/vpp-bundle/v26.06-<arch>-<key>/` (preserved
-by cleanup in `KernelCacheNamespaces`). Resolution follows the same two-tier
+by cleanup in `KernelCacheNamespaces`). That command follows the same two-tier
 policy as the runtime kernel: a cache hit reuses the published entry without
 starting Docker (`cached: true`), while a miss builds natively on a host of the
-target architecture (no emulation or remote download). Tests never invoke the
+target architecture (no emulation). Tests never invoke the
 builder and refuse cold caches first (`internal/le/test/qemu/vppbundle.go`).
 
 Measured `linux/amd64` figures (DPDK `DPDK_MACHINE=generic`,
@@ -444,6 +444,33 @@ Measured `linux/amd64` figures (DPDK `DPDK_MACHINE=generic`,
 | Appliance root SquashFS (`./le test qemu vpp-bundle`) | `188,744,998` B (`180.0` MiB) | `524,288,000` B (500 MiB) root partition (36.0%) |
 
 <!-- source: internal/appliance/vppbundle.go -- PublishVPPBundle, ValidateVPPBundleDir -->
+
+### The ready-built bundle
+
+A download fills the same entry. `PinnedVPPBundle` reads the pin of the release
+build, `deploy/release/vpp-bundle.json`, and answers it only when its bundle key <!-- doc-links: ignore (the pin file does not exist until the first bundles are hosted) -->
+equals the key of the checkout. `Download` fetches the manifest, the archive and
+the source archives, and checks each SHA-256. It publishes through
+`PublishVPPBundle`, so an entry is whole whichever way it was filled. Only
+`./le setup install` and `./le setup tools` download, on Linux. With no pin, or a
+stale one, they name `./le build vpp bundle` and never start it.
+<!-- source: internal/appliance/vppdownload.go -- PinnedVPPBundle, PinnedVPPDownload.Download -->
+<!-- source: internal/le/setup/vppbundle.go -- Setup.visitVPPBundle -->
+<!-- test: internal/appliance/vppdownload_test.go TestVPPDownloadPublishesThePinnedBundle, TestVPPDownloadRefusesOtherBytes -->
+
+### Embedding the bundle in a local build
+
+On Linux, `./ze` embeds the cached bundle and copies nothing into the checkout.
+The launcher asks `internal/le/build/vpp/overlay`, which writes a file for the
+`-overlay` option of the Go build under `bin/`. The file maps the two paths that
+`internal/component/vpp/bundle_embed.go` embeds onto the cache entry. The build
+adds that option and the `ze_vpp_runtime` tag. With no usable bundle the build
+line is the plain one, and standard error says that this ze has no VPP. The
+release build and the deployment tests still stage a copy of the tree.
+<!-- source: launcher-lib -- launcher_find_vpp, launcher_build -->
+<!-- source: internal/le/build/vpp/overlay/main.go -- noVPPMessage -->
+<!-- source: internal/appliance/vppoverlay.go -- WriteVPPOverlay -->
+<!-- test: internal/le/build/vpp/overlay/main_test.go TestLauncherEmbedsTheCachedVPP, TestGoEmbedReadsTheOverlay -->
 
 ## Related
 

@@ -12,9 +12,11 @@ package version
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"os"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -201,6 +203,9 @@ func DrawExtended(releaseLine string, id Identity) string {
 	if id.CGO != "" {
 		b.Byte('\n').Str("  cgo:      ").Str(id.CGO)
 	}
+	for _, name := range slices.Sorted(maps.Keys(id.Programs)) {
+		b.Byte('\n').Str("  ").PadRight(name+":", programLabelWidth).Byte(' ').Str(id.Programs[name])
+	}
 	if img := id.Image; img != nil {
 		b.Byte('\n').Str("  image:    ").Str(img.Image)
 		if img.Timestamp != "" {
@@ -246,6 +251,9 @@ type Identity struct {
 	Arch      string     `json:"arch"`
 	CGO       string     `json:"cgo,omitempty"`
 	Image     *ImageInfo `json:"image,omitempty"`
+	// Programs says, by name, which separate programs ze carries, as each
+	// owner registered with RegisterProgram answers it.
+	Programs map[string]string `json:"programs,omitempty"`
 }
 
 // BuildIdentity returns the running binary's structured build provenance,
@@ -277,6 +285,7 @@ func BuildIdentity() Identity {
 	if img, ok := readImageManifest(); ok {
 		id.Image = &img
 	}
+	id.Programs = describePrograms()
 	return id
 }
 

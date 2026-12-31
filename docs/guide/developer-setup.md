@@ -124,6 +124,34 @@ One row is behaviour rather than a binary: `gopls-answers` runs the language
 server and checks that it replies. A server on PATH that does not answer fails
 this check, because every LSP call against it fails the same way.
 
+The `vpp-bundle` row says whether the cache of a Linux host holds the VPP that
+`./ze` embeds. VPP is optional for a developer, so this row never fails the
+check.
+
+### VPP on a Linux development host
+
+`./le setup install` also makes VPP available to `./ze`. When the checkout names
+a ready-built VPP bundle that matches its VPP sources, setup downloads it, checks
+its SHA-256 and puts it in the cache. When it names none, or one built from other
+sources, setup says so and compiles nothing. To compile VPP yourself, which needs
+Docker and can take over an hour, run:
+
+```bash
+./le build vpp bundle
+```
+
+Without VPP in the cache, `./ze` builds a `ze` that forwards with the Linux
+kernel only, and says so when it builds. `./ze` keeps the `bin/ze` it already
+built. To build it again with VPP and see its `vpp` line, run:
+
+```bash
+rm -f bin/ze && ./ze version --extended
+```
+
+On macOS, setup skips this step, because VPP runs on Linux only.
+<!-- source: internal/le/setup/vppbundle.go -- Setup.visitVPPBundle -->
+<!-- source: launcher-lib -- launcher_find_vpp -->
+
 ### Editor plugin
 
 A language server on PATH is not the whole capability. Claude Code reaches it

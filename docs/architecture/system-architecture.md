@@ -60,7 +60,10 @@ core, the web and SSH servers and the fleet interface, and no protocol, the
 demo adding the sample estate to the fleet pages
 (`docs/architecture/fleet-interface.md`, "Building and starting the fleet
 manager: `./zem` and `./zem-demo`"). The three scripts share their build
-steps through the sourced root file `launcher-lib`.
+steps through the sourced root file `launcher-lib`. On Linux, `./ze` alone also
+embeds the cached VPP bundle, or says that this ze has none
+(`docs/architecture/appliance/build-artifacts.md`, "Embedding the bundle in a
+local build").
 <!-- source: ze -- the launcher_build call -->
 <!-- source: zem -- the zem_tags line -->
 <!-- source: zem-demo -- the zem_demo_tags line -->

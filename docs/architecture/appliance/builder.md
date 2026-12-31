@@ -182,6 +182,25 @@ imports no development-tool runner to achieve this.
 <!-- source: internal/le/test/deployment/gokrazyimage.go -- runNativeImageCommand -->
 <!-- source: test/appliance/appliance-build-requires-e2fsck.ci -- AC-1 refusal when e2fsck is missing -->
 
+## VPP in the image
+
+`image.vpp` decides whether the image carries Ze's VPP. It is a pointer in
+`ImageConfig`, because an absent field means yes: `carriesVPP` answers false
+only for an explicit `false`. Two places ask it. `buildAppliance` checks the
+bundle cache before it writes anything, or prints that the image has no VPP.
+`resolveBuildParentDir` hands the bundle's path to `instance.Prepare`, and an
+empty path adds neither `/usr/lib/ze/vpp` nor `ZE_FOLDER`.
+
+Assembly copies the device configuration as text and never parses it, so a
+build without VPP does not refuse a configuration that enables VPP. The device
+reports it as `doctor-vpp-bundle-missing`. `le build gokrazy` reads no appliance
+build file, so its image always carries VPP.
+<!-- source: internal/appliance/config.go -- ImageConfig.carriesVPP -->
+<!-- source: internal/appliance/cmd_build.go -- buildAppliance, missingVPPBundle, noVPPNotice -->
+<!-- source: internal/appliance/kernelargs.go -- resolveBuildParentDir -->
+<!-- source: internal/appliance/cmd_assemble.go -- resolveSeedConfig -->
+<!-- test: internal/appliance/vpp_optout_test.go TestOptedOutImageIsPreparedWithoutVPP, TestBuildOfAnOptedOutApplianceNeedsNoBundle -->
+
 ## Kernel command line
 
 `image.hugepages`, `image.isolated-cpus` and `image.crash-dump` are the three

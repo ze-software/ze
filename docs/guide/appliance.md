@@ -33,7 +33,7 @@ but selecting another `image.arch` does not make a foreign kernel build possible
 | Linux kernel | Boot and hardware drivers |
 | [gokrazy](https://gokrazy.org/) init | Starts Ze, supervises it, seeds entropy |
 | Ze | BGP daemon with DHCP client and all internal plugins |
-| VPP bundle | Ze's pinned self-contained VPP runtime under `/usr/lib/ze/vpp` (selected via `ZE_FOLDER=/usr/lib/ze`) |
+| VPP bundle | Ze's pinned self-contained VPP runtime under `/usr/lib/ze/vpp` (selected via `ZE_FOLDER=/usr/lib/ze`), unless the appliance [opts out](#an-image-without-vpp) |
 | ze-serial-shell | Authenticated emergency shell on serial console (login required) |
 
 When building an image, `./bin/ze-host appliance build` places Ze's pinned VPP bundle at `/usr/lib/ze/vpp` in the read-only root filesystem and sets `ZE_FOLDER=/usr/lib/ze` so Ze starts VPP directly with no external package. Before writing anything, the builder verifies that the cached bundle exists for the target architecture (refusing a cold cache with `./le build vpp bundle arch <arch>`) and refuses any packed root filesystem that exceeds its GPT partition capacity, naming both measured byte counts.
@@ -879,6 +879,31 @@ unrestricted recovery public keys: assembly refuses SSH certificates and
 <!-- source: internal/appliance/cmd_init.go -- runInit -->
 <!-- source: internal/appliance/cmd_assemble.go -- assembleZeFS -->
 <!-- source: internal/core/authorizedkeys/authorizedkeys.go -- Parse -->
+
+#### An image without VPP
+
+Every image carries Ze's VPP by default, so the build needs the VPP bundle in
+the cache of the build host, and `./le build vpp bundle` needs Docker to make
+it. To build an image without VPP, set `vpp` to `false` under `image` in the
+appliance's build file, `appliance.json`:
+
+```json
+"image": {
+    "arch": "amd64",
+    "size-bytes": 2147483648,
+    "vpp": false
+}
+```
+
+The build then needs neither the bundle nor Docker for VPP. It says that the
+image has no VPP, and names the setting and the file.
+
+The build does not check the device configuration, so it does not refuse one
+that enables VPP. On the device, Ze then leaves VPP stopped, and `ze doctor`
+reports `doctor-vpp-bundle-missing`. To get VPP on that device, remove the
+setting, build the image again and push it.
+<!-- source: internal/appliance/config.go -- ImageConfig.VPP, ImageConfig.carriesVPP -->
+<!-- source: internal/appliance/cmd_build.go -- buildAppliance, missingVPPBundle, noVPPNotice -->
 
 #### Reserving hugepages for VPP
 

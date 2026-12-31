@@ -22,7 +22,8 @@ func (run imageRunner) Run(ctx context.Context, command interoplab.ProcessComman
 func fixtureVersionOutput(version, arch string, source Source) string {
 	commit := source.Commit[:12]
 	return "ze " + version + " " + commit + " (built " + source.BuildDate + ")\n  commit:   " + commit +
-		"\n  go:       " + source.Toolchain + "\n  os/arch:  linux/" + arch + "\n  cgo:      disabled"
+		"\n  go:       " + source.Toolchain + "\n  os/arch:  linux/" + arch + "\n  cgo:      disabled" +
+		"\n  vpp:      none"
 }
 
 func TestExportImageChecksRuntimeIdentityBeforeSaving(t *testing.T) {

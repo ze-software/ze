@@ -20,6 +20,7 @@
 package setup
 
 import (
+	"context"
 	"net/netip"
 	"os"
 
@@ -75,6 +76,12 @@ type Setup struct {
 	// SystemBinDirs answers the system directories searched after PATH for a
 	// binary only root runs. Nil means /usr/sbin then /sbin.
 	SystemBinDirs func() []string
+	// VPPCached answers why the cache holds no usable VPP bundle, or nil when
+	// it holds one. Nil reads the real cache.
+	VPPCached func() error
+	// VPPPinned answers the download of the ready-built VPP bundle, or why
+	// there is none. Nil reads the pin of the checkout.
+	VPPPinned func() (func(context.Context) error, error)
 
 	// goBinPathNoted records that this run has printed the PATH line for the
 	// Go install directory, so it is printed once however many tools need it.
@@ -167,6 +174,9 @@ func (s *Setup) Run() (*Report, int) {
 	// BuildKit, which the CLI reaches only through its buildx plugin. The tool
 	// row above has put docker there when it can.
 	report.Add(s.visitBuildx(report))
+
+	// The VPP that ./ze embeds. It is optional, so it never fails the run.
+	report.Add(s.visitVPPBundle(report))
 
 	// A language server on PATH is not sufficient; it must answer.
 	report.Add(visitServer(s.goplsHealth()))
