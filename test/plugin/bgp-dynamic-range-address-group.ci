@@ -132,10 +132,11 @@ cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:s
 cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp | json compact" '"address":"127.0.0.2"' '"state":"established"':exit=0
 expect=stdout:contains=OK:
 
-# A connection from 127.0.0.4 (outside @branches) is closed with zero octets sent, and
-# the next step shows that it is never added as a peer.
-cmd=foreground:seq=5:exec=le test fixture client/source-refused tcp 127.0.0.4 127.0.0.1:$PORT none:exit=0
-expect=stdout:contains=OK: 127.0.0.4 refused
+# A connection from 127.0.0.4 (outside @branches) reads one Cease, Connection Rejected
+# (RFC 4486 Section 4) and no OPEN, then the close. The next step shows that it is never
+# added as a peer.
+cmd=foreground:seq=5:exec=le test fixture client/bgp-rejected 127.0.0.4 127.0.0.1:$PORT:exit=0
+expect=stdout:contains=OK: 127.0.0.4 rejected
 
 cmd=foreground:seq=6:exec=ze cli -c "show bgp | json":exit=0
 expect=stdout:contains=127.0.0.2

@@ -128,8 +128,13 @@ func testKernelPPPAdmissionDoctorOutcome(t *testing.T, outcome string, cause err
 	if len(issue.Message) > report.MessageMax {
 		t.Fatal("constructor event exceeded the bus message bound")
 	}
-	if len(cause.Error()) < report.MessageMax && !strings.Contains(row.Message, cause.Error()) {
-		t.Fatalf("doctor omitted joined constructor and rollback causes: %+v", row)
+	// The row puts joined causes on one line (opererr.WithoutFixes), so each is looked for whole.
+	if len(cause.Error()) < report.MessageMax {
+		for joined := range strings.SplitSeq(cause.Error(), "\n") {
+			if !strings.Contains(row.Message, joined) {
+				t.Fatalf("doctor omitted the cause %q: %+v", joined, row)
+			}
+		}
 	}
 	select {
 	case <-driver.sessionsIn:

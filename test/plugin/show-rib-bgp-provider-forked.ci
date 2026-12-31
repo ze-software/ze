@@ -52,6 +52,10 @@ system {
 			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
 		}
 	}
+	# | resolve needs a configured DNS server. Nothing answers here, so no name is added.
+	name-server 127.0.0.1 {
+		source-address 127.0.0.1;
+	}
 }
 environment {
 	ssh {

@@ -3864,14 +3864,16 @@ and `lg-next-hop-range-address-group.ci` use them.
 #### Clients that connect from one source address
 
 A service with `allow-from` or `deny-from` answers some sources and closes the
-others before it sends an octet. Three fixtures let a `.ci` ask that question
-from any loopback address. Each one prints one line on stdout and exits 0, or
-fails with the `ZE-OBSERVER-FAIL` sentinel.
+others before it sends an octet. BGP answers a neighbor it refuses with one
+NOTIFICATION. Four fixtures let a `.ci` ask that question from any loopback
+address. Each one prints one line on stdout and exits 0, or fails with the
+`ZE-OBSERVER-FAIL` sentinel.
 
 | Fixture | Arguments | Passes when | Prints |
 |---------|-----------|-------------|--------|
 | `client/source-admitted` | `<tcp\|tls> <source> <addr:port> <request> <want>` | the answer starts with `<want>`, or is an HTTP/2 SETTINGS frame when `<want>` is `h2-settings` | `OK: <source> admitted` |
 | `client/source-refused` | `<tcp\|tls> <source> <addr:port> <request>` | the connect succeeds, then the connection ends with zero octets read, by a close or a reset | `OK: <source> refused` |
+| `client/bgp-rejected` | `<source> <addr:port>` | the connect succeeds, the client says nothing, and it reads one Cease, Connection Rejected (6/5) with no data, then a close | `OK: <source> rejected` |
 | `client/port-closed` | `<tcp\|udp> <port>` | a TCP connect to `127.0.0.1` is refused, or a UDP bind of `0.0.0.0` succeeds | `OK: <port> closed` |
 
 `<request>` is `none` (the client says nothing), `h2-preface` (the HTTP/2 client
@@ -3896,10 +3898,13 @@ cmd=foreground:seq=3:exec=le test fixture client/source-refused tcp 127.0.0.2 12
 expect=stdout:contains=OK: 127.0.0.2 refused
 ```
 
-The `test/plugin/source-access-*.ci` files use them.
+The `test/plugin/source-access-*.ci` files use them, and
+`bgp-dynamic-range-address-group.ci` uses `client/bgp-rejected`.
 <!-- source: internal/test/fixture/source_access_client_fixture.go -- sourceAdmitted, sourceRefused, judgeSourceRefused, portClosed -->
+<!-- source: internal/test/fixture/bgp_rejected_client_fixture.go -- bgpRejected, judgeBGPRejected -->
 <!-- source: internal/test/fixture/register_source_access_client.go -- init -->
 <!-- test: internal/test/fixture/source_access_client_fixture_test.go TestSourceAdmittedJudgesTheAnswer, TestSourceRefusedJudgesTheClose, TestPortClosedProbes -->
+<!-- test: internal/test/fixture/bgp_rejected_client_fixture_test.go TestJudgeBGPRejected, TestBGPRejectedReadsToTheClose -->
 
 #### Source clients for UDP, BMP and a held connection
 
@@ -6655,10 +6660,10 @@ connection, receipt and UPDATE ID. The expiry scenario waits for authoritative
 absence caused by the advertised 45-second GR timer, rather than a sleep.
 
 A session that comes up while a route is selected for it receives that route
-and End-of-RIB in either order: the marker waits for the routes that were owed when
-the session came up, not for a route that is selected after that
+and then End-of-RIB: the marker waits for the routes that `bgp-rib` owed when the
+session came up, and not for a route that is selected after that
 ([what the marker orders](architecture/behavior/peer-lifecycle.md#what-the-end-of-rib-marker-orders-and-what-it-does-not)).
-In the expiry scenarios the observer therefore requires exactly those two UPDATEs
+In the expiry scenarios the observer therefore requires exactly those two UPDATEs, in that order,
 from the control session and the reconnected source, and refuses any other route,
 a withdrawal or a repeated marker. The purge scenarios let `bgp-rib` send to the
 destination alone, so there the marker is all either session receives. On the reconnected source an API fence
