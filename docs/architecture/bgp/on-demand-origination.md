@@ -235,7 +235,7 @@ discard on the wire and said nothing about the rate limit the operator asked for
 <!-- source: internal/component/bgp/plugins/cmd/announce/announce.go -- splitFlowspecArgs -->
 <!-- source: internal/component/bgp/plugins/cmd/announce/announce.go -- parseTrailingOpts -->
 <!-- source: internal/component/command/usage.go -- modifierChildren, usageOneOfToken -->
-<!-- source: internal/component/command/completer.go -- matchChildren -->
+<!-- source: internal/component/command/completer.go -- TreeCompleter.matchChildrenForBound -->
 <!-- test: test/ui/test-announce-forms-are-separate-commands.ci -->
 <!-- test: test/plugin/api-announce-flowspec-extra-token.ci -->
 <!-- source: internal/component/bgp/plugins/nlri/flowspec/yang/ze-flowspec-cmd.yang -- augment -->

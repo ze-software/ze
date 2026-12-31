@@ -1045,9 +1045,9 @@ skip the host kernel-capabilities probe.
 `ipv4-fib` and `mpls-fib` take a route from an iBGP peer, plain or with a label,
 and check that it reaches VPP's FIB and leaves it when the session ends. The next
 hop is `10.0.0.1`, and BGP uses a route only when its next hop resolves. So the
-harness puts `10.0.0.254/24` on VPP's loopback before Ze starts, which gives Ze a
-connected route to that network, and removes it after Ze stops.
-<!-- source: internal/le/test/deployment/vppevidencerun.go -- runFIB, connectNextHop -->
+harness gives the VPP that Ze starts a command file. It creates a loopback with
+`10.0.0.254/24`, which gives Ze a connected route to that network.
+<!-- source: internal/le/test/deployment/vppevidencerun.go -- runFIB -->
 
 `mpls-label-pop` is the fourth scenario, after `mpls-fib`, and proves that an LDP egress pop reaches VPP's
 MPLS table 0 when the engine, not a `fib { }` block, chooses the label writer
@@ -1129,7 +1129,7 @@ The daemon binary is rebuilt by the run itself, so reverting the source and
 rerunning `./le test deployment vpp` is enough to show it.
 <!-- source: internal/le/test/deployment/vppevidencempls.go -- runMPLSLabelPop, singlePoppedLabel, traceMPLSFrame, vppMPLSInputEnabled, queryMPLSForwarding -->
 <!-- source: internal/le/test/deployment/vppevidencefib.go -- runFIBECMP, runFIBStaleSweep, vppFIBSourceNextHops -->
-<!-- source: internal/le/test/deployment/vppevidencefibtable.go -- runFIBVRFTable, createTableLoopback, vppFIBTableIndex, vppFIBTableHolds, vppFIBTableLacks, vppFIBTableConfig -->
+<!-- source: internal/le/test/deployment/vppevidencefibtable.go -- runFIBVRFTable, vppFIBTableConfigWithPorts, vppFIBTableIndex, vppFIBTableHolds, vppFIBTableLacks, vppFIBTableConfig -->
 <!-- source: internal/test/fixture/vpp_fixture_route_table_real.go -- realVPPTableProducer -->
 <!-- source: internal/le/test/deployment/vppevidence.go -- VPP, selectedScenarioRuns -->
 <!-- source: internal/le/test/deployment/vppevidencescenarios.go -- vppMPLSLabelPopConfig, vppStaticFIBConfig -->

@@ -16,6 +16,7 @@ func init() {
 	RegisterSubsystem("bng", "Subscriber BNG (L2TP/PPPoE) service availability")
 	RegisterSubsystem("cli", "Interactive CLI and attached console")
 	RegisterSubsystem("cli.attach", "Attached CLI client transport")
+	RegisterSubsystem("cli.schema_cache", "Local cache of a daemon's CLI schema")
 	RegisterSubsystem("cli.session", "Interactive SSH and CLI session lifecycle")
 	RegisterSubsystem("cli.tree", "Interactive CLI command tree builder")
 	RegisterSubsystem("coldplug", "Linux boot-time device coldplugging")

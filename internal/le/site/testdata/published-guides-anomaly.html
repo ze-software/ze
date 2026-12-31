@@ -96,7 +96,7 @@ anomaly {
 <p>See <a href="../flow-export/">Flow export</a> for the conntrack settings.</p>
 <p>There are two cases where that command does not work:</p>
 <ul>
-<li><strong>VPP.</strong> Ze has no source of flow records on VPP. Conntrack reads the Linux kernel, which sees none of the traffic VPP forwards, so Ze refuses the command with <code>interface backend vpp</code>. VPP works, but it is not supported in the first release.</li>
+<li><strong>VPP.</strong> Ze has no source of flow records on VPP. Conntrack reads the Linux kernel, which sees none of the traffic VPP forwards, so Ze refuses the command with <code>interface backend vpp</code>.</li>
 <li><strong>A build without flow export.</strong> A ze built without the tag <code>ze_flowexport</code> has no conntrack export.</li>
 </ul>
 <p>In both cases <code>ze doctor</code> names the reason, and the fix is to turn the detector off with <code>set anomaly detect enabled false</code>.</p>

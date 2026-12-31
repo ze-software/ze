@@ -1430,7 +1430,7 @@ writes, so a reload updates the existing VLAN. If that registered index
 cannot be read, the reload refuses instead of treating the VLAN as absent
 and creating it again. An unregistered name is looked up as an exact VPP
 interface name.
-<!-- source: internal/plugins/iface/vpp/query.go -- detailsByName -->
+<!-- source: internal/plugins/iface/vpp/query.go -- detailsByNameLocked -->
 
 The implementation status differs by subsystem:
 

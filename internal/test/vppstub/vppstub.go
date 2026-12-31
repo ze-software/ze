@@ -1156,7 +1156,8 @@ func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([
 	case "gre_tunnel_add_del", "vxlan_add_del_tunnel_v3", "add_node_next",
 		"wireguard_interface_create", "wireguard_interface_delete",
 		"wireguard_peer_add", "wireguard_peer_remove",
-		"sw_interface_span_enable_disable", "lcp_itf_pair_add_del", "lcp_default_ns_get":
+		"sw_interface_span_enable_disable", "lcp_itf_pair_add_del", "lcp_default_ns_get",
+		"lcp_osi_proto_enable":
 		var deletedIdx interface_types.InterfaceIndex
 		var err error
 		fields, replyBody, deletedIdx, err = state.tunnels.mutate(name, body, &state.interfaces)

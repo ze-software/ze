@@ -477,7 +477,7 @@ reports. In both cases the reported name must pass the check of a configured one
 because a caller builds a path from it.
 
 <!-- source: internal/component/iface/lcp_pair.go -- LCPPairReader -->
-<!-- source: internal/plugins/iface/vpp/query.go -- detailsByName -->
+<!-- source: internal/plugins/iface/vpp/query.go -- detailsByNameLocked -->
 <!-- source: internal/plugins/iface/vpp/naming.go -- learnNativeName, lookupNativeIndex -->
 <!-- source: internal/plugins/iface/vpp/lcp_query.go -- GetLCPPair, readLCPPair -->
 

@@ -117,6 +117,7 @@ func TestVPPStubTunnelsWireguardTrafficNAT44Protocols(t *testing.T) {
 			context: 15,
 		},
 		vppStubNativeRequest{message: &lcp.LcpDefaultNsGet{}, context: 16},
+		vppStubNativeRequest{message: &lcp.LcpOsiProtoEnable{OsiProto: 0x83}, context: 17},
 	)
 	if err != nil {
 		t.Fatalf("tunnels/LCP batch: %v", err)
@@ -149,6 +150,17 @@ func TestVPPStubTunnelsWireguardTrafficNAT44Protocols(t *testing.T) {
 	}
 	if strings.TrimRight(nsReply.Netns, "\x00") != "dataplane" {
 		t.Fatalf("lcp_default_ns_get netns = %q, want dataplane", nsReply.Netns)
+	}
+
+	if frames[16].name != "lcp_osi_proto_enable_reply" {
+		t.Fatalf("LCP OSI request answered %s, want lcp_osi_proto_enable_reply", frames[16].name)
+	}
+	var osiReply lcp.LcpOsiProtoEnableReply
+	if err := osiReply.Unmarshal(frames[16].body); err != nil {
+		t.Fatal(err)
+	}
+	if osiReply.Retval != 0 {
+		t.Fatalf("lcp_osi_proto_enable retval = %d, want 0", osiReply.Retval)
 	}
 
 	// Targeted LCP get: found returns details + reply; absent returns INVALID_SW_IF_INDEX reply only.

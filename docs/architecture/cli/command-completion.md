@@ -97,7 +97,7 @@ refuses it as an unknown command, so Tab never completes a word that Enter
 refuses. A protocol provider's grouping is that case when the provider's
 hidden command (`show <protocol> rib`) is all it holds.
 <!-- source: internal/component/config/yang/command.go -- BuildCommandTree, inheritCommandHidden -->
-<!-- source: internal/component/command/completer.go -- resolve, matchChildren -->
+<!-- source: internal/component/command/completer.go -- resolve, TreeCompleter.matchChildrenForBound -->
 <!-- source: internal/component/command/help.go -- concealed -->
 <!-- source: internal/component/command/node.go -- MergeCommandPaths, OverlayCommandPaths -->
 <!-- source: internal/component/command/valuehints.go -- MergeYANGNodes, mergeChildren -->
@@ -161,9 +161,9 @@ ask offers no name. The completer never offers the names its own process knows.
 The arguments, the other operations after a pipe and the text of `?` are those of the bare
 command. Live argument values are asked for the instance: the request to the plugin names
 it. A builtin's `ArgCompleter` takes no instance, so it offers no value there.
-<!-- source: internal/component/command/instance_completion.go -- instanceCandidates, instanceNames, completeInInstance, stageInInstance -->
+<!-- source: internal/component/command/instance_completion.go -- instanceCandidates, instanceNames, completeInInstanceAnswer, stageInInstance -->
 <!-- source: internal/plugins/networkinstance/register.go -- completeInstanceName -->
-<!-- source: internal/component/command/completer.go -- TreeCompleter.CompleteChecked, completeWords, TreeCompleter.Explain -->
+<!-- source: internal/component/command/completer.go -- TreeCompleter.CompleteChecked, completeWordsAnswer, TreeCompleter.Explain -->
 <!-- source: internal/component/plugin/server/system.go -- handleArgComplete -->
 <!-- test: internal/component/command/instance_line_test.go TestCompletionAfterInstance -->
 <!-- test: internal/component/plugin/server/instance_command_test.go TestInstanceNamesNeedTheRightToListThem -->
@@ -415,7 +415,7 @@ Tab offers the interface names and never a second `name`. Offering it built
 `clear interface name name`, which ran with the keyword as the interface name.
 A flag and a positional-only leaf are not bound by the path word, and keep
 their keyword.
-<!-- source: internal/component/command/completer.go -- matchChildren, valueFollowsPathWord -->
+<!-- source: internal/component/command/completer.go -- TreeCompleter.matchChildrenForBound, valueFollowsPathWord -->
 <!-- source: internal/component/command/invocation_match.go -- MatchInvocationPath -->
 
 ## Why web sources at request time
@@ -563,7 +563,7 @@ quote as a literal character rather than inline help.
 <!-- source: internal/component/cli/completer_command.go -- CommandGhostTextResult -->
 <!-- source: internal/component/cli/remote_completer.go -- remoteCompleter.CompleteCheckedResult, remoteCompleter.CompleteTypingResult -->
 <!-- source: internal/component/cli/model.go -- Model.applyCompletion, Model.completeOperational, Model.updateCompletionsOnRequest -->
-<!-- source: internal/component/cli/model_keys.go -- Model.handleTab, Model.handleKey -->
+<!-- source: internal/component/cli/model_keys.go -- Model.handleTab, Model.handleKeyMsg -->
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- complete-on-request, argument-command-line, complete-path-values -->
 <!-- source: internal/component/plugin/dispatch/command_registry.go -- Completion -->
 <!-- source: internal/component/plugin/dispatch/command.go -- DiscoveredCommands -->

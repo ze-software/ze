@@ -109,6 +109,8 @@ func (table *vppStubTunnelTable) mutate(
 		return table.mutateLCPPair(body, ifaces)
 	case "lcp_default_ns_get":
 		return table.getLCPDefaultNetns(body)
+	case "lcp_osi_proto_enable":
+		return enableLCPOSIProto(body)
 	default:
 		return nil, nil, 0, fmt.Errorf("unsupported stub tunnel mutation %q", name)
 	}
@@ -905,4 +907,18 @@ func hasNonZeroBytes(raw []byte) bool {
 		}
 	}
 	return false
+}
+
+// enableLCPOSIProto accepts the request and records its protocol. The stub
+// forwards no packet, so it has nothing to switch on.
+func enableLCPOSIProto(body []byte) (map[string]any, []byte, interface_types.InterfaceIndex, error) {
+	var request lcp.LcpOsiProtoEnable
+	if len(body) < request.Size() {
+		return nil, nil, 0, fmt.Errorf("short lcp_osi_proto_enable body: %d", len(body))
+	}
+	if err := request.Unmarshal(body); err != nil {
+		return nil, nil, 0, err
+	}
+	encoded, err := (&lcp.LcpOsiProtoEnableReply{}).Marshal(nil)
+	return map[string]any{"osi_proto": request.OsiProto}, encoded, 0, err
 }
