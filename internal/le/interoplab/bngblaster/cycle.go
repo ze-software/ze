@@ -265,7 +265,7 @@ func (r *Run) zeState(ctx context.Context) (zeState, error) {
 	}
 	names := strings.Fields(links.Stdout)
 	if len(names) == 0 {
-		return zeState{}, errors.New("Ze's container listed no interface at all")
+		return zeState{}, errors.New("ze container listed no interface at all")
 	}
 	state := zeState{sessions: sessions}
 	for _, name := range names {

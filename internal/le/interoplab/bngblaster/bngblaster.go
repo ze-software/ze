@@ -29,10 +29,9 @@ const (
 	// Username and Password are the one subscriber account of the scenarios.
 	// Every line logs in with it: the login itself is not what they measure.
 	Username = "line"
-	Password = "ze-line-fixture-secret"
-
+	Password = "ze-line-fixture-secret" //nolint:gosec // synthetic lab-fixture subscriber password
 	// TunnelSecret is the L2TP tunnel secret of the L2TP scenario.
-	TunnelSecret = "ze-tunnel-fixture-secret"
+	TunnelSecret = "ze-tunnel-fixture-secret" //nolint:gosec // synthetic lab-fixture L2TP tunnel secret
 
 	labInterface = "eth0"
 
