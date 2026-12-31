@@ -27,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -175,8 +176,23 @@ func HandleRelatedToolRun(renderer *Renderer, schema *config.Schema, tree *confi
 		// overlay renders any residual chain with formatFn.
 		_, formatFn, pipeErr := command.ProcessPipesDefaultFormatCheckedWithOptions(res.Command, "", command.RenderOptions{Resolve: mgr.LineResolver()})
 		if pipeErr != "" {
+			if reporter := mgr.RefusalReporter(); reporter != nil {
+				reporter(r.Context(), plugin.CallerIdentity{
+					Username: username, RemoteAddr: r.RemoteAddr, Surface: audit.Web,
+				}, res.Command, plugin.RefusalKindLine)
+			}
 			var tb textbuf.Buffer
 			data := errorOverlay(toolID, contextPath, tool, tb.Str("pipe error: ").Str(pipeErr).String())
+			renderToolOverlay(w, renderer, data, http.StatusOK)
+			return
+		}
+		if dispatch == nil {
+			if reporter := mgr.RefusalReporter(); reporter != nil {
+				reporter(r.Context(), plugin.CallerIdentity{
+					Username: username, RemoteAddr: r.RemoteAddr, Surface: audit.Web,
+				}, res.Command, plugin.RefusalKindUnavailable)
+			}
+			data := errorOverlay(toolID, contextPath, tool, "Command dispatch not available.")
 			renderToolOverlay(w, renderer, data, http.StatusOK)
 			return
 		}

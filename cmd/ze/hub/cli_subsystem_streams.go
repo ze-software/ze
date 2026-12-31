@@ -25,6 +25,7 @@ import (
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zessh "github.com/ze-software/ze/internal/component/ssh"
+	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -113,6 +114,7 @@ func (s *cliSubsystemStreams) openDashboardStream(
 	initialSnap, err := s.fetchDashboardSnapshotJSON()
 	if err != nil {
 		admitted.end()
+		d.ReportRefusedLine(caller, cmdLine, plugindispatch.RefusalUnavailable)
 		return nil, nil, err
 	}
 
@@ -256,6 +258,7 @@ func (s *cliSubsystemStreams) openCommandStream(
 		if presErr != nil {
 			cancel()
 			admitted.end()
+			d.ReportRefusedLine(caller, cmdLine, plugindispatch.RefusalLine)
 			return nil, nil, presErr
 		}
 		session = startHandlerMonitorSession(workerCtx, apiServer, s.backend.sessCtx.User, admitted, presentation)
@@ -558,11 +561,12 @@ func (s *cliSubsystemStreams) openAIStream(
 
 	prompt := strings.TrimSpace(strings.TrimPrefix(cmdLine, prefix))
 	aiSess := &aiSessionContext{
-		Enabled:    true,
-		Username:   s.backend.sessCtx.User,
-		RemoteAddr: s.backend.sessCtx.RemoteAddr,
-		Authorizer: sshSessionPolicy(s.backend.sessCtx.Authorizer),
-		Recorder:   s.backend.recorder,
+		Enabled:         true,
+		Username:        s.backend.sessCtx.User,
+		RemoteAddr:      s.backend.sessCtx.RemoteAddr,
+		Authorizer:      sshSessionPolicy(s.backend.sessCtx.Authorizer),
+		Recorder:        s.backend.recorder,
+		RefusalReporter: serverRefusalReporter(apiServer, audit.SSH),
 	}
 
 	workerCtx, cancel := context.WithCancel(ctx)

@@ -126,6 +126,7 @@ func admitSSHStream(d *plugindispatch.Dispatcher, cmdCtx *plugindispatch.Command
 	end := d.BeginAccounting(cmdCtx, accounted)
 	if readErr != nil {
 		end()
+		d.ReportRefusedLine(cmdCtx, accounted, plugindispatch.RefusalLine)
 		return nil, readErr
 	}
 	// Streaming commands are currently monitor-style read-only commands. They
@@ -134,6 +135,7 @@ func admitSSHStream(d *plugindispatch.Dispatcher, cmdCtx *plugindispatch.Command
 	// metadata instead of this read-only default.
 	if !d.IsAuthorized(cmdCtx, accounted, true) {
 		end()
+		d.ReportRefusedLine(cmdCtx, accounted, plugindispatch.RefusalAuthorization)
 		return nil, plugindispatch.ErrUnauthorized
 	}
 	// Route R8: the arguments are judged against the model's leaves before
@@ -141,10 +143,12 @@ func admitSSHStream(d *plugindispatch.Dispatcher, cmdCtx *plugindispatch.Command
 	handler, validated, argErr := plugindispatch.GetStreamingHandlerRendered(&line)
 	if argErr != nil {
 		end()
+		d.ReportRefusedLine(cmdCtx, accounted, plugindispatch.RefusalLine)
 		return nil, argErr
 	}
 	if handler == nil {
 		end()
+		d.ReportRefusedLine(cmdCtx, accounted, plugindispatch.RefusalEndpoint)
 		return nil, fmt.Errorf("unknown streaming command: %q", input)
 	}
 	return &sshAdmittedStream{line: line, handler: handler, args: validated, authorizer: cmdCtx.Authorizer, end: end}, nil
@@ -284,6 +288,7 @@ func wireSSHServer(sshSrv *zessh.Server, apiServer *pluginserver.Server, callbac
 	// The exec formatter and every session model read a line with the
 	// resolver of the dispatcher that runs it.
 	sshSrv.SetLineResolver(d.LineResolver())
+	sshSrv.SetRefusalReporter(serverRefusalReporter(apiServer, audit.SSH))
 	// An interactive session's monitor runs the typed command's own streaming
 	// handler through the admission the exec stream uses.
 	sshSrv.SetMonitorFactory(sshMonitorSessionFactory(apiServer, d))

@@ -31,14 +31,15 @@ const (
 )
 
 type aiSessionContext struct {
-	Enabled    bool
-	Provider   string
-	Model      string
-	DialAI     func(ctx context.Context, network, addr string) (net.Conn, error)
-	Username   string
-	RemoteAddr string
-	Authorizer plugin.Authorizer
-	Recorder   audit.Recorder
+	Enabled         bool
+	Provider        string
+	Model           string
+	DialAI          func(ctx context.Context, network, addr string) (net.Conn, error)
+	Username        string
+	RemoteAddr      string
+	Authorizer      plugin.Authorizer
+	Recorder        audit.Recorder
+	RefusalReporter plugin.RefusedLineReporter
 }
 
 type hubAIToolBridge struct {
@@ -120,13 +121,15 @@ func (b *hubAIToolBridge) Execute(ctx context.Context, cmdline string) (string, 
 			"pass one single-line operational command",
 		)
 	}
-	class, err := classifyAIExecuteCommand(trimmed)
+	class, kind, err := classifyAIExecuteCommand(trimmed)
 	if err != nil {
+		b.reportRefusal(ctx, trimmed, kind)
 		b.recordTool("ze_execute", trimmed, audit.OutcomeDenied)
 		return "", err
 	}
 	if class == aiExecuteConfirmAction {
 		if b.candidate.ConfirmAction == nil {
+			b.reportRefusal(ctx, trimmed, plugin.RefusalKindUnavailable)
 			b.recordTool("ze_execute", trimmed, audit.OutcomeDenied)
 			var problem textbuf.Buffer
 			return "", opererr.New(
@@ -149,6 +152,9 @@ func (b *hubAIToolBridge) Execute(ctx context.Context, cmdline string) (string, 
 				"propose an alternative or ask the operator before retrying",
 			)
 		}
+	}
+	if b.executor == nil {
+		b.reportRefusal(ctx, trimmed, plugin.RefusalKindUnavailable)
 	}
 	out, err := runAIExecutorCommand(b.executor, trimmed)
 	b.recordTool("ze_execute", trimmed, aiAuditOutcome(err))
@@ -252,38 +258,55 @@ const (
 //   - commit, request commit, request data config commit, request ai, config
 //     mutations (set, delete), continuous monitor, unknown verbs, LocalOnly
 //     pipes (such as | save), and | log are unconditionally refused.
-func classifyAIExecuteCommand(cmdline string) (aiExecuteClass, error) {
+func (b *hubAIToolBridge) reportRefusal(ctx context.Context, line string, kind plugin.RefusalKind) {
+	if b == nil {
+		return
+	}
+	if b.aiSess == nil {
+		return
+	}
+	if b.aiSess.RefusalReporter == nil {
+		return
+	}
+	b.aiSess.RefusalReporter(ctx, plugin.CallerIdentity{
+		Username:   b.aiSess.Username,
+		RemoteAddr: b.aiSess.RemoteAddr,
+		Surface:    audit.SSH,
+	}, line, kind)
+}
+
+func classifyAIExecuteCommand(cmdline string) (aiExecuteClass, plugin.RefusalKind, error) {
 	words, err := cli.ParseCommandWords(cmdline)
 	if err != nil {
-		return aiExecuteUnspecified, err
+		return aiExecuteUnspecified, plugin.RefusalKindLine, err
 	}
 	base, rest := words.SplitPipe()
 	// The class is the bare command's, so a command that is never executed is
 	// refused in the instance form too.
 	baseTokens, _ := command.SplitInstance(base.Tokens())
 	if len(baseTokens) == 0 {
-		return aiExecuteUnspecified, opererr.New(
+		return aiExecuteUnspecified, plugin.RefusalKindLine, opererr.New(
 			"ze_execute command is empty",
 			"a non-empty operational command is required",
 			"pass a read-only query such as 'show bgp' or propose an action command for confirmation",
 		)
 	}
 	if err := checkAIPipeStages(cmdline, words, rest); err != nil {
-		return aiExecuteUnspecified, err
+		return aiExecuteUnspecified, plugin.RefusalKindLine, err
 	}
 	verb := strings.ToLower(baseTokens[0])
 	if isPermanentlyRefusedAIBase(baseTokens, verb) {
 		var problem textbuf.Buffer
-		return aiExecuteUnspecified, opererr.New(
+		return aiExecuteUnspecified, plugin.RefusalKindEndpoint, opererr.New(
 			problem.Str("ze_execute refused command ").Quoted(cmdline).String(),
 			"commit, recursive request ai, config mutations (set, delete), continuous monitor, and unknown verbs are never executed via ze_execute",
 			"use candidate_set/candidate_delete to stage config edits; the human operator reviews show config diff and runs commit",
 		)
 	}
 	if command.IsReadOnlyVerb(verb) {
-		return aiExecuteReadOnly, nil
+		return aiExecuteReadOnly, plugin.RefusalKindUnspecified, nil
 	}
-	return aiExecuteConfirmAction, nil
+	return aiExecuteConfirmAction, plugin.RefusalKindUnspecified, nil
 }
 
 func isPermanentlyRefusedAIBase(baseTokens []string, verb string) bool {

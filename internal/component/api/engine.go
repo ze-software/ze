@@ -51,11 +51,28 @@ type StreamSource func(ctx context.Context, caller CallerIdentity, command strin
 // Transports call engine methods only -- never the dispatcher directly.
 // MUST call NewAPIEngine to construct.
 type APIEngine struct {
-	executor      Executor
-	commands      CommandSource
-	auth          AuthChecker
-	stream        StreamSource
-	sessionOpener SessionOpener
+	executor        Executor
+	commands        CommandSource
+	auth            AuthChecker
+	stream          StreamSource
+	sessionOpener   SessionOpener
+	refusalReporter plugin.RefusedLineReporter
+}
+
+// SetRefusalReporter installs the observer callback used for command lines
+// refused before handing off to the dispatcher, stream, or session opener.
+func (e *APIEngine) SetRefusalReporter(fn plugin.RefusedLineReporter) {
+	e.refusalReporter = fn
+}
+
+func (e *APIEngine) reportRefusal(ctx context.Context, caller CallerIdentity, line string, kind plugin.RefusalKind) {
+	if e == nil {
+		return
+	}
+	if e.refusalReporter == nil {
+		return
+	}
+	e.refusalReporter(ctx, caller, line, kind)
 }
 
 // NewAPIEngine creates an API engine.
@@ -158,24 +175,34 @@ func unauthorizedError(command string) string {
 // beside the error, and the action owed after delivery. A refused caller gets
 // the refusal alone.
 func (e *APIEngine) Execute(ctx context.Context, req *ExecuteRequest) (*ExecResult, error) {
-	input, readOnly, err := e.prepareCommand(req.Command, req.Params, req.Pipe)
+	input, readOnly, refusalKind, err := e.prepareCommandKind(req.Command, req.Params, req.Pipe)
 	if err != nil {
+		e.reportRefusal(ctx, req.Caller, req.Command, refusalKind)
 		return &ExecResult{
 			Status: StatusError,
 			Error:  err.Error(),
 		}, err
 	}
 	if req.Caller.ReadOnly && !readOnly {
+		e.reportRefusal(ctx, req.Caller, input, plugin.RefusalKindAuthorization)
 		return &ExecResult{
 			Status: StatusError,
 			Error:  unauthorizedError(input),
 		}, ErrUnauthorized
 	}
 	if e.auth != nil && !e.auth(req.Caller.Username, input) {
+		e.reportRefusal(ctx, req.Caller, input, plugin.RefusalKindAuthorization)
 		return &ExecResult{
 			Status: StatusError,
 			Error:  unauthorizedError(input),
 		}, ErrUnauthorized
+	}
+	if e.executor == nil {
+		e.reportRefusal(ctx, req.Caller, input, plugin.RefusalKindUnavailable)
+		return &ExecResult{
+			Status: StatusError,
+			Error:  "command executor not configured",
+		}, errors.New("command executor not configured")
 	}
 
 	execCtx := sourceaccess.WithCommitOrigin(
@@ -232,16 +259,20 @@ func (e *APIEngine) Execute(ctx context.Context, req *ExecuteRequest) (*ExecResu
 // Returns an error if streaming is not configured.
 func (e *APIEngine) Stream(ctx context.Context, req *StreamRequest) (<-chan string, func(), error) {
 	if e.stream == nil {
+		e.reportRefusal(ctx, req.Caller, req.Command, plugin.RefusalKindUnavailable)
 		return nil, nil, errors.New("streaming not supported")
 	}
-	input, readOnly, err := e.prepareCommand(req.Command, req.Params, req.Pipe)
+	input, readOnly, refusalKind, err := e.prepareCommandKind(req.Command, req.Params, req.Pipe)
 	if err != nil {
+		e.reportRefusal(ctx, req.Caller, req.Command, refusalKind)
 		return nil, nil, err
 	}
 	if req.Caller.ReadOnly && !readOnly {
+		e.reportRefusal(ctx, req.Caller, input, plugin.RefusalKindAuthorization)
 		return nil, nil, ErrUnauthorized
 	}
 	if e.auth != nil && !e.auth(req.Caller.Username, input) {
+		e.reportRefusal(ctx, req.Caller, input, plugin.RefusalKindAuthorization)
 		return nil, nil, ErrUnauthorized
 	}
 	return e.stream(ctx, req.Caller, input)

@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -16,12 +17,17 @@ import (
 // The pipe list is written last, so the authorizer and the accounting record
 // see the whole line that runs, chain included.
 func (e *APIEngine) prepareCommand(input string, params map[string]string, pipe []command.PipeListElement) (string, bool, error) {
+	built, readOnly, _, err := e.prepareCommandKind(input, params, pipe)
+	return built, readOnly, err
+}
+
+func (e *APIEngine) prepareCommandKind(input string, params map[string]string, pipe []command.PipeListElement) (string, bool, plugin.RefusalKind, error) {
 	var all []CommandMeta
 	if e.commands != nil {
 		var err error
 		all, err = e.commands()
 		if err != nil {
-			return "", false, err
+			return "", false, plugin.RefusalKindUnavailable, err
 		}
 	}
 	// The metadata and the read-only decision are the bare command's: `show
@@ -30,28 +36,28 @@ func (e *APIEngine) prepareCommand(input string, params map[string]string, pipe 
 	bare, instance := command.BareLine(input)
 	words, pipeAt, err := command.ScanExecution(bare)
 	if err != nil {
-		return "", false, err
+		return "", false, plugin.RefusalKindLine, err
 	}
 	meta, err := invocationCommandMeta(words, all)
 	if err != nil {
-		return "", false, err
+		return "", false, plugin.RefusalKindLine, err
 	}
 	built, err := buildInvocation(bare, params, words, pipeAt, meta)
 	if err != nil {
-		return "", false, err
+		return "", false, plugin.RefusalKindLine, err
 	}
 	built, err = appendPipeList(built, words, pipe, meta)
 	if err != nil {
-		return "", false, err
+		return "", false, plugin.RefusalKindLine, err
 	}
 	built, err = command.InstanceLine(built, instance)
 	if err != nil {
-		return "", false, err
+		return "", false, plugin.RefusalKindLine, err
 	}
 	if meta == nil {
-		return built, false, nil
+		return built, false, plugin.RefusalKindUnspecified, nil
 	}
-	return built, meta.ReadOnly, nil
+	return built, meta.ReadOnly, plugin.RefusalKindUnspecified, nil
 }
 
 // buildInvocation normalizes structured flags using the matched declaration.

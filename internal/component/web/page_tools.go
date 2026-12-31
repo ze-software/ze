@@ -20,6 +20,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -42,21 +43,21 @@ const maxMetricNameLen = 256
 // renderToolPageContent dispatches tool sub-pages. The path slice has the
 // leading "tools" segment already stripped. Returns (content, true) if a
 // page handler matched, or ("", false) to fall through.
-func renderToolPageContent(renderer *Renderer, r *http.Request, path []string, dispatch CommandDispatcher, resolve command.CommandResolver) (template.HTML, bool) {
+func renderToolPageContent(renderer *Renderer, r *http.Request, path []string, dispatch CommandDispatcher, resolve command.CommandResolver, report ...plugin.RefusedLineReporter) (template.HTML, bool) {
 	if len(path) == 0 {
 		// /show/tools/ defaults to ping.
-		return handleToolPingPage(renderer, r, dispatch, resolve), true
+		return handleToolPingPage(renderer, r, dispatch, resolve, report...), true
 	}
 
 	switch path[0] {
 	case "ping":
-		return handleToolPingPage(renderer, r, dispatch, resolve), true
+		return handleToolPingPage(renderer, r, dispatch, resolve, report...), true
 	case "bgp-decode":
-		return handleToolBGPDecodePage(renderer, r, dispatch, resolve), true
+		return handleToolBGPDecodePage(renderer, r, dispatch, resolve, report...), true
 	case "metrics":
-		return handleToolMetricsPage(renderer, r, dispatch, resolve), true
+		return handleToolMetricsPage(renderer, r, dispatch, resolve, report...), true
 	case "capture":
-		return handleToolCapturePage(renderer, r, dispatch, resolve), true
+		return handleToolCapturePage(renderer, r, dispatch, resolve, report...), true
 	}
 
 	return "", false
@@ -66,18 +67,18 @@ func renderToolPageContent(renderer *Renderer, r *http.Request, path []string, d
 
 // handleToolPingPage returns the rendered HTML for the Ping tool page.
 // GET renders the empty form. POST validates, dispatches, and renders results.
-func handleToolPingPage(renderer *Renderer, r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver) template.HTML {
+func handleToolPingPage(renderer *Renderer, r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver, report ...plugin.RefusedLineReporter) template.HTML {
 	data := toolPageData{}
 
 	if r.Method == http.MethodPost {
-		data = handlePingSubmit(r, dispatch, resolve)
+		data = handlePingSubmit(r, dispatch, resolve, report...)
 	}
 
 	return renderer.renderComponent("tool_ping", toolPing(data))
 }
 
 // handlePingSubmit validates ping form params and dispatches the command.
-func handlePingSubmit(r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver) toolPageData {
+func handlePingSubmit(r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver, report ...plugin.RefusedLineReporter) toolPageData {
 	if err := r.ParseForm(); err != nil {
 		return toolPageData{Error: invalidFormDataMessage}
 	}
@@ -132,24 +133,24 @@ func handlePingSubmit(r *http.Request, dispatch CommandDispatcher, resolve comma
 	}
 	cmd := bCmd.Str(" timeout ").Int(int64(timeout)).Str("s").String()
 
-	return dispatchToolCommand(r, dispatch, resolve, cmd)
+	return dispatchToolCommand(r, dispatch, resolve, cmd, report...)
 }
 
 // --- BGP Decode ---
 
 // handleToolBGPDecodePage returns the rendered HTML for the BGP Decode tool page.
-func handleToolBGPDecodePage(renderer *Renderer, r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver) template.HTML {
+func handleToolBGPDecodePage(renderer *Renderer, r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver, report ...plugin.RefusedLineReporter) template.HTML {
 	data := toolPageData{}
 
 	if r.Method == http.MethodPost {
-		data = handleBGPDecodeSubmit(r, dispatch, resolve)
+		data = handleBGPDecodeSubmit(r, dispatch, resolve, report...)
 	}
 
 	return renderer.renderComponent("tool_bgp_decode", toolBGPDecode(data))
 }
 
 // handleBGPDecodeSubmit validates hex input and dispatches the decode command.
-func handleBGPDecodeSubmit(r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver) toolPageData {
+func handleBGPDecodeSubmit(r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver, report ...plugin.RefusedLineReporter) toolPageData {
 	if err := r.ParseForm(); err != nil {
 		return toolPageData{Error: invalidFormDataMessage}
 	}
@@ -172,17 +173,17 @@ func handleBGPDecodeSubmit(r *http.Request, dispatch CommandDispatcher, resolve 
 	var tb textbuf.Buffer
 	cmd := tb.Str("show bgp decode ").Str(compact).String()
 
-	return dispatchToolCommand(r, dispatch, resolve, cmd)
+	return dispatchToolCommand(r, dispatch, resolve, cmd, report...)
 }
 
 // --- Metrics Query ---
 
 // handleToolMetricsPage returns the rendered HTML for the Metrics Query tool page.
-func handleToolMetricsPage(renderer *Renderer, r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver) template.HTML {
+func handleToolMetricsPage(renderer *Renderer, r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver, report ...plugin.RefusedLineReporter) template.HTML {
 	data := toolPageData{}
 
 	if r.Method == http.MethodPost {
-		data = handleMetricsSubmit(r, dispatch, resolve)
+		data = handleMetricsSubmit(r, dispatch, resolve, report...)
 	}
 
 	return renderer.renderComponent("tool_metrics", toolMetrics(data))
@@ -195,7 +196,7 @@ func handleToolMetricsPage(renderer *Renderer, r *http.Request, dispatch Command
 const metricsLabelKeyword = "label"
 
 // handleMetricsSubmit validates metric name and dispatches the query command.
-func handleMetricsSubmit(r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver) toolPageData {
+func handleMetricsSubmit(r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver, report ...plugin.RefusedLineReporter) toolPageData {
 	if err := r.ParseForm(); err != nil {
 		return toolPageData{Error: invalidFormDataMessage}
 	}
@@ -227,24 +228,24 @@ func handleMetricsSubmit(r *http.Request, dispatch CommandDispatcher, resolve co
 	tb.Str(" | limit name ").Str(name)
 	cmd := tb.String()
 
-	return dispatchToolCommand(r, dispatch, resolve, cmd)
+	return dispatchToolCommand(r, dispatch, resolve, cmd, report...)
 }
 
 // --- Capture ---
 
 // handleToolCapturePage returns the rendered HTML for the Capture tool page.
-func handleToolCapturePage(renderer *Renderer, r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver) template.HTML {
+func handleToolCapturePage(renderer *Renderer, r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver, report ...plugin.RefusedLineReporter) template.HTML {
 	data := toolPageData{}
 
 	if r.Method == http.MethodPost {
-		data = handleCaptureSubmit(r, dispatch, resolve)
+		data = handleCaptureSubmit(r, dispatch, resolve, report...)
 	}
 
 	return renderer.renderComponent("tool_capture", toolCapture(data))
 }
 
 // handleCaptureSubmit validates capture filters and dispatches the command.
-func handleCaptureSubmit(r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver) toolPageData {
+func handleCaptureSubmit(r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver, report ...plugin.RefusedLineReporter) toolPageData {
 	if err := r.ParseForm(); err != nil {
 		return toolPageData{Error: invalidFormDataMessage}
 	}
@@ -287,15 +288,30 @@ func handleCaptureSubmit(r *http.Request, dispatch CommandDispatcher, resolve co
 	}
 	tb.Str(" | first ").Int(int64(captureCount))
 
-	return dispatchToolCommand(r, dispatch, resolve, tb.String())
+	return dispatchToolCommand(r, dispatch, resolve, tb.String(), report...)
 }
 
 // --- Shared dispatch ---
 
 // dispatchToolCommand sends a command through the CommandDispatcher and returns
 // the result as ToolPageData. Output is ANSI-stripped, HTML-escaped, and capped.
-func dispatchToolCommand(r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver, cmd string) toolPageData {
+func dispatchToolCommand(r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver, cmd string, report ...plugin.RefusedLineReporter) toolPageData {
+	reportRefusal := func(kind plugin.RefusalKind) {
+		if len(report) == 0 {
+			return
+		}
+		if report[0] == nil {
+			return
+		}
+		if r == nil {
+			return
+		}
+		report[0](r.Context(), plugin.CallerIdentity{
+			Username: GetUsernameFromRequest(r), RemoteAddr: r.RemoteAddr, Surface: audit.Web,
+		}, cmd, kind)
+	}
 	if dispatch == nil {
+		reportRefusal(plugin.RefusalKindUnavailable)
 		return toolPageData{Error: "Command dispatch not available."}
 	}
 
@@ -308,6 +324,7 @@ func dispatchToolCommand(r *http.Request, dispatch CommandDispatcher, resolve co
 	// session format override on this surface.
 	_, formatFn, pipeErr := command.ProcessPipesDefaultFormatCheckedWithOptions(cmd, "", command.RenderOptions{Resolve: resolve})
 	if pipeErr != "" {
+		reportRefusal(plugin.RefusalKindLine)
 		var tb textbuf.Buffer
 		return toolPageData{Error: tb.Str("pipe error: ").Str(pipeErr).String()}
 	}

@@ -73,18 +73,22 @@ func serverStreamCommand(s *pluginserver.Server, ctx context.Context, caller plu
 	}
 	defer d.BeginAccounting(cmdCtx, accounted)()
 	if readErr != nil {
+		d.ReportRefusedLine(cmdCtx, input, plugindispatch.RefusalLine)
 		return true, readErr
 	}
 	if !d.IsAuthorized(cmdCtx, accounted, true) {
+		d.ReportRefusedLine(cmdCtx, accounted, plugindispatch.RefusalAuthorization)
 		return true, plugin.ErrStreamUnauthorized
 	}
 	// The lookup hands the handler the operations the monitor declares and
 	// runs the residual chain over each event (GetStreamingHandlerRendered).
 	handler, args, err := plugindispatch.GetStreamingHandlerRendered(&line)
 	if err != nil {
+		d.ReportRefusedLine(cmdCtx, accounted, plugindispatch.RefusalLine)
 		return true, err
 	}
 	if handler == nil {
+		d.ReportRefusedLine(cmdCtx, accounted, plugindispatch.RefusalUnavailable)
 		return true, opererr.New("the monitor command is no longer registered", "its owning plugin stopped before the stream opened", "run help monitor and select an available monitor")
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
@@ -92,6 +96,7 @@ func serverStreamCommand(s *pluginserver.Server, ctx context.Context, caller plu
 	stop := context.AfterFunc(daemonContext, cancel)
 	defer stop()
 	if err := streamCtx.Err(); err != nil {
+		d.ReportRefusedLine(cmdCtx, accounted, plugindispatch.RefusalUnavailable)
 		return true, err
 	}
 	runErr := run(streamCtx, caller, line.Command(), handler, args)

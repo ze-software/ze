@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
@@ -52,8 +53,11 @@ type EditorManager struct {
 	// (SetLineResolver), the one every web formatter reads a line with.
 	// Guarded by mu.
 	lineResolver command.CommandResolver
-	store        storage.Storage
-	configPath   string
+	// refusalReporter reports resolved commands refused by a web surface
+	// before reaching the dispatcher. Guarded by mu.
+	refusalReporter plugin.RefusedLineReporter
+	store           storage.Storage
+	configPath      string
 	// prefix is what the addresses in this manager's refusals start with: the
 	// prefix of the mount that serves it, or empty for the hub's own editor.
 	// claimed is true once a mount has stated it. claim writes both, before

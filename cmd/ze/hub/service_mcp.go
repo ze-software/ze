@@ -35,6 +35,7 @@ import (
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	zemcp "github.com/ze-software/ze/internal/component/mcp"
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -56,9 +57,10 @@ type mcpSocketOpener func(ctx context.Context, device, network, address string) 
 
 // mcpStartExtras carries optional daemon-only wiring for startMCPServer.
 type mcpStartExtras struct {
-	endpoints    []vrfnet.Endpoint
-	follower     *vrffollow.Follower
-	sourceAccess *sourceaccess.Policy
+	endpoints       []vrfnet.Endpoint
+	follower        *vrffollow.Follower
+	sourceAccess    *sourceaccess.Policy
+	refusalReporter plugin.RefusedLineReporter
 }
 
 // mcpService adapts *mcpServerHandle to the Service interface.
@@ -115,9 +117,10 @@ func buildMCPService(deps *serviceDeps) (Service, error) {
 		addrs = endpointAddrs(m.Endpoints)
 	}
 	handle := startMCPServer(addrs, m.Dispatch, mcpCommandLister(m.Commands), mcpStreamCfg, tlsCert, tlsKey, mcpStartExtras{
-		endpoints:    m.Endpoints,
-		follower:     deps.Follower,
-		sourceAccess: m.SourceAccess,
+		endpoints:       m.Endpoints,
+		follower:        deps.Follower,
+		sourceAccess:    m.SourceAccess,
+		refusalReporter: m.RefusalReporter,
 	})
 	if handle == nil {
 		// startMCPServer already logged the reason; non-fatal skip.
@@ -390,6 +393,9 @@ func startMCPServer(addrs []string, dispatch zemcp.CommandDispatcher, commands z
 	// lister because they come from the reactor, not from YANG.
 	mcpCfg.Dispatch = dispatch
 	mcpCfg.Commands = commands
+	if extra.refusalReporter != nil {
+		mcpCfg.RefusalReporter = extra.refusalReporter
+	}
 	handler, err := zemcp.NewStreamable(mcpCfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: MCP server disabled: %v\n", err)

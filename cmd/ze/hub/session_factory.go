@@ -115,15 +115,22 @@ func buildSessionModelFactoryWithHooks(
 
 		var aiSess *aiSessionContext
 		if request.AIForward.Enabled && request.DialAI != nil {
+			var reporter plugin.RefusedLineReporter
+			if params.APIServer != nil {
+				reporter = func(ctx context.Context, caller plugin.CallerIdentity, line string, kind plugin.RefusalKind) {
+					serverRefusalReporter(params.APIServer(), audit.SSH)(ctx, caller, line, kind)
+				}
+			}
 			aiSess = &aiSessionContext{
-				Enabled:    true,
-				Provider:   request.AIForward.Provider,
-				Model:      request.AIForward.Model,
-				DialAI:     request.DialAI,
-				Username:   username,
-				RemoteAddr: remoteAddr,
-				Authorizer: sshSessionPolicy(authorizer),
-				Recorder:   recorder,
+				Enabled:         true,
+				Provider:        request.AIForward.Provider,
+				Model:           request.AIForward.Model,
+				DialAI:          request.DialAI,
+				Username:        username,
+				RemoteAddr:      remoteAddr,
+				Authorizer:      sshSessionPolicy(authorizer),
+				Recorder:        recorder,
+				RefusalReporter: reporter,
 			}
 		}
 

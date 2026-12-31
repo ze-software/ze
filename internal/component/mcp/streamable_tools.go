@@ -19,6 +19,8 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -292,7 +294,7 @@ func (s *Streamable) callTool(ctx context.Context, req *request, scope requestSc
 
 	// What the call runs is resolved and authorized once, here, before either
 	// the synchronous path or a task worker can reach the dispatcher.
-	call, answered := s.resolveToolCall(req, scope, params)
+	call, answered := s.resolveToolCall(ctx, req, scope, params, remoteAddr)
 	if answered != nil {
 		return answered
 	}
@@ -323,10 +325,20 @@ func (s *Streamable) callTool(ctx context.Context, req *request, scope requestSc
 	// either check.
 	taskSupport, err := s.lookupTaskSupport(params.Name)
 	if err != nil {
+		s.reportRefusal(ctx, scope, remoteAddr, call.refusalLine(), plugin.RefusalKindUnavailable)
 		return s.fail(req.ID, rpcInternalError, "command metadata unavailable: "+err.Error())
 	}
 	if taskSupport == TaskSupportRequired && scope.Capabilities.Tasks {
-		return s.createTask(req, scope, remoteAddr, call)
+		taskResp := s.createTask(req, scope, remoteAddr, call)
+		if taskResp.Error != nil {
+			s.reportRefusal(ctx, scope, remoteAddr, call.refusalLine(), plugin.RefusalKindUnavailable)
+		}
+		return taskResp
+	}
+	if s.cfg.Dispatch == nil {
+		if line := call.refusalLine(); line != "" {
+			s.reportRefusal(ctx, scope, remoteAddr, line, plugin.RefusalKindUnavailable)
+		}
 	}
 
 	runner := &server{
@@ -354,16 +366,22 @@ func (s *Streamable) callTool(ctx context.Context, req *request, scope requestSc
 // is, and neither reads the arguments again.
 type toolCall interface {
 	run(runner *server) map[string]any
+	refusalLine() string
 }
 
 // handcraftedCall runs a tool from toolHandlers with the client's arguments.
 type handcraftedCall struct {
 	handler func(s *server, args json.RawMessage) map[string]any
 	args    json.RawMessage
+	line    string
 }
 
 func (c handcraftedCall) run(runner *server) map[string]any {
 	return c.handler(runner, c.args)
+}
+
+func (c handcraftedCall) refusalLine() string {
+	return c.line
 }
 
 // generatedCall runs the command line generatedCommand built for an
@@ -376,6 +394,27 @@ func (c generatedCall) run(runner *server) map[string]any {
 	return runner.run(c.line)
 }
 
+func (c generatedCall) refusalLine() string {
+	return c.line
+}
+
+func (s *Streamable) reportRefusal(ctx context.Context, scope requestScope, remoteAddr, line string, kind plugin.RefusalKind) {
+	if s == nil {
+		return
+	}
+	if s.cfg.RefusalReporter == nil {
+		return
+	}
+	if line == "" {
+		return
+	}
+	s.cfg.RefusalReporter(ctx, plugin.CallerIdentity{
+		Username:   scope.Identity.Name,
+		RemoteAddr: remoteAddr,
+		Surface:    audit.MCP,
+	}, line, kind)
+}
+
 // resolveToolCall answers what a tools/call runs, or the response that ends it
 // with nothing run: a scope denial, an unknown tool, unreadable command
 // metadata, or generated-tool arguments that name no runnable command.
@@ -384,12 +423,14 @@ func (c generatedCall) run(runner *server) map[string]any {
 // scope decision is taken on the line it answers: the action, typed params,
 // free-text arguments and pipe list included. That line is what the call runs,
 // so a spelling the checker and the dispatcher read differently cannot exist.
-func (s *Streamable) resolveToolCall(req *request, scope requestScope, params callParams) (toolCall, *response) {
+func (s *Streamable) resolveToolCall(ctx context.Context, req *request, scope requestScope, params callParams, remoteAddr string) (toolCall, *response) {
 	if handler, ok := toolHandlers[params.Name]; ok {
-		if denied := s.checkHandcraftedScope(req, scope, params); denied != nil {
+		denied, resolvedLine, kind := s.checkHandcraftedScope(req, scope, params)
+		if denied != nil {
+			s.reportRefusal(ctx, scope, remoteAddr, resolvedLine, kind)
 			return nil, denied
 		}
-		return handcraftedCall{handler: handler, args: params.Arguments}, nil
+		return handcraftedCall{handler: handler, args: params.Arguments, line: resolvedLine}, nil
 	}
 	var tb textbuf.Buffer
 	if s.cfg.Commands == nil {
@@ -397,6 +438,7 @@ func (s *Streamable) resolveToolCall(req *request, scope requestScope, params ca
 	}
 	prefix, validActions, found, err := s.findGeneratedTool(params.Name)
 	if err != nil {
+		s.reportRefusal(ctx, scope, remoteAddr, strings.ReplaceAll(strings.TrimPrefix(params.Name, "ze_"), "_", " "), plugin.RefusalKindUnavailable)
 		return nil, s.fail(req.ID, rpcInternalError, "command metadata unavailable: "+err.Error())
 	}
 	if !found {
@@ -409,11 +451,13 @@ func (s *Streamable) resolveToolCall(req *request, scope requestScope, params ca
 	var refusal *opererr.Error
 	line, refusal = builder.generatedCommand(prefix, validActions, params.Arguments)
 	if refusal != nil {
-		// No command line exists, so nothing is dispatched and no scope is
-		// owed. The refusal is the tool's answer, as it always was.
+		// No command line exists, so dispatch would never reach the command;
+		// report the prefix words so the command's refusal observer records it.
+		s.reportRefusal(ctx, scope, remoteAddr, prefix, plugin.RefusalKindLine)
 		return nil, s.ok(req.ID, ErrResult(refusal.Error()))
 	}
-	if denied := s.checkCommandScope(req.ID, scope.Identity, line); denied != nil {
+	if denied, kind := s.checkCommandScopeWithKind(req.ID, scope.Identity, line); denied != nil {
+		s.reportRefusal(ctx, scope, remoteAddr, line, kind)
 		return nil, denied
 	}
 	return generatedCall{line: line}, nil
@@ -530,36 +574,52 @@ func (s *Streamable) checkProviderScope(caller Identity) *response {
 // has its scope rule here. A handcrafted tool this switch does not name has no
 // scope decision, so only an mcp.admin identity may call it: a tool added to
 // toolHandlers is never open to a read-scoped identity by omission.
-func (s *Streamable) checkHandcraftedScope(req *request, scope requestScope, params callParams) *response {
+func (s *Streamable) checkHandcraftedScope(req *request, scope requestScope, params callParams) (*response, string, plugin.RefusalKind) {
+	var resolvedLine string
+	if params.Name == toolNameExecute {
+		var input struct {
+			Command string `json:"command"`
+		}
+		if err := json.Unmarshal(params.Arguments, &input); err == nil {
+			probe := &server{
+				caps:           scope.Capabilities,
+				inputResponses: decodeInputResponses(req.Params),
+			}
+			if cmd, outcome := probe.resolveExecuteCommand(input.Command); outcome == inputAccepted {
+				resolvedLine = cmd
+			}
+		}
+	}
 	if !s.enforcesIdentityScopes(scope.Identity) {
-		return nil
+		return nil, resolvedLine, plugin.RefusalKindUnspecified
 	}
 	switch params.Name {
 	case toolNameReference:
 		if !identityHasToolScope(scope.Identity, ScopeRead) {
-			return &response{authErr: scopeDeniedError(ScopeRead)}
+			return &response{authErr: scopeDeniedError(ScopeRead)}, "", plugin.RefusalKindAuthorization
 		}
-		return nil
+		return nil, "", plugin.RefusalKindUnspecified
 	case toolNameExecute:
-		return s.checkExecuteToolScope(req, scope, params.Arguments)
+		denied, kind := s.checkExecuteToolScope(req, scope, params.Arguments)
+		return denied, resolvedLine, kind
 	default:
 		if !identityHasToolScope(scope.Identity, ScopeAdmin) {
-			return &response{authErr: scopeDeniedError(ScopeAdmin)}
+			return &response{authErr: scopeDeniedError(ScopeAdmin)}, "", plugin.RefusalKindAuthorization
 		}
-		return nil
+		return nil, "", plugin.RefusalKindUnspecified
 	}
 }
 
 // checkExecuteToolScope resolves the command string ze_execute will run
 // (including MRTR inputResponses) and checks its read-only classification
 // against the caller's scopes before dispatch.
-func (s *Streamable) checkExecuteToolScope(req *request, scope requestScope, args json.RawMessage) *response {
+func (s *Streamable) checkExecuteToolScope(req *request, scope requestScope, args json.RawMessage) (*response, plugin.RefusalKind) {
 	var input struct {
 		Command string `json:"command"`
 	}
 	if err := json.Unmarshal(args, &input); err != nil {
 		// Malformed arguments will be rejected by the handler without dispatch.
-		return nil
+		return nil, plugin.RefusalKindUnspecified
 	}
 	probe := &server{
 		caps:           scope.Capabilities,
@@ -568,16 +628,16 @@ func (s *Streamable) checkExecuteToolScope(req *request, scope requestScope, arg
 	cmd, outcome := probe.resolveExecuteCommand(input.Command)
 	switch outcome {
 	case inputAccepted:
-		return s.checkCommandScope(req.ID, scope.Identity, cmd)
+		return s.checkCommandScopeWithKind(req.ID, scope.Identity, cmd)
 	case inputMissing:
 		if !identityHasToolScope(scope.Identity, ScopeRead) {
 			if !identityHasToolScope(scope.Identity, ScopeWrite) {
-				return &response{authErr: scopeDeniedError(ScopeRead)}
+				return &response{authErr: scopeDeniedError(ScopeRead)}, plugin.RefusalKindAuthorization
 			}
 		}
-		return nil
+		return nil, plugin.RefusalKindUnspecified
 	case inputDeclined, inputCanceled, inputMalformed:
-		return nil
+		return nil, plugin.RefusalKindUnspecified
 	default:
 		panic("BUG: unknown execute input outcome")
 	}
@@ -586,8 +646,15 @@ func (s *Streamable) checkExecuteToolScope(req *request, scope requestScope, arg
 // checkCommandScope classifies the command line a call runs with
 // isCommandReadOnly and checks the scope that class needs against the caller's.
 func (s *Streamable) checkCommandScope(id *json.RawMessage, caller Identity, line string) *response {
+	denied, _ := s.checkCommandScopeWithKind(id, caller, line)
+	return denied
+}
+
+// checkCommandScopeWithKind behaves like checkCommandScope and also reports the
+// refusal kind for caller-side refusal telemetry.
+func (s *Streamable) checkCommandScopeWithKind(id *json.RawMessage, caller Identity, line string) (*response, plugin.RefusalKind) {
 	if !s.enforcesIdentityScopes(caller) {
-		return nil
+		return nil, plugin.RefusalKindUnspecified
 	}
 	var infos []CommandInfo
 	if s.cfg.Commands != nil {
@@ -598,14 +665,14 @@ func (s *Streamable) checkCommandScope(id *json.RawMessage, caller Identity, lin
 				"command metadata unavailable",
 				"MCP could not read the registered command catalog for scope authorization",
 				"run ze doctor to inspect daemon plugin registration",
-			).Error())
+			).Error()), plugin.RefusalKindUnavailable
 		}
 	}
 	required := requiredScopeForReadOnly(isCommandReadOnly(line, infos))
 	if !identityHasToolScope(caller, required) {
-		return &response{authErr: scopeDeniedError(required)}
+		return &response{authErr: scopeDeniedError(required)}, plugin.RefusalKindAuthorization
 	}
-	return nil
+	return nil, plugin.RefusalKindUnspecified
 }
 
 // isCommandReadOnly reports whether a command line is read-only. It reads the

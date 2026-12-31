@@ -88,6 +88,22 @@ func CallerAuthorizer(ctx context.Context) Authorizer {
 	return authorizer
 }
 
+// RefusalKind identifies why a surface refused a resolved command before its
+// handler ran. Zero (RefusalUnspecified) is unused when reporting.
+type RefusalKind uint8
+
+const (
+	RefusalKindUnspecified RefusalKind = iota
+	RefusalKindAuthorization
+	RefusalKindLine
+	RefusalKindEndpoint
+	RefusalKindUnavailable
+)
+
+// RefusedLineReporter reports that a surface refused a command line before its
+// handler ran. Nil is a no-op.
+type RefusedLineReporter func(ctx context.Context, caller CallerIdentity, line string, kind RefusalKind)
+
 // CommandDispatcher executes a command on behalf of an authenticated caller and
 // returns the typed response. It is the single dispatcher every surface
 // consumes; the hub supplies one built from the plugin server dispatcher.

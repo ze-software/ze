@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin"
 )
 
 const (
@@ -38,7 +39,7 @@ const (
 // and only for a branch that reads config. A tools, logs, firewall or VPN page
 // reads none, and neither does the fall-through to the generic YANG view, which
 // masks per leaf.
-func renderPageContent(renderer *Renderer, r *http.Request, path []string, viewTree *config.Tree, schema *config.Schema, dispatch CommandDispatcher, resolve command.CommandResolver, broker *EventBroker, powerUsers []string) (template.HTML, bool) {
+func renderPageContent(renderer *Renderer, r *http.Request, path []string, viewTree *config.Tree, schema *config.Schema, dispatch CommandDispatcher, resolve command.CommandResolver, broker *EventBroker, powerUsers []string, report ...plugin.RefusedLineReporter) (template.HTML, bool) {
 	if len(path) == 0 {
 		return "", false
 	}
@@ -89,7 +90,7 @@ func renderPageContent(renderer *Renderer, r *http.Request, path []string, viewT
 	case "vpn":
 		return renderVPNPageContent(renderer, r, path[1:])
 	case segTools:
-		return renderToolPageContent(renderer, r, path[1:], dispatch, resolve)
+		return renderToolPageContent(renderer, r, path[1:], dispatch, resolve, report...)
 	case segLogs:
 		return renderLogPageContent(renderer, r, path[1:], dispatch, broker)
 	case segHealth:

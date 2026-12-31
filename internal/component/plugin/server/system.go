@@ -787,6 +787,8 @@ func CommandCompleteResponse(ctx *dispatch.CommandContext, validated command.Val
 }
 
 // handleArgComplete handles argument completion for a specific command.
+// Tab completion runs no command, so handleArgComplete never calls the refusal
+// observer and a refused Tab writes no relay audit entry.
 func handleArgComplete(ctx *dispatch.CommandContext, cmdName string, completedArgs []string, partial string) (*plugin.Response, error) {
 	emptyResult := &plugin.Response{
 		Status: plugin.StatusDone,

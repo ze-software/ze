@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -90,6 +91,7 @@ func (e *APIEngine) OpenSession(
 	outputFn SessionOutputFunc,
 ) (SessionHandle, error) {
 	if e.sessionOpener == nil {
+		e.reportRefusal(ctx, caller, req.Command, plugin.RefusalKindUnavailable)
 		return nil, ErrSessionsUnsupported
 	}
 	if strings.TrimSpace(req.Command) == "" {
@@ -99,15 +101,18 @@ func (e *APIEngine) OpenSession(
 			"send a SessionOpenRequest with command set",
 		)
 	}
-	input, _, err := e.prepareCommand(req.Command, req.Params, nil)
+	input, _, refusalKind, err := e.prepareCommandKind(req.Command, req.Params, nil)
 	if err != nil {
+		e.reportRefusal(ctx, caller, req.Command, refusalKind)
 		return nil, err
 	}
 	if caller.ReadOnly {
+		e.reportRefusal(ctx, caller, input, plugin.RefusalKindAuthorization)
 		return nil, ErrUnauthorized
 	}
 	if e.auth != nil {
 		if !e.auth(caller.Username, input) {
+			e.reportRefusal(ctx, caller, input, plugin.RefusalKindAuthorization)
 			return nil, ErrUnauthorized
 		}
 	}

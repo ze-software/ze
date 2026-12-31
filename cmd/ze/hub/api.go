@@ -152,6 +152,7 @@ func buildAPIEngine(server *pluginserver.Server) *api.APIEngine {
 	}
 	engine := api.NewAPIEngine(exec, apiCommandLister(commandMetaSource(server)), nil, apiStreamSource(server))
 	engine.SetSessionOpener(apiSessionOpener(server))
+	engine.SetRefusalReporter(serverRefusalReporter(server, ""))
 	return engine
 }
 
@@ -326,22 +327,31 @@ func apiStreamSource(s *pluginserver.Server) api.StreamSource {
 		stopAccounting := d.BeginAccounting(cmdCtx, accounted)
 		if readErr != nil {
 			stopAccounting()
+			d.ReportRefusedLine(cmdCtx, accounted, plugindispatch.RefusalLine)
 			return nil, nil, readErr
 		}
 		// Streaming commands are monitor-style read-only commands today.
 		// If write-capable streams are added, the registry must carry metadata.
 		if !d.IsAuthorized(cmdCtx, accounted, true) {
 			stopAccounting()
+			d.ReportRefusedLine(cmdCtx, accounted, plugindispatch.RefusalAuthorization)
 			return nil, nil, api.ErrUnauthorized
 		}
 		handler, validated, argErr := plugindispatch.GetStreamingHandlerRendered(&line)
 		if argErr != nil {
 			stopAccounting()
+			d.ReportRefusedLine(cmdCtx, accounted, plugindispatch.RefusalLine)
 			return nil, nil, argErr
 		}
 		if handler == nil {
 			stopAccounting()
+			d.ReportRefusedLine(cmdCtx, accounted, plugindispatch.RefusalEndpoint)
 			return nil, nil, fmt.Errorf("unknown streaming command: %q", command)
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			stopAccounting()
+			d.ReportRefusedLine(cmdCtx, accounted, plugindispatch.RefusalUnavailable)
+			return nil, nil, ctxErr
 		}
 
 		streamCtx, cancel := context.WithCancel(plugin.WithCallerAuthorizer(ctx, caller.Authorizer))

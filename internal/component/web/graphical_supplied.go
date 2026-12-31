@@ -113,7 +113,7 @@ func HandleSuppliedInspection(renderer *Renderer, mgr *EditorManager, dispatch C
 			ctx = plugin.WithCallerAuthorizer(ctx, authorizer)
 		}
 		output, rendered, _, complete, executionErr := executeTerminalOperationalResult(ctx, dispatch, mgr.LineResolver(),
-			username, r.RemoteAddr, line, mgr.currentCLIFormat(username))
+			username, r.RemoteAddr, line, mgr.currentCLIFormat(username), mgr.RefusalReporter())
 		status := http.StatusOK
 		if !complete {
 			status = http.StatusBadRequest

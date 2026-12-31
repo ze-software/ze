@@ -62,11 +62,11 @@ type serviceDeps struct {
 	// Follower delivers kernel VRF device notifications to listeners bound in a
 	// named network instance.
 	Follower *vrffollow.Follower
-	// Dispatch is the unified command dispatcher (plugin.CommandDispatcher). It
-	// stays generic infrastructure -- the plugin package, not a service package
-	// -- so the always-on registry still names no service type. A service adapts
-	// it (rendering typed *plugin.Response at its edge via .JSON) internally.
+	// Dispatch is the unified command dispatcher (plugin.CommandDispatcher).
 	Dispatch plugin.CommandDispatcher
+	// RefusalReporter reports resolved commands refused by a surface before
+	// reaching the dispatcher.
+	RefusalReporter plugin.RefusedLineReporter
 	// LineResolver is the resolver of the dispatcher Dispatch runs on
 	// (pluginserver.Dispatcher.LineResolver): a service that builds a formatter
 	// for a line it dispatches reads the line with it, as the dispatcher does.
@@ -160,6 +160,7 @@ type mcpServiceDeps struct {
 	Config           zeconfig.MCPListenConfig
 	ConfigOK         bool
 	Dispatch         plugin.CommandDispatcher
+	RefusalReporter  plugin.RefusedLineReporter
 	Commands         func() ([]commandMeta, error)
 	Recorder         audit.Recorder
 	LoginServiceGate func(username, service string) error

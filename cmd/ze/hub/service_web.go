@@ -198,12 +198,13 @@ func buildWebService(deps *serviceDeps) (Service, error) {
 		deps.WebArgumentTree,
 		deps.OperationalCommand,
 		webStartExtras{
-			endpoints:    webEndpoints,
-			follower:     deps.Follower,
-			streams:      deps.Streams,
-			sourceAccess: deps.WebSourceAccess,
-			liveVerify:   deps.WebLiveVerify,
-			tree:         deps.ConfigTree,
+			endpoints:       webEndpoints,
+			follower:        deps.Follower,
+			streams:         deps.Streams,
+			sourceAccess:    deps.WebSourceAccess,
+			liveVerify:      deps.WebLiveVerify,
+			tree:            deps.ConfigTree,
+			refusalReporter: deps.RefusalReporter,
 		},
 	)
 	if webSrv == nil {
@@ -370,7 +371,9 @@ func runWebOnly(store storage.Storage, listenAddr string, insecureWeb bool) (exi
 		fmt.Fprintf(os.Stderr, "warning: web power-user auth unavailable: %v\n", powerErr)
 	}
 	localUsersLive := liveLocalUsers(powerUsers, noConfigUsers, slogutil.Logger("web.auth"))
-	webSrv, broker, editors := startWebServer(store, "", listenAddrs, insecureWeb, "", dispatch, commands.Dispatcher().LineResolver(), resolvers, nil, auditLog, nil, powerUsers, localUsersLive, commands.WithArgCompletion, serverOperationalCommand(commands))
+	webSrv, broker, editors := startWebServer(store, "", listenAddrs, insecureWeb, "", dispatch, commands.Dispatcher().LineResolver(), resolvers, nil, auditLog, nil, powerUsers, localUsersLive, commands.WithArgCompletion, serverOperationalCommand(commands), webStartExtras{
+		refusalReporter: serverRefusalReporter(commands, audit.Web),
+	})
 	if webSrv == nil {
 		return 1
 	}
@@ -443,12 +446,13 @@ func wireEventRingToBroker(ring *pluginserver.EventRing, broker *zeweb.EventBrok
 // UI. It never decides who may log in; localUsersLive already carries them.
 // webStartExtras carries optional daemon-only wiring for startWebServer.
 type webStartExtras struct {
-	endpoints    []vrfnet.Endpoint
-	follower     *vrffollow.Follower
-	streams      plugin.CommandStreamHandlers
-	sourceAccess *sourceaccess.Policy
-	liveVerify   liveVerifyFunc
-	tree         *zeconfig.Tree
+	endpoints       []vrfnet.Endpoint
+	follower        *vrffollow.Follower
+	streams         plugin.CommandStreamHandlers
+	sourceAccess    *sourceaccess.Policy
+	liveVerify      liveVerifyFunc
+	tree            *zeconfig.Tree
+	refusalReporter plugin.RefusedLineReporter
 }
 
 func startWebServer(store storage.Storage, configPath string, listenAddrs []string, insecureWeb bool, certName string, dispatch zeweb.CommandDispatcher, lineResolver command.CommandResolver, resolvers *resolve.Resolvers, authorizer aaa.Authorizer, recorder audit.Recorder, configOwner *configMutationOwner, powerUsers []authz.UserConfig, localUsersLive func() ([]authz.UserConfig, error), argumentTree func(*command.Node, command.ArgumentQuery) *command.Node, registered func(string) bool, extras ...webStartExtras) (*zeweb.WebServer, *zeweb.EventBroker, *zeweb.EditorManager) {
@@ -604,6 +608,9 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	// Every web formatter reads a line with the resolver of the dispatcher
 	// dispatch runs on, set before the server serves its first request.
 	editorMgr.SetLineResolver(lineResolver)
+	if extra.refusalReporter != nil {
+		editorMgr.SetRefusalReporter(extra.refusalReporter)
+	}
 	var broker *zeweb.EventBroker
 	managerOwned := true
 	defer func() {

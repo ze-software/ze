@@ -270,6 +270,7 @@ type Server struct {
 	pluginProtocolFunc         PluginProtocolFunc         // set after reactor starts; for plugin debug shell
 	monitorFactory             MonitorSessionFactory      // set after reactor starts; for TUI monitor mode
 	lineResolver               command.CommandResolver    // the dispatcher's resolver, for the formatters (SetLineResolver)
+	refusalReporter            plugin.RefusedLineReporter // reports resolved commands refused before dispatcher
 	sessionModelFactory        SessionModelFactory        // set by hub; creates TUI model per session
 	loginWarningsFunc          LoginWarningsFunc          // set by daemon; returns login warnings for SSH sessions
 }
@@ -510,6 +511,28 @@ func (s *Server) SetLineResolver(resolve command.CommandResolver) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lineResolver = resolve
+}
+
+// SetRefusalReporter installs the observer callback used when execMiddleware
+// refuses a resolved command before handing off to the dispatcher or stream.
+func (s *Server) SetRefusalReporter(fn plugin.RefusedLineReporter) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refusalReporter = fn
+}
+
+func (s *Server) reportRefusal(sess ssh.Session, line string, kind plugin.RefusalKind) {
+	s.mu.Lock()
+	fn := s.refusalReporter
+	s.mu.Unlock()
+	if fn == nil {
+		return
+	}
+	fn(sess.Context(), plugin.CallerIdentity{
+		Username:   sess.User(),
+		RemoteAddr: sshRemoteAddr(sess.RemoteAddr()),
+		Surface:    audit.SSH,
+	}, line, kind)
 }
 
 // LineResolver answers the resolver SetLineResolver set, or nil when none was
@@ -1162,6 +1185,7 @@ func (s *Server) execMiddleware() wish.Middleware {
 			}
 
 			if streamFactory == nil && isStreaming {
+				s.reportRefusal(sess, input, plugin.RefusalKindUnavailable)
 				fmt.Fprintln(sess.Stderr(), "error: streaming not available (daemon still starting)") //nolint:errcheck // best-effort
 				sess.Exit(1)                                                                          //nolint:errcheck // best-effort
 				return
@@ -1169,6 +1193,7 @@ func (s *Server) execMiddleware() wish.Middleware {
 
 			// Dispatch through command executor.
 			if factory == nil {
+				s.reportRefusal(sess, input, plugin.RefusalKindUnavailable)
 				fmt.Fprintln(sess.Stderr(), "error: command executor not ready") //nolint:errcheck // best-effort
 				sess.Exit(1)                                                     //nolint:errcheck // best-effort
 				return
@@ -1186,6 +1211,7 @@ func (s *Server) execMiddleware() wish.Middleware {
 			renderOpts := command.RenderOptions{Width: execRenderWidth(sess, envWidth), Resolve: s.LineResolver()}
 			_, formatOutput, pipeErr := command.ProcessPipesDefaultFormatCheckedWithOptions(input, "", renderOpts)
 			if pipeErr != "" {
+				s.reportRefusal(sess, input, plugin.RefusalKindLine)
 				fmt.Fprintln(sess.Stderr(), "error:", pipeErr) //nolint:errcheck // best-effort
 				sess.Exit(1)                                   //nolint:errcheck // best-effort
 				return

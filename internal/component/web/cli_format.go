@@ -7,6 +7,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/audit"
 )
 
 // sessionFormatCommand changes only this authenticated user's local preference.
@@ -28,10 +29,33 @@ func (m *EditorManager) sessionFormatCommand(username, input string) (string, er
 
 func executeTerminalOperationalForUser(ctx context.Context, mgr *EditorManager, dispatch CommandDispatcher, username, remoteAddr, input string) (string, *plugin.RenderedResponse, *terminalSelectedOutput, bool) {
 	if _, err := mgr.GetOrCreate(username); err != nil {
+		if reporter := mgr.RefusalReporter(); reporter != nil {
+			reporter(ctx, plugin.CallerIdentity{
+				Username: username, RemoteAddr: remoteAddr, Surface: audit.Web,
+			}, input, plugin.RefusalKindUnavailable)
+		}
 		return "error: " + err.Error(), nil, nil, false
 	}
-	output, rendered, selected, complete, _ := executeTerminalOperationalResult(ctx, dispatch, mgr.LineResolver(), username, remoteAddr, input, mgr.currentCLIFormat(username)) //nolint:errcheck // Failure is already represented in Output and complete.
+	output, rendered, selected, complete, _ := executeTerminalOperationalResult(ctx, dispatch, mgr.LineResolver(), username, remoteAddr, input, mgr.currentCLIFormat(username), mgr.RefusalReporter()) //nolint:errcheck // Failure is already represented in Output and complete.
 	return output, rendered, selected, complete
+}
+
+// SetRefusalReporter installs the observer callback used when web surfaces
+// refuse a resolved command before reaching the dispatcher. Safe for concurrent use.
+func (m *EditorManager) SetRefusalReporter(fn plugin.RefusedLineReporter) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.refusalReporter = fn
+}
+
+// RefusalReporter answers the callback SetRefusalReporter set, or nil. Safe for concurrent use.
+func (m *EditorManager) RefusalReporter() plugin.RefusedLineReporter {
+	if m == nil {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.refusalReporter
 }
 
 // SetLineResolver sets the resolver of the dispatcher the web's lines go to

@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -99,6 +100,9 @@ type StreamableConfig struct {
 	// LoginServiceGate, when set, checks whether an authenticated non-anonymous
 	// principal may use the named login service ("mcp") before dispatch.
 	LoginServiceGate func(username, service string) error
+	// RefusalReporter reports resolved commands refused before reaching the
+	// dispatcher.
+	RefusalReporter plugin.RefusedLineReporter
 }
 
 // SecretListEntry is one row of the AuthMode=SecretList identity table.

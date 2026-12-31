@@ -114,7 +114,7 @@ func HandleWorkbench(renderer *Renderer, schema *config.Schema, tree *config.Tre
 		if authorizer := authorizerForRequest(r, cfg.authorizer); authorizer != nil {
 			pageRequest = r.WithContext(plugin.WithCallerAuthorizer(r.Context(), authorizer))
 		}
-		if pageContent, handled := renderPageContent(renderer, pageRequest, path, viewTree, schema, cfg.dispatch, mgr.LineResolver(), cfg.broker, cfg.powerUsers); handled {
+		if pageContent, handled := renderPageContent(renderer, pageRequest, path, viewTree, schema, cfg.dispatch, mgr.LineResolver(), cfg.broker, cfg.powerUsers, mgr.RefusalReporter()); handled {
 			if r.Header.Get("HX-Request") == htmxRequestTrue {
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				if _, writeErr := w.Write([]byte(pageContent)); writeErr != nil {

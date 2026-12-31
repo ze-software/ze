@@ -115,6 +115,15 @@ func HandleCLITerminalWithDispatchAuthorizerAndAudit(mgr *EditorManager, schema 
 			}
 		}
 		if _, err := mgr.GetOrCreate(username); err != nil {
+			if reporter := mgr.RefusalReporter(); reporter != nil && mode == terminalModeOperational && !requiresConfigEntry(mode, commandText, registeredInput) {
+				trimmed := strings.TrimSpace(commandText)
+				parsed := parseCLICommand(trimmed)
+				if trimmed != "" && parsed.parseErr == nil && !cli.IsSessionFormatCommand(trimmed) && !cli.IsConfigureCommand(trimmed) && parsed.Verb != verbHelp {
+					reporter(r.Context(), plugin.CallerIdentity{
+						Username: username, RemoteAddr: r.RemoteAddr, Surface: audit.Web,
+					}, trimmed, plugin.RefusalKindUnavailable)
+				}
+			}
 			http.Error(w, fmt.Sprintf("session: %v", err), http.StatusInternalServerError)
 			return
 		}
@@ -455,8 +464,21 @@ func executeTerminalOperational(ctx context.Context, dispatch CommandDispatcher,
 // A successful formatter also returns its selected bytes before display warnings.
 // resolve is the dispatcher's line resolver (EditorManager.LineResolver), the
 // one the formatter reads the line with; nil reads it with this process's own.
-func executeTerminalOperationalResult(ctx context.Context, dispatch CommandDispatcher, resolve command.CommandResolver, username, remoteAddr, input, sessionFormat string) (string, *plugin.RenderedResponse, *terminalSelectedOutput, bool, error) {
+func executeTerminalOperationalResult(ctx context.Context, dispatch CommandDispatcher, resolve command.CommandResolver, username, remoteAddr, input, sessionFormat string, report ...plugin.RefusedLineReporter) (string, *plugin.RenderedResponse, *terminalSelectedOutput, bool, error) {
+	var refusalReporter plugin.RefusedLineReporter
+	if len(report) > 0 {
+		refusalReporter = report[0]
+	}
+	reportRefusal := func(kind plugin.RefusalKind) {
+		if refusalReporter == nil {
+			return
+		}
+		refusalReporter(ctx, plugin.CallerIdentity{
+			Username: username, RemoteAddr: remoteAddr, Surface: audit.Web,
+		}, input, kind)
+	}
 	if dispatch == nil {
+		reportRefusal(plugin.RefusalKindUnavailable)
 		err := errors.New("operational command dispatch not available")
 		return "error: " + err.Error(), nil, nil, false, err
 	}
@@ -467,6 +489,7 @@ func executeTerminalOperationalResult(ctx context.Context, dispatch CommandDispa
 	// dispatcher's resolver, so both read one line as one command.
 	_, formatFn, pipeErr := command.ProcessPipesDefaultFormatResultWithOptions(input, sessionFormat, command.RenderOptions{Resolve: resolve})
 	if pipeErr != "" {
+		reportRefusal(plugin.RefusalKindLine)
 		var tb textbuf.Buffer
 		return tb.Str("pipe error: ").Str(pipeErr).String(), nil, nil, false, errors.New(pipeErr)
 	}

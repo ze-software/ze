@@ -92,6 +92,49 @@ func runtimeOf(s *pluginserver.Server) plugindispatch.Runtime {
 	return s
 }
 
+func serverRefusalReporter(s *pluginserver.Server, defaultSurface string) plugin.RefusedLineReporter {
+	return func(ctx context.Context, caller plugin.CallerIdentity, line string, kind plugin.RefusalKind) {
+		if s == nil {
+			return
+		}
+		d := s.Dispatcher()
+		if d == nil {
+			return
+		}
+		srf := defaultSurface
+		if caller.Surface != "" {
+			srf = caller.Surface
+		}
+		cmdCtx := &plugindispatch.CommandContext{
+			Server:     runtimeOf(s),
+			Username:   caller.Username,
+			RemoteAddr: caller.RemoteAddr,
+			Surface:    srf,
+		}
+		if ctx != nil && ctx != context.Background() && ctx != context.TODO() {
+			cmdCtx.RequestContext = ctx
+		}
+		d.ReportRefusedLine(cmdCtx, line, toDispatchRefusalKind(kind))
+	}
+}
+
+func toDispatchRefusalKind(kind plugin.RefusalKind) plugindispatch.RefusalKind {
+	switch kind {
+	case plugin.RefusalKindAuthorization:
+		return plugindispatch.RefusalAuthorization
+	case plugin.RefusalKindLine:
+		return plugindispatch.RefusalLine
+	case plugin.RefusalKindEndpoint:
+		return plugindispatch.RefusalEndpoint
+	case plugin.RefusalKindUnavailable:
+		return plugindispatch.RefusalUnavailable
+	case plugin.RefusalKindUnspecified:
+		return plugindispatch.RefusalUnspecified
+	default:
+		return plugindispatch.RefusalUnspecified
+	}
+}
+
 // serverOperationalCommand asks the live daemon registry without dispatching.
 // A missing server/dispatcher means no operational registration can preempt an
 // editor convenience; the operational executor separately refuses unavailable

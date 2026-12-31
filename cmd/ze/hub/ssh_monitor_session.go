@@ -75,6 +75,7 @@ func sshMonitorSessionFactory(apiServer *pluginserver.Server, d *plugindispatch.
 			presentation, err := presentMonitorSession(input)
 			if err != nil {
 				stream.end()
+				d.ReportRefusedLine(caller, input, plugindispatch.RefusalLine)
 				return nil, err
 			}
 			return startHandlerMonitorSession(ctx, apiServer, username, stream, presentation), nil
@@ -171,6 +172,7 @@ func admitSSHAILiveView(d *plugindispatch.Dispatcher, caller *plugindispatch.Com
 	}, prefix, false)
 	if !allowed {
 		end()
+		d.ReportRefusedLine(caller, line, plugindispatch.RefusalAuthorization)
 		return nil, aiAuthorizationDeniedError(prefix, denyingProfile)
 	}
 	return end, nil
