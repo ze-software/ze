@@ -167,9 +167,12 @@ every peer. A family typed after its keyword, as family ipv4/unicast, limits the
 that family. A route that export policy withdrew earlier is offered again, and is sent if
 policy now permits it. The answer lists a family under postponed, with the reason and what
 ends the wait, when its End-of-RIB is not sent yet on the session (RFC 7313 Section 4), when
-the routes sent at the start of the session are not all recorded yet, when a route election
-has not decided one of its routes, or while clear bgp rib out-excluding-owner sends it. When the refresh of a family fails, the other peers and families are served, and
-the command then answers an error that names the peer, the family and the reason.
+Ze has not recorded all the routes that it sent before, when a route election has not
+decided one of its routes, or while clear bgp rib out-excluding-owner sends it. For a peer
+whose routes bgp-rib selects, the command only queues the refresh and lists nothing, and
+the refresh waits in the same way. When the refresh of a family fails, the other peers and
+families are served, and the command then answers an error that names the peer, the family
+and the reason.
 
 Mode: daemon | Wire: `ze-bgp:rib-clear-out`
 Usage: `clear bgp rib out <selector> [family <family>]`
@@ -4692,7 +4695,7 @@ Usage: `set system file-descriptors <limit|max>`
 | `show system file-descriptors` | read-only | Show how many file descriptors the daemon has open. |
 | `show system goroutines` | read-only | Dump goroutine stacks for debugging hangs or deadlocks. |
 | `show system kernel` | read-only | Show running Linux kernel metadata, mitigations, and provenance. |
-| `show system kernel-log` | read-only | Show kernel log messages (dmesg-style). |
+| `show system kernel log` | read-only | Show kernel log messages (dmesg-style). |
 | `show system memory` | read-only | Show how much memory the daemon is using, from the OS's view. |
 | `show system ntp` | read-only | NTP clock synchronization status. |
 | `show system ntp peers` | read-only | Show NTP peers with offset, RTT, stratum, and reachability. |
@@ -9354,12 +9357,14 @@ Command-specific:
 - `show system kernel | provenance` -- Show appliance kernel build provenance manifest
 - `show system kernel | json` -- Show the full kernel audit document as JSON
 
-### `show system kernel-log`
+**Subcommands:** `log`
+
+### `show system kernel log`
 
 Reads from /dev/kmsg. Filter by syslog level with '\| limit level \<emerg\|alert\|crit\|err\|warning\|notice\|info\|debug\|0..7\>' and bound message count with '\| first \<n\>' (1 to 10000, default 50). Linux only. Useful for spotting NIC errors or OOM events.
 
 Mode: read-only | Wire: `ze-host:show-system-kernel-log`
-Usage: `show system kernel-log`
+Usage: `show system kernel log`
 Answer shape: `tab`
 Column orders: `level`, `sequence`, `timestamp-us`, `message`, `level-num`; `count`, `entries`
 
