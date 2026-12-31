@@ -276,22 +276,26 @@ func GetStreamingHandlerRendered(line *command.StreamLine) (StreamingHandler, co
 	if producer == nil {
 		return nil, command.ValidatedArgs{}, nil
 	}
-	// The prefix matched the command part's leading words, so it holds no
-	// more words than the command part does; the guard keeps a scanner that
-	// ever reads them otherwise from slicing past the end.
 	words := line.Words()
-	prefixWords := len(strings.Fields(prefix))
-	if prefixWords > len(words) {
-		return nil, command.ValidatedArgs{}, fmt.Errorf("the monitor line %q does not start with its command %q", line.Command(), prefix)
+	args, preMatched, matched := command.MatchModelPath(words, prefix)
+	if !matched {
+		// Fallback for test streaming commands registered without a matching
+		// model path split.
+		prefixWords := len(strings.Fields(prefix))
+		if prefixWords > len(words) {
+			return nil, command.ValidatedArgs{}, fmt.Errorf("the monitor line %q does not start with its command %q", line.Command(), prefix)
+		}
+		if prefixWords < len(words) {
+			args = words[prefixWords:]
+		}
 	}
 	// No word after the prefix is no arguments, which is nil: the rule the
 	// chain partition keeps (command.argumentWords), because an empty list
 	// does not survive the wire both ways.
-	var args []string
-	if prefixWords < len(words) {
-		args = words[prefixWords:]
+	if len(args) == 0 {
+		args = nil
 	}
-	validated, err := command.ValidateModelArgs(prefix, args, nil)
+	validated, err := command.ValidateModelArgs(prefix, args, preMatched)
 	if err != nil {
 		return nil, command.ValidatedArgs{}, err
 	}
@@ -319,13 +323,32 @@ func GetStreamingHandlerRendered(line *command.StreamLine) (StreamingHandler, co
 // a streaming command, and GetStreamingHandlerRendered judges the words
 // before anything runs.
 func matchStreamingCommand(commandPart string) (handler StreamingHandler, prefix string) {
-	lower := strings.ToLower(strings.TrimSpace(commandPart))
+	trimmed := strings.TrimSpace(commandPart)
+	lower := strings.ToLower(trimmed)
+
+	var tokens []string
+	var tokenized bool
 
 	streamingHandlersMu.RLock()
 	defer streamingHandlersMu.RUnlock()
 
 	for candidate, reg := range streamingHandlers {
 		if lower == candidate || strings.HasPrefix(lower, candidate+" ") {
+			if len(candidate) > len(prefix) {
+				prefix = candidate
+				handler = reg.handler
+			}
+			continue
+		}
+		if !tokenized {
+			tokenized = true
+			if parsed, err := command.TypedLineTokens(trimmed); err == nil {
+				tokens = parsed
+			} else {
+				tokens = strings.Fields(trimmed)
+			}
+		}
+		if _, _, matched := command.MatchModelPath(tokens, candidate); matched {
 			if len(candidate) > len(prefix) {
 				prefix = candidate
 				handler = reg.handler

@@ -5,10 +5,12 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"strings"
@@ -698,4 +700,292 @@ func TestRelayAnswerBounds(t *testing.T) {
 	okJSON, err := plugin.ResponseJSON(okResp, nil)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"healthy":true}`, okJSON)
+}
+
+// TestRelayMonitorEvents covers the hub-side monitor relay receiver, consumer
+// backpressure, ordinal and session isolation checks, stalled-consumer
+// cancellation, and the 4 MiB output cap.
+//
+// VALIDATES: spec-fleet-9 AC-6, AC-7, AC-8, AC-17.
+// PREVENTS: out-of-order or cross-session event injection, unbounded hub buffering,
+// or stalled monitor consumers hanging a managed session.
+func TestRelayMonitorEvents(t *testing.T) {
+	const (
+		testMonitorEventCmd  = "monitor event"
+		testMonitorRelayPath = "monitor fleet command device run"
+	)
+
+	t.Run("live streaming, ordinal validation, cross-session isolation, and caller cancel", func(t *testing.T) {
+		srv, addr := startTestManagedServer(t)
+		mc1 := dialTestClient(t, addr, testClientName, testClientSecret)
+		mc2 := dialTestClient(t, addr, testClient2Name, testClient2Secret)
+		require.NoError(t, callRelayTestRPC(t, mc1, fleet.VerbPing, fleet.PingRequest{Relay: relayGranted()}))
+		require.NoError(t, callRelayTestRPC(t, mc2, fleet.VerbPing, fleet.PingRequest{Relay: relayGranted()}))
+
+		canceled := make(chan uint64, 4)
+		ready1 := make(chan uint64, 2)
+		worker1 := startHubRelayFakeDevice(t, mc1, func(ctx context.Context, req *rpc.Request) error {
+			switch req.Method {
+			case fleet.VerbRelayCancel:
+				var c fleet.RelayCancelRequest
+				_ = json.Unmarshal(req.Params, &c)
+				canceled <- c.ID
+				return mc1.SendOK(ctx, req.ID)
+			case fleet.VerbRelayCommand:
+				var cmd fleet.RelayCommandRequest
+				_ = json.Unmarshal(req.Params, &cmd)
+				require.Equal(t, fleet.RelayKindMonitor, cmd.Kind)
+				if err := plugin.WriteAnswer(mc1.AnswerWriter(ctx), req.ID, &plugin.Response{Status: plugin.StatusOK}); err != nil {
+					return err
+				}
+				ready1 <- cmd.ID
+				return nil
+			}
+			return mc1.SendOK(ctx, req.ID)
+		})
+		defer worker1.stop()
+
+		pr, pw := io.Pipe()
+		t.Cleanup(func() {
+			_ = pr.Close()
+			_ = pw.Close()
+		})
+		streamErr := make(chan error, 1)
+		go func() {
+			streamErr <- srv.RelayMonitor(t.Context(), &RelayExecuteRequest{
+				Scope:       allowAllFleetScope(),
+				Actor:       "alice",
+				Surface:     "cli",
+				CommandPath: testMonitorRelayPath,
+				Device:      testClientName,
+				Class:       FleetRelayClassRead,
+				Command:     testMonitorEventCmd,
+			}, pw)
+		}()
+
+		var opID uint64
+		select {
+		case opID = <-ready1:
+		case <-time.After(3 * time.Second):
+			t.Fatal("device did not receive monitor open")
+		}
+
+		// Deliver event 1 and assert consumer receives it live before event 2 exists.
+		lineDone := make(chan string, 1)
+		go func() {
+			buf := make([]byte, 64)
+			n, _ := pr.Read(buf)
+			lineDone <- string(buf[:n])
+		}()
+		_, err := mc1.CallRPC(t.Context(), fleet.VerbRelayEvent, fleet.RelayEvent{ID: opID, Ordinal: 1, Text: "ev-1\n"})
+		require.NoError(t, err)
+		select {
+		case got := <-lineDone:
+			assert.Equal(t, "ev-1\n", got)
+		case <-time.After(3 * time.Second):
+			t.Fatal("consumer did not receive live event 1 immediately")
+		}
+
+		// Duplicate ordinal, skipped ordinal, unknown opID, and wrong session are all refused.
+		err = callRelayTestRPC(t, mc1, fleet.VerbRelayEvent, fleet.RelayEvent{ID: opID, Ordinal: 1, Text: "dup"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "ordinal")
+
+		err = callRelayTestRPC(t, mc1, fleet.VerbRelayEvent, fleet.RelayEvent{ID: opID, Ordinal: 3, Text: "skip"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "ordinal")
+
+		err = callRelayTestRPC(t, mc1, fleet.VerbRelayEvent, fleet.RelayEvent{ID: opID + 999, Ordinal: 1, Text: "unknown"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unknown")
+
+		err = callRelayTestRPC(t, mc2, fleet.VerbRelayEvent, fleet.RelayEvent{ID: opID, Ordinal: 2, Text: "cross-session"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unknown")
+
+		// Terminal event finishes the stream cleanly.
+		require.NoError(t, callRelayTestRPC(t, mc1, fleet.VerbRelayEvent, fleet.RelayEvent{ID: opID, Ordinal: 2, End: fleet.RelayEndCompleted}))
+		require.NoError(t, <-streamErr)
+
+		// Second stream tests caller cancellation.
+		cancelCtx, cancelStream := context.WithCancel(t.Context())
+		streamErr2 := make(chan error, 1)
+		go func() {
+			streamErr2 <- srv.RelayMonitor(cancelCtx, &RelayExecuteRequest{
+				Scope:       allowAllFleetScope(),
+				Actor:       "alice",
+				Surface:     "cli",
+				CommandPath: testMonitorRelayPath,
+				Device:      testClientName,
+				Class:       FleetRelayClassRead,
+				Command:     testMonitorEventCmd,
+			}, io.Discard)
+		}()
+		select {
+		case opID2 := <-ready1:
+			cancelStream()
+			select {
+			case gotCancelID := <-canceled:
+				assert.Equal(t, opID2, gotCancelID)
+			case <-time.After(3 * time.Second):
+				t.Fatal("hub did not send relay-cancel on caller cancel")
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("device did not receive second monitor open")
+		}
+		require.NoError(t, <-streamErr2)
+	})
+
+	t.Run("stalled consumer cancels monitor and unblocks session", func(t *testing.T) {
+		srv, addr := startTestManagedServer(t)
+		srv.SetRelayMonitorStallTimeout(50 * time.Millisecond)
+		mc := dialTestClient(t, addr, testClientName, testClientSecret)
+		require.NoError(t, callRelayTestRPC(t, mc, fleet.VerbPing, fleet.PingRequest{Relay: relayGranted()}))
+
+		canceled := make(chan uint64, 2)
+		ready := make(chan uint64, 1)
+		worker := startHubRelayFakeDevice(t, mc, func(ctx context.Context, req *rpc.Request) error {
+			switch req.Method {
+			case fleet.VerbRelayCancel:
+				var c fleet.RelayCancelRequest
+				_ = json.Unmarshal(req.Params, &c)
+				canceled <- c.ID
+				return mc.SendOK(ctx, req.ID)
+			case fleet.VerbRelayCommand:
+				var cmd fleet.RelayCommandRequest
+				_ = json.Unmarshal(req.Params, &cmd)
+				if cmd.Kind == fleet.RelayKindMonitor {
+					if err := plugin.WriteAnswer(mc.AnswerWriter(ctx), req.ID, &plugin.Response{Status: plugin.StatusOK}); err != nil {
+						return err
+					}
+					ready <- cmd.ID
+					return nil
+				}
+				return rpc.WriteDocumentAnswer(mc.AnswerWriter(ctx), req.ID, rpc.AnswerTail{}, json.RawMessage(`{"ok":true}`))
+			}
+			return mc.SendOK(ctx, req.ID)
+		})
+		defer worker.stop()
+
+		blocked := make(chan struct{})
+		t.Cleanup(sync.OnceFunc(func() { close(blocked) }))
+		stalledWriter := stallWriter{wait: blocked}
+
+		monErr := make(chan error, 1)
+		go func() {
+			monErr <- srv.RelayMonitor(t.Context(), &RelayExecuteRequest{
+				Scope:       allowAllFleetScope(),
+				Actor:       "alice",
+				Surface:     "cli",
+				CommandPath: testMonitorRelayPath,
+				Device:      testClientName,
+				Class:       FleetRelayClassRead,
+				Command:     testMonitorEventCmd,
+			}, stalledWriter)
+		}()
+
+		opID := <-ready
+		_, evErr := mc.CallRPC(t.Context(), fleet.VerbRelayEvent, fleet.RelayEvent{ID: opID, Ordinal: 1, Text: "stalled"})
+		require.Error(t, evErr)
+		assert.Contains(t, evErr.Error(), "stalled")
+
+		err := <-monErr
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stalled")
+
+		select {
+		case gotCancel := <-canceled:
+			assert.Equal(t, opID, gotCancel)
+		case <-time.After(3 * time.Second):
+			t.Fatal("hub did not send relay-cancel when consumer stalled")
+		}
+
+		// Session remains usable after stall cancellation.
+		resp, execErr := srv.RelayExecute(t.Context(), &RelayExecuteRequest{
+			Scope:       allowAllFleetScope(),
+			Actor:       "alice",
+			Surface:     "cli",
+			CommandPath: "request fleet command device run",
+			Device:      testClientName,
+			Class:       FleetRelayClassRead,
+			Command:     "show ok",
+		})
+		require.NoError(t, execErr)
+		assert.Equal(t, plugin.StatusDone, resp.Status)
+	})
+
+	t.Run("hub 4 MiB cap truncates monitor stream and sends cancel", func(t *testing.T) {
+		srv, addr := startTestManagedServer(t)
+		mc := dialTestClient(t, addr, testClientName, testClientSecret)
+		require.NoError(t, callRelayTestRPC(t, mc, fleet.VerbPing, fleet.PingRequest{Relay: relayGranted()}))
+
+		canceled := make(chan uint64, 2)
+		ready := make(chan uint64, 1)
+		worker := startHubRelayFakeDevice(t, mc, func(ctx context.Context, req *rpc.Request) error {
+			switch req.Method {
+			case fleet.VerbRelayCancel:
+				var c fleet.RelayCancelRequest
+				_ = json.Unmarshal(req.Params, &c)
+				canceled <- c.ID
+				return mc.SendOK(ctx, req.ID)
+			case fleet.VerbRelayCommand:
+				var cmd fleet.RelayCommandRequest
+				_ = json.Unmarshal(req.Params, &cmd)
+				if err := plugin.WriteAnswer(mc.AnswerWriter(ctx), req.ID, &plugin.Response{Status: plugin.StatusOK}); err != nil {
+					return err
+				}
+				ready <- cmd.ID
+				return nil
+			}
+			return mc.SendOK(ctx, req.ID)
+		})
+		defer worker.stop()
+
+		var out bytes.Buffer
+		monErr := make(chan error, 1)
+		go func() {
+			monErr <- srv.RelayMonitor(t.Context(), &RelayExecuteRequest{
+				Scope:       allowAllFleetScope(),
+				Actor:       "alice",
+				Surface:     "cli",
+				CommandPath: testMonitorRelayPath,
+				Device:      testClientName,
+				Class:       FleetRelayClassRead,
+				Command:     testMonitorEventCmd,
+			}, &out)
+		}()
+
+		opID := <-ready
+		chunk := strings.Repeat("m", fleet.RelayEventTextMax)
+		var rejected error
+		for ord := uint64(1); ord <= 300; ord++ {
+			rejected = callRelayTestRPC(t, mc, fleet.VerbRelayEvent, fleet.RelayEvent{ID: opID, Ordinal: ord, Text: chunk})
+			if rejected != nil {
+				break
+			}
+		}
+		require.Error(t, rejected)
+		assert.Contains(t, rejected.Error(), "output limit")
+
+		err := <-monErr
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "4 MiB")
+		assert.LessOrEqual(t, out.Len(), fleet.RelayOutputBytesMax)
+
+		select {
+		case gotCancel := <-canceled:
+			assert.Equal(t, opID, gotCancel)
+		case <-time.After(3 * time.Second):
+			t.Fatal("hub did not send relay-cancel when hub 4 MiB monitor cap fired")
+		}
+	})
+}
+
+type stallWriter struct {
+	wait <-chan struct{}
+}
+
+func (w stallWriter) Write(p []byte) (int, error) {
+	<-w.wait
+	return len(p), nil
 }

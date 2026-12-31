@@ -3,7 +3,7 @@ module ze-managed-cmd {
     prefix managedcmd;
     import ze-extensions { prefix ze; }
     description "Fleet commands of a managed device. Owned by the managed component, which reads the managed flag, the hub block and the baseline these commands report. See ai/rules/plugins.md.";
-    revision 2026-12-30 { description "Add request fleet command device run and operate for hub-to-device command relay."; }
+    revision 2026-12-30 { description "Add request fleet command device run and operate, and monitor fleet command device run for hub-to-device command relay."; }
     revision 2026-12-28 { description "List every managed device with show fleet device health, and keep | limit name <name> for one."; }
     revision 2026-12-27 { description "Page show fleet audit with | first <N> and | limit cursor <cursor>, and narrow it with | limit actor and | limit outcome. List every managed device with show fleet device inventory, and keep | limit name <name> for one."; }
     revision 2026-12-09 { description "Retire show fleet status onto bare show fleet (| status, | summary) and move ad-hoc fleet pipes onto keyed | limit <key> <value>."; }
@@ -325,6 +325,44 @@ module ze-managed-cmd {
                                  keeps, with both hashes, the two times, the revert decision and
                                  whether a server block still declares the client.";
                     ze:help "The managed clients that hold, and what the hub keeps for each.";
+                }
+            }
+        }
+    }
+
+    container monitor {
+        config false;
+        ze:help "Continuous monitoring commands (Ctrl-C to stop).";
+
+        container fleet {
+            config false;
+            description "Stream live operational output from a managed device over its hub connection.";
+            ze:help "Monitor a managed device.";
+
+            container command {
+                config false;
+                description "Stream one monitor command running on a managed device.";
+                ze:help "Stream a monitor command on a managed device.";
+
+                container device {
+                    config false;
+                    description "The managed device to monitor, named before the action.";
+                    ze:help "Managed device name.";
+                    leaf name {
+                        type relay-device-name;
+                        mandatory true;
+                        description "A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it.";
+                        ze:help "Managed device name";
+                    }
+
+                    container run {
+                        config false;
+                        ze:command "ze-managed:monitor-fleet-command-device-run";
+                        ze:task-support required;
+                        description "Stream one read-only monitor command from the named managed device until stopped.";
+                        ze:help "Stream a monitor command on a managed device.";
+                        uses relay-command-line;
+                    }
                 }
             }
         }

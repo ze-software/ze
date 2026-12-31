@@ -75,3 +75,9 @@ func (d *Dispatcher) DispatchInternalSampleSource(ctx context.Context, cmdLine s
 	}
 	return d.Dispatch(cmdCtx, cmdLine)
 }
+
+// HasAuthorizer reports whether the dispatcher currently has a policy
+// authorizer installed.
+func (d *Dispatcher) HasAuthorizer() bool {
+	return d != nil && d.authorizer != nil
+}

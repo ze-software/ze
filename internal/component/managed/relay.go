@@ -50,6 +50,8 @@ type RelayDaemon struct {
 	Dispatcher func() *plugindispatch.Dispatcher
 	// Dispatch runs one line for one caller.
 	Dispatch plugin.CommandDispatcher
+	// Stream runs one streaming command for one caller and writes its output.
+	Stream plugin.CommandStreamDispatcher
 	// LocalAuthorizer answers the authorizer of the device's own users, which
 	// asks no RADIUS or TACACS+ server. It MUST answer nil until the daemon
 	// accepted its local users and profiles (AdmitRelayCommand).
@@ -70,6 +72,26 @@ func (d *RelayDaemon) auditRecorder() audit.Recorder {
 // cannot run one yet.
 func (d *RelayDaemon) dispatcher() *plugindispatch.Dispatcher {
 	if d.Dispatch == nil {
+		return nil
+	}
+	if d.Dispatcher == nil {
+		return nil
+	}
+	return d.Dispatcher()
+}
+
+func (d *RelayDaemon) streamDispatcher() plugin.CommandStreamDispatcher {
+	if d == nil {
+		return nil
+	}
+	return d.Stream
+}
+
+func (d *RelayDaemon) monitorDispatcher() *plugindispatch.Dispatcher {
+	if d == nil {
+		return nil
+	}
+	if d.Stream == nil {
 		return nil
 	}
 	if d.Dispatcher == nil {
@@ -697,6 +719,6 @@ const relayRestartEnds = "If it never ends, a restart of ze on the device ends i
 func relayKindNotServed() *opererr.Error {
 	return opererr.New(
 		"this device did not run the command: its hub did not ask for a single answer",
-		"this version of Ze runs a command that answers once for its hub, and no monitor, completion or help",
+		"this version of Ze runs commands and monitors for its hub, and no completion or help",
 		"update Ze on this device, then send the command again")
 }

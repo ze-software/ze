@@ -131,7 +131,7 @@ func TestFleetAuditCommandRegistrationAndCompletion(t *testing.T) {
 	}{
 		{fleetAuditPath + " | lim", []string{"limit"}},
 		{fleetAuditPath + " | limit ", []string{"actor", "cursor", "device", "outcome", "since", "type", "until"}},
-		{fleetAuditPath + " | limit outcome ", []string{"error", "holding", "rejected", "success"}},
+		{fleetAuditPath + " | limit outcome ", []string{"denied", "error", "holding", "rejected", "success"}},
 		{fleetAuditPath + " | act", nil},
 		{fleetAuditPath + " | outc", nil},
 		{fleetAuditPath + " | dev", nil},

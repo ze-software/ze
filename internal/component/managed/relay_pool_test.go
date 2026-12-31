@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -272,6 +273,159 @@ func TestRelayHungHandler(t *testing.T) {
 		device.release()
 		assert.Equal(t, relayed{records: 1}, <-other, "the panic ended another command")
 		assert.Zero(t, pool.Held())
+	})
+
+	// MUTATION: wait for streaming handler return before sending terminal
+	// RelayEndCanceled, or drop pool slot hold across reconnect for streaming.
+	t.Run("a streaming handler that ignores its context keeps its slot", func(t *testing.T) {
+		const prefix = "monitor test relay hung"
+		entered := make(chan struct{}, relaySlots)
+		release := make(chan struct{})
+		releaseOnce := sync.OnceFunc(func() { close(release) })
+		lateErr := make(chan error, relaySlots)
+		t.Cleanup(releaseOnce)
+
+		registerTestMonitor(t, prefix, func(_ context.Context, _ plugindispatch.Runtime, w io.Writer, _ string, _ command.ValidatedArgs) error {
+			if _, err := io.WriteString(w, "first\n"); err != nil {
+				return err
+			}
+			entered <- struct{}{}
+			<-release
+			_, err := io.WriteString(w, "late\n")
+			lateErr <- err
+			return nil
+		})
+
+		memAudit, err := audit.NewMemory(audit.DefaultMaxEntries)
+		require.NoError(t, err)
+		device := newRelayDevice(t)
+		daemon := device.daemon()
+		daemon.Stream = testStreamDispatcher(device.dispatcher)
+		daemon.Audit = func() audit.Recorder { return memAudit }
+		pool := newShortGracePool(t)
+		hub, stop := relayHubSession(t, relayAdminGrant(t), daemon, pool)
+		eventsCh, _ := startRelayEventCollector(t, hub, nil)
+
+		answerDone := make(chan relayed, 1)
+		go func() {
+			answerDone <- askRelay(t.Context(), hub, monitorRelayAsk(1, prefix))
+		}()
+		require.NoError(t, (<-answerDone).err)
+		<-entered
+
+		// Cancel while streaming handler stays blocked.
+		require.NoError(t, cancelRelay(t, hub, 1))
+		var gotFirst, gotCanceled bool
+		for !gotCanceled {
+			select {
+			case ev := <-eventsCh:
+				if ev.Text == "first\n" {
+					gotFirst = true
+				}
+				if ev.End == fleet.RelayEndCanceled {
+					gotCanceled = true
+					assert.Contains(t, ev.Detail, "has not stopped")
+				}
+				assert.NotEqual(t, "late\n", ev.Text)
+			case <-time.After(holdWait):
+				t.Fatal("timed out waiting for RelayEndCanceled from hung streaming handler")
+			}
+		}
+		assert.True(t, gotFirst)
+		assert.Equal(t, 1, pool.Held())
+
+		// Held slot persists across disconnect and reconnect.
+		stop()
+		hub2, _ := relayHubSession(t, relayAdminGrant(t), daemon, pool)
+		assert.Equal(t, 1, pool.Held())
+		assert.Equal(t, relayed{records: 1}, askRelay(t.Context(), hub2, relayAsk(2, fleet.RelayClassRead, relayTestRead)))
+
+		// Fill remaining slots with 3 more hung monitors; a 5th request is refused as busy.
+		events2, _ := startRelayEventCollector(t, hub2, nil)
+		for i := range uint64(3) {
+			id := i + 10
+			require.NoError(t, askRelay(t.Context(), hub2, monitorRelayAsk(id, prefix)).err)
+			<-entered
+			require.NoError(t, cancelRelay(t, hub2, id))
+		}
+		canceledCount := 0
+		for canceledCount < 3 {
+			select {
+			case ev := <-events2:
+				if ev.End == fleet.RelayEndCanceled {
+					canceledCount++
+				}
+			case <-time.After(holdWait):
+				t.Fatal("timed out waiting for canceled monitors")
+			}
+		}
+		require.Equal(t, relaySlots, pool.Held())
+		busy := relayMessage(t, hub2, relayAsk(20, fleet.RelayClassRead, relayTestRead))
+		assert.Contains(t, busy, "4 of them were ended and have not stopped")
+
+		releaseOnce()
+		for range relaySlots {
+			assert.ErrorIs(t, <-lateErr, errRelayOperationOver)
+		}
+		awaitReleased(t, pool)
+		// 4 hung monitors (ops 1, 10, 11, 12) + 1 read (op 2) + 1 busy refusal (op 20) = 6 entries.
+		assert.Len(t, memAudit.Query(audit.Filter{Action: audit.ActionCommandRelay}), relaySlots+2)
+	})
+
+	// MUTATION: drop panic containment around runMonitor, or send unredacted panic text.
+	t.Run("a streaming handler that panics ends its monitor and frees its slot", func(t *testing.T) {
+		t.Cleanup(crashlog.SetCrashDirForTest(t.TempDir()))
+		const (
+			prefix = "monitor test relay panic"
+			secret = "secret-stream-panic-payload"
+		)
+		registerTestMonitor(t, prefix, func(_ context.Context, _ plugindispatch.Runtime, w io.Writer, _ string, _ command.ValidatedArgs) error {
+			if _, err := io.WriteString(w, "before-panic\n"); err != nil {
+				return err
+			}
+			panic(secret)
+		})
+
+		device := newRelayDevice(t)
+		daemon := device.daemon()
+		daemon.Stream = testStreamDispatcher(device.dispatcher)
+		pool := newShortGracePool(t)
+		hub, _ := relayHubSession(t, relayAdminGrant(t), daemon, pool)
+		eventsCh, _ := startRelayEventCollector(t, hub, nil)
+
+		contained := func() uint64 {
+			count, declared := relayPanics().guard.Panics(taskRelayCommand)
+			require.True(t, declared)
+			return count
+		}
+		before := contained()
+		got := askRelay(t.Context(), hub, monitorRelayAsk(1, prefix))
+		require.NoError(t, got.err)
+
+		var sawBefore bool
+		var terminal fleet.RelayEvent
+		for {
+			select {
+			case ev := <-eventsCh:
+				if ev.Text == "before-panic\n" {
+					sawBefore = true
+				}
+				if ev.End != fleet.RelayEndUnspecified {
+					terminal = ev
+					goto panickedDone
+				}
+			case <-time.After(holdWait):
+				t.Fatal("timed out waiting for panic terminal monitor event")
+			}
+		}
+	panickedDone:
+		assert.True(t, sawBefore)
+		assert.Equal(t, fleet.RelayEndFailed, terminal.End)
+		assert.Contains(t, terminal.Detail, "the command failed inside Ze on this device")
+		assert.NotContains(t, terminal.Detail, secret)
+		require.Eventually(t, func() bool { return contained() == before+1 }, holdWait, waitPingInterval)
+		awaitReleased(t, pool)
+		assert.Equal(t, relayed{records: 1}, askRelay(t.Context(), hub, relayAsk(2, fleet.RelayClassRead, relayTestRead)))
 	})
 
 	// MUTATION: drop the Contain of control, or its Close: nothing ends the reader.

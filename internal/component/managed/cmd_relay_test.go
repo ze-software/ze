@@ -5,6 +5,7 @@
 package managed
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"sync/atomic"
@@ -447,4 +448,138 @@ func TestRelayCommandObserverAndRefusalAudit(t *testing.T) {
 	}
 	assert.True(t, foundAuth)
 	assert.True(t, foundLine)
+}
+
+// VALIDATES: spec-fleet-9 WP9: monitor fleet command registers StreamingOnlyRPC
+// with ObserveRefusal, enforces session CallerAuthorizer when authorization is
+// active, and streams live monitor events over a real session.
+func TestRelayMonitorCommand(t *testing.T) {
+	root := testRoot(t)
+	installCA(t, root)
+	hubSrv, err := managedhub.NewManagedServer(managedhub.ManagedServerConfig{
+		Authority: root,
+		Listeners: []managedhub.ManagedListener{{
+			Addr:    "127.0.0.1:0",
+			Clients: map[string]string{relayTestDevice: testHubToken},
+		}},
+		ReadConfig: func(string) ([]byte, error) { return []byte("/* cfg */"), nil },
+	})
+	require.NoError(t, err)
+	require.NoError(t, hubSrv.Start(t.Context()))
+	t.Cleanup(hubSrv.Stop)
+
+	hubServer, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	require.NoError(t, err)
+	t.Cleanup(hubServer.Stop)
+	hubDisp := hubServer.Dispatcher()
+
+	monCmd := hubDisp.Lookup(pathMonitorFleetCommandDeviceRun)
+	require.NotNil(t, monCmd)
+	require.NotNil(t, monCmd.ObserveRefusal)
+
+	store := authz.NewStore()
+	store.AddProfile(authz.Profile{
+		Name: "hub-admin",
+		Run:  authz.Section{Default: authz.Allow},
+		Edit: authz.Section{Default: authz.Allow},
+	})
+	store.AssignProfiles("full-user", []string{"hub-admin"})
+	fullAuth := authz.StoreAuthorizer{Store: store}
+	hubDisp.SetAuthorizer(fullAuth)
+
+	// One-shot dispatch on monitor fleet command returns StreamingOnlyError and
+	// invokes ObserveRefusal -> denied command.relay audit entry.
+	_, oneShotErr := hubDisp.Dispatch(&plugindispatch.CommandContext{
+		Server:     hubServer,
+		Username:   "full-user",
+		Surface:    "rest",
+		Authorizer: fullAuth,
+	}, `monitor fleet command device `+relayTestDevice+` run "monitor test cmd"`)
+	var streamOnly *plugindispatch.StreamingOnlyError
+	require.ErrorAs(t, oneShotErr, &streamOnly)
+
+	// Finite path refuses monitor fleet command inner lines too.
+	resp, finiteErr := hubDisp.Dispatch(&plugindispatch.CommandContext{
+		Server:     hubServer,
+		Username:   "full-user",
+		Surface:    "ssh",
+		Authorizer: fullAuth,
+	}, `request fleet command device `+relayTestDevice+` run "monitor fleet command device `+relayTestDevice+` run \"x\""`)
+	require.NoError(t, finiteErr)
+	require.NotNil(t, resp)
+	require.Equal(t, plugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, "streaming monitor")
+
+	// Missing stream CallerAuthorizer fails closed while Dispatcher has an authorizer.
+	missingLine, readErr := hubDisp.ReadStreamLine(`monitor fleet command device `+relayTestDevice+` run "monitor test cmd"`, command.StreamRenderingEngine)
+	require.NoError(t, readErr)
+	missingHandler, missingArgs, gErr := plugindispatch.GetStreamingHandlerRendered(&missingLine)
+	require.NoError(t, gErr)
+	require.NotNil(t, missingHandler)
+	var buf bytes.Buffer
+	missingAuthErr := missingHandler(t.Context(), hubServer, &buf, "full-user", missingArgs)
+	require.Error(t, missingAuthErr)
+	assert.Contains(t, missingAuthErr.Error(), "no caller authorizer")
+	assert.Empty(t, buf.String())
+
+	require.NoError(t, hubDisp.WaitRefusals(t.Context()))
+	require.NoError(t, hubSrv.Audit().Flush(t.Context()))
+	entries, qErr := managedhub.ManagedAuditQuery(managedhub.ResolveFleetDeviceScope(&plugindispatch.CommandContext{}), managedhub.FleetAuditQuery{
+		Type: managedhub.FleetAuditCommandRelay,
+	})
+	require.NoError(t, qErr)
+	assert.GreaterOrEqual(t, len(entries), 3)
+
+	// With CallerAuthorizer on ctx and a live device monitor registered, events stream end-to-end.
+	const monPrefix = "monitor test cmd relay"
+	plugindispatch.RegisterStreamingHandler(monPrefix, plugindispatch.OneShotStreamingOnly,
+		func(_ context.Context, _ plugindispatch.Runtime, w io.Writer, _ string, _ command.ValidatedArgs) error {
+			_, writeErr := io.WriteString(w, "live-chunk\n")
+			return writeErr
+		})
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(monPrefix) })
+
+	deviceDisp := plugindispatch.NewDispatcher()
+	addr := hubSrv.Addrs()[0].String()
+	mc := connectReportCommandClient(t, addr, relayTestDevice)
+	t.Cleanup(func() { _ = mc.Close() }) //nolint:errcheck // test teardown
+
+	grant := grantOf(t, "admin", "admin")
+	stopRelay, err := startRelaySession(t.Context(), mc, &ClientConfig{
+		Name:       relayTestDevice,
+		RelayPool:  newTestRelayPool(t),
+		RelayGrant: func() RelayGrant { return grant },
+		Relay: RelayDaemon{
+			Dispatcher: func() *plugindispatch.Dispatcher { return deviceDisp },
+			Dispatch: func(ctx context.Context, caller plugin.CallerIdentity, line string) (*plugin.Response, error) {
+				return deviceDisp.Dispatch(&plugindispatch.CommandContext{
+					RequestContext: ctx, Username: caller.Username, RemoteAddr: caller.RemoteAddr,
+					Surface: caller.Surface, Authorizer: caller.Authorizer,
+				}, line)
+			},
+			Stream:          testStreamDispatcher(deviceDisp),
+			LocalAuthorizer: func() aaa.Authorizer { return relayAdmin },
+		},
+	}, addr)
+	require.NoError(t, err)
+	t.Cleanup(stopRelay)
+	callResyncFetch(t, mc, fleet.ConfigFetchRequest{
+		Relay: &fleet.RelayAdvertisement{Version: fleet.RelayVersion, Grant: fleet.RelayGrantGranted, Profile: "admin"},
+	})
+
+	streamLine, readErr := hubDisp.ReadStreamLine(`monitor fleet command device `+relayTestDevice+` run "`+monPrefix+`"`, command.StreamRenderingEngine)
+	require.NoError(t, readErr)
+	streamHandler, streamArgs, gErr := plugindispatch.GetStreamingHandlerRendered(&streamLine)
+	require.NoError(t, gErr)
+	require.NotNil(t, streamHandler)
+	streamCtx := plugin.WithCallerAuthorizer(t.Context(), fullAuth)
+	require.NoError(t, streamHandler(streamCtx, hubServer, &buf, "full-user", streamArgs))
+	assert.Equal(t, "live-chunk\n", buf.String())
+
+	// Explicit policy-free daemon (!HasAuthorizer()) allows streaming without CallerAuthorizer.
+	buf.Reset()
+	hubDisp.SetAuthorizer(nil)
+	require.False(t, hubDisp.HasAuthorizer())
+	require.NoError(t, streamHandler(t.Context(), hubServer, &buf, "full-user", streamArgs))
+	assert.Equal(t, "live-chunk\n", buf.String())
 }

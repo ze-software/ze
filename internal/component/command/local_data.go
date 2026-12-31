@@ -636,6 +636,17 @@ func validateLocalArgs(words, args []string) (ValidatedArgs, error) {
 	return ValidateModelArgs(strings.Join(words[:len(words)-len(args)], " "), args, nil)
 }
 
+// MatchModelPath matches tokens against the registered command path key using
+// the seeded YANG argument definitions, returning the trailing argument words
+// and any values bound inside the path (such as anchored container leaves).
+func MatchModelPath(tokens []string, key string) (args []string, preMatched map[string]string, ok bool) {
+	var defs []ArgDef
+	if argDefSource != nil {
+		defs, _ = argDefSource(modelPath(key))
+	}
+	return MatchInvocationPath(tokens, key, defs)
+}
+
 // ValidateModelArgs judges args against the leaves and the modifier groups the
 // model declares for the command path, as ValidateCommandArgs does, and is how
 // every route that holds no definitions of its own validates: the local

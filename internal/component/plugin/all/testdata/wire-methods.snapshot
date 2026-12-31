@@ -371,6 +371,7 @@ ze-managed:fleet-divergence-revert
 ze-managed:fleet-divergence-show
 ze-managed:fleet-enable
 ze-managed:fleet-health
+ze-managed:monitor-fleet-command-device-run
 ze-managed:show-fleet-alarm
 ze-managed:show-fleet-alarm-history
 ze-managed:show-fleet-audit

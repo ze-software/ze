@@ -102,15 +102,19 @@ type relayOperation struct {
 	// the last one. It is taken before mu, and before relaySession.line.
 	wire sync.Mutex
 
-	mu           sync.Mutex
-	over         bool // guard: once set, the worker of the pool writes no line
-	writing      bool // the worker of the pool waits for the connection
-	left         bool // leave() has run for this operation
-	sent         relaySent
-	named        string
-	profile      string
-	auditOutcome string
-	auditReason  string
+	mu            sync.Mutex
+	over          bool // guard: once set, the worker of the pool writes no line
+	writing       bool // the worker of the pool waits for the connection
+	left          bool // leave() has run for this operation
+	monitor       bool
+	monitorOpened bool
+	eventOrdinal  uint64
+	eventBytes    int64
+	sent          relaySent
+	named         string
+	profile       string
+	auditOutcome  string
+	auditReason   string
 
 	deadlineMu      sync.Mutex
 	deadlineStopped bool
@@ -219,6 +223,10 @@ func (op *relayOperation) describe() taskguard.Context {
 
 // run judges the command, runs it and writes its answer, on a worker of the pool.
 func (op *relayOperation) run() {
+	if op.request.Kind == fleet.RelayKindMonitor {
+		op.runMonitor()
+		return
+	}
 	if op.ctx.Err() != nil { // it ended while it waited for its worker
 		op.endStopped()
 		return
@@ -430,6 +438,13 @@ func (op *relayOperation) endError(reason *opererr.Error, auditReason string) {
 		return
 	}
 	op.recordAudit(audit.OutcomeError, auditReason)
+	if op.session.ctx.Err() != nil {
+		return
+	}
+	if op.isMonitor() {
+		op.writeMonitorOrEnd(sent, reason, fleet.RelayEndFailed)
+		return
+	}
 	op.writeEnd(sent, reason)
 }
 
@@ -492,22 +507,28 @@ func (op *relayOperation) abandon() {
 		op.session.pool.reportHeld(op)
 	}
 	auditReason := "session closed"
+	var endReason *opererr.Error
+	endKind := fleet.RelayEndFailed
 	if limit, limited := op.slot.watch.ExpiredLimit(); limited {
-		reason := relayLimitRefusal(limit, true)
+		endReason = relayLimitRefusal(limit, true)
+		endKind = fleet.RelayEndTruncated
 		auditReason = "execution limit exceeded"
-		if op.session.ctx.Err() == nil {
-			op.writeEnd(sent, reason)
-		}
 	} else if reason, stopWhy := op.stopRefusal(true); reason != nil {
+		endReason = reason
+		endKind = relayEndForStopCause(context.Cause(op.ctx))
 		auditReason = stopWhy
-		if op.session.ctx.Err() == nil {
-			op.writeEnd(sent, reason)
-		}
 	}
 	if op.session.ctx.Err() != nil {
 		auditReason = "session closed"
 	}
 	op.recordAudit(audit.OutcomeError, auditReason)
+	if op.session.ctx.Err() == nil && endReason != nil {
+		if op.isMonitor() {
+			op.writeMonitorOrEnd(sent, endReason, endKind)
+		} else {
+			op.writeEnd(sent, endReason)
+		}
+	}
 	if wasWriting && !op.hasLeft() {
 		op.session.pool.hold(op)
 		op.session.pool.reportHeld(op)

@@ -28,13 +28,15 @@ import (
 
 // Hub-side command relay bounds and wait budgets.
 const (
-	HubRelayMaxPerDevice  = 4
-	HubRelayMaxTotal      = 64
-	HubRelayWaitGrace     = 5 * time.Second
-	HubRelayCancelTimeout = 500 * time.Millisecond
+	HubRelayMaxPerDevice        = 4
+	HubRelayMaxTotal            = 64
+	HubRelayWaitGrace           = 5 * time.Second
+	HubRelayCancelTimeout       = 500 * time.Millisecond
+	HubRelayMonitorStallTimeout = 10 * time.Second
 
 	hubRelayDeviceErrorSummary = "device returned error"
 	hubRelayDevicesFix         = "show fleet devices"
+	hubRelayCanceledByCaller   = "canceled by caller"
 )
 
 type relayEndCause uint32
@@ -47,23 +49,29 @@ const (
 )
 
 type managedHubRelay struct {
-	mu           sync.Mutex
-	total        int
-	perDevice    map[string]int
-	nextID       atomic.Uint64
-	maxPerDevice int
-	maxTotal     int
-	outputCap    int64
-	waitGrace    time.Duration
+	mu                  sync.Mutex
+	total               int
+	perDevice           map[string]int
+	monitors            map[hubRelayMonitorKey]*hubRelayMonitor
+	sessions            map[*rpc.MuxConn]func(hubRelayEventReply) bool
+	nextID              atomic.Uint64
+	maxPerDevice        int
+	maxTotal            int
+	outputCap           int64
+	waitGrace           time.Duration
+	monitorStallTimeout time.Duration
 }
 
 func newManagedHubRelay() *managedHubRelay {
 	return &managedHubRelay{
-		perDevice:    make(map[string]int),
-		maxPerDevice: HubRelayMaxPerDevice,
-		maxTotal:     HubRelayMaxTotal,
-		outputCap:    fleet.RelayOutputBytesMax,
-		waitGrace:    HubRelayWaitGrace,
+		perDevice:           make(map[string]int),
+		monitors:            make(map[hubRelayMonitorKey]*hubRelayMonitor),
+		sessions:            make(map[*rpc.MuxConn]func(hubRelayEventReply) bool),
+		maxPerDevice:        HubRelayMaxPerDevice,
+		maxTotal:            HubRelayMaxTotal,
+		outputCap:           fleet.RelayOutputBytesMax,
+		waitGrace:           HubRelayWaitGrace,
+		monitorStallTimeout: HubRelayMonitorStallTimeout,
 	}
 }
 
@@ -830,7 +838,7 @@ func relayInterruptionRefusal(device string, cause relayEndCause, opTimedOut boo
 		return opererr.New(
 			"the relayed command on "+quoted+" was canceled",
 			"the caller ended its wait, so the hub asked the device to stop the command",
-			"run the command again if you still need its answer"), "canceled by caller"
+			"run the command again if you still need its answer"), hubRelayCanceledByCaller
 	case relayEndSessionLost:
 		return opererr.New(
 			"device "+quoted+" disconnected before the command answer completed",

@@ -840,6 +840,8 @@ func (s *ManagedServer) handleConn(conn net.Conn, bound *managedBound, handshake
 	}
 	s.doctor.clearAddress(remote.Addr().Unmap().String())
 	defer s.disconnectDevice(name, mc)
+	stopRelayEvents := s.attachRelayEvents(mc)
+	defer stopRelayEvents()
 	s.mConnected.Inc()
 	defer s.mConnected.Dec()
 

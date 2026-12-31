@@ -9,6 +9,7 @@ package managed
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"time"
 
@@ -23,11 +24,13 @@ import (
 )
 
 const (
-	wireFleetCommandDeviceRun     = "ze-managed:fleet-command-device-run"
-	wireFleetCommandDeviceOperate = "ze-managed:fleet-command-device-operate"
+	wireFleetCommandDeviceRun        = "ze-managed:fleet-command-device-run"
+	wireFleetCommandDeviceOperate    = "ze-managed:fleet-command-device-operate"
+	wireMonitorFleetCommandDeviceRun = "ze-managed:monitor-fleet-command-device-run"
 
-	pathFleetCommandDeviceRun     = "request fleet command device run"
-	pathFleetCommandDeviceOperate = "request fleet command device operate"
+	pathFleetCommandDeviceRun        = "request fleet command device run"
+	pathFleetCommandDeviceOperate    = "request fleet command device operate"
+	pathMonitorFleetCommandDeviceRun = "monitor fleet command device run"
 
 	leafRelayDeviceName = "name"
 	leafRelayCommand    = "command"
@@ -54,6 +57,16 @@ func registerRelayCommands() {
 			ObserveRefusal:      observeRelayCommandRefusal,
 			AnswersCallerAtOnce: true,
 		},
+		plugindispatch.RPCRegistration{
+			WireMethod:     wireMonitorFleetCommandDeviceRun,
+			Handler:        plugindispatch.StreamingOnlyRPC,
+			ObserveRefusal: observeRelayCommandRefusal,
+		},
+	)
+	plugindispatch.RegisterStreamingHandler(
+		pathMonitorFleetCommandDeviceRun,
+		plugindispatch.OneShotStreamingOnly,
+		handleMonitorFleetCommandDeviceRun,
 	)
 }
 
@@ -136,6 +149,78 @@ func executeSingleDeviceRelay(
 			"ze doctor")), nil
 	}
 	return resp, nil
+}
+
+func handleMonitorFleetCommandDeviceRun(
+	ctx context.Context,
+	rt plugindispatch.Runtime,
+	w io.Writer,
+	username string,
+	validated command.ValidatedArgs,
+) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	device, hasDevice := validated.Value(leafRelayDeviceName)
+	innerLine, hasLine := validated.Value(leafRelayCommand)
+	if !hasDevice {
+		return opererr.New(
+			pathMonitorFleetCommandDeviceRun+": no managed device was named",
+			"name the managed device before the action word",
+			pathMonitorFleetCommandDeviceRun+" <name> \"monitor event\"")
+	}
+	if !hasLine {
+		return opererr.New(
+			pathMonitorFleetCommandDeviceRun+": no monitor command was given for device "+configtext.QuoteCommandWord(device),
+			"specify a monitor command line inside quotes to run on the device",
+			"monitor fleet command device "+configtext.QuoteCommandWord(device)+" run \"monitor event\"")
+	}
+	req := &managedhub.RelayExecuteRequest{
+		Actor:       username,
+		Surface:     "stream",
+		CommandPath: pathMonitorFleetCommandDeviceRun,
+		Device:      device,
+		Class:       managedhub.FleetRelayClassRead,
+		Command:     innerLine,
+	}
+	callerAuth := plugin.CallerAuthorizer(ctx)
+	if callerAuth == nil {
+		if daemonHasAuthorizer(rt) {
+			managedhub.ManagedRecordRelayRefusal(req, managedhub.FleetAuditOutcomeDenied, "missing stream caller authorizer")
+			return opererr.New(
+				"monitor fleet command refused: stream surface provided no caller authorizer",
+				"every streaming relay requires the accepted session authorizer when authorization is enabled",
+				"retry from a supported stream surface, or report this defect")
+		}
+		req.Scope = managedhub.ResolveFleetDeviceScope(streamScopeContext{username: username})
+	} else {
+		req.Scope = managedhub.ResolveFleetDeviceScope(streamScopeContext{authorizer: callerAuth, username: username})
+	}
+	err := managedhub.ManagedRelayMonitor(ctx, req, w)
+	if errors.Is(err, managedhub.ErrManagedNotServing) {
+		return notServingRelayRefusal()
+	}
+	return err
+}
+
+func daemonHasAuthorizer(rt plugindispatch.Runtime) bool {
+	if rt == nil {
+		return true
+	}
+	disp := rt.Dispatcher()
+	if disp == nil {
+		return true
+	}
+	return disp.HasAuthorizer()
+}
+
+type streamScopeContext struct {
+	authorizer plugin.Authorizer
+	username   string
+}
+
+func (c streamScopeContext) FleetScopeAuth() (aaa.Authorizer, string, bool) {
+	return c.authorizer, c.username, true
 }
 
 // NewDeviceDispatcher returns a plugin.CommandDispatcher bound to one managed
@@ -233,10 +318,23 @@ func matchedStreamingOnlyPrefix(input string) string {
 	if _, pipeAt, err := command.ScanExecution(bare); err == nil && pipeAt >= 0 {
 		cmdPart = bare[:pipeAt]
 	}
-	lower := strings.ToLower(strings.TrimSpace(cmdPart))
+	trimmed := strings.TrimSpace(cmdPart)
+	lower := strings.ToLower(trimmed)
+	var tokens []string
+	var tokenized bool
 	var best string
 	for _, candidate := range plugindispatch.StreamingOnlyPrefixes() {
 		if lower == candidate || strings.HasPrefix(lower, candidate+" ") {
+			if len(candidate) > len(best) {
+				best = candidate
+			}
+			continue
+		}
+		if !tokenized {
+			tokenized = true
+			tokens, _ = command.TypedLineTokens(trimmed)
+		}
+		if _, _, matched := command.MatchModelPath(tokens, candidate); matched {
 			if len(candidate) > len(best) {
 				best = candidate
 			}

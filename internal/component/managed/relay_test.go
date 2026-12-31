@@ -8,12 +8,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -249,7 +251,7 @@ func TestRelayGrantAndHubScope(t *testing.T) {
 	t.Run("a kind this device does not serve", func(t *testing.T) {
 		device := newRelayDevice(t)
 		hub, _ := relayHubSession(t, granted("admin"), device.daemon(), newTestRelayPool(t))
-		for id, kind := range []fleet.RelayKind{fleet.RelayKindMonitor, fleet.RelayKindComplete, fleet.RelayKindHelp} {
+		for id, kind := range []fleet.RelayKind{fleet.RelayKindComplete, fleet.RelayKindHelp} {
 			request := relayAsk(uint64(id)+1, fleet.RelayClassRead, relayTestRead)
 			request.Kind = kind
 			assert.Equal(t, relayKindNotServed().Error(), relayMessage(t, hub, request))
@@ -269,6 +271,10 @@ func TestRelayGrantAndHubScope(t *testing.T) {
 			assert.Equal(t, relayNotReady().Error(), relayMessage(t, hub, relayAsk(1, fleet.RelayClassRead, relayTestRead)), name)
 			stop()
 		}
+		hubStream, stopStream := relayHubSession(t, granted("admin"), device.daemon(), newTestRelayPool(t))
+		assert.Equal(t, relayNotReady().Error(), relayMessage(t, hubStream, monitorRelayAsk(1, "monitor event")), "no stream")
+		stopStream()
+
 		hub, _ := relayHubSession(t, granted("admin"), device.daemon(), nil)
 		assert.Equal(t, relayNotReady().Error(), relayMessage(t, hub, relayAsk(1, fleet.RelayClassRead, relayTestRead)), "no pool")
 		assert.Empty(t, device.ran)
@@ -880,5 +886,268 @@ func TestRelayAuditAndCapabilities(t *testing.T) {
 		assert.Equal(t, audit.OutcomeError, byOp["104"].Outcome)
 		assert.Equal(t, audit.OutcomeDenied, byOp["105"].Outcome)
 		assert.Equal(t, audit.OutcomeDenied, byOp["106"].Outcome)
+	})
+}
+
+func testStreamDispatcher(d *plugindispatch.Dispatcher) plugin.CommandStreamDispatcher {
+	return func(ctx context.Context, caller plugin.CallerIdentity, input string, output io.Writer) (bool, error) {
+		if !plugindispatch.IsStreamingCommand(input) {
+			return false, nil
+		}
+		line, readErr := d.ReadStreamLine(input, command.StreamRenderingEngine)
+		if readErr != nil {
+			return true, readErr
+		}
+		cmdCtx := &plugindispatch.CommandContext{
+			Username:       caller.Username,
+			RemoteAddr:     caller.RemoteAddr,
+			Surface:        caller.Surface,
+			Authorizer:     caller.Authorizer,
+			Sender:         plugin.OperatorSender(),
+			RequestContext: ctx,
+		}
+		if !d.IsAuthorized(cmdCtx, line.Text(), true) {
+			return true, plugin.ErrStreamUnauthorized
+		}
+		handler, args, err := plugindispatch.GetStreamingHandlerRendered(&line)
+		if err != nil {
+			return true, err
+		}
+		if handler == nil {
+			return true, errors.New("monitor command not registered")
+		}
+		return true, handler(ctx, nil, output, caller.Username, args)
+	}
+}
+
+func registerTestMonitor(t *testing.T, prefix string, h plugindispatch.StreamingHandler) {
+	t.Helper()
+	plugindispatch.RegisterStreamingHandler(prefix, plugindispatch.OneShotStreamingOnly, h)
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(prefix) })
+}
+
+func monitorRelayAsk(id uint64, line string) fleet.RelayCommandRequest {
+	return fleet.RelayCommandRequest{
+		ID: id, Kind: fleet.RelayKindMonitor, Class: fleet.RelayClassRead, Actor: "alice", Command: line, RemainingMilliseconds: 60_000,
+	}
+}
+
+func startRelayEventCollector(
+	t *testing.T,
+	hub fetchSession,
+	ackHook func(ev fleet.RelayEvent),
+) (events <-chan fleet.RelayEvent, inFlightMax *atomic.Int32) {
+	t.Helper()
+	eventsCh := make(chan fleet.RelayEvent, 128)
+	reqs := make(chan *rpc.Request, 128)
+	var inFlight atomic.Int32
+	inFlightMax = &atomic.Int32{}
+
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		for req := range reqs {
+			var ev fleet.RelayEvent
+			if err := json.Unmarshal(req.Params, &ev); err != nil {
+				_ = hub.SendError(t.Context(), req.ID, err.Error())
+				continue
+			}
+			if ackHook != nil && ev.End == fleet.RelayEndUnspecified {
+				ackHook(ev)
+			}
+			inFlight.Add(-1)
+			eventsCh <- ev
+			_ = hub.SendOK(t.Context(), req.ID)
+		}
+	}()
+
+	unregister, err := hub.RegisterIndependentRequestHandler(fleet.VerbRelayEvent, func(req *rpc.Request) error {
+		cur := inFlight.Add(1)
+		for {
+			prev := inFlightMax.Load()
+			if cur <= prev {
+				break
+			}
+			if inFlightMax.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		reqs <- req
+		return nil
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		unregister()
+		close(reqs)
+		<-workerDone
+	})
+	return eventsCh, inFlightMax
+}
+
+// TestRelayMonitorEvents covers device-side monitor relay event splitting,
+// UTF-8 rune boundary preservation, single-in-flight acknowledgment, non-monitor
+// refusals, and the device 4 MiB monitor output limit.
+//
+// VALIDATES: spec-fleet-9 AC-6, AC-7, AC-8.
+// PREVENTS: mid-rune UTF-8 corruption across 16 KiB events, unbounded event
+// queueing, or running a non-monitor via RelayKindMonitor.
+func TestRelayMonitorEvents(t *testing.T) {
+	// MUTATION: cut chunks at exact RelayEventTextMax without RuneStart walk or
+	// trailing partial-rune buffering, or allow multiple concurrent CallRPC events.
+	t.Run("UTF-8 rune boundaries and one unacknowledged event in flight", func(t *testing.T) {
+		const prefix = "monitor test relay utf8"
+		// Build payload exceeding 16 KiB with a 3-byte rune straddling 16384 and a
+		// 4-byte rune split across two Write calls.
+		part1 := strings.Repeat("a", fleet.RelayEventTextMax-1) + "€" + "🚀"[:2]
+		part2 := "🚀"[2:] + strings.Repeat("b", 128)
+		expected := part1 + part2
+
+		registerTestMonitor(t, prefix, func(_ context.Context, _ plugindispatch.Runtime, w io.Writer, _ string, _ command.ValidatedArgs) error {
+			if _, err := io.WriteString(w, part1); err != nil {
+				return err
+			}
+			_, err := io.WriteString(w, part2)
+			return err
+		})
+
+		device := newRelayDevice(t)
+		daemon := device.daemon()
+		daemon.Stream = testStreamDispatcher(device.dispatcher)
+		hub, _ := relayHubSession(t, relayAdminGrant(t), daemon, newShortGracePool(t))
+
+		firstStarted := make(chan struct{})
+		releaseFirst := make(chan struct{})
+		var firstOnce sync.Once
+		eventsCh, inFlightMax := startRelayEventCollector(t, hub, func(ev fleet.RelayEvent) {
+			if ev.Ordinal == 1 {
+				firstOnce.Do(func() { close(firstStarted) })
+				<-releaseFirst
+			}
+		})
+
+		answerDone := make(chan relayed, 1)
+		go func() {
+			answerDone <- askRelay(t.Context(), hub, monitorRelayAsk(1, prefix))
+		}()
+
+		select {
+		case <-firstStarted:
+		case <-time.After(holdWait):
+			t.Fatal("first monitor event did not arrive")
+		}
+		// While first ack is blocked, second chunk must NOT be sent.
+		assert.Never(t, func() bool {
+			return len(eventsCh) > 0 || inFlightMax.Load() > 1
+		}, 120*time.Millisecond, 20*time.Millisecond)
+		close(releaseFirst)
+
+		got := <-answerDone
+		require.NoError(t, got.err)
+		require.Empty(t, got.message)
+
+		var gotText strings.Builder
+		var lastOrd uint64
+		var terminal fleet.RelayEvent
+		for {
+			select {
+			case ev := <-eventsCh:
+				require.NoError(t, ev.Validate())
+				assert.Greater(t, ev.Ordinal, lastOrd)
+				lastOrd = ev.Ordinal
+				if ev.End != fleet.RelayEndUnspecified {
+					terminal = ev
+					goto done
+				}
+				assert.LessOrEqual(t, len(ev.Text), fleet.RelayEventTextMax)
+				assert.True(t, utf8.ValidString(ev.Text))
+				gotText.WriteString(ev.Text)
+			case <-time.After(holdWait):
+				t.Fatal("timed out waiting for terminal monitor event")
+			}
+		}
+	done:
+		assert.Equal(t, fleet.RelayEndCompleted, terminal.End)
+		assert.Equal(t, expected, gotText.String())
+		assert.Equal(t, int32(1), inFlightMax.Load())
+	})
+
+	// MUTATION: allow non-monitor or unknown inner lines to open or emit events.
+	t.Run("non-monitor inner lines refused before opening with run fix and denied audit", func(t *testing.T) {
+		memAudit, err := audit.NewMemory(audit.DefaultMaxEntries)
+		require.NoError(t, err)
+		device := newRelayDevice(t)
+		daemon := device.daemon()
+		daemon.Stream = testStreamDispatcher(device.dispatcher)
+		daemon.Audit = func() audit.Recorder { return memAudit }
+		hub, _ := relayHubSession(t, relayAdminGrant(t), daemon, newShortGracePool(t))
+
+		eventsCh, _ := startRelayEventCollector(t, hub, nil)
+
+		msgFinite := relayMessage(t, hub, monitorRelayAsk(10, relayTestRead))
+		assert.Contains(t, msgFinite, "is not a streaming monitor on this device")
+		assert.Contains(t, msgFinite, "request fleet command device "+relayTestDevice+" run")
+		assert.Empty(t, device.ran, "finite command must not run via RelayKindMonitor")
+
+		msgUnknown := relayMessage(t, hub, monitorRelayAsk(11, "monitor does not exist"))
+		assert.Contains(t, msgUnknown, "is not a streaming monitor on this device")
+		assert.Contains(t, msgUnknown, "request fleet command device "+relayTestDevice+" run")
+
+		assert.Empty(t, eventsCh)
+		entries := memAudit.Query(audit.Filter{Action: audit.ActionCommandRelay})
+		require.Len(t, entries, 2)
+		for _, entry := range entries {
+			assert.Equal(t, audit.OutcomeDenied, entry.Outcome)
+		}
+	})
+
+	// MUTATION: ignore 4 MiB monitor output budget on the device.
+	t.Run("device 4 MiB monitor output cap sends truncated end", func(t *testing.T) {
+		const prefix = "monitor test relay cap"
+		chunk := strings.Repeat("x", fleet.RelayEventTextMax)
+		registerTestMonitor(t, prefix, func(_ context.Context, _ plugindispatch.Runtime, w io.Writer, _ string, _ command.ValidatedArgs) error {
+			for range 300 {
+				if _, err := io.WriteString(w, chunk); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+
+		memAudit, err := audit.NewMemory(audit.DefaultMaxEntries)
+		require.NoError(t, err)
+		device := newRelayDevice(t)
+		daemon := device.daemon()
+		daemon.Stream = testStreamDispatcher(device.dispatcher)
+		daemon.Audit = func() audit.Recorder { return memAudit }
+		hub, _ := relayHubSession(t, relayAdminGrant(t), daemon, newShortGracePool(t))
+
+		eventsCh, _ := startRelayEventCollector(t, hub, nil)
+		got := askRelay(t.Context(), hub, monitorRelayAsk(20, prefix))
+		require.NoError(t, got.err)
+		require.Empty(t, got.message)
+
+		var totalBytes int
+		var terminal fleet.RelayEvent
+		for {
+			select {
+			case ev := <-eventsCh:
+				if ev.End != fleet.RelayEndUnspecified {
+					terminal = ev
+					goto capped
+				}
+				totalBytes += len(ev.Text)
+			case <-time.After(holdWait):
+				t.Fatal("timed out waiting for truncated monitor event")
+			}
+		}
+	capped:
+		assert.Equal(t, fleet.RelayEndTruncated, terminal.End)
+		assert.Contains(t, terminal.Detail, "4 MiB")
+		assert.LessOrEqual(t, totalBytes, fleet.RelayOutputBytesMax)
+
+		entries := memAudit.Query(audit.Filter{Action: audit.ActionCommandRelay})
+		require.Len(t, entries, 1)
+		assert.Equal(t, audit.OutcomeError, entries[0].Outcome)
+		assert.Contains(t, entries[0].Detail, "4 MiB")
 	})
 }
