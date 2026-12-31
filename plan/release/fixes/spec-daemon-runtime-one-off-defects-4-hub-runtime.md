@@ -401,6 +401,7 @@ Item 7 has no design yet. Its test, its wiring row, its implementation step and 
 | `session-up-before-its-subscriber` | 2026-11-19 | hub start publishes the data RPC target before `ServesClient`: a declared client's config import, restore or SSH session is refused as "serves no managed client" until the managed server runs |
 | `error-names-no-fix-command` | 2026-12-16 | the router's SSH idle close reaches the CLI user as the library's missing-exit-status text, with no cause and no reconnect command |
 | `conflicting-feature-contracts` | 2026-12-18 | the revert of a confirmed commit is refused by the strict reload, so the unaccepted config stays in force |
+| `refactor-removes-feature` | 2026-12-31 | session transcripts and plugin pipe aliases in an interactive `ze cli` |
 
 ## Work Not Done
 
