@@ -91,7 +91,7 @@ func grAlwaysRun(ctx context.Context, dir string, placement grAlwaysPlacement, p
 		name, run = "second.log", "the start after request restart"
 	}
 	config := grAlwaysConfig(placement.config, port)
-	daemon, sshPort, err := storageConsumerDaemonEnv(ctx, dir, config, name, map[string]string{"ze.log.bgp.gr": "info"})
+	daemon, sshPort, err := storageConsumerDaemonEnv(ctx, dir, config, name, map[string]string{envLogBGPGR: "info"})
 	if err != nil {
 		return err
 	}

@@ -114,7 +114,7 @@ func (c *grForwardingCase) runOnce(ctx context.Context, dir, port string, restar
 	if restarted {
 		name, set = "second.log", c.set
 	}
-	daemon, sshPort, err := storageConsumerDaemonEnv(ctx, dir, c.config(port), name, map[string]string{"ze.log.bgp.gr": "info"})
+	daemon, sshPort, err := storageConsumerDaemonEnv(ctx, dir, c.config(port), name, map[string]string{envLogBGPGR: "info"})
 	if err != nil {
 		return err
 	}

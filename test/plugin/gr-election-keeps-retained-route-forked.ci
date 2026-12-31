@@ -1,0 +1,248 @@
+# Test: with bgp-rib in its own process, a client of bgp-rs and a client of bgp-rr
+#   are each sent the route Ze retains from a restarting neighbor
+# The one question: A and B offer the same prefix and both clients hold B's route.
+#   A's session drops and Ze retains A's route under graceful restart. B then
+#   withdraws. Is each client sent A's route, and never a withdrawal, when the
+#   election is a request to another process?
+# A unit test cannot decide it: the retained state and the lease are asked for over
+#   the plugin connection, the election runs in the child, and the reactor writes.
+#
+# RFC 4724 Section 4.2: "The router MUST NOT differentiate between stale and
+#   other routing information during forwarding."
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-27 (c).
+# PREVENTS: the election that counts a retained route working only for a bgp-rib
+#   that shares the daemon's memory.
+#
+# WHAT WOULD MAKE IT PASS WITHOUT THE FIX, and what stops it:
+#   - A still up when B withdraws: the script first reads bgp-rs saying a peer is
+#     down and A's route at stale level 1. A dials ze once and ze never dials it.
+#   - A's route sent when A's session drops, before B withdraws: the first fence
+#     (198.51.100.0/24) must reach both clients before any copy of A's route.
+#   - A's route withdrawn late: both clients refuse a withdrawal of the prefix
+#     until ze stops.
+#   - bgp-rib not forked: `process separate` in the config decides that. The test
+#     does not read the process list.
+#
+# HOW TO READ A FAILURE: the defect is a client printing ZE-PEER-REJECTED for a
+#   withdrawal of 180A0900, with stages.script stopped at `await-file client-a-again`
+#   (bgp-rs) or `await-file reflected-a-again` (bgp-rr). The bgp-rs file comes first
+#   in the script, so read the output of both clients. A script stopped at any
+#   earlier line is a broken test, or a forked bgp-rib that does not retain.
+#
+# A and B are external rs-clients. bgp-rs sends their routes to client, and bgp-rr
+# sends them to reflected, an internal client (RFC 4456 Section 6). So the reflected
+# route has an external source here; an internal one is the subject of
+# gr-election-keeps-retained-route-rr.ci.
+#
+# Routes of 10.9.0.0/24 (180A0900): ORIGIN IGP, AS_PATH, NEXT_HOP, MED 50.
+#   A  AS_PATH [65001 65001 65001], NEXT_HOP 192.0.2.1
+#   B  AS_PATH [65005 65005], NEXT_HOP 192.0.2.5, the better route
+# client gets the received bytes unchanged (RFC 7947 Section 2.2.2.1). reflected is
+# asserted on AS_PATH (attribute 2), which an internal client gets unchanged.
+# To a source, 198.51.100.0/24 (18C63364) is the signal for its first action and
+# 203.0.113.0/24 (18CB0071) for its second. To a client they are fences.
+
+option=timeout:value=60s
+
+stdin=sourcea:terminator=EOF_SOURCEA
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast
+expect=bgp:conn=1:seq=1:contains=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003E02000000234001010040020E02030000FDE90000FDE90000FDE9400304C000020180040400000032180A0900
+expect=bgp:conn=1:seq=3:contains=18CB0071
+# A TCP close with no NOTIFICATION, so RFC 4724 Section 4.2 retention applies.
+action=close:conn=1:seq=4
+EOF_SOURCEA
+
+stdin=sourceb:terminator=EOF_SOURCEB
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65005
+option=open:value=router-id:id=192.0.2.5
+expect=bgp:conn=1:seq=1:contains=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003A020000001F4001010040020A02020000FDED0000FDED400304C000020580040400000032180A0900
+expect=bgp:conn=1:seq=3:contains=18CB0071
+# Withdrawn 10.9.0.0/24.
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001B020004180A09000000
+EOF_SOURCEB
+
+# client (AS 65002, rs-client): served by bgp-rs.
+stdin=client:terminator=EOF_CLIENT
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0900
+# A's route, then B's better one.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003E02000000234001010040020E02030000FDE90000FDE90000FDE9400304C000020180040400000032180A0900
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=client-a
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003A020000001F4001010040020A02020000FDED0000FDED400304C000020580040400000032180A0900
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=client-b
+# The first fence: A's departure sent the client nothing.
+expect=bgp:conn=1:seq=3:announced=18C63364
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=client-kept-b
+# B withdrew: A's retained route replaces B's.
+expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003E02000000234001010040020E02030000FDE90000FDE90000FDE9400304C000020180040400000032180A0900
+action=rewrite:conn=1:seq=4:source=marker.txt:dest=client-a-again
+expect=bgp:conn=1:seq=5:announced=18CB0071
+action=rewrite:conn=1:seq=5:source=marker.txt:dest=client-done
+EOF_CLIENT
+
+# reflected (AS 65000, route-reflector client): served by bgp-rr.
+stdin=reflected:terminator=EOF_REFLECTED
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.3
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0900
+expect=bgp:conn=1:seq=1:announced=180A0900:attribute=2,02030000FDE90000FDE90000FDE9
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=reflected-a
+expect=bgp:conn=1:seq=2:announced=180A0900:attribute=2,02020000FDED0000FDED
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=reflected-b
+expect=bgp:conn=1:seq=3:announced=18C63364
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=reflected-kept-b
+expect=bgp:conn=1:seq=4:announced=180A0900:attribute=2,02030000FDE90000FDE90000FDE9
+action=rewrite:conn=1:seq=4:source=marker.txt:dest=reflected-a-again
+expect=bgp:conn=1:seq=5:announced=18CB0071
+action=rewrite:conn=1:seq=5:source=marker.txt:dest=reflected-done
+EOF_REFLECTED
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint relay {
+		internal bgp-rs;
+		send { message bgp:update { to [ /bgp/peer/client ]; } }
+	}
+	endpoint reflector {
+		internal bgp-rr;
+		send { message bgp:update { to [ /bgp/peer/reflected ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+		process separate;
+	}
+	hub {
+		server local {
+			ip 127.0.0.1;
+			port 0;
+			secret gr-election-keeps-retained-route-forked-secret;
+		}
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer sourcea {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer sourceb {
+		connection { remote { ip 127.0.0.5; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65005; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer client {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer reflected {
+		connection { remote { ip 127.0.0.3; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# Each relay sends to its client only once it holds the client as up.
+has show bgp rs | limit peer client => "up":true
+has show rr peers => {"address":"127.0.0.3","families":["ipv4/unicast"],"remote":{"as":65000},"up":true}
+has show bgp peer 127.0.0.4 | json => "state":"established"
+has show bgp peer 127.0.0.5 | json => "state":"established"
+# A announces, then B.
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-a
+await-file reflected-a
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-b
+await-file reflected-b
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "127.0.0.5"
+# A closes. Only A can be down here: the others are held open.
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+has show bgp rs => "up":false
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "stale-level":1
+has request quiesce => "quiesced"
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+route 127.0.0.3 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-kept-b
+await-file reflected-kept-b
+# B withdraws. Its route is gone and A's is still retained.
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+lacks show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "127.0.0.5"
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "stale-level":1
+await-file client-a-again
+await-file reflected-a-again
+has request quiesce => "quiesced"
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+route 127.0.0.3 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+await-file client-done
+await-file reflected-done
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT:stdin=sourcea
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.5 --dial 127.0.0.1:$PORT:stdin=sourceb
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=client
+cmd=background:seq=4:exec=le test peer --bind 127.0.0.3 --dial 127.0.0.1:$PORT:stdin=reflected
+cmd=foreground:seq=5:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+# What a client prints when a reject=bgp above fires.
+reject=stdout:contains=ZE-PEER-REJECTED

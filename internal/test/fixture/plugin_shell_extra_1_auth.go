@@ -68,8 +68,12 @@ environment { ssh { enabled true; server main { ip 127.0.0.1; port 0; } } }
 	fmt.Fprintln(os.Stderr, "OK: summary ran via RADIUS auth")
 	// RFC 3579 Section 3: the server, not the client, says which port the
 	// Access-Request named.
-	if !strings.Contains(mock.contents(), "nas-port-id=ssh") {
-		return fmt.Errorf("the RADIUS server read no NAS-Port-Id ssh: %s", mock.contents())
+	served, logErr := mock.contents()
+	if logErr != nil {
+		return logErr
+	}
+	if !strings.Contains(served, "nas-port-id=ssh") {
+		return fmt.Errorf("the RADIUS server read no NAS-Port-Id ssh: %s", mock.report())
 	}
 	fmt.Fprintln(os.Stderr, "OK: RADIUS server read NAS-Port-Id ssh")
 	if err := extra1Wait(ctx, 300*time.Millisecond); err != nil {
@@ -255,7 +259,7 @@ environment { ssh { enabled true; server main { ip 127.0.0.1; port 0; } } }
 	}
 	if output, err := extra1CLI(ctx, configDir, sshPort, "admin", "testpass", "show bgp peer"); err != nil {
 		return fmt.Errorf("show bgp peer via RADIUS CHAP auth: %w\nOUTPUT: %s\nMOCK: %s\n%s",
-			err, output, mock.contents(), daemon.contents())
+			err, output, mock.report(), daemon.contents())
 	}
 	fmt.Fprintln(os.Stderr, "OK: show bgp peer ran via RADIUS CHAP auth")
 	if err := extra1Wait(ctx, 300*time.Millisecond); err != nil {
@@ -266,13 +270,19 @@ environment { ssh { enabled true; server main { ip 127.0.0.1; port 0; } } }
 	}) {
 		return fmt.Errorf("daemon did not record RADIUS authentication: %s", daemon.contents())
 	}
-	if !strings.Contains(mock.contents(), "method=chap") {
-		return fmt.Errorf("the server did not read a CHAP credential: %s", mock.contents())
+	served, logErr := mock.contents()
+	if logErr != nil {
+		return logErr
 	}
-	if strings.Contains(mock.contents(), "method=pap") || strings.Contains(mock.contents(), "method=both") {
-		return fmt.Errorf("a PAP credential reached the server under auth-method chap: %s", mock.contents())
+	if !strings.Contains(served, "method=chap") {
+		return fmt.Errorf("the server did not read a CHAP credential: %s", mock.report())
 	}
-	fmt.Fprint(os.Stderr, mock.contents())
+	for _, method := range []string{"method=pap", "method=both"} {
+		if strings.Contains(served, method) {
+			return fmt.Errorf("a PAP credential reached the server under auth-method chap: %s", served)
+		}
+	}
+	fmt.Fprint(os.Stderr, mock.report())
 	fmt.Fprint(os.Stderr, daemon.contents())
 	return nil
 }
@@ -342,7 +352,7 @@ environment { ssh { enabled true; server main { ip 127.0.0.1; port 0; } } }
 	}
 	if output, err := extra1CLI(ctx, configDir, sshPort, "admin", "testpass", "show bgp peer"); err != nil {
 		return fmt.Errorf("show bgp peer via RADIUS EAP auth: %w\nOUTPUT: %s\nMOCK: %s\n%s",
-			err, output, mock.contents(), daemon.contents())
+			err, output, mock.report(), daemon.contents())
 	}
 	fmt.Fprintln(os.Stderr, "OK: show bgp peer ran via RADIUS EAP auth")
 	if err := extra1Wait(ctx, 300*time.Millisecond); err != nil {
@@ -353,25 +363,31 @@ environment { ssh { enabled true; server main { ip 127.0.0.1; port 0; } } }
 	}) {
 		return fmt.Errorf("daemon did not record RADIUS authentication: %s", daemon.contents())
 	}
-	if !strings.Contains(mock.contents(), "method=eap") {
-		return fmt.Errorf("the server did not read an EAP credential: %s", mock.contents())
+	served, logErr := mock.contents()
+	if logErr != nil {
+		return logErr
+	}
+	if !strings.Contains(served, "method=eap") {
+		return fmt.Errorf("the server did not read an EAP credential: %s", mock.report())
 	}
 	// The Access-Challenge is what separates this path from PAP and CHAP: the
 	// login only completes if ze answered a challenge, carried the State back and
 	// signed the next request.
-	if !strings.Contains(mock.contents(), "reply=Access-Challenge") {
-		return fmt.Errorf("the server never challenged, so no EAP conversation ran: %s", mock.contents())
+	if !strings.Contains(served, "reply=Access-Challenge") {
+		return fmt.Errorf("the server never challenged, so no EAP conversation ran: %s", mock.report())
 	}
-	if !strings.Contains(mock.contents(), "reply=Access-Accept") {
-		return fmt.Errorf("the server never accepted the conversation: %s", mock.contents())
+	if !strings.Contains(served, "reply=Access-Accept") {
+		return fmt.Errorf("the server never accepted the conversation: %s", mock.report())
 	}
-	if strings.Contains(mock.contents(), "discarded") {
-		return fmt.Errorf("the server discarded a request from ze: %s", mock.contents())
+	if strings.Contains(served, "discarded") {
+		return fmt.Errorf("the server discarded a request from ze: %s", mock.report())
 	}
-	if strings.Contains(mock.contents(), "method=pap") || strings.Contains(mock.contents(), "method=chap") {
-		return fmt.Errorf("a password credential reached the server under auth-method eap-mschapv2: %s", mock.contents())
+	for _, method := range []string{"method=pap", "method=chap"} {
+		if strings.Contains(served, method) {
+			return fmt.Errorf("a password credential reached the server under auth-method eap-mschapv2: %s", served)
+		}
 	}
-	fmt.Fprint(os.Stderr, mock.contents())
+	fmt.Fprint(os.Stderr, mock.report())
 	fmt.Fprint(os.Stderr, daemon.contents())
 	return nil
 }
@@ -456,8 +472,12 @@ func extra1RadiusUnsignedLogin(ctx context.Context, configName, serverOptions, w
 	}
 	// The mock answered: without this the refused case is the unreachable
 	// fallback case under another name.
-	if !strings.Contains(mock.contents(), "Access-Accept") {
-		return fmt.Errorf("the mock never answered Access-Accept: %s", mock.contents())
+	served, logErr := mock.contents()
+	if logErr != nil {
+		return logErr
+	}
+	if !strings.Contains(served, "Access-Accept") {
+		return fmt.Errorf("the mock never answered Access-Accept: %s", mock.report())
 	}
 	fmt.Fprintln(os.Stderr, "OK: the mock answered Access-Accept unsigned")
 	otherSource := sourceRadius

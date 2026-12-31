@@ -4,6 +4,7 @@
 // Related: ldp_neighbor_linux.go -- two-namespace veth link and RFC 5036 Hello/session neighbor
 // Related: register_ldp_label_ownership_linux.go -- fixture registrations
 // Related: storage_consumer_tc.go -- multi-daemon crash/restart pattern on disk storage
+// Related: plugin_fixture_gr_restart_state_bit.go -- grBitRequestRestart, the planned restart
 
 package fixture
 
@@ -27,7 +28,6 @@ import (
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
-	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/rtproto"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -629,7 +629,7 @@ func startLDPFixtureDaemon(
 		envReadyFile:       readyPath,
 		"ze.log.fib":       logLevelInfo,
 		"ze.log.ldp":       logLevelInfo,
-		"ze.log.bgp.gr":    logLevelInfo,
+		envLogBGPGR:        logLevelInfo,
 	}
 	if bgpPort != "" {
 		overrides[envTestBGPPort] = bgpPort
@@ -638,14 +638,9 @@ func startLDPFixtureDaemon(
 	if err != nil {
 		return nil, "", err
 	}
-	if !Poll(ctx, 200, 100*time.Millisecond, func() bool {
-		if _, statErr := os.Stat(readyPath); statErr != nil {
-			return false
-		}
-		return true
-	}) {
+	if err := daemon.awaitReadyFile(ctx, readyPath, 200); err != nil {
 		daemon.stop()
-		return nil, "", fmt.Errorf("daemon %s did not finish startup\n%s", logName, daemon.contents())
+		return nil, "", fmt.Errorf("daemon %s did not finish startup: %w\n%s", logName, err, daemon.contents())
 	}
 	sshPort, err := daemon.waitSSH(ctx)
 	if err != nil {
@@ -668,7 +663,7 @@ func killLDPFixtureDaemon(d *extra1Daemon) error {
 	if err := syscall.Kill(-d.command.Process.Pid, syscall.SIGKILL); err != nil {
 		return err
 	}
-	_ = d.command.Wait()
+	<-d.ended
 	_ = d.log.Sync()
 	contents, _ := os.ReadFile(d.logPath)
 	d.cached = string(contents)
@@ -678,13 +673,18 @@ func killLDPFixtureDaemon(d *extra1Daemon) error {
 }
 
 func inspectZeV4Route(prefix string) ([]netlink.Route, error) {
+	return zeV4RoutesIn(unix.RT_TABLE_MAIN, prefix)
+}
+
+// zeV4RoutesIn answers the routes of the prefix that Ze installed in one table.
+func zeV4RoutesIn(table int, prefix string) ([]netlink.Route, error) {
 	_, cidr, err := net.ParseCIDR(prefix)
 	if err != nil {
 		return nil, err
 	}
 	listed, err := netlink.RouteListFiltered(
 		netlink.FAMILY_V4,
-		&netlink.Route{Dst: cidr, Table: unix.RT_TABLE_MAIN},
+		&netlink.Route{Dst: cidr, Table: table},
 		netlink.RT_FILTER_DST|netlink.RT_FILTER_TABLE,
 	)
 	if err != nil {
@@ -1143,10 +1143,10 @@ func ldpRestartReclaimsLeftoverLabelsDriver(ctx context.Context, args []string) 
 }
 
 // ldpRestartKeepsBGPRouteAtPushSlotDriver proves AC-16 with BGP-LU (no MED),
-// BGP graceful restart, OSPF, LDP, and flush-on-stop false across a real Ze
-// daemon restart: BGP-LU stays untouched through GR deferral even while LDP
-// advertises a binding for the same FEC, refreshes cleanly on SelectionComplete,
-// and sweeps unrefreshed stale BGP-LU routes immediately.
+// BGP graceful restart, OSPF, LDP, and flush-on-stop false across a real
+// `request restart` of the daemon: BGP-LU stays untouched through GR deferral even
+// while LDP advertises a binding for the same FEC, refreshes cleanly on
+// SelectionComplete, and sweeps unrefreshed stale BGP-LU routes immediately.
 func ldpRestartKeepsBGPRouteAtPushSlotDriver(ctx context.Context, args []string) error {
 	namespace, err := ldpNeighborNamespace(args)
 	if err != nil {
@@ -1179,7 +1179,7 @@ func ldpRestartKeepsBGPRouteAtPushSlotDriver(ctx context.Context, args []string)
 		ldpOwnerPrefixPrimary+" "+ldpOwnerPrefixControl,
 		false, 30, ldpNeighborZeLink, true, true,
 	)
-	first, _, err := startLDPFixtureDaemon(ctx, dir, cfg1, "first.log", strconv.Itoa(bgpPeer.port))
+	first, sshPort1, err := startLDPFixtureDaemon(ctx, dir, cfg1, "first.log", strconv.Itoa(bgpPeer.port))
 	if err != nil {
 		return err
 	}
@@ -1227,9 +1227,12 @@ func ldpRestartKeepsBGPRouteAtPushSlotDriver(ctx context.Context, args []string)
 		return fmt.Errorf("run 1 LDP control: %w\n%s", err, first.contents())
 	}
 
-	// Stop run 1 cleanly with flush-on-stop false and seed the BGP GR restart marker.
+	// End run 1 as an operator does. Ze then records its restart window and the routes
+	// the kernel holds, and the F bit of run 2 rests on that record.
 	neighbor.hellos.setEnabled(false)
-	first.stop()
+	if err := grBitRequestRestart(ctx, first, sshPort1); err != nil {
+		return fmt.Errorf("end run 1: %w\n%s", err, first.contents())
+	}
 	_ = ldpSess1.close()
 	_ = bgpSess1.close()
 
@@ -1240,32 +1243,9 @@ func ldpRestartKeepsBGPRouteAtPushSlotDriver(ctx context.Context, args []string)
 		return fmt.Errorf("after run 1 stop, BGP-LU swept lost: %w", err)
 	}
 
-	store, err := storage.Open(dir)
-	if err != nil {
-		return fmt.Errorf("open daemon store for GR marker: %w", err)
-	}
-	markerOwner, err := storage.RestartMarkerFor(store)
-	if err != nil {
-		_ = store.Close()
-		return err
-	}
-	if err := markerOwner.ReserveRestartMarker(); err != nil {
-		_ = store.Close()
-		return err
-	}
-	routesFailure, err := markerOwner.PrepareRestartMarkerTables(time.Now(),
-		map[uint32]uint32{networkinstance.DefaultTableID: 120}, nil, "")
-	if err := errors.Join(err, routesFailure); err != nil {
-		_ = store.Close()
-		return err
-	}
-	if err := store.Close(); err != nil {
-		return err
-	}
-
 	// Run 2: OSPF installs control immediately and defers primary + post-control
-	// until after BGP SelectionComplete so LDP binding arrival during GR deferral
-	// is tested cleanly without OSPF preempting the deferred BGP route first.
+	// until after BGP SelectionComplete, so the LDP binding is the only thing that
+	// arrives for primary while BGP defers its route selection.
 	triggerPath := filepath.Join(dir, "install-ospf.trigger")
 	cfg2 := buildLDPOwnershipBaseConfig(
 		ldpOwnerPrefixControl+" after-file "+triggerPath+" "+ldpOwnerPrefixPrimary+" "+ldpOwnerPrefixPost,

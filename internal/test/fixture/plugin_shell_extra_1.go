@@ -1,4 +1,5 @@
 // Design: docs/architecture/aaa-tacacs.md -- AAA RADIUS and authentication functional fixture registration
+// Detail: plugin_shell_extra_1_daemon.go -- the waits for the start and the end of an extra1Daemon
 
 package fixture
 
@@ -24,8 +25,11 @@ const (
 	extra1OperatorHash = `$2a$04$MdupNBXL8iUHgRUDfsFl0ue/.FEH3db8U.LPd/XtMhiBmd4MoRM0m`
 )
 
+// extra1Daemon is a daemon in a process group of its own. newExtra1Daemon makes it.
+// NOT safe for concurrent use.
 type extra1Daemon struct {
 	command *exec.Cmd
+	ended   chan struct{} // closed when the process was waited for
 	log     *os.File
 	logPath string
 	cached  string
@@ -84,7 +88,7 @@ func extra1StartDaemon(ctx context.Context, configPath, logPath string, environm
 		_ = logFile.Close()
 		return nil, err
 	}
-	return &extra1Daemon{command: command, log: logFile, logPath: logPath}, nil
+	return newExtra1Daemon(command, logFile, logPath), nil
 }
 
 func (daemon *extra1Daemon) stop() {
@@ -93,16 +97,10 @@ func (daemon *extra1Daemon) stop() {
 	}
 	if daemon.command != nil && daemon.command.Process != nil {
 		_ = syscall.Kill(-daemon.command.Process.Pid, syscall.SIGTERM)
-		done := make(chan struct{})
-		go func() {
-			_ = daemon.command.Wait()
-			close(done)
-		}()
 		select {
-		case <-done:
+		case <-daemon.ended:
 		case <-time.After(5 * time.Second):
-			_ = syscall.Kill(-daemon.command.Process.Pid, syscall.SIGKILL)
-			<-done
+			daemon.kill()
 		}
 		_ = daemon.log.Sync()
 		contents, _ := os.ReadFile(daemon.logPath)
@@ -130,9 +128,13 @@ func (daemon *extra1Daemon) contents() string {
 
 var extra1SSHAddress = regexp.MustCompile(`127\.0\.0\.1:(\d+)`)
 
+// waitSSH answers the port of the SSH server once the log names it. It waits for a
+// fifth of the test's budget, and for 10 seconds at least. An error says whether the
+// daemon ended or still ran (awaitStart), and has the log.
 func (daemon *extra1Daemon) waitSSH(ctx context.Context) (string, error) {
+	const delay = 200 * time.Millisecond
 	var port string
-	if Poll(ctx, 50, 200*time.Millisecond, func() bool {
+	err := daemon.awaitStart(ctx, max(50, WaitAttempts(20, delay, 50)), delay, "started its SSH server", func() bool {
 		for line := range strings.SplitSeq(daemon.contents(), "\n") {
 			if !strings.Contains(line, "SSH server listening") {
 				continue
@@ -144,10 +146,11 @@ func (daemon *extra1Daemon) waitSSH(ctx context.Context) (string, error) {
 			}
 		}
 		return false
-	}) {
-		return port, nil
+	})
+	if err != nil {
+		return "", fmt.Errorf("SSH server did not start: %w\n%s", err, daemon.contents())
 	}
-	return "", fmt.Errorf("SSH server did not start: %s", daemon.contents())
+	return port, nil
 }
 
 func extra1Credentials(port, username, password string) sshclient.Credentials {
@@ -305,15 +308,21 @@ func extra1StartRadiusMock(ctx context.Context, mockFlags ...string) (*extra1Rad
 
 // contents returns what the RADIUS mock has logged so far, so a fixture can
 // assert on the credential the server actually read.
-func (m *extra1RadiusMock) contents() string {
-	if m == nil {
-		return ""
-	}
+func (m *extra1RadiusMock) contents() (string, error) {
 	body, err := os.ReadFile(filepath.Join(m.work, "mock.log")) //nolint:gosec // the path is the fixture's own scratch file
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("the log of the RADIUS mock: %w", err)
 	}
-	return string(body)
+	return string(body), nil
+}
+
+// report returns the log for a failure message, or why it cannot be read.
+func (m *extra1RadiusMock) report() string {
+	contents, err := m.contents()
+	if err != nil {
+		return err.Error()
+	}
+	return contents
 }
 
 func extra1StopRadiusMock(mock *extra1RadiusMock) {

@@ -1,0 +1,98 @@
+# QUESTION: Does a neighbor that asks for a route refresh while Ze holds back its
+# first routes get the whole answer after the End-of-RIB, when bgp-rib runs in a
+# process of its own?
+# gr-refresh-during-update-delay.ci asks the same of a bgp-rib inside the daemon. A
+# forked one reads the refresh and the peer-up as JSON events, and learns that a BoRR
+# came too early from an answer of the plugin protocol.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-14 (a), forked, during the hold.
+# PREVENTS: a request that only a compiled-in bgp-rib keeps until the peer-up event.
+#
+# RFC requirement: RFC7313-4-6 positive -- with a forked bgp-rib, the BoRR that answers a ROUTE-REFRESH received during the startup hold follows the End-of-RIB.
+# RFC requirement: RFC2918-4-3 positive -- with a forked bgp-rib, a ROUTE-REFRESH received during the startup hold is answered with the configured route.
+#
+# The hold ends only at the End-of-RIB of peer1, which it sends after the
+# ROUTE-REFRESH on the same connection. No timer ends the hold in this test.
+#
+# WIRE SEQUENCE on peer1 (iBGP AS 1, graceful restart and Enhanced Route Refresh):
+#   seq=1: peer1 sends ROUTE-REFRESH for ipv4/unicast
+#   seq=2: peer1 sends its End-of-RIB, which ends the hold
+#   seq=3: static route 192.168.1.0/24
+#   seq=4: EOR
+#   seq=5: BoRR
+#   seq=6: static route 192.168.1.0/24 again
+#   seq=7: EoRR
+#
+# RED WALK: in RIBManager.settlePeerTransition, change `if t.isUp {` to
+# `if !t.isUp {`. seq=5 then never comes.
+
+option=timeout:value=45s
+option=env:var=ze.log.bgp:value=info
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=40s
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A801
+expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A801
+expect=bgp:conn=1:seq=7:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
+EOF_PEER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+		process separate;
+	}
+	hub {
+		server local {
+			ip 127.0.0.1;
+			port 0;
+			secret refresh-during-delay-forked-secret-01;
+		}
+	}
+}
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 1; } }
+	update-delay { max-delay 60; }
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 1; remote 1; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability {
+				route-refresh enable;
+				graceful-restart { short-lived { restart-time 120; } }
+			}
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute {
+				origin igp;
+				next-hop 10.0.0.1;
+				local-preference 100;
+			}
+			nlri {
+				ipv4/unicast add 192.168.1.0/24;
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=45s
+
+expect=stderr:pattern=update-delay armed.*expected-peers=1
+expect=stderr:pattern=update-delay released.*reason=converged
+reject=stderr:pattern=ordinary refresh was refused
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

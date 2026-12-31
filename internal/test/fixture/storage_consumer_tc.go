@@ -101,7 +101,8 @@ func storageTCRestart(ctx context.Context, dir string) error {
 	if err := first.command.Process.Kill(); err != nil {
 		return err
 	}
-	if err := first.command.Wait(); err == nil {
+	<-first.ended
+	if first.command.ProcessState.ExitCode() == 0 {
 		return fmt.Errorf("crashed daemon unexpectedly exited successfully")
 	}
 	_ = first.log.Close()

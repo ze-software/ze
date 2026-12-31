@@ -257,7 +257,7 @@ func startZEDaemonWithBinary(
 		_ = logFile.Close()
 		return nil, "", fmt.Errorf("start ze daemon %s: %w", binaryPath, err)
 	}
-	daemon := &extra1Daemon{command: command, log: logFile, logPath: logPath}
+	daemon := newExtra1Daemon(command, logFile, logPath)
 
 	sshPort, err := daemon.waitSSH(ctx)
 	if err != nil {

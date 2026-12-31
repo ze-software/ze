@@ -1,0 +1,22 @@
+# gr-forwarding-state-always-forked
+#
+# Question: is the answer of gr-forwarding-state-always.ci the same when bgp-gr runs
+# as a process, so that the value with the bit crosses the plugin connection?
+# A unit test forks no plugin.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-33 (a), (b), (c), forked.
+# PREVENTS: a forked bgp-gr that sends other bytes than the internal one.
+# The scenario and its controls are the internal twin's: read its header.
+option=timeout:value=120s
+option=storage:value=disk
+cmd=foreground:seq=1:exec=le test fixture plugin/gr-forwarding-always forked $PORT:timeout=110s
+expect=exit:code=0
+# The daemon says where bgp-gr runs. Without these two, a `process separate` that does
+# nothing would pass.
+expect=stderr:contains=OK: the first start: bgp-gr runs with process-mode external
+expect=stderr:contains=OK: the start after request restart: bgp-gr runs with process-mode external
+expect=stderr:contains=OK: the first start: peer claimed got the Forwarding State bit of 1 address families in codes 64 and 71
+expect=stderr:contains=OK: the first start: peer plain got the Forwarding State bit of 0 address families in codes 64 and 71
+expect=stderr:contains=OK: the start after request restart: peer claimed got the Forwarding State bit of 1 address families in codes 64 and 71
+expect=stderr:contains=OK: the start after request restart: peer plain got the Forwarding State bit of 0 address families in codes 64 and 71
+reject=stderr:pattern=panic recovered|fatal error

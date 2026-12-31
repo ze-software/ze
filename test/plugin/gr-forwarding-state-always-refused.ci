@@ -1,0 +1,142 @@
+# gr-forwarding-state-always-refused
+#
+# Question: does Ze refuse, at a start and at a commit, a `forwarding-state-always`
+# that names a family the session does not carry, and one that neither capability
+# lists, and does the refused commit leave the running configuration as it was?
+# A unit test cannot decide it: it calls the refusal alone. Here the start has to
+# exit, and a live editing session has to show the refusal of the running daemon.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-33 (d).
+# PREVENTS: an operator who believes that the neighbors keep the routes of a family
+# Ze does not offer.
+#
+# The daemon of the last steps is the control: its configuration has the same setting
+# for a family that code 64 lists, and it starts.
+
+option=timeout:value=120s
+option=storage:value=disk
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# The session carries ipv4/unicast and ipv6/unicast, and no ipv4/multicast.
+tmpfs=uncarried.conf:refused=config-plugin-verify:terminator=EOF_UNCARRIED
+bgp {
+	router-id 1.2.3.4;
+	peer edge {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; port $PORT; } }
+		session {
+			asn { local 65000; remote 65000; }
+			family { ipv4/unicast { prefix { maximum 1000; } } ipv6/unicast { prefix { maximum 1000; } } }
+			capability { graceful-restart {
+				short-lived { restart-time 120; family { ipv4/unicast; } }
+				forwarding-state-always [ ipv4/unicast ipv4/multicast ];
+			} }
+		}
+	}
+}
+EOF_UNCARRIED
+
+# Code 64 lists ipv4/unicast alone, and there is no long-lived.
+tmpfs=unlisted.conf:refused=config-plugin-verify:terminator=EOF_UNLISTED
+bgp {
+	router-id 1.2.3.4;
+	peer edge {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; port $PORT; } }
+		session {
+			asn { local 65000; remote 65000; }
+			family { ipv4/unicast { prefix { maximum 1000; } } ipv6/unicast { prefix { maximum 1000; } } }
+			capability { graceful-restart {
+				short-lived { restart-time 120; family { ipv4/unicast; } }
+				forwarding-state-always [ ipv4/unicast ipv6/unicast ];
+			} }
+		}
+	}
+}
+EOF_UNLISTED
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+bgp {
+	router-id 1.2.3.4;
+	peer edge {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; port $PORT; } }
+		session {
+			asn { local 65000; remote 65000; }
+			family { ipv4/unicast { prefix { maximum 1000; } } ipv6/unicast { prefix { maximum 1000; } } }
+			capability { graceful-restart {
+				short-lived { restart-time 120; family { ipv4/unicast; } }
+				forwarding-state-always [ ipv4/unicast ];
+			} }
+		}
+	}
+}
+EOF_CONF
+
+# ipv4/multicast is in no other place of the configuration, so its absence from the
+# running one is the absence of the refused change. For the second change the same is
+# read from the file, below. JSON holds every leaf. Without it the answer is a summary
+# that counts the fields of a peer.
+tmpfs=refused.script:terminator=EOF_SCRIPT
+send set bgp peer edge session capability graceful-restart forwarding-state-always ipv4/multicast
+send commit now
+wait commit blocked
+send show | errors
+wait does not carry it
+wait delete bgp peer edge
+cli show config running | json
+has forwarding-state-always
+lacks ipv4/multicast
+send delete bgp peer edge session capability graceful-restart forwarding-state-always ipv4/multicast
+send set bgp peer edge session capability graceful-restart forwarding-state-always ipv6/unicast
+send commit now
+wait commit blocked
+send show | errors
+wait neither capability lists it
+wait delete bgp peer edge
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+
+# ze runs through env, so the runner waits for its exit before the next step. The
+# starts come before the daemon, so no earlier configuration exists that Ze could
+# run in place of the refused one.
+cmd=foreground:seq=2:exec=env ze start uncarried.conf:timeout=30s:exit=1
+expect=stderr:contains=peer edge: graceful-restart forwarding-state-always names ipv4/multicast, and the session does not carry it
+expect=stderr:contains=delete bgp peer edge session capability graceful-restart forwarding-state-always ipv4/multicast
+
+cmd=foreground:seq=3:exec=env ze start unlisted.conf:timeout=30s:exit=1
+expect=stderr:contains=peer edge: graceful-restart forwarding-state-always names ipv6/unicast, and neither capability lists it
+expect=stderr:contains=add it to the family list of short-lived, or name it under long-lived
+expect=stderr:contains=delete bgp peer edge session capability graceful-restart forwarding-state-always ipv6/unicast
+
+cmd=background:seq=4:name=daemon:exec=ze start running.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=5:exec=le test fixture plugin/session-editor $PORT2 running.conf refused.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+expect=file:path=running.conf:contains=forwarding-state-always [ ipv4/unicast ];
+expect=file:path=running.conf:not-contains=forwarding-state-always [ ipv4/unicast ipv6/unicast ]
+
+cmd=stop:seq=6:name=daemon:signal=term

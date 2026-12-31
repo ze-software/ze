@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -183,8 +182,12 @@ func grBitCheckOpen(ctx context.Context, neighbor grBitNeighbor, port string, re
 	return errors.New("ze's OPEN carries no Graceful Restart Capability")
 }
 
+// grBitEndBudget is how long a daemon may take to end by itself. Ze first finishes the
+// record of its boot configuration (docs/architecture/storage-backends.md, "The boot
+// record"), so a slow disk makes the end slow, and that is no defect.
+func grBitEndBudget() time.Duration { return WaitBudget(30, 20*time.Second) }
+
 func grBitRequestRestart(ctx context.Context, daemon *extra1Daemon, sshPort string) error {
-	command := daemon.command
 	answer, err := extra1Command(sshPort, resolveRIRUser, resolveRIRPassword, "request restart")
 	if err != nil {
 		return fmt.Errorf("%w: %s", err, answer)
@@ -192,34 +195,13 @@ func grBitRequestRestart(ctx context.Context, daemon *extra1Daemon, sshPort stri
 	if !strings.Contains(answer, "restart initiated") {
 		return fmt.Errorf("the restart was not accepted: %s", answer)
 	}
-	ended := make(chan struct{})
-	go grBitReap(command, ended)
-	budget := time.NewTimer(WaitBudget(30, 20*time.Second))
-	defer budget.Stop()
-	select {
-	case <-ended:
-	case <-ctx.Done():
-		_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
-		<-ended
-		return ctx.Err()
-	case <-budget.C:
-		_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
-		<-ended
-		return errors.New("the daemon did not end after it accepted the restart")
+	if err := daemon.awaitEnd(ctx, grBitEndBudget()); err != nil {
+		return fmt.Errorf("after ze accepted the restart: %w", err)
 	}
-	if code := command.ProcessState.ExitCode(); code != grBitRestartExit {
+	if code := daemon.command.ProcessState.ExitCode(); code != grBitRestartExit {
 		return fmt.Errorf("the daemon ended with exit code %d, want %d", code, grBitRestartExit)
 	}
 	return nil
-}
-
-// grBitReap waits for the daemon and closes ended.
-//
-// LIFETIME: it runs until the process ends. grBitRequestRestart kills a daemon
-// that does not end by itself, and always receives from ended.
-func grBitReap(command *exec.Cmd, ended chan<- struct{}) {
-	defer close(ended)
-	_ = command.Wait() //nolint:errcheck // the caller reads the exit code from ProcessState
 }
 
 func grBitKill(_ context.Context, daemon *extra1Daemon, _ string) error {
@@ -231,15 +213,17 @@ func grBitKill(_ context.Context, daemon *extra1Daemon, _ string) error {
 	return nil
 }
 
-func grBitTerminate(_ context.Context, daemon *extra1Daemon, _ string) error {
-	command := daemon.command
-	daemon.stop()
-	status, ok := command.ProcessState.Sys().(syscall.WaitStatus)
-	if !ok {
-		return errors.New("the platform does not say how the daemon ended")
+// grBitTerminate requires that the daemon stops by itself on SIGTERM, with exit code 0.
+func grBitTerminate(ctx context.Context, daemon *extra1Daemon, _ string) error {
+	if err := syscall.Kill(-daemon.command.Process.Pid, syscall.SIGTERM); err != nil {
+		return fmt.Errorf("send SIGTERM: %w", err)
 	}
-	if status.Signaled() {
-		return fmt.Errorf("the daemon did not stop by itself on SIGTERM: %s", status.Signal())
+	if err := daemon.awaitEnd(ctx, grBitEndBudget()); err != nil {
+		return fmt.Errorf("the daemon did not stop by itself on SIGTERM: %w", err)
+	}
+	// The code of a process that a signal ended is -1.
+	if code := daemon.command.ProcessState.ExitCode(); code != 0 {
+		return fmt.Errorf("the daemon ended on SIGTERM with %s, want exit code 0", daemon.command.ProcessState)
 	}
 	return nil
 }

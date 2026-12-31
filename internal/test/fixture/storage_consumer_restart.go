@@ -102,9 +102,9 @@ func storageConsumerDaemonEnv(ctx context.Context, dir, config, logName string, 
 	if err != nil {
 		return nil, "", err
 	}
-	if !Poll(ctx, 160, 100*time.Millisecond, func() bool { _, err := os.Stat(ready); return err == nil }) {
+	if err := daemon.awaitReadyFile(ctx, ready, 160); err != nil {
 		daemon.stop()
-		return nil, "", fmt.Errorf("consumer daemon did not finish startup\n%s", daemon.contents())
+		return nil, "", fmt.Errorf("consumer daemon did not finish startup: %w\n%s", err, daemon.contents())
 	}
 	return daemon, port, nil
 }

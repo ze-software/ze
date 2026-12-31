@@ -1,0 +1,331 @@
+# Test: an End-of-RIB sent while another source's departure is being decided removes the
+#   stale routes and lets that departure complete, with bgp-gr in its own process
+# The one question: B leaves bgp-rs with 501 prefixes, so its departure takes two rounds of
+#   an election. A is back after a restart and sends its End-of-RIB between the two. Does
+#   the departure complete, and does A's stale route go?
+# A unit test cannot decide it: the worker of A's session, bgp-gr's purge, bgp-rs's
+#   departure and the election wait for each other across the processes of the daemon.
+#   TestEndOfRIBDuringDeparture holds the same moment over real sessions, without a daemon.
+# bgp-gr runs in its own process and sourcea configures `long-lived`, so bgp-gr:llgr-egress
+#   judges every route the election offers, also while bgp-gr is inside its handler. The
+#   third source C offers two of the departing prefixes, one of each round: the client must
+#   end on C's route for them, and Ze must withdraw the others.
+#
+# RFC 4724 Section 4.2: "Once the End-of-RIB marker for an address family is received from
+#   the peer, it MUST immediately remove any routes from the peer that are still marked as
+#   stale for that address family."
+#
+# HOW THE MOMENT IS HELD. An election asks the export filters of a client about each route
+#   it offers. The filter departure-holder:held of the peer bulk keeps its answer to the
+#   first question after B said that it leaves (holdDepartureRound). It writes
+#   departure-held, which A waits for before it sends anything, and answers when Ze counts
+#   A's End-of-RIB. The second round starts after that, and it waits for everything Ze
+#   received from A.
+#
+# WHY TWO CLIENTS. bulk is sent every prefix, so its departure needs the second round. It is
+#   a sink, because the split of the withdrawals into UPDATEs is not fixed, and stages.script
+#   reads what bgp-rib recorded as sent to it. client checks its wire: its export list lets
+#   three prefixes through, 10.8.0.0/24 and 10.9.0.0/24 of A and 10.21.244.0/24, the last
+#   prefix of B's departure.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-30 (b), D24 (A-25).
+# PREVENTS: the End-of-RIB, bgp-gr's purge, the departure and the election waiting for each
+#   other until a time limit ends one of them, and the purge is never sent.
+#
+# HOW TO READ A FAILURE:
+#   - no "OK: the first round was held": the moment did not happen, and the run answers
+#     nothing.
+#   - doctor-bgp-plugin-events-undelivered or doctor-bgp-gr-rib-command-failed on stderr, or
+#     a line after "The answer" in stages.script: the waits closed a circle. This is the
+#     defect.
+#   - "message mismatch" with "Received: ... 10.9.0.0/24" at the client: the client left at
+#     that UPDATE and read nothing after it. It says nothing about 10.8.0.0/24.
+#   - ZE-PEER-REJECTED on stdout: the client lost a prefix that another source still offers.
+#
+# Routes (ORIGIN IGP but for 10.8.0.0/24, AS_PATH, NEXT_HOP):
+#   A  10.8.0.0/24 (180A0800, ORIGIN INCOMPLETE) in its first session only, 10.9.0.0/24
+#      (180A0900) in both, AS_PATH [65001]
+#   B  10.20.0.0/24 to 10.21.244.0/24, 501 prefixes, AS_PATH [65005], the better routes
+#   C  10.20.0.0/24 (180A1400) and 10.21.244.0/24 (180A15F4), AS_PATH [65007 65007 65007]
+# bgp-rs sends a departure in sorted commands of 500 prefixes, so 10.21.244.0/24 is alone in
+#   the second one.
+# Signals: 198.51.100.0/24 (18C63364) tells a source to announce, and its withdrawal tells A
+#   to close. 203.0.113.0/24 (18CB0071) tells C to let A return, and B to leave.
+
+option=timeout:value=60s
+
+# A, first session: two UPDATEs and a TCP close with no NOTIFICATION. Their ORIGIN differs
+#   because Ze joins consecutive UPDATEs with equal attributes when it reads both at once
+#   (readAndProcessCoalesced). client would then match one UPDATE with two routes, hold
+#   neither of them, and refuse the repeat of 10.9.0.0/24.
+stdin=sourcea:terminator=EOF_SOURCEA
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast:forward-state=true
+option=open:value=drop-capability:code=71
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010240020602010000FDE9400304C0000201180A0800
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000201180A0900
+expect=bgp:conn=1:seq=4:withdrawn=18C63364
+action=close:conn=1:seq=5
+EOF_SOURCEA
+
+# A, second session: 10.9.0.0/24 and the End-of-RIB, once the first round is held.
+stdin=sourcea-again:terminator=EOF_AGAIN
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast:forward-state=true
+option=open:value=drop-capability:code=71
+option=await-file:path=departure-held:timeout=50s
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000201180A0900
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_AGAIN
+
+# B: 10.20.0.0/24 to 10.20.255.0/24, 10.21.0.0/24 to 10.21.243.0/24, and 10.21.244.0/24.
+stdin=sourceb:terminator=EOF_SOURCEB
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65005
+option=open:value=router-id:id=192.0.2.5
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF042B02000000144001010040020602010000FDED400304C0000205180A1400180A1401180A1402180A1403180A1404180A1405180A1406180A1407180A1408180A1409180A140A180A140B180A140C180A140D180A140E180A140F180A1410180A1411180A1412180A1413180A1414180A1415180A1416180A1417180A1418180A1419180A141A180A141B180A141C180A141D180A141E180A141F180A1420180A1421180A1422180A1423180A1424180A1425180A1426180A1427180A1428180A1429180A142A180A142B180A142C180A142D180A142E180A142F180A1430180A1431180A1432180A1433180A1434180A1435180A1436180A1437180A1438180A1439180A143A180A143B180A143C180A143D180A143E180A143F180A1440180A1441180A1442180A1443180A1444180A1445180A1446180A1447180A1448180A1449180A144A180A144B180A144C180A144D180A144E180A144F180A1450180A1451180A1452180A1453180A1454180A1455180A1456180A1457180A1458180A1459180A145A180A145B180A145C180A145D180A145E180A145F180A1460180A1461180A1462180A1463180A1464180A1465180A1466180A1467180A1468180A1469180A146A180A146B180A146C180A146D180A146E180A146F180A1470180A1471180A1472180A1473180A1474180A1475180A1476180A1477180A1478180A1479180A147A180A147B180A147C180A147D180A147E180A147F180A1480180A1481180A1482180A1483180A1484180A1485180A1486180A1487180A1488180A1489180A148A180A148B180A148C180A148D180A148E180A148F180A1490180A1491180A1492180A1493180A1494180A1495180A1496180A1497180A1498180A1499180A149A180A149B180A149C180A149D180A149E180A149F180A14A0180A14A1180A14A2180A14A3180A14A4180A14A5180A14A6180A14A7180A14A8180A14A9180A14AA180A14AB180A14AC180A14AD180A14AE180A14AF180A14B0180A14B1180A14B2180A14B3180A14B4180A14B5180A14B6180A14B7180A14B8180A14B9180A14BA180A14BB180A14BC180A14BD180A14BE180A14BF180A14C0180A14C1180A14C2180A14C3180A14C4180A14C5180A14C6180A14C7180A14C8180A14C9180A14CA180A14CB180A14CC180A14CD180A14CE180A14CF180A14D0180A14D1180A14D2180A14D3180A14D4180A14D5180A14D6180A14D7180A14D8180A14D9180A14DA180A14DB180A14DC180A14DD180A14DE180A14DF180A14E0180A14E1180A14E2180A14E3180A14E4180A14E5180A14E6180A14E7180A14E8180A14E9180A14EA180A14EB180A14EC180A14ED180A14EE180A14EF180A14F0180A14F1180A14F2180A14F3180A14F4180A14F5180A14F6180A14F7180A14F8180A14F9180A14FA180A14FB180A14FC180A14FD180A14FE180A14FF
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF03FB02000000144001010040020602010000FDED400304C0000205180A1500180A1501180A1502180A1503180A1504180A1505180A1506180A1507180A1508180A1509180A150A180A150B180A150C180A150D180A150E180A150F180A1510180A1511180A1512180A1513180A1514180A1515180A1516180A1517180A1518180A1519180A151A180A151B180A151C180A151D180A151E180A151F180A1520180A1521180A1522180A1523180A1524180A1525180A1526180A1527180A1528180A1529180A152A180A152B180A152C180A152D180A152E180A152F180A1530180A1531180A1532180A1533180A1534180A1535180A1536180A1537180A1538180A1539180A153A180A153B180A153C180A153D180A153E180A153F180A1540180A1541180A1542180A1543180A1544180A1545180A1546180A1547180A1548180A1549180A154A180A154B180A154C180A154D180A154E180A154F180A1550180A1551180A1552180A1553180A1554180A1555180A1556180A1557180A1558180A1559180A155A180A155B180A155C180A155D180A155E180A155F180A1560180A1561180A1562180A1563180A1564180A1565180A1566180A1567180A1568180A1569180A156A180A156B180A156C180A156D180A156E180A156F180A1570180A1571180A1572180A1573180A1574180A1575180A1576180A1577180A1578180A1579180A157A180A157B180A157C180A157D180A157E180A157F180A1580180A1581180A1582180A1583180A1584180A1585180A1586180A1587180A1588180A1589180A158A180A158B180A158C180A158D180A158E180A158F180A1590180A1591180A1592180A1593180A1594180A1595180A1596180A1597180A1598180A1599180A159A180A159B180A159C180A159D180A159E180A159F180A15A0180A15A1180A15A2180A15A3180A15A4180A15A5180A15A6180A15A7180A15A8180A15A9180A15AA180A15AB180A15AC180A15AD180A15AE180A15AF180A15B0180A15B1180A15B2180A15B3180A15B4180A15B5180A15B6180A15B7180A15B8180A15B9180A15BA180A15BB180A15BC180A15BD180A15BE180A15BF180A15C0180A15C1180A15C2180A15C3180A15C4180A15C5180A15C6180A15C7180A15C8180A15C9180A15CA180A15CB180A15CC180A15CD180A15CE180A15CF180A15D0180A15D1180A15D2180A15D3180A15D4180A15D5180A15D6180A15D7180A15D8180A15D9180A15DA180A15DB180A15DC180A15DD180A15DE180A15DF180A15E0180A15E1180A15E2180A15E3180A15E4180A15E5180A15E6180A15E7180A15E8180A15E9180A15EA180A15EB180A15EC180A15ED180A15EE180A15EF180A15F0180A15F1180A15F2180A15F3
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDED400304C0000205180A15F4
+expect=bgp:conn=1:seq=5:announced=18CB0071
+action=rewrite:conn=1:seq=5:source=marker.txt:dest=source-leaves
+action=close:conn=1:seq=6
+EOF_SOURCEB
+
+stdin=sourcec:terminator=EOF_SOURCEC
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65007
+option=open:value=router-id:id=192.0.2.7
+expect=bgp:conn=1:seq=1:announced=18CB0071
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=a-may-return
+expect=bgp:conn=1:seq=2:announced=18C63364
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0037020000001C4001010040020E02030000FDEF0000FDEF0000FDEF400304C0000207180A1400
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0037020000001C4001010040020E02030000FDEF0000FDEF0000FDEF400304C0000207180A15F4
+EOF_SOURCEC
+
+stdin=bulk:terminator=EOF_BULK
+option=asn:value=65003
+option=open:value=router-id:id=192.0.2.3
+EOF_BULK
+
+# A's second announcement of 10.9.0.0/24 may reach the client as a repeat.
+stdin=client:terminator=EOF_CLIENT
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=repeats:value=true
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0900
+reject=bgp:conn=1:scope=withdrawn:pattern=180A15F4
+expect=bgp:conn=1:seq=1:announced=180A0800:attribute=2,FDE9
+expect=bgp:conn=1:seq=1:announced=180A0900:attribute=2,FDE9
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=client-a
+expect=bgp:conn=1:seq=2:announced=180A15F4:attribute=2,FDEF
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=client-c
+expect=bgp:conn=1:seq=3:announced=180A15F4:attribute=2,FDED
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=client-b
+# The two halves of the answer, in either order.
+expect=bgp:conn=1:seq=4:announced=180A15F4:attribute=2,FDEF
+expect=bgp:conn=1:seq=4:withdrawn=180A0800
+action=rewrite:conn=1:seq=4:source=marker.txt:dest=client-done
+EOF_CLIENT
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint relay {
+		internal bgp-rs;
+		send { message bgp:update { to [ /bgp/peer/client /bgp/peer/bulk ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+		process separate;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint departure-holder {
+		external {
+			run "le test fixture plugin/hold-departure-round";
+		}
+		encoding json;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+	hub {
+		server local {
+			ip 127.0.0.1;
+			port 0;
+			secret gr-eor-during-departure-forked-secret-01;
+		}
+	}
+}
+policy {
+	prefix-list CLIENT-ROUTES {
+		entry a1 { prefix 10.8.0.0/24; }
+		entry a2 { prefix 10.9.0.0/24; }
+		entry last { prefix 10.21.244.0/24; }
+	}
+	statement CLIENT-EXPORT {
+		rule match {
+			when { prefix-list CLIENT-ROUTES; }
+			action continue;
+		}
+		default deny;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer sourcea {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			# One peer with long-lived puts bgp-gr:llgr-egress in every peer's export list.
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer sourceb {
+		connection { remote { ip 127.0.0.5; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65005; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer sourcec {
+		connection { remote { ip 127.0.0.7; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65007; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer client {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter { export { filters [ CLIENT-EXPORT ]; final accept; } }
+	}
+	peer bulk {
+		connection { remote { ip 127.0.0.3; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65003; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter { export { filters [ departure-holder:held ]; final accept; } }
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# bgp-rs forwards to a peer only once it holds that peer as up.
+has show bgp rs | limit peer client => "up":true
+has show bgp rs | limit peer bulk => "up":true
+has show bgp peer 127.0.0.4 | json => "state":"established"
+has show bgp peer 127.0.0.5 | json => "state":"established"
+has show bgp peer 127.0.0.7 | json => "state":"established"
+# A announces two routes and is lost. Both are retained.
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-a
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.8.0.0/24 | advertised => 65001
+route 127.0.0.4 update text nlri del 198.51.100.0/24
+lacks show bgp peer 127.0.0.4 | json => "state":"established"
+has show rib | limit protocol bgp | limit prefix 10.8.0.0/24 | received => "stale-level":1
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "stale-level":1
+has request quiesce => "quiesced"
+# A returns and sends nothing yet, so both stay stale.
+route 127.0.0.7 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+has show bgp peer 127.0.0.4 | json => "state":"established"
+has show rib | limit protocol bgp | limit prefix 10.8.0.0/24 | received => "stale-level":1
+# C announces, then B its better routes.
+route 127.0.0.7 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-c
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.20.0.0/24 | advertised => 65007
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.21.244.0/24 | advertised => 65007
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-b
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.20.0.0/24 | advertised => 65005
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.20.1.0/24 | advertised => 65005
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.21.243.0/24 | advertised => 65005
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.21.244.0/24 | advertised => 65005
+has request quiesce => "quiesced"
+# B leaves. The first round is held until A's End-of-RIB arrived.
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+await-file departure-held
+lacks show bgp peer 127.0.0.5 | json => "state":"established"
+# The answer: the departure completed, and the purge ran.
+await-file client-done
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.20.0.0/24 | advertised => 65007
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.21.244.0/24 | advertised => 65007
+lacks show rib bgp | limit peer 127.0.0.3 | limit prefix 10.20.1.0/24 | advertised => 65005
+lacks show rib bgp | limit peer 127.0.0.3 | limit prefix 10.21.243.0/24 | advertised => 65005
+lacks show rib | limit protocol bgp | limit prefix 10.8.0.0/24 | received => "127.0.0.4"
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "127.0.0.4"
+lacks show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "stale-level":1
+# The same, with nothing left in flight.
+has request quiesce => "quiesced"
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.21.244.0/24 | advertised => 65007
+has show bgp peer 127.0.0.4 | json => "state":"established"
+has show bgp peer 127.0.0.2 | json => "state":"established"
+has show bgp peer 127.0.0.3 | json => "state":"established"
+lacks show errors => doctor-bgp-gr-rib-command-failed
+lacks show errors => doctor-bgp-plugin-events-undelivered
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT:stdin=sourcea
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.5 --dial 127.0.0.1:$PORT:stdin=sourceb
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.7 --dial 127.0.0.1:$PORT:stdin=sourcec
+cmd=background:seq=4:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=client
+cmd=background:seq=5:exec=le test peer --mode sink --bind 127.0.0.3 --dial 127.0.0.1:$PORT:stdin=bulk
+# The runner reads no verdict from this peer. stages.script reads what it did.
+cmd=background:seq=6:exec=le test fixture runner/after-files a-may-return run le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT -:stdin=sourcea-again
+cmd=foreground:seq=7:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=OK: the first round was held until the End-of-RIB arrived
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+reject=stderr:pattern=doctor-bgp-gr-rib-command-failed
+reject=stderr:pattern=doctor-bgp-plugin-events-undelivered
+# What a client prints when its reject=bgp above fires.
+reject=stdout:contains=ZE-PEER-REJECTED

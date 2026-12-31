@@ -1,0 +1,166 @@
+# Test: a refresh sends a long-lived stale route again to a client of bgp-rr, between its
+#   BoRR and its EoRR
+# The one question: client holds A's route with LLGR_STALE, and no election owes it. The
+#   client sends ROUTE-REFRESH, and then the operator runs `clear bgp rib out` for it. Does
+#   the client get BoRR, the marked route and EoRR each time?
+# A unit test cannot decide it: bgp-rib sends the markers and offers the route, and the
+#   reactor writes the route or leaves it to an election. What the client reads between the
+#   two markers is the work of both.
+#
+# RFC 7313 Section 4: "After the speaker completes the re-advertisement of the entire
+#   Adj-RIB-Out to the peer, it MUST send an EoRR message."
+# RFC 9494 Section 4.3: "The LLGR_STALE community MUST NOT be removed when the route is
+#   further advertised."
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-27 (z), the first run, D22, for an
+#   internal client of bgp-rr with LLGR and enhanced route refresh.
+#   llgr-refresh-keeps-stale-route.ci has a client of bgp-rs, and says how the test is red
+#   and how to read a failure.
+# PREVENTS: a route that Ze records as sent and that the client removes at the EoRR.
+#
+# DETERMINISM: no step waits for a time to pass. The long-lived period starts 3 s after A is
+#   lost, and stages.script waits for the state. Each refresh starts after the client read
+#   the end of what came before. No peer has option=repeats, so a second copy is an error.
+#
+# Route of A: 10.9.0.0/24 (180A0900), ORIGIN IGP, an empty AS_PATH, NEXT_HOP 192.0.2.1,
+#   LOCAL_PREF 100.
+# Signals: 198.51.100.0/24 (18C63364) tells A to announce, and is the fence of the client.
+#   203.0.113.0/24 (18CB0071) tells A to close. A ROUTE-REFRESH from Ze tells the client to
+#   send its own.
+
+option=timeout:value=60s
+
+# A (internal, LLGR). Its Restart Time is 3 s, then its long-lived period starts.
+stdin=sourcea:terminator=EOF_SOURCEA
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=3:family=ipv4/unicast
+option=open:value=llgr:stale-time=600:family=ipv4/unicast
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C000020140050400000064180A0900
+expect=bgp:conn=1:seq=3:announced=18CB0071
+# A TCP close with no NOTIFICATION, so RFC 4724 Section 4.2 retention applies.
+action=close:conn=1:seq=4
+EOF_SOURCEA
+
+# client (internal, LLGR, enhanced route refresh), served by bgp-rr.
+stdin=client:terminator=EOF_CLIENT
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.2
+option=open:value=llgr:stale-time=120:family=ipv4/unicast
+# The client never loses the route.
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0900
+expect=bgp:conn=1:seq=1:announced=180A0900:attribute=3,C0000201
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=client-fresh
+expect=bgp:conn=1:seq=2:announced=180A0900:attribute=8,FFFF0006
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=client-marked
+# The signal, and the client's own ROUTE-REFRESH.
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+# The answer: BoRR, the marked route, EoRR.
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=6:announced=180A0900:attribute=8,FFFF0006
+expect=bgp:conn=1:seq=7:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
+action=rewrite:conn=1:seq=7:source=marker.txt:dest=client-refreshed
+# `clear bgp rib out`: the same.
+expect=bgp:conn=1:seq=8:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=9:announced=180A0900:attribute=8,FFFF0006
+expect=bgp:conn=1:seq=10:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
+action=rewrite:conn=1:seq=10:source=marker.txt:dest=client-cleared
+# The fence: nothing else came before it.
+expect=bgp:conn=1:seq=11:announced=18C63364
+action=rewrite:conn=1:seq=11:source=marker.txt:dest=client-done
+EOF_CLIENT
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint relay {
+		internal bgp-rr;
+		send { message bgp:update { to [ /bgp/peer/client ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint route-refresh {
+		internal bgp-route-refresh;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	router-id 1.2.3.4
+	peer sourcea {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer client {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { route-refresh enable; graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# bgp-rr reflects to the client only once it holds the client as up.
+has show rr peers => {"address":"127.0.0.2","families":["ipv4/unicast"],"remote":{"as":65000},"up":true}
+has show bgp peer 127.0.0.4 | json => "state":"established"
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-fresh
+# A closes, and its long-lived period starts.
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | limit community 65535:6 | received => "stale-level":2
+await-file client-marked
+# No election owes the route when this answers.
+has request quiesce => "quiesced"
+# The client asks.
+answers request peer 127.0.0.2 refresh ipv4/unicast => ipv4/unicast
+await-file client-refreshed
+# The operator asks.
+answers clear bgp rib out 127.0.0.2 => "refused":0
+await-file client-cleared
+has request quiesce => "quiesced"
+# Ze still records the route as sent, and the client still holds it.
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.9.0.0/24 | advertised => 10.9.0.0/24
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-done
+has show bgp peer 127.0.0.2 | json => "state":"established"
+lacks show errors => doctor-bgp-gr-rib-command-failed
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT:stdin=sourcea
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=client
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+# What the client prints when its reject=bgp above fires.
+reject=stdout:contains=ZE-PEER-REJECTED

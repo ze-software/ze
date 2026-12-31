@@ -1,0 +1,268 @@
+# Test: a second source that is lost while bgp-gr cleans up after the first leaves the
+#   clients on the first one's retained route
+# The one question: A was lost, came back, and is lost again before its End-of-RIB.
+#   Both clients hold B's better route for 10.9.0.0/24. bgp-gr handles the end of A's
+#   session, and B's session ends because of what bgp-gr does there. Do the client of
+#   bgp-rs and the client of bgp-rr both end on A's retained route?
+# Before the fix it was red on 2026-12-28.
+# A unit test cannot decide it: bgp-gr's cleanup, the departure in bgp-rs and bgp-rr,
+#   the election in bgp-rib and the end of A's session in the engine all take part.
+#
+# RFC 4724 Section 4.2: "it MUST retain the routes received from the peer for all the
+#   address families that were previously received in the Graceful Restart Capability
+#   and MUST mark them as stale routing information."
+#
+# HOW B IS LOST AT THE RIGHT MOMENT. A's first session announced 10.8.0.0/24 and its
+#   second one did not. At the second loss bgp-gr must therefore delete that route
+#   (`request bgp rib source purge-stale`, the first command of its handler), and Ze
+#   withdraws it from B. B closes its session when it reads that withdrawal. No timer
+#   and no script step stands between the two.
+#   This places the START of B's end inside or after bgp-gr's purge, never before it.
+#   It does not prove that the purge was still waiting when B's departure ran: that
+#   overlap is held open by TestGRCleanupWithDepartureInProgress, for all three kinds
+#   of loss of AC-27 (r). This file has the one whose purge can wait for a departure.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-27 (r), bgp-gr and bgp-rib in the
+#   daemon.
+# PREVENTS: a prefix withdrawn from the clients for good while Ze holds A's route, and
+#   a cleanup that times out against the departure.
+#
+# WHAT WOULD MAKE IT PASS WITHOUT THE FIX, and what stops it:
+#   - B still up: its session must have ended, and bgp-rib must hold no route of B.
+#   - clients that held A's route all along: each receives B's route on the wire after
+#     A's, and bgp-rib must record B's as sent, again just before the second loss.
+#   - A up at the end: its session must be down, and its route at stale level 1.
+#   - B lost for another reason: the runner reads B's verdict, and B succeeds only
+#     after it read the withdrawal of 10.8.0.0/24.
+#
+# HOW TO READ A FAILURE. stages.script names the line it stopped at:
+#   - in the block "The answer": that client (127.0.0.2 of bgp-rs, 127.0.0.6 of
+#     bgp-rr) was not sent A's route after B's went.
+#   - at the read that 127.0.0.5 is no longer established: the purge never reached B.
+#   - doctor-bgp-gr-rib-command-failed on stderr: a command of bgp-gr's cleanup failed
+#     or reached its time limit.
+#   - any other line: a broken test, which answers nothing.
+# A client may be sent a withdrawal and then A's route. An election does not wait for
+#   A's end to finish, so the design allows it, and only the end state is judged.
+#
+# Routes (ORIGIN IGP, AS_PATH, NEXT_HOP, MED 50):
+#   A  10.9.0.0/24 (180A0900), AS_PATH [65001 65001 65001], NEXT_HOP 192.0.2.1
+#   A  10.8.0.0/24 (180A0800), AS_PATH [65001], NEXT_HOP 192.0.2.1, first session only
+#   B  10.9.0.0/24, AS_PATH [65005], NEXT_HOP 192.0.2.5, the better route
+# The clients' routes are told apart by the AS path, which both plugins pass on
+#   whatever they do with the next hop.
+# Signals: 198.51.100.0/24 (18C63364) tells a source to announce. Its withdrawal tells
+#   A to close: the withdrawal leaves nothing of Ze's own for A, which Ze would
+#   otherwise send A again on its return. 203.0.113.0/24 (18CB0071) tells B to let the
+#   second A start, and the second A to close.
+
+option=timeout:value=60s
+
+# A, first session.
+stdin=sourcea:terminator=EOF_SOURCEA
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast:forward-state=true
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C000020180040400000032180A0800
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003E02000000234001010040020E02030000FDE90000FDE90000FDE9400304C000020180040400000032180A0900
+expect=bgp:conn=1:seq=4:withdrawn=18C63364
+# A TCP close with no NOTIFICATION, so the routes are retained.
+action=close:conn=1:seq=5
+EOF_SOURCEA
+
+# A, second session: 10.9.0.0/24 only, and no End-of-RIB.
+stdin=sourcea-again:terminator=EOF_AGAIN
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast:forward-state=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003E02000000234001010040020E02030000FDE90000FDE90000FDE9400304C000020180040400000032180A0900
+expect=bgp:conn=1:seq=2:announced=18CB0071
+action=close:conn=1:seq=3
+EOF_AGAIN
+
+# B is a client of bgp-rs too, so it is sent A's routes. A's second announcement of
+# 10.9.0.0/24 may reach it as a byte-identical repeat.
+stdin=sourceb:terminator=EOF_SOURCEB
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=repeats:value=true
+option=asn:value=65005
+option=open:value=router-id:id=192.0.2.5
+expect=bgp:conn=1:seq=1:announced=180A0800
+expect=bgp:conn=1:seq=1:announced=180A0900
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDED400304C000020580040400000032180A0900
+expect=bgp:conn=1:seq=3:announced=18CB0071
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=a-may-return
+# bgp-gr purges A's old route: B ends its session here.
+expect=bgp:conn=1:seq=4:withdrawn=180A0800
+action=close:conn=1:seq=5
+EOF_SOURCEB
+
+# client (AS 65002), served by bgp-rs.
+stdin=client:terminator=EOF_CLIENT
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+expect=bgp:conn=1:seq=1:announced=180A0800:attribute=2,FDE9
+expect=bgp:conn=1:seq=1:announced=180A0900:attribute=2,FDE9
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=client-a
+expect=bgp:conn=1:seq=2:announced=180A0900:attribute=2,FDED
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=client-b
+EOF_CLIENT
+
+# reflected (AS 65000), served by bgp-rr.
+stdin=reflected:terminator=EOF_REFLECTED
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.6
+expect=bgp:conn=1:seq=1:announced=180A0800:attribute=2,FDE9
+expect=bgp:conn=1:seq=1:announced=180A0900:attribute=2,FDE9
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=reflected-a
+expect=bgp:conn=1:seq=2:announced=180A0900:attribute=2,FDED
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=reflected-b
+EOF_REFLECTED
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint relay {
+		internal bgp-rs;
+		send { message bgp:update { to [ /bgp/peer/client /bgp/peer/sourceb ]; } }
+	}
+	endpoint reflector {
+		internal bgp-rr;
+		send { message bgp:update { to [ /bgp/peer/reflected ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer sourcea {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer sourceb {
+		connection { remote { ip 127.0.0.5; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65005; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer client {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer reflected {
+		connection { remote { ip 127.0.0.6; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# A plugin forwards to a peer only once it holds that peer as up.
+has show bgp rs | limit peer client => "up":true
+has show bgp rs | limit peer sourceb => "up":true
+has show rr peers => {"address":"127.0.0.6","families":["ipv4/unicast"],"remote":{"as":65000},"up":true}
+has show bgp peer 127.0.0.4 | json => "state":"established"
+# A announces both prefixes, then B its better route.
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-a
+await-file reflected-a
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-b
+await-file reflected-b
+# The first loss of A. Both routes are retained.
+route 127.0.0.4 update text nlri del 198.51.100.0/24
+lacks show bgp peer 127.0.0.4 | json => "state":"established"
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "stale-level":1
+has show rib | limit protocol bgp | limit prefix 10.8.0.0/24 | received => "stale-level":1
+has request quiesce => "quiesced"
+# A returns and announces 10.9.0.0/24 only: 10.8.0.0/24 stays stale.
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+has show bgp peer 127.0.0.4 | json => "state":"established"
+lacks show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "stale-level":1
+has show rib | limit protocol bgp | limit prefix 10.8.0.0/24 | received => "stale-level":1
+has request quiesce => "quiesced"
+# Both clients hold B's route.
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.9.0.0/24 | advertised => 65005
+has show rib bgp | limit peer 127.0.0.6 | limit prefix 10.9.0.0/24 | advertised => 65005
+# The second loss of A. bgp-gr's purge takes B down.
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+lacks show bgp peer 127.0.0.4 | json => "state":"established"
+lacks show bgp peer 127.0.0.5 | json => "state":"established"
+lacks show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "127.0.0.5"
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "stale-level":1
+has request quiesce => "quiesced"
+# The answer.
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.9.0.0/24 | advertised => 65001
+has show rib bgp | limit peer 127.0.0.6 | limit prefix 10.9.0.0/24 | advertised => 65001
+# The same, with nothing left in flight.
+has request quiesce => "quiesced"
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.9.0.0/24 | advertised => 65001
+has show rib bgp | limit peer 127.0.0.6 | limit prefix 10.9.0.0/24 | advertised => 65001
+lacks show errors => doctor-bgp-gr-rib-command-failed
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT:stdin=sourcea
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.5 --dial 127.0.0.1:$PORT:stdin=sourceb
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=client
+cmd=background:seq=4:exec=le test peer --bind 127.0.0.6 --dial 127.0.0.1:$PORT:stdin=reflected
+# The runner reads no verdict from this peer. stages.script reads what it did.
+cmd=background:seq=5:exec=le test fixture runner/after-files a-may-return run le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT -:stdin=sourcea-again
+cmd=foreground:seq=6:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+reject=stderr:pattern=doctor-bgp-gr-rib-command-failed

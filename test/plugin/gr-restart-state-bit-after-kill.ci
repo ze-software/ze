@@ -1,0 +1,23 @@
+# gr-restart-state-bit-after-kill
+#
+# Question: does the shipped daemon tell a peer that it restarted when nothing
+# prepared the restart: after SIGKILL, and after SIGTERM?
+# A unit test cannot decide it: a killed process writes nothing, so the answer has
+# to be on disk before the first OPEN of the run that is killed.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-14 (a), (d), (f): the first
+# start ever has the Restart State bit clear, and the start after each end has it
+# set with the Forwarding State bit clear.
+# RFC 4724 Section 4.1: "To re-establish the session with its peer, the
+# Restarting Speaker MUST set the "Restart State" bit in the Graceful Restart
+# Capability of the OPEN message."
+# PREVENTS: a crash that looks like a first start, so a peer that restarts at the
+# same time waits for Ze while Ze waits for it.
+# Scenario: internal/test/fixture/plugin_fixture_gr_restart_state_bit.go.
+option=timeout:value=120s
+option=storage:value=disk
+cmd=foreground:seq=1:exec=le test fixture plugin/gr-restart-state-bit unplanned $PORT:timeout=110s
+expect=exit:code=0
+expect=stderr:contains=OK: the OPEN after SIGKILL says that ze restarted, with no forwarding state preserved
+expect=stderr:contains=OK: the OPEN after SIGTERM says that ze restarted, with no forwarding state preserved
+reject=stderr:pattern=panic recovered|fatal error

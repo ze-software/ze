@@ -1,0 +1,303 @@
+# Test: a changed route that waits in bgp-rib's queue is retained when its session is lost,
+#   and a route survives the End-of-RIB when it is sent again
+# The one question: bgp-rib is busy inside a handler while A changes 10.9.0.0/24 and its
+#   session is lost, and busy again while the returned A sends the route and its
+#   End-of-RIB. Does Ze retain the changed route, and does the client keep the route both
+#   times?
+# A unit test cannot decide it: the UPDATE, bgp-gr's commands and the withdrawal cross the
+#   daemon's event queues, and the answer is what the client receives on the wire.
+#
+# RFC 4724 Section 4.2: "it MUST retain the routes received from the peer for all the
+#   address families that were previously received in the Graceful Restart Capability"
+# RFC 4724 Section 4.2: "The Receiving Speaker MUST replace the stale routes by the routing
+#   updates received from the peer."
+#
+# HOW BGP-RIB IS HELD. It resends its routes inside its handler of a ROUTE-REFRESH, and
+#   waits until each one passed the client's export list. The filter refresh-holder:held
+#   keeps the resend of C's 10.7.0.0/24 (holdRefreshAnswer). It writes rib-held-1, and
+#   stages.script then makes A send its changed route and close. The hold ends after A's
+#   session was lost. rib-held-2 does the same for the returned A, its UPDATE and its
+#   End-of-RIB.
+#
+# WHAT THE CLIENT HOLDS AFTER ROUND 1. The changed route. A's session is over before the held
+#   forward can start, so Ze refuses that forward (doctor-bgp-forward-refused in the log).
+#   Ze then asks bgp-rib again for the prefix, and sends the version that bgp-rib retains.
+# THE REFRESH OF ROUND 1. bgp-rib offers its routes in no fixed order. When the turn of
+#   10.9.0.0/24 comes after the hold, A is gone and its routes are not retained yet. Ze then
+#   sends the other routes and no EoRR, and offers 10.9.0.0/24 again each second. It passes
+#   once retain-routes ran, and the EoRR follows. When its turn comes before the hold, the
+#   client gets the first version once more (option=repeats), and the changed one can come
+#   after the EoRR. So the client waits for all of them in any order.
+# THE SESSION BETWEEN THE ROUNDS. A returns and sends the changed route with nothing held, so
+#   round 2 starts from a route that the client got from a live session of A.
+#   The route now has ORIGIN INCOMPLETE. Ze owes the client nothing for a route that did not
+#   change, and the client can tell this one from the one it got in round 1.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-31 (a) and (b), D25.
+# PREVENTS: retain-routes and purge-stale overtaking the UPDATEs queued for bgp-rib.
+#
+# HOW TO READ A FAILURE:
+#   - "a command of bgp-gr overtook the queue of bgp-rib" on stderr: the defect, in the
+#     round whose "OK:" line follows.
+#   - stages.script stops at the first `"stale-level":1` or at `192.0.2.9` after
+#     a-may-return: retain-routes ran before the changed route was applied, and the end of
+#     the session removed that route. This is the defect in round 1.
+#   - ZE-PEER-REJECTED on stdout: the client received a withdrawal of 10.9.0.0/24. This is
+#     the defect in round 2, where purge-stale removed the route before it was applied again.
+#   - stages.script stops at `await-file client-refreshed`: the refresh of round 1 never sent
+#     its EoRR or not every route, or the client still holds the first version of
+#     10.9.0.0/24, which Ze does not hold any more.
+#   - no "OK: bgp-rib was held in round N": the hold did not happen, and the run answers
+#     nothing.
+#
+# gr-queued-update-retained-forked.ci is the same with bgp-gr in its own process.
+#
+# Routes: A 10.9.0.0/24 (180A0900), AS_PATH [65001], NEXT_HOP 192.0.2.1 and then 192.0.2.9
+#   for the changed version, with ORIGIN INCOMPLETE from the second session of A on. C 10.7.0.0/24 (180A0700), AS_PATH [65007].
+# Signals to a source: 198.51.100.0/24 (18C63364) for its first action, 203.0.113.0/24
+#   (18CB0071) for the second one of A, 100.64.1.0/24 (18644001) for the end of A's second
+#   session.
+# Signals to the client: 198.51.100.0/24 to send its first ROUTE-REFRESH, 203.0.113.0/24 to
+#   let A return, 100.64.2.0/24 (18644002) to let A send, 100.64.3.0/24 (18644003) to let A
+#   return again, 100.64.1.0/24 to send the second ROUTE-REFRESH.
+
+option=timeout:value=60s
+
+# A, first session: the route, then the changed route and a TCP close with no NOTIFICATION
+# while bgp-rib is held.
+stdin=sourcea:terminator=EOF_SOURCEA
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast:forward-state=true
+option=open:value=drop-capability:code=71
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000201180A0900
+expect=bgp:conn=1:seq=3:announced=18CB0071
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000209180A0900
+action=close:conn=1:seq=5
+EOF_SOURCEA
+
+# A, second session: the changed route again, now with ORIGIN INCOMPLETE, with nothing held
+# and no End-of-RIB, and a TCP
+# close. Ze sends the two signals of the first session again when this one comes up.
+stdin=sourcea-between:terminator=EOF_BETWEEN
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=repeats:value=true
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast:forward-state=true
+option=open:value=drop-capability:code=71
+option=await-file:path=a-may-send:timeout=50s
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010240020602010000FDE9400304C0000209180A0900
+expect=bgp:conn=1:seq=2:announced=18C63364
+expect=bgp:conn=1:seq=2:announced=18CB0071
+expect=bgp:conn=1:seq=2:announced=18644001
+action=close:conn=1:seq=3
+EOF_BETWEEN
+
+# A, third session: the same UPDATE and the End-of-RIB.
+stdin=sourcea-again:terminator=EOF_AGAIN
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast:forward-state=true
+option=open:value=drop-capability:code=71
+option=await-file:path=rib-held-2:timeout=50s
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010240020602010000FDE9400304C0000209180A0900
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_AGAIN
+
+stdin=sourcec:terminator=EOF_SOURCEC
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65007
+option=open:value=router-id:id=192.0.2.7
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEF400304C0000207180A0700
+EOF_SOURCEC
+
+# client (AS 65002), served by bgp-rs. A ROUTE-REFRESH makes Ze send its routes again.
+stdin=client:terminator=EOF_CLIENT
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=repeats:value=true
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0900
+expect=bgp:conn=1:seq=1:announced=180A0700
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=client-c
+expect=bgp:conn=1:seq=2:announced=180A0900:attribute=3,C0000201
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=client-a
+expect=bgp:conn=1:seq=3:announced=18C63364
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=refresh-1
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+# RFC 7313: the answer is the BoRR, the three routes the client holds, and the EoRR. The
+# changed route comes with the answer or after it.
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=6:announced=180A0700
+expect=bgp:conn=1:seq=6:announced=18C63364
+expect=bgp:conn=1:seq=6:announced=180A0900:attribute=3,C0000209
+expect=bgp:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
+action=rewrite:conn=1:seq=7:source=marker.txt:dest=client-refreshed
+expect=bgp:conn=1:seq=8:announced=18CB0071
+action=rewrite:conn=1:seq=8:source=marker.txt:dest=a-may-return
+expect=bgp:conn=1:seq=9:announced=18644002
+action=rewrite:conn=1:seq=9:source=marker.txt:dest=a-may-send
+expect=bgp:conn=1:seq=10:announced=180A0900:attribute=1,02
+action=rewrite:conn=1:seq=10:source=marker.txt:dest=client-changed
+expect=bgp:conn=1:seq=11:announced=18644003
+action=rewrite:conn=1:seq=11:source=marker.txt:dest=a-may-return-again
+expect=bgp:conn=1:seq=12:announced=18644001
+action=rewrite:conn=1:seq=12:source=marker.txt:dest=refresh-2
+# The script of this peer ends here. It lingers, and only its reject=bgp still judges.
+action=send:conn=1:seq=13:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+EOF_CLIENT
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint relay {
+		internal bgp-rs;
+		send { message bgp:update { to [ /bgp/peer/client ]; } }
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint refresh-holder {
+		external {
+			run "le test fixture plugin/hold-refresh-answer";
+		}
+		encoding json;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer sourcea {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer sourcec {
+		connection { remote { ip 127.0.0.7; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65007; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer client {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+		}
+		behavior { group-updates disable; }
+		filter { export { filters [ refresh-holder:held ]; final accept; } }
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# bgp-rs forwards to a peer only once it holds that peer as up.
+has show bgp rs | limit peer client => "up":true
+has show bgp peer 127.0.0.4 | json => "state":"established"
+has show bgp peer 127.0.0.7 | json => "state":"established"
+route 127.0.0.7 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-c
+# The answer to a ROUTE-REFRESH covers what bgp-rib recorded as sent.
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.7.0.0/24 | advertised => 65007
+# A announces its route, and the client gets it.
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-a
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.9.0.0/24 | advertised => 65001
+has request quiesce => "quiesced"
+# The first ROUTE-REFRESH. A changes its route and is lost while bgp-rib is held.
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file rib-held-1
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+lacks show bgp peer 127.0.0.4 | json => "state":"established"
+await-file client-refreshed
+has request quiesce => "quiesced"
+# A returns and sends nothing yet. Every plugin has handled the end of the first session by
+# then, so these lines read what was retained: the changed route, stale.
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+has show bgp peer 127.0.0.4 | json => "state":"established"
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "stale-level":1
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => 192.0.2.9
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.9.0.0/24 | advertised => 192.0.2.9
+# A sends the changed route with nothing held. The client gets it, and A is lost again.
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 100.64.2.0/24
+await-file client-changed
+lacks show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "stale-level":1
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.9.0.0/24 | advertised => 192.0.2.9
+has request quiesce => "quiesced"
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 100.64.1.0/24
+lacks show bgp peer 127.0.0.4 | json => "state":"established"
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "stale-level":1
+has request quiesce => "quiesced"
+# A returns again and sends nothing yet, so its route stays stale.
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 100.64.3.0/24
+has show bgp peer 127.0.0.4 | json => "state":"established"
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "stale-level":1
+# The second ROUTE-REFRESH. A sends its route and its End-of-RIB while bgp-rib is held.
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 100.64.1.0/24
+await-file rib-held-2
+lacks show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "stale-level":1
+has request quiesce => "quiesced"
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "127.0.0.4"
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.9.0.0/24 | advertised => 65001
+has show bgp peer 127.0.0.2 | json => "state":"established"
+lacks show errors => doctor-bgp-gr-rib-command-failed
+lacks show errors => doctor-bgp-plugin-events-undelivered
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT:stdin=sourcea
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.7 --dial 127.0.0.1:$PORT:stdin=sourcec
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=client
+# The runner reads no verdict from these two. stages.script reads what they did.
+cmd=background:seq=4:exec=le test fixture runner/after-files a-may-return run le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT -:stdin=sourcea-between
+cmd=background:seq=5:exec=le test fixture runner/after-files a-may-return-again run le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT -:stdin=sourcea-again
+cmd=foreground:seq=6:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=OK: bgp-rib was held in round 1
+expect=stderr:contains=OK: bgp-rib was held in round 2
+# What the hold prints when a command of bgp-gr was answered before bgp-rib was released.
+reject=stderr:contains=a command of bgp-gr overtook the queue of bgp-rib
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+reject=stderr:pattern=doctor-bgp-gr-rib-command-failed
+reject=stderr:pattern=doctor-bgp-plugin-events-undelivered
+# What a client prints when its reject=bgp above fires.
+reject=stdout:contains=ZE-PEER-REJECTED

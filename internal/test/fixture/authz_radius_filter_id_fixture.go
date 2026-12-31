@@ -72,7 +72,7 @@ func authzRadiusFilterID(ctx context.Context, args []string) error {
 		return readyErr == nil
 	}) {
 		return fmt.Errorf("viewer (Filter-Id read-only) was never allowed %s: %w: %s\n%s\n%s",
-			cmdShowVersion, readyErr, readyOutput, daemon.contents(), mock.contents())
+			cmdShowVersion, readyErr, readyOutput, daemon.contents(), mock.report())
 	}
 	fmt.Fprintln(os.Stderr, "OK: viewer (Filter-Id read-only) allowed "+cmdShowVersion)
 

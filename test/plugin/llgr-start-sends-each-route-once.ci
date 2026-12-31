@@ -1,0 +1,219 @@
+# Test: the start of a long-lived period sends each stale route once, and nothing else
+# The one question: A enters its long-lived period. client and ordinary hold A's route,
+#   B's route and one that Ze originates. Do they get anything but A's route, marked?
+# A unit test cannot decide it: bgp-gr asks for the resend, bgp-rib picks the routes,
+#   and the reactor writes them.
+#
+# RFC 4271 Section 9.2: "A BGP speaker SHOULD NOT advertise a given feasible BGP route
+#   from its Adj-RIB-Out if it would produce an UPDATE message containing the same BGP
+#   route as was previously advertised."
+# RFC 9494 Section 4.2: "Note that this requirement implies that the routes would need
+#   to be readvertised in order to disseminate the modified community."
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-28 (a) and (b). client and B are
+#   served by the relay, and bgp-rib itself chooses the routes of ordinary, which the
+#   relay does not send to.
+# PREVENTS: a whole table sent again to every neighbor when one other peer stays down.
+#
+# No peer block has option=repeats, so a route that comes twice is an error.
+# THE ANSWERS, by what the run shows:
+#   - pass: A's route came once with LLGR_STALE, and then the fence.
+#   - a mismatch on client, ordinary or B before the fence: Ze sent an unchanged route
+#     again. This is the fault.
+#   - stopped at `await-file client-marked` or `ordinary-marked`: that neighbor never
+#     got the mark.
+#
+# 10.9.0.0/24 (180A0900) from A, 10.2.0.0/24 (180A0200) from B, 198.51.100.0/24
+# (18C63364) from Ze. 203.0.113.0/24 (18CB0071) tells A to close, and is the fence of
+# client, of ordinary and of B.
+
+option=timeout:value=60s
+
+stdin=sourcea:terminator=EOF_SOURCEA
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=3:family=ipv4/unicast
+option=open:value=llgr:stale-time=120:family=ipv4/unicast
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C000020140050400000064180A0900
+expect=bgp:conn=1:seq=2:announced=180A0200
+expect=bgp:conn=1:seq=2:announced=18CB0071
+# A TCP close with no NOTIFICATION, so RFC 4724 Section 4.2 retention applies.
+action=close:conn=1:seq=3
+EOF_SOURCEA
+
+# B has no LLGR, so the start of the period withdraws A's route from it.
+stdin=sourceb:terminator=EOF_SOURCEB
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.5
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C000020540050400000064180A0200
+expect=bgp:conn=1:seq=2:announced=180A0900
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=b-has-a
+expect=bgp:conn=1:seq=3:announced=18C63364
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=b-has-ze
+expect=bgp:conn=1:seq=4:withdrawn=180A0900
+action=rewrite:conn=1:seq=4:source=marker.txt:dest=b-lost-a
+expect=bgp:conn=1:seq=5:announced=18CB0071
+action=rewrite:conn=1:seq=5:source=marker.txt:dest=b-fence
+EOF_SOURCEB
+
+stdin=client:terminator=EOF_CLIENT
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.2
+option=open:value=llgr:stale-time=120:family=ipv4/unicast
+expect=bgp:conn=1:seq=1:announced=180A0900
+expect=bgp:conn=1:seq=1:announced=180A0200
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=client-fresh
+expect=bgp:conn=1:seq=2:announced=18C63364
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=client-has-ze
+expect=bgp:conn=1:seq=3:announced=180A0900:attribute=8,FFFF0006
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=client-marked
+expect=bgp:conn=1:seq=4:announced=18CB0071
+action=rewrite:conn=1:seq=4:source=marker.txt:dest=client-fence
+EOF_CLIENT
+
+stdin=ordinary:terminator=EOF_ORDINARY
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.3
+option=open:value=llgr:stale-time=120:family=ipv4/unicast
+expect=bgp:conn=1:seq=1:announced=180A0900
+expect=bgp:conn=1:seq=1:announced=180A0200
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=ordinary-fresh
+expect=bgp:conn=1:seq=2:announced=18C63364
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=ordinary-has-ze
+expect=bgp:conn=1:seq=3:announced=180A0900:attribute=8,FFFF0006
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=ordinary-marked
+expect=bgp:conn=1:seq=4:announced=18CB0071
+action=rewrite:conn=1:seq=4:source=marker.txt:dest=ordinary-fence
+EOF_ORDINARY
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib {
+		internal rib;
+	}
+	endpoint relay {
+		internal bgp-rr;
+		send { message bgp:update { to [ /bgp/peer/client /bgp/peer/sourceb ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send { message bgp:update { to none; } }
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer sourcea {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer sourceb {
+		connection { remote { ip 127.0.0.5; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer client {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+	# Not in the relay's `to`, so bgp-rib sends it the selected routes.
+	peer ordinary {
+		connection { remote { ip 127.0.0.3; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# bgp-rib sends sourcea and ordinary the selected routes, and a route is selected only
+# when its next hop resolves.
+cover 192.0.2.1 192.0.2.5
+await-file client-fresh
+await-file ordinary-fresh
+await-file b-has-a
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-has-ze
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file b-has-ze
+route 127.0.0.3 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file ordinary-has-ze
+# A closes, and its long-lived period begins 3 s later.
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+await-file client-marked
+await-file ordinary-marked
+await-file b-lost-a
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | limit community 65535:6 | received => "stale-level":2
+# Whatever the period sent has left when this answers.
+has request quiesce => "quiesced"
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+route 127.0.0.3 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+await-file client-fence
+await-file ordinary-fence
+await-file b-fence
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT:stdin=sourcea
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.5 --dial 127.0.0.1:$PORT:stdin=sourceb
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=client
+cmd=background:seq=4:exec=le test peer --bind 127.0.0.3 --dial 127.0.0.1:$PORT:stdin=ordinary
+cmd=foreground:seq=5:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+reject=stderr:pattern=doctor-bgp-gr-rib-command-failed

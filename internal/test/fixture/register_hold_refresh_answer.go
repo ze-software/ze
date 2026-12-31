@@ -161,8 +161,9 @@ func holdPeerState(ctx context.Context, p *sdk.Plugin, peer string) (string, err
 	return state, nil
 }
 
-// reportOvertake prints how the wait for a command of bgp-gr ended. Both ends are good
-// here: what the client receives is the verdict.
+// reportOvertake prints how the wait for a command of bgp-gr ended, and fails for
+// neither end. An overtake is the defect: the .ci rejects its line. The other line is
+// what a correct run prints.
 func reportOvertake(err error) {
 	if err == nil {
 		fmt.Fprintln(os.Stderr, "a command of bgp-gr overtook the queue of bgp-rib")

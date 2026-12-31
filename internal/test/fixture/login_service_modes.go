@@ -191,7 +191,10 @@ func lsFixtureRadius(ctx context.Context, args []string) error {
 	if err := daemon.awaitLog(ctx, lsGateLogMsg); err != nil {
 		return err
 	}
-	mockLog := mock.contents()
+	mockLog, err := mock.contents()
+	if err != nil {
+		return err
+	}
 	if !strings.Contains(mockLog, "nas-port-id=ssh") {
 		return fmt.Errorf("RADIUS mock log missing unchanged NAS-Port-Id ssh:\n%s", mockLog)
 	}

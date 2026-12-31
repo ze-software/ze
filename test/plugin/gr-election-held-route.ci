@@ -1,0 +1,292 @@
+# Test: clients that hold a restarting neighbor's route end on the right one when its
+#   long-lived period starts inside the handling of the session's end
+# The one question: A and B offer 10.9.0.0/24, A alone offers 10.8.0.0/24, and two
+#   bgp-rs clients hold A's routes. A is lost, for a family it listed only in its LLGR
+#   capability. Does each client end on B's route for the first prefix, and for the
+#   second on A's route marked LLGR_STALE (the client with LLGR) or on no route (the
+#   external client without it)? And again when A returns and is lost a second time
+#   while the long-lived period of the first loss still runs?
+# Before the fix it was red on 2026-12-28.
+# The election at the start of the period comes with the resend `readvertise` (phase 5i of the
+#   spec), so it is red until then.
+# A unit test cannot decide it: bgp-gr marks the routes while the engine still
+#   delivers the end of A's session, bgp-rib still counts A as up at that moment, and
+#   the reactor decides whether the client is owed another election.
+#
+# RFC 9494 Section 4.2: "If the Graceful Restart Capability that was received does not
+#   list all AFIs/SAFIs supported by the session, then the GR Restart Time shall be
+#   deemed zero for those AFIs/SAFIs that are not listed."
+# RFC 9494 Section 4.4: "A least preferred route MUST be treated as less preferred
+#   than any other route that is not also least preferred."
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-27 (t), the first loss, and
+#   (u), the second one.
+# PREVENTS: a client left on A's route because the only election for it ran while
+#   A's session was still ending, found the client already held that route, and
+#   forgot the prefix.
+#
+# WHAT WOULD MAKE IT PASS WITHOUT THE FIX, and what stops it:
+#   - a client that never held A's routes: each client receives both on the wire
+#     before the first loss, and before each loss bgp-rib must record A's next hop as
+#     sent, for each client and prefix. Before the second loss A's 10.8.0.0/24 must
+#     also have lost its mark at the client.
+#   - A's routes gone instead of retained: they are read as received at stale level 2
+#     with LLGR_STALE after each loss.
+#   - a loss that starts with a Restart Time: A's first OPEN lists no family in its
+#     Graceful Restart capability (0078: Restart Time 120, no tuple). A Restart Time
+#     would keep level 1 for 120 s, and the level 2 read would never hold.
+#   - an end state read too early: it is read, then `request quiesce` joins what is
+#     in flight, and it is read again.
+# The second loss proves (u) only if A's return keeps the period running, so A's
+#   second OPEN lists the family with F set in both capabilities. Its 120 s
+#   long-lived time outlasts the test.
+#
+# HOW TO READ A FAILURE. stages.script names the line it stopped at:
+#   - in a block "The answer": the read names the client (127.0.0.2 has LLGR,
+#     127.0.0.3 has not) and the prefix, and the last answer shows the route that
+#     client was last sent. Next hop 192.0.2.1 for 10.9.0.0/24 means the client
+#     stayed on A's route. The first block is the first loss, (t); the second is the
+#     second loss, (u).
+#   - ZE-PEER-REJECTED on 127.0.0.3: it was sent a route with LLGR_STALE.
+#   - any other line: a broken test, which answers nothing.
+# A client may be sent A's marked route first and B's after it. The RFC forbids
+#   neither, so the end state is judged and the order is not. The state is what
+#   bgp-rib recorded as sent, because a ze-peer past its last expectation judges only
+#   its reject lines.
+#
+# Routes (ORIGIN IGP, AS_PATH, NEXT_HOP, MED 50):
+#   A  10.9.0.0/24 (180A0900) and 10.8.0.0/24 (180A0800), AS_PATH [65001],
+#      NEXT_HOP 192.0.2.1 (C0000201), the better route for 10.9.0.0/24
+#   B  10.9.0.0/24, AS_PATH [65005 65005], NEXT_HOP 192.0.2.5 (C0000205)
+# Signals: 198.51.100.0/24 (18C63364) tells a source to announce. Its withdrawal tells
+#   A to close: the withdrawal leaves nothing of Ze's own for A, which Ze would
+#   otherwise send A again on its return. 203.0.113.0/24 (18CB0071) tells B to let the
+#   second A start, and the second A to close.
+
+option=timeout:value=60s
+
+# A, first session.
+stdin=sourcea:terminator=EOF_SOURCEA
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=open:value=add-capability:code=64:hex=0078
+option=open:value=llgr:stale-time=120:family=ipv4/unicast
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C000020180040400000032180A0900
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C000020180040400000032180A0800
+expect=bgp:conn=1:seq=4:withdrawn=18C63364
+# A TCP close with no NOTIFICATION, so the routes are retained.
+action=close:conn=1:seq=5
+EOF_SOURCEA
+
+# A, second session. No End-of-RIB, so the long-lived period keeps running.
+stdin=sourcea-again:terminator=EOF_AGAIN
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast:forward-state=true
+option=open:value=llgr:stale-time=120:family=ipv4/unicast:forward-state=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C000020180040400000032180A0900
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C000020180040400000032180A0800
+expect=bgp:conn=1:seq=3:announced=18CB0071
+action=close:conn=1:seq=4
+EOF_AGAIN
+
+stdin=sourceb:terminator=EOF_SOURCEB
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65005
+option=open:value=router-id:id=192.0.2.5
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003A020000001F4001010040020A02020000FDED0000FDED400304C000020580040400000032180A0900
+expect=bgp:conn=1:seq=3:announced=18CB0071
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=a-may-return
+EOF_SOURCEB
+
+# client (AS 65002, LLGR).
+stdin=client:terminator=EOF_CLIENT
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+expect=bgp:conn=1:seq=1:announced=180A0900:attribute=3,C0000205
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=client-b
+expect=bgp:conn=1:seq=2:announced=180A0900:attribute=3,C0000201
+expect=bgp:conn=1:seq=2:announced=180A0800:attribute=3,C0000201
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=client-a
+EOF_CLIENT
+
+# external (AS 65003, no LLGR). It may never be sent LLGR_STALE (FFFF0006).
+stdin=external:terminator=EOF_EXTERNAL
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65003
+option=open:value=router-id:id=192.0.2.3
+reject=bgp:conn=1:pattern=FFFF0006
+expect=bgp:conn=1:seq=1:announced=180A0900:attribute=3,C0000205
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=external-b
+expect=bgp:conn=1:seq=2:announced=180A0900:attribute=3,C0000201
+expect=bgp:conn=1:seq=2:announced=180A0800:attribute=3,C0000201
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=external-a
+EOF_EXTERNAL
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint relay {
+		internal bgp-rs;
+		send { message bgp:update { to [ /bgp/peer/client /bgp/peer/external ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer sourcea {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer sourceb {
+		connection { remote { ip 127.0.0.5; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65005; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer client {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer external {
+		connection { remote { ip 127.0.0.3; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65003; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# bgp-rs forwards to a client only once it holds that client as up.
+has show bgp rs | limit peer client => "up":true
+has show bgp rs | limit peer external => "up":true
+has show bgp peer 127.0.0.4 | json => "state":"established"
+has show bgp peer 127.0.0.5 | json => "state":"established"
+# B announces, then A.
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-b
+await-file external-b
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-a
+await-file external-a
+# Both clients hold A's two routes.
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.9.0.0/24 | advertised => "next-hop":"192.0.2.1"
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.8.0.0/24 | advertised => "next-hop":"192.0.2.1"
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.9.0.0/24 | advertised => "next-hop":"192.0.2.1"
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.8.0.0/24 | advertised => "next-hop":"192.0.2.1"
+# (t) The first loss. A's routes enter the long-lived period at once.
+route 127.0.0.4 update text nlri del 198.51.100.0/24
+lacks show bgp peer 127.0.0.4 | json => "state":"established"
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | limit community 65535:6 | received => "stale-level":2
+has show rib | limit protocol bgp | limit prefix 10.8.0.0/24 | limit community 65535:6 | received => "stale-level":2
+has request quiesce => "quiesced"
+# B is up: without it no client could hold its route.
+has show bgp peer 127.0.0.5 | json => "state":"established"
+# The answer for the first loss.
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.9.0.0/24 | advertised => "next-hop":"192.0.2.5"
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.9.0.0/24 | advertised => "next-hop":"192.0.2.5"
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.8.0.0/24 | limit community 65535:6 | advertised => "next-hop":"192.0.2.1"
+lacks show rib bgp | limit peer 127.0.0.3 | limit prefix 10.8.0.0/24 | advertised => "next-hop":"192.0.2.1"
+# The same, with nothing left in flight.
+has request quiesce => "quiesced"
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.9.0.0/24 | advertised => "next-hop":"192.0.2.5"
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.9.0.0/24 | advertised => "next-hop":"192.0.2.5"
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.8.0.0/24 | limit community 65535:6 | advertised => "next-hop":"192.0.2.1"
+lacks show rib bgp | limit peer 127.0.0.3 | limit prefix 10.8.0.0/24 | advertised => "next-hop":"192.0.2.1"
+# A returns and announces both prefixes again. Both clients hold them again, unmarked.
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+has show bgp peer 127.0.0.4 | json => "state":"established"
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.9.0.0/24 | advertised => "next-hop":"192.0.2.1"
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.8.0.0/24 | advertised => "next-hop":"192.0.2.1"
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.9.0.0/24 | advertised => "next-hop":"192.0.2.1"
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.8.0.0/24 | advertised => "next-hop":"192.0.2.1"
+lacks show rib bgp | limit peer 127.0.0.2 | limit prefix 10.8.0.0/24 | limit community 65535:6 | advertised => "next-hop":"192.0.2.1"
+has request quiesce => "quiesced"
+# (u) The second loss, in the long-lived period of the first.
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+lacks show bgp peer 127.0.0.4 | json => "state":"established"
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | limit community 65535:6 | received => "stale-level":2
+has show rib | limit protocol bgp | limit prefix 10.8.0.0/24 | limit community 65535:6 | received => "stale-level":2
+has request quiesce => "quiesced"
+# B is up: without it no client could hold its route.
+has show bgp peer 127.0.0.5 | json => "state":"established"
+# The answer for the second loss.
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.9.0.0/24 | advertised => "next-hop":"192.0.2.5"
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.9.0.0/24 | advertised => "next-hop":"192.0.2.5"
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.8.0.0/24 | limit community 65535:6 | advertised => "next-hop":"192.0.2.1"
+lacks show rib bgp | limit peer 127.0.0.3 | limit prefix 10.8.0.0/24 | advertised => "next-hop":"192.0.2.1"
+# The same, with nothing left in flight.
+has request quiesce => "quiesced"
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.9.0.0/24 | advertised => "next-hop":"192.0.2.5"
+has show rib bgp | limit peer 127.0.0.3 | limit prefix 10.9.0.0/24 | advertised => "next-hop":"192.0.2.5"
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.8.0.0/24 | limit community 65535:6 | advertised => "next-hop":"192.0.2.1"
+lacks show rib bgp | limit peer 127.0.0.3 | limit prefix 10.8.0.0/24 | advertised => "next-hop":"192.0.2.1"
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT:stdin=sourcea
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.5 --dial 127.0.0.1:$PORT:stdin=sourceb
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=client
+cmd=background:seq=4:exec=le test peer --bind 127.0.0.3 --dial 127.0.0.1:$PORT:stdin=external
+# The runner reads no verdict from this peer. stages.script reads what it did.
+cmd=background:seq=5:exec=le test fixture runner/after-files a-may-return run le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT -:stdin=sourcea-again
+cmd=foreground:seq=6:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+reject=stderr:pattern=doctor-bgp-gr-rib-command-failed
+# What a client prints when a reject=bgp above fires.
+reject=stdout:contains=ZE-PEER-REJECTED

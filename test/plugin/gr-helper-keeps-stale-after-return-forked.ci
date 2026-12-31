@@ -1,0 +1,217 @@
+# Test: a neighbor that is back keeps its stale routes until its End-of-RIB, with bgp-gr in a process of its own
+# QUESTION: a neighbor announced a Restart Time of 10 seconds, lost its connection and
+#   came back in time. Do its stale routes outlive the 15 seconds after the loss at
+#   which bgp-rib removed them before, and what ends them?
+# A unit test cannot decide it: the setting comes through the configuration text, the
+#   deadline goes from bgp-gr to bgp-rib in a command, and the withdrawals leave through
+#   the forwarding plugin.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-15 (a) and (b), D18.
+#   keeper (127.0.0.3), end-of-rib-wait 300: its stale routes go at its End-of-RIBs,
+#       which it sends after the deadline of the loss.
+#   silent (127.0.0.4), end-of-rib-wait 25: it never sends one. Its stale routes go 25
+#       seconds after its return, and ze logs the peer and both families.
+#   Each sends half of its IPv4 routes again, and those stay.
+# RFC 4724 Section 4.2: "To put an upper bound on the amount of time a router retains
+#   the stale routes, an implementation MAY support a (configurable) timer that imposes
+#   this upper bound."
+# PREVENTS: ze withdrawing the routes of a neighbor that is back and still waits for its
+#   own peers before it advertises.
+#
+# ORDERING: the observer (internal/test/fixture/gr_end_of_rib_wait_fixture.go) sends both
+# peers 192.0.2.0/24, and each answers with its three routes. The watcher answers the six
+# with 203.0.113.0/24. The observer sends 198.51.100.0/24 and the peers close TCP. The
+# observer reads the deadline of bgp-rib and writes routes-retained, which starts the
+# second connections (runner/after-files). It requires the four stale routes until that
+# deadline is over, then sends keeper 198.18.0.0/24, and keeper sends its End-of-RIBs.
+# The watcher answers the four withdrawals with 100.64.0.0/24. The four are one step for
+# the watcher, because on a slow machine the wait of silent can end first.
+#
+# HOW IT GOES RED: awaitEndOfRIB (internal/component/bgp/plugins/gr/gr_end_of_rib_wait.go)
+# returns before it sends mark-stale. The observer reports that the return left the
+# deadline of bgp-rib where the loss set it.
+
+option=timeout:value=110s
+option=env:var=ze.log.bgp.gr:value=info
+option=env:var=ze.log.relay:value=info
+option=env:var=ze.log.plugin.relay:value=info
+
+stdin=keeper:terminator=EOF_KEEPER
+option=asn:value=65003
+option=tcp_connections:value=1
+option=timeout:value=105s
+option=open:value=router-id:id=10.0.0.3
+option=open:value=graceful-restart:restart-time=10:family=ipv4/unicast,ipv6/unicast:forward-state=true
+expect=bgp:conn=1:seq=1:announced=18C00002
+# 10.89.1.0/24, 10.89.2.0/24 and 2001:db8:11::/48, AS_PATH 65003
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB400304C0000201180A5901
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB400304C0000201180A5902
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0043020000002C4001010040020602010000FDEB800E1C0002011020010DB8FFFF00000000000000000001003020010DB80011
+expect=bgp:conn=1:seq=3:announced=18C63364
+# TCP closes with no NOTIFICATION.
+action=close:conn=1:seq=4
+EOF_KEEPER
+
+stdin=keeper-back:terminator=EOF_KEEPER_BACK
+option=asn:value=65003
+option=tcp_connections:value=1
+option=timeout:value=90s
+option=linger:value=true
+option=repeats:value=true
+option=open:value=router-id:id=10.0.0.3
+option=open:value=graceful-restart:restart-time=10:family=ipv4/unicast,ipv6/unicast:forward-state=true
+# 10.89.1.0/24 again, with ORIGIN INCOMPLETE, then 10.89.11.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010240020602010000FDEB400304C0000201180A5901
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB400304C0000201180A590B
+# Ze can send the first two again when this session comes up. 198.18.0.0/24 comes only
+# once the deadline of the loss is over.
+expect=bgp:conn=1:seq=2:announced=18C00002
+expect=bgp:conn=1:seq=2:announced=18C63364
+expect=bgp:conn=1:seq=2:announced=18C61200
+# End-of-RIB for ipv4/unicast, then for ipv6/unicast, then 10.89.21.0/24
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001D0200000006800F03000201
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB400304C0000201180A5915
+EOF_KEEPER_BACK
+
+stdin=silent:terminator=EOF_SILENT
+option=asn:value=65004
+option=tcp_connections:value=1
+option=timeout:value=105s
+option=open:value=router-id:id=10.0.0.4
+option=open:value=graceful-restart:restart-time=10:family=ipv4/unicast,ipv6/unicast:forward-state=true
+expect=bgp:conn=1:seq=1:announced=18C00002
+# 10.89.3.0/24, 10.89.4.0/24 and 2001:db8:12::/48, AS_PATH 65004
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEC400304C0000201180A5903
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEC400304C0000201180A5904
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0043020000002C4001010040020602010000FDEC800E1C0002011020010DB8FFFF00000000000000000001003020010DB80012
+expect=bgp:conn=1:seq=3:announced=18C63364
+action=close:conn=1:seq=4
+EOF_SILENT
+
+stdin=silent-back:terminator=EOF_SILENT_BACK
+option=asn:value=65004
+option=tcp_connections:value=1
+option=timeout:value=90s
+option=linger:value=true
+option=open:value=router-id:id=10.0.0.4
+option=open:value=graceful-restart:restart-time=10:family=ipv4/unicast,ipv6/unicast:forward-state=true
+# 10.89.3.0/24 again, with ORIGIN INCOMPLETE, then 10.89.13.0/24, and never an End-of-RIB
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010240020602010000FDEC400304C0000201180A5903
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEC400304C0000201180A590D
+EOF_SILENT_BACK
+
+stdin=watcher:terminator=EOF_WATCHER
+option=asn:value=65002
+option=tcp_connections:value=1
+option=timeout:value=105s
+option=linger:value=true
+option=repeats:value=true
+option=open:value=router-id:id=10.0.0.2
+expect=bgp:conn=1:seq=1:announced=180A5901
+expect=bgp:conn=1:seq=1:announced=180A5902
+expect=bgp:conn=1:seq=1:announced=180A5903
+expect=bgp:conn=1:seq=1:announced=180A5904
+expect=bgp:conn=1:seq=1:announced=3020010DB80011
+expect=bgp:conn=1:seq=1:announced=3020010DB80012
+# 203.0.113.0/24, AS_PATH 65002
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C000020218CB0071
+# Both peers are back, and no stale route was withdrawn. The route that each sent again has
+# a new ORIGIN, so Ze has to send it, alone or in one UPDATE with the other route.
+expect=bgp:conn=1:seq=3:announced=180A5901:attribute=1,02
+expect=bgp:conn=1:seq=3:announced=180A5903:attribute=1,02
+expect=bgp:conn=1:seq=3:announced=180A590B
+expect=bgp:conn=1:seq=3:announced=180A590D
+# The End-of-RIBs of keeper, and the end of the wait for silent.
+expect=bgp:conn=1:seq=4:withdrawn=180A5902
+expect=bgp:conn=1:seq=4:withdrawn=3020010DB80011
+expect=bgp:conn=1:seq=4:announced=180A5915
+expect=bgp:conn=1:seq=4:withdrawn=180A5904
+expect=bgp:conn=1:seq=4:withdrawn=3020010DB80012
+# 100.64.0.0/24, AS_PATH 65002
+action=send:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C000020218644000
+EOF_WATCHER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint relay {
+		internal bgp-rs;
+		send { message bgp:update { to [ /bgp/peer/watcher ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+		process separate;
+	}
+	endpoint bgp-rib { internal bgp-rib; }
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send { message bgp:update { to none; } }
+	}
+	endpoint observer {
+		external { run "le test fixture plugin/gr-helper-keeps-stale-after-return"; }
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer watcher {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv6/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer keeper {
+		connection { remote { ip 127.0.0.3; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65003; }
+			rs-client true;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv6/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart { short-lived { restart-time 120; } end-of-rib-wait 300; } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer silent {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65004; }
+			rs-client true;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv6/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart { short-lived { restart-time 120; } end-of-rib-wait 25; } }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=watcher
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.3 --dial 127.0.0.1:$PORT:stdin=keeper
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT:stdin=silent
+cmd=background:seq=4:exec=le test fixture runner/after-files routes-retained run le test peer --bind 127.0.0.3 --dial 127.0.0.1:$PORT -:stdin=keeper-back
+cmd=background:seq=5:exec=le test fixture runner/after-files routes-retained run le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT -:stdin=silent-back
+cmd=foreground:seq=6:exec=ze -:stdin=ze-bgp:timeout=110s
+expect=exit:code=0
+expect=stderr:contains=OK: the stale routes of two peers that came back outlived the deadline of the loss
+# The operator reads which peer never said that it had sent its routes.
+expect=stderr:pattern=no End-of-RIB from the peer within end-of-rib-wait.*127\.0\.0\.4.*ipv4/unicast.*ipv6/unicast
+reject=stderr:pattern=no End-of-RIB from the peer within end-of-rib-wait.*127\.0\.0\.3
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:contains=doctor-bgp-gr-rib-command-failed
+reject=stderr:pattern=panic

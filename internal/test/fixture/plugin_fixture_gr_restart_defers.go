@@ -411,16 +411,27 @@ func grDeferRoutes(sshPort, command string) ([]string, error) {
 // IPv4 unicast with the Restart State bit clear, so that Ze waits for its
 // End-of-RIB. The caller MUST close the connection.
 func grDeferConnect(ctx context.Context, port, address string, asn uint16) (net.Conn, error) {
-	params, extended, err := capability.PackOptionalParams([]capability.OptionalParam{
-		capability.CapabilitiesParam([]capability.Capability{
-			&capability.Multiprotocol{AFI: 1, SAFI: 1},
-			&capability.GracefulRestart{RestartTime: 120, Families: []capability.GracefulRestartFamily{{AFI: 1, SAFI: 1}}},
-		}),
-	})
+	conn, err := dialRoleOpenProbe(ctx, "127.0.0.1:"+port, address)
 	if err != nil {
 		return nil, err
 	}
-	conn, err := dialRoleOpenProbe(ctx, "127.0.0.1:"+port, address)
+	if _, err := grDeferHandshake(conn, asn, true); err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
+	return conn, nil
+}
+
+// grDeferHandshake brings the session on conn up for IPv4 unicast and answers the
+// OPEN of Ze. gracefulRestart says whether the neighbor offers graceful restart, with
+// the Restart State bit clear.
+func grDeferHandshake(conn net.Conn, asn uint16, gracefulRestart bool) (*message.Open, error) {
+	offered := []capability.Capability{&capability.Multiprotocol{AFI: 1, SAFI: 1}}
+	if gracefulRestart {
+		offered = append(offered, &capability.GracefulRestart{
+			RestartTime: 120, Families: []capability.GracefulRestartFamily{{AFI: 1, SAFI: 1}},
+		})
+	}
+	params, extended, err := capability.PackOptionalParams([]capability.OptionalParam{capability.CapabilitiesParam(offered)})
 	if err != nil {
 		return nil, err
 	}
@@ -428,32 +439,33 @@ func grDeferConnect(ctx context.Context, port, address string, asn uint16) (net.
 		Version: 4, MyAS: asn, HoldTime: 0, BGPIdentifier: 0x0a000000 | uint32(asn),
 		OptionalParams: params, ExtendedParams: extended,
 	}
-	handshake := func() error {
-		if _, err := conn.Write(message.PackTo(open, nil)); err != nil {
-			return err
-		}
-		for _, kind := range []byte{1, 4} { // the OPEN of Ze, then its KEEPALIVE
-			if err := delayOpenFixtureRead(conn, kind); err != nil {
-				return err
-			}
-		}
-		if _, err := conn.Write(message.PackTo(&message.Keepalive{}, nil)); err != nil {
-			return err
-		}
-		return conn.SetDeadline(time.Time{})
+	if _, err := conn.Write(message.PackTo(open, nil)); err != nil {
+		return nil, err
 	}
-	if err := handshake(); err != nil {
-		return nil, errors.Join(err, conn.Close())
+	answer, err := readBGPMessageOpen(conn)
+	if err != nil {
+		return nil, err
 	}
-	return conn, nil
+	if err := delayOpenFixtureRead(conn, 4); err != nil { // the KEEPALIVE of Ze
+		return nil, err
+	}
+	if _, err := conn.Write(message.PackTo(&message.Keepalive{}, nil)); err != nil {
+		return nil, err
+	}
+	return answer, conn.SetDeadline(time.Time{})
 }
 
 // grDeferAnnounce sends one UPDATE. lastOctet ends the next hop in 192.0.2.0/24.
 func grDeferAnnounce(conn net.Conn, path []byte, lastOctet byte, prefixes ...[]byte) error {
+	return grDeferAnnounceVia(conn, path, [4]byte{192, 0, 2, lastOctet}, prefixes...)
+}
+
+func grDeferAnnounceVia(conn net.Conn, path []byte, nextHop [4]byte, prefixes ...[]byte) error {
 	attrs := make([]byte, 0, 7+len(path)+7)
 	attrs = append(attrs, 0x40, 1, 1, 0, 0x40, 2, byte(len(path))) //nolint:gosec // both paths are a few octets
 	attrs = append(attrs, path...)
-	attrs = append(attrs, 0x40, 3, 4, 192, 0, 2, lastOctet)
+	attrs = append(attrs, 0x40, 3, 4)
+	attrs = append(attrs, nextHop[:]...)
 	_, err := conn.Write(message.PackTo(&message.Update{PathAttributes: attrs, NLRI: bytes.Join(prefixes, nil)}, nil))
 	return err
 }

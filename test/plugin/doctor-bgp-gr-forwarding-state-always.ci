@@ -1,0 +1,176 @@
+# doctor-bgp-gr-forwarding-state-always
+#
+# Question: does `ze doctor` warn about `forwarding-state-always` on a router whose
+# kernel or VPP FIB runs, written or loaded by Ze itself, and stay silent on one that
+# forwards no BGP route? Does `ze config validate` refuse a family Ze does not offer?
+# A unit test cannot decide it: it judges a test writer. Which plugins of the shipped
+# binary run, and the families that fib-kernel and fib-vpp declare, decide here.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-33 (e), and the
+# `ze config validate` part of (d).
+# PREVENTS: a doctor that asks which `fib` block is written, and so is silent about a
+# router with static routes and no `fib` block, and one that knows the kernel alone.
+option=needs-linux
+option=timeout:value=60s
+
+tmpfs=kernel.conf:terminator=EOF_KERNEL
+fib { kernel { } }
+bgp {
+	router-id 192.0.2.1;
+	peer client {
+		connection { remote { ip 192.0.2.10; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65000; }
+			family { ipv4/unicast { prefix { maximum 1000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } forwarding-state-always [ ipv4/unicast ]; } }
+		}
+	}
+}
+EOF_KERNEL
+
+tmpfs=static.conf:terminator=EOF_STATIC
+static { table default { route 198.51.100.0/24 { blackhole { } } } }
+bgp {
+	router-id 192.0.2.1;
+	peer client {
+		connection { remote { ip 192.0.2.10; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65000; }
+			family { ipv4/unicast { prefix { maximum 1000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } forwarding-state-always [ ipv4/unicast ]; } }
+		}
+	}
+}
+EOF_STATIC
+
+# No VPP runs here, so the doctor also reports that it cannot reach it, and exits 1.
+tmpfs=vpp.conf:terminator=EOF_VPP
+interface { backend vpp; }
+vpp { api-socket /nonexistent-ze-doctor-test/vpp.sock; }
+static { table default { route 198.51.100.0/24 { blackhole { } } } }
+bgp {
+	router-id 192.0.2.1;
+	peer client {
+		connection { remote { ip 192.0.2.10; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65000; }
+			family { ipv4/unicast { prefix { maximum 1000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } forwarding-state-always [ ipv4/unicast ]; } }
+		}
+	}
+}
+EOF_VPP
+
+tmpfs=dummy.conf:terminator=EOF_DUMMY
+fib { dummy { } }
+static { table default { route 198.51.100.0/24 { blackhole { } } } }
+bgp {
+	router-id 192.0.2.1;
+	peer client {
+		connection { remote { ip 192.0.2.10; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65000; }
+			family { ipv4/unicast { prefix { maximum 1000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } forwarding-state-always [ ipv4/unicast ]; } }
+		}
+	}
+}
+EOF_DUMMY
+
+tmpfs=withheld.conf:terminator=EOF_WITHHELD
+rib { fib-withhold [ bgp ] }
+static { table default { route 198.51.100.0/24 { blackhole { } } } }
+bgp {
+	router-id 192.0.2.1;
+	peer client {
+		connection { remote { ip 192.0.2.10; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65000; }
+			family { ipv4/unicast { prefix { maximum 1000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } forwarding-state-always [ ipv4/unicast ]; } }
+		}
+	}
+}
+EOF_WITHHELD
+
+tmpfs=alone.conf:terminator=EOF_ALONE
+bgp {
+	router-id 192.0.2.1;
+	peer client {
+		connection { remote { ip 192.0.2.10; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65000; }
+			family { ipv4/unicast { prefix { maximum 1000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } forwarding-state-always [ ipv4/unicast ]; } }
+		}
+	}
+}
+EOF_ALONE
+
+stdin=uncarried:refused=config-plugin-verify:terminator=EOF_UNCARRIED
+bgp {
+	router-id 192.0.2.1;
+	peer client {
+		connection { remote { ip 192.0.2.10; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65000; }
+			family { ipv4/unicast { prefix { maximum 1000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } forwarding-state-always [ ipv6/unicast ]; } }
+		}
+	}
+}
+EOF_UNCARRIED
+
+stdin=unlisted:refused=config-plugin-verify:terminator=EOF_UNLISTED
+bgp {
+	router-id 192.0.2.1;
+	peer client {
+		connection { remote { ip 192.0.2.10; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65000; }
+			family { ipv4/unicast { prefix { maximum 1000; } } }
+			capability { graceful-restart { forwarding-state-always [ ipv4/unicast ]; } }
+		}
+	}
+}
+EOF_UNLISTED
+
+cmd=foreground:seq=1:exec=ze doctor config kernel.conf | json:exit=0
+expect=stdout:contains="code": "doctor-bgp-gr-forwarding-state-always"
+expect=stdout:contains=peer client ipv4/unicast
+expect=stdout:contains=fib-kernel writes routes of that address family to a forwarding table
+expect=stdout:contains=delete bgp peer client session capability graceful-restart forwarding-state-always ipv4/unicast
+expect=stdout:contains=write fib { dummy { } }
+expect=stdout:contains=write rib { fib-withhold [ bgp ] }
+expect=stdout:contains="fix": "ze show diagnostic doctor-bgp-gr-forwarding-state-always"
+
+cmd=foreground:seq=2:exec=ze doctor config static.conf | json:exit=0
+expect=stdout:contains="code": "doctor-bgp-gr-forwarding-state-always"
+expect=stdout:contains=fib-kernel writes routes of that address family to a forwarding table
+
+# Each silent answer still has to hold a diagnostics list, so a doctor that did not
+# run cannot pass.
+cmd=foreground:seq=3:exec=ze doctor config dummy.conf | json:exit=0
+expect=stdout:contains=doctor-fib-dummy-holds-routes
+reject=stdout:contains=doctor-bgp-gr-forwarding-state-always
+
+cmd=foreground:seq=4:exec=ze doctor config withheld.conf | json:exit=0
+expect=stdout:contains="diagnostics"
+reject=stdout:contains=doctor-bgp-gr-forwarding-state-always
+
+cmd=foreground:seq=5:exec=ze doctor config alone.conf | json:exit=0
+expect=stdout:contains="diagnostics"
+reject=stdout:contains=doctor-bgp-gr-forwarding-state-always
+
+cmd=foreground:seq=8:exec=ze doctor config vpp.conf | json:exit=1
+expect=stdout:contains=doctor-vpp-unreachable
+expect=stdout:contains="code": "doctor-bgp-gr-forwarding-state-always"
+expect=stdout:contains=fib-vpp writes routes of that address family to a forwarding table
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=uncarried:exit=1
+expect=stdout:contains=peer client: graceful-restart forwarding-state-always names ipv6/unicast, and the session does not carry it
+expect=stdout:contains=fix: delete bgp peer client session capability graceful-restart forwarding-state-always ipv6/unicast
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=unlisted:exit=1
+expect=stdout:contains=peer client: graceful-restart forwarding-state-always names ipv4/unicast, and neither capability lists it
+expect=stdout:contains=fix: delete bgp peer client session capability graceful-restart forwarding-state-always ipv4/unicast

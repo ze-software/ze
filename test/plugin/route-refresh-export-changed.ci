@@ -1,0 +1,225 @@
+# Test: the answer to a ROUTE-REFRESH has the attributes that the export policy of now gives
+# The one question: a peer holds a configured route that was sent without a MED, and a
+#   reload changes the export policy to one that sets MED 77. Does the answer of bgp-rib to
+#   the peer's next ROUTE-REFRESH announce the route with MED 77?
+# A unit test cannot decide it: bgp-rib replays the route from the export input it recorded
+#   before the reload, and the reactor runs the policy that the reload committed over it.
+#   The peer reads what the two make together.
+#
+# RFC 2918 Section 4: "Otherwise, the BGP speaker shall re-advertise to that peer the
+#   Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its outbound route
+#   filtering policy."
+#
+# RFC requirement: RFC2918-4-3 positive -- bgp-rib holds a configured route that was sent without a MED, a reload changes the export policy to one that sets MED 77, and the ROUTE-REFRESH the peer sends after that is answered between BoRR and EoRR with the route and MED 77.
+#
+# VALIDATES: RFC 2918 Section 4 on the default path, for a policy that changes an attribute.
+#   route-refresh-export-denied.ci asks the same for a policy that denies the route, and
+#   rfc2918_refresh_policy_change_test.go for a `rib from disable` peer.
+# PREVENTS: a refresh that repeats the route as it was first sent.
+#
+# WHICH UPDATE IS THE ANSWER: the reload sends the changed route by itself (seq=2), so MED 77
+#   on the wire proves nothing about the refresh. The peer negotiates Enhanced Route Refresh
+#   (RFC 7313), so the answer stands between BoRR (seq=4) and EoRR (seq=6), and seq=5 reads
+#   that place alone. The peer asks only after the fence of seq=3, which stages.script
+#   sends when the reload is done and the peer has its resend.
+#
+# HOW TO READ A FAILURE:
+#   - a mismatch at seq=5: the answer does not have the policy of now. This is the defect.
+#   - stages.script stops at `await-file reload-resent`: the reload did not resend the route,
+#     and the run says nothing about the refresh.
+#
+# Wire: ORIGIN IGP, AS_PATH [65000], NEXT_HOP 10.0.0.1, NLRI 18C0A801 (192.168.1.0/24).
+#   MED is attribute 4, and 77 is 0000004D.
+option=timeout:value=60s
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=linger:value=true
+option=asn:value=65001
+
+# The first announcement, with no MED, and the End-of-RIB of both families.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE84003040A00000118C0A801
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001E0200000007900F0003000201
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=initial
+
+# What the reload sends by itself.
+expect=bgp:conn=1:seq=2:announced=18C0A801:attribute=4,0000004D
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=reload-resent
+
+# The fence, an IPv6 route with MED 1, then the ROUTE-REFRESH for ipv4/unicast.
+expect=bgp:conn=1:seq=3:contains=80040400000001
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+
+# The answer: BoRR, the route under the new policy, EoRR.
+expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=5:announced=18C0A801:attribute=4,0000004D
+expect=bgp:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
+action=rewrite:conn=1:seq=6:source=marker.txt:dest=refresh-answered
+EOF_PEER
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+await-file initial
+has show bgp peer | limit ip 127.0.0.1 => "enhanced-route-refresh":true
+has show rib bgp | advertised => 192.168.1.0/24
+reload config-med.conf
+await-file reload-resent
+has show rib bgp | status => "selected-output":[]
+route 127.0.0.1 update text med 1 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
+await-file refresh-answered
+has show bgp peer | limit ip 127.0.0.1 => "connections-established":1,
+say ROUTE-REFRESH-EXPORT-CHANGED: the peer has the answer to its refresh, on its first session
+EOF_SCRIPT
+
+# At the start the export policy names the route and changes nothing.
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	statement EXPORT-MED {
+		rule subject {
+			when { prefix 192.168.1.0/24; }
+			action continue;
+		}
+		default continue;
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65001
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv6/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+				route-refresh enable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+		# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+		filter {
+			import { final accept; }
+			export { filters [ EXPORT-MED ]; final accept; }
+		}
+		update {
+			attribute {
+				origin igp
+				next-hop 10.0.0.1
+			}
+			nlri {
+				ipv4/unicast add 192.168.1.0/24
+			}
+		}
+	}
+}
+EOF_CONF
+
+# After the reload it sets MED 77. Nothing else differs.
+tmpfs=config-med.conf:terminator=EOF_CONF_MED
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	statement EXPORT-MED {
+		rule subject {
+			when { prefix 192.168.1.0/24; }
+			set { med 77; }
+			action continue;
+		}
+		default continue;
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65001
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv6/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+				route-refresh enable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+		# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+		filter {
+			import { final accept; }
+			export { filters [ EXPORT-MED ]; final accept; }
+		}
+		update {
+			attribute {
+				origin igp
+				next-hop 10.0.0.1
+			}
+			nlri {
+				ipv4/unicast add 192.168.1.0/24
+			}
+		}
+	}
+}
+EOF_CONF_MED
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=ROUTE-REFRESH-EXPORT-CHANGED: the peer has the answer to its refresh, on its first session
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+reject=stderr:pattern=peer restart required
+reject=stderr:pattern=policy filter failed

@@ -1,4 +1,4 @@
-# Test: Restarting Ze with `fib kernel { flush-on-stop false; }`, BGP graceful
+# Test: `request restart` of Ze with `fib kernel { flush-on-stop false; }`, BGP graceful
 # restart, BGP labeled-unicast without MED, OSPF, and LDP preserves the BGP-LU
 # route in the Linux kernel through GR deferral and after SelectionComplete.
 #
@@ -8,8 +8,9 @@
 #           the BGP-LU routes untouched through GR deferral, update the
 #           refreshed BGP-LU route cleanly in place on SelectionComplete, and
 #           sweep the unrefreshed BGP-LU route immediately?
-# Why a .ci: Proves the full multi-process interaction between disk GR restart
-#            marker, BGP OPEN R=1/F=1 negotiation, SelectionDeferred holding
+# Why a .ci: Proves the full multi-process interaction between `request restart`,
+#            the restart window and the kernel routes Ze records on disk at that
+#            stop, BGP OPEN R=1/F=1 negotiation, SelectionDeferred holding
 #            fib-kernel's stale sweep, live LDP bindings arriving during GR
 #            deferral, SelectionComplete sweeping unrefreshed routes, and OSPF
 #            + LDP coexisting after reconvergence against a real Linux kernel.

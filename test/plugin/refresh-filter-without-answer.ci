@@ -1,0 +1,198 @@
+# Test: a refresh with a route whose export filter gives no answer sends the other routes
+#   and no End-of-RIB Refresh marker, and the command says which filter failed
+# The one question: a client of bgp-rs holds three routes, and its export filter, with
+#   on-error reject, fails for one of them. The operator runs `clear bgp rib out`, and then
+#   the client sends ROUTE-REFRESH. Does the client keep the route each time, and does the
+#   next refresh send all three and one EoRR once the filter answers?
+# A unit test cannot decide it: the failure starts in a filter plugin, bgp-rib learns of it
+#   from the engine's answer to an offer, and the client judges it by the markers on the wire.
+#
+# RFC 7313 Section 4: "After the speaker completes the re-advertisement of the entire
+#   Adj-RIB-Out to the peer, it MUST send an EoRR message."
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-27 (aa): the ROUTE-REFRESH, `clear bgp
+#   rib out`, and the refresh after the filter answers again.
+# PREVENTS: an EoRR that follows two of three routes, at which the client removes the third
+#   although Ze records it as sent.
+# NOT HERE: the peer-group soft reset, a filter that hangs and a filter that rejects. The
+#   unit tests carry them.
+#
+# HOW THE FILTER FAILS. fakefilter:gate returns an error for 10.2.0.0/24 while filter-fails
+#   exists, and creates filter-failed each time. The client creates filter-fails when it
+#   holds the three routes.
+#
+# RED WITHOUT THE RULE: `clear bgp rib out` succeeds and counts the route as refused, so
+#   stages.script stops at its `refused clear` line. The EoRR also follows the first two
+#   routes, where the client expects Ze's ROUTE-REFRESH.
+#
+# HOW TO READ A FAILURE:
+#   - client (127.0.0.2) reports a mismatch with ...00170500010201, the EoRR: it came after
+#     two of three routes. This is the defect.
+#   - client reports 180A0200 before its third BoRR: Ze offered the route again by itself.
+#   - ZE-PEER-REJECTED on stdout: a filter that did not answer was taken for a rejection.
+#
+# DETERMINISM: no step waits for a time to pass. Each refresh starts after the one before it
+#   sent its routes and asked the filter: the command has answered, or filter-failed exists
+#   again. An EoRR of one refresh would stand before the BoRR of the next one.
+#
+# Routes of the source: ORIGIN IGP, AS_PATH [65005], NEXT_HOP 192.0.2.5, and a MED of its own
+#   each, so no two share an UPDATE or a question to the filter:
+#   10.1.0.0/24 (180A0100) MED 10, 10.2.0.0/24 (180A0200) MED 20, 10.3.0.0/24 (180A0300) MED 30.
+# Signals: 198.51.100.0/24 (18C63364) tells the source to announce. A ROUTE-REFRESH from Ze
+#   tells the client to send its own. A route would not do for that: Ze would send it again in
+#   the refresh.
+
+option=timeout:value=60s
+option=env:var=ze_fakefilter_fail_prefix:value=10.2.0.0/24
+option=env:var=ze_fakefilter_fail_while_file:value=filter-fails
+option=env:var=ze_fakefilter_fail_failed_file:value=filter-failed
+
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65005
+option=open:value=router-id:id=192.0.2.5
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDED400304C00002058004040000000A180A0100
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDED400304C000020580040400000014180A0200
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDED400304C00002058004040000001E180A0300
+EOF_SOURCE
+
+# client (AS 65002, enhanced route refresh), served by bgp-rs. The routes between two markers
+# may come in any order.
+stdin=client:terminator=EOF_CLIENT
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+# No route of the source is ever withdrawn from the client.
+reject=bgp:conn=1:scope=withdrawn:pattern=180A
+expect=bgp:conn=1:seq=1:announced=180A0100
+expect=bgp:conn=1:seq=1:announced=180A0200
+expect=bgp:conn=1:seq=1:announced=180A0300
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=filter-fails
+# `clear bgp rib out` while the filter fails: BoRR, two routes and no EoRR.
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=3:announced=180A0100
+expect=bgp:conn=1:seq=3:announced=180A0300
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=client-first
+# The signal, and the client's own ROUTE-REFRESH: the same again.
+expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+action=send:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+expect=bgp:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=7:announced=180A0100
+expect=bgp:conn=1:seq=7:announced=180A0300
+action=rewrite:conn=1:seq=7:source=marker.txt:dest=client-second
+# `clear bgp rib out` once the filter answers: BoRR, three routes and the EoRR.
+expect=bgp:conn=1:seq=8:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=9:announced=180A0100
+expect=bgp:conn=1:seq=9:announced=180A0200
+expect=bgp:conn=1:seq=9:announced=180A0300
+expect=bgp:conn=1:seq=10:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
+action=rewrite:conn=1:seq=10:source=marker.txt:dest=client-third
+# The fence: no second EoRR and no other change came before it.
+expect=bgp:conn=1:seq=11:announced=18C63364
+action=rewrite:conn=1:seq=11:source=marker.txt:dest=client-done
+EOF_CLIENT
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint relay {
+		internal bgp-rs;
+		send { message bgp:update { to [ /bgp/peer/client ]; } }
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint route-refresh {
+		internal bgp-route-refresh;
+	}
+	endpoint fakefilter {
+		internal fakefilter;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer source {
+		connection { remote { ip 127.0.0.5; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65005; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer client {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+		}
+		behavior { group-updates disable; }
+		filter { export { filters [ fakefilter:gate ]; final accept; } }
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# bgp-rs forwards to a client only once it holds the client as up.
+has show bgp rs | limit peer client => "up":true
+has show bgp peer 127.0.0.5 | json => "state":"established"
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file filter-fails
+# A refresh answers with what bgp-rib recorded as sent.
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.1.0.0/24 | advertised => 65005
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.2.0.0/24 | advertised => 65005
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.3.0.0/24 | advertised => 65005
+has request quiesce => "quiesced"
+# The operator asks. The error names the client, the family and the filter.
+refused clear bgp rib out 127.0.0.2 => 127.0.0.2 => ipv4/unicast => fakefilter:gate
+await-file client-first
+# The command is over, so the next filter-failed is of the client's own refresh.
+remove-file filter-failed
+answers request peer 127.0.0.2 refresh ipv4/unicast => ipv4/unicast
+await-file client-second
+await-file filter-failed
+# Ze still records the route as sent.
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.2.0.0/24 | advertised => 65005
+# The filter answers again, and the operator repairs the client.
+remove-file filter-fails
+answers clear bgp rib out 127.0.0.2 => "refused":0
+await-file client-third
+has request quiesce => "quiesced"
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-done
+has show bgp peer 127.0.0.2 | json => "state":"established"
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.5 --dial 127.0.0.1:$PORT:stdin=source
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=client
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+# Nobody asked on the command line for the client's own refresh, so Ze logs its failure.
+expect=stderr:pattern=doctor-bgp-selected-output.*fakefilter:gate|fakefilter:gate.*doctor-bgp-selected-output
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+# What a client prints when its reject=bgp above fires.
+reject=stdout:contains=ZE-PEER-REJECTED

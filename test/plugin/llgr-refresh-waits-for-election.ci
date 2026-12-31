@@ -1,0 +1,287 @@
+# Test: a refresh asked for while an election still owes a prefix sends its End-of-RIB
+#   Refresh marker after the election, not before it
+# The one question: B withdrew 10.9.0.0/24, and the election that replaces it with A's
+#   long-lived stale route is not decided. The operator runs `clear bgp rib out` for the
+#   client, and the client sends ROUTE-REFRESH. Does the client get the other routes of the
+#   family each time, and the EoRR only after A's route?
+# A unit test cannot decide it: the election is a round of the reactor, the refresh is a
+#   series of offers of bgp-rib, and what they do to each other is what the client reads on
+#   the wire.
+#
+# RFC 7313 Section 4: "After the speaker completes the re-advertisement of the entire
+#   Adj-RIB-Out to the peer, it MUST send an EoRR message."
+# RFC 9494 Section 4.3: "The LLGR_STALE community MUST NOT be removed when the route is
+#   further advertised."
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-27 (z), the second run, D22, for a
+#   client of bgp-rs with LLGR and enhanced route refresh.
+# PREVENTS: an EoRR that leaves without the owed prefix, at which the client removes a route
+#   that Ze records as sent, and a refresh that stops at the owed prefix.
+#
+# HOW THE ELECTION IS HELD. A round first waits until every UPDATE that any source sent was
+#   handed to the plugins. D has rs-fast-path, so the client's export filter runs on the
+#   goroutine that reads D's session, after D's UPDATE counts as received and before it is
+#   handed over. The filter fakefilter:gate holds D's 10.6.0.0/24 there. It creates
+#   gate-held, and lets the route go once gate-release exists. Only D's session stands still.
+#
+# RED WITHOUT THE RULE: `clear bgp rib out` does not answer that the family is postponed, so
+#   stages.script stops at its `answers clear` line. The EoRR also follows 10.7.0.0/24 and
+#   10.8.0.0/24 at once, where the client expects the next message of its list.
+#
+# HOW TO READ A FAILURE:
+#   - stages.script stops at a line before `answers clear`: the moment did not happen, and
+#     the run answers nothing. At `await-file gate-held`, D's route did not take the fast
+#     path to the filter. At `await-file client-third`, more than D's session was held.
+#   - client (127.0.0.2) reports a mismatch with ...00170500010201, the EoRR: it came before
+#     the election's answer. This is the defect.
+#   - ZE-PEER-REJECTED on stdout: the client lost a prefix.
+#
+# DETERMINISM: no step waits for a time to pass. The long-lived period starts 3 s after A is
+#   lost, and stages.script waits for the state. D's session cannot read a KEEPALIVE while it
+#   is held, so its hold time is longer than the test.
+# option=repeats on the client: the retained route is offered again until its family is
+#   settled, so the election's answer can come a second time before the EoRR. It also
+#   accepts an unchanged route that Ze sends again when A's period starts.
+# THE RESEND AT THE START OF A'S PERIOD has no BoRR and no EoRR. A route in it is unchanged
+#   for the client, so option=repeats accepts it, and stages.script waits for its end with
+#   `request quiesce`.
+#
+# Routes (ORIGIN IGP, AS_PATH, NEXT_HOP, MED):
+#   A  10.9.0.0/24 (180A0900), [65001 65001 65001], 192.0.2.1, 50
+#   B  10.9.0.0/24, [65005 65005], 192.0.2.5, 50, the better route
+#      10.7.0.0/24 (180A0700), the same path and next hop, 70
+#      10.8.0.0/24 (180A0800), the same path and next hop, 80, after its withdrawal
+#   D  10.6.0.0/24 (180A0600), [65007], 192.0.2.7
+# Signals to a source: 198.51.100.0/24 (18C63364) for its first action, and 203.0.113.0/24
+#   (18CB0071) for its second. A ROUTE-REFRESH from Ze tells the client to send its own. A
+#   route would not do for that: Ze would send it again in the refresh.
+
+option=timeout:value=60s
+option=env:var=ze_fakefilter_hold_prefix:value=10.6.0.0/24
+option=env:var=ze_fakefilter_hold_held_file:value=gate-held
+option=env:var=ze_fakefilter_hold_release_file:value=gate-release
+
+# A (AS 65001, LLGR). Its Restart Time is 3 s, then its long-lived period starts.
+stdin=sourcea:terminator=EOF_SOURCEA
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=3:family=ipv4/unicast
+option=open:value=llgr:stale-time=600:family=ipv4/unicast
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003E02000000234001010040020E02030000FDE90000FDE90000FDE9400304C000020180040400000032180A0900
+expect=bgp:conn=1:seq=3:announced=18CB0071
+# A TCP close with no NOTIFICATION, so RFC 4724 Section 4.2 retention applies.
+action=close:conn=1:seq=4
+EOF_SOURCEA
+
+stdin=sourceb:terminator=EOF_SOURCEB
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+# Ze can send this source its marker route again when A's period starts (D23).
+option=repeats:value=true
+option=asn:value=65005
+option=open:value=router-id:id=192.0.2.5
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003A020000001F4001010040020A02020000FDED0000FDED400304C000020580040400000032180A0900
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003A020000001F4001010040020A02020000FDED0000FDED400304C000020580040400000046180A0700
+expect=bgp:conn=1:seq=4:announced=18CB0071
+# The withdrawal of 10.9.0.0/24, and then 10.8.0.0/24.
+action=send:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001B020004180A09000000
+action=send:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003A020000001F4001010040020A02020000FDED0000FDED400304C000020580040400000050180A0800
+EOF_SOURCEB
+
+stdin=sourced:terminator=EOF_SOURCED
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=repeats:value=true
+option=asn:value=65007
+option=open:value=router-id:id=192.0.2.7
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEF400304C0000207180A0600
+EOF_SOURCED
+
+# client (AS 65002, LLGR, enhanced route refresh), served by bgp-rs.
+stdin=client:terminator=EOF_CLIENT
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=repeats:value=true
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+# No route of the sources is ever withdrawn from the client.
+reject=bgp:conn=1:scope=withdrawn:pattern=180A
+expect=bgp:conn=1:seq=1:announced=180A0900:attribute=3,C0000201
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=client-a
+expect=bgp:conn=1:seq=2:announced=180A0900:attribute=3,C0000205
+expect=bgp:conn=1:seq=2:announced=180A0700:attribute=3,C0000205
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=client-b
+# B's third route follows B's withdrawal, so 10.9.0.0/24 is owed from here on.
+expect=bgp:conn=1:seq=3:announced=180A0800:attribute=3,C0000205
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=client-third
+# `clear bgp rib out`: BoRR and the two other routes, in any order, and no EoRR.
+expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=5:announced=180A0700
+expect=bgp:conn=1:seq=5:announced=180A0800
+action=rewrite:conn=1:seq=5:source=marker.txt:dest=client-cleared
+# The signal, and the client's own ROUTE-REFRESH.
+expect=bgp:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+action=send:conn=1:seq=7:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+# The answer starts again with a new BoRR. An EoRR of the first answer would stand before it.
+expect=bgp:conn=1:seq=8:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=9:announced=180A0700
+expect=bgp:conn=1:seq=9:announced=180A0800
+# The client has both answers, so D's route may go. That lets the election decide.
+action=rewrite:conn=1:seq=9:source=marker.txt:dest=gate-release
+# A's route, with NEXT_HOP 192.0.2.1, MED 50 and LLGR_STALE, and only then the EoRR. D's
+# route has no fixed place among them.
+expect=bgp:conn=1:seq=10:ordered=400304C000020180040400000032C00804FFFF0006180A0900
+expect=bgp:conn=1:seq=10:ordered=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
+expect=bgp:conn=1:seq=10:announced=180A0600
+action=rewrite:conn=1:seq=10:source=marker.txt:dest=client-answered
+# The fence: no second EoRR and no other change came before it.
+expect=bgp:conn=1:seq=11:announced=18C63364
+action=rewrite:conn=1:seq=11:source=marker.txt:dest=client-done
+EOF_CLIENT
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint relay {
+		internal bgp-rs;
+		send { message bgp:update { to [ /bgp/peer/client ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint route-refresh {
+		internal bgp-route-refresh;
+	}
+	endpoint fakefilter {
+		internal fakefilter;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer sourcea {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer sourceb {
+		connection { remote { ip 127.0.0.5; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65005; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer sourced {
+		connection { remote { ip 127.0.0.7; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65007; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; rs-fast-path true; }
+		timer { receive-hold-time 600; }
+	}
+	peer client {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { route-refresh enable; graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+		filter { export { filters [ fakefilter:gate ]; final accept; } }
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# bgp-rs forwards to a client only once it holds the client as up.
+has show bgp rs | limit peer client => "up":true
+has show bgp peer 127.0.0.4 | json => "state":"established"
+has show bgp peer 127.0.0.5 | json => "state":"established"
+has show bgp peer 127.0.0.7 | json => "state":"established"
+# A announces, then B its better route and its second one.
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-a
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-b
+# A closes, and its long-lived period starts.
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | limit community 65535:6 | received => "stale-level":2
+has request quiesce => "quiesced"
+# D announces, and its session is held. From here until gate-release no step asks Ze to
+# quiesce: that waits for D too.
+route 127.0.0.7 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file gate-held
+# B withdraws 10.9.0.0/24 and announces its third route.
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+await-file client-third
+lacks show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "127.0.0.5"
+has show rib | limit protocol bgp | limit prefix 10.9.0.0/24 | limit community 65535:6 | received => "stale-level":2
+# A refresh answers with what bgp-rib recorded as sent. Its record of the owed prefix is
+# still B's route.
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.7.0.0/24 | advertised => 65005
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.8.0.0/24 | advertised => 65005
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.9.0.0/24 | advertised => 65005
+# The operator asks. The answer names the client and the family, and says why.
+answers clear bgp rib out 127.0.0.2 => "postponed":[{"address":"127.0.0.2" => "family":"ipv4/unicast" => election
+await-file client-cleared
+# The client asks. It creates gate-release once it has the second answer.
+answers request peer 127.0.0.2 refresh ipv4/unicast => ipv4/unicast
+await-file client-answered
+has show rib bgp | limit peer 127.0.0.2 | limit prefix 10.9.0.0/24 | advertised => 65001
+has request quiesce => "quiesced"
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-done
+# Every session but A's is still the first one.
+has show bgp peer 127.0.0.2 | json => "state":"established"
+has show bgp peer 127.0.0.7 | json => "state":"established"
+lacks show errors => doctor-bgp-gr-rib-command-failed
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT:stdin=sourcea
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.5 --dial 127.0.0.1:$PORT:stdin=sourceb
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.7 --dial 127.0.0.1:$PORT:stdin=sourced
+cmd=background:seq=4:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=client
+cmd=foreground:seq=5:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=file:path=gate-held:exists=true
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+# What a client prints when its reject=bgp above fires.
+reject=stdout:contains=ZE-PEER-REJECTED
