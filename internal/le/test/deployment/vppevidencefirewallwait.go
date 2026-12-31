@@ -91,8 +91,8 @@ const (
 	fwWaitPeerOut   = "peer-fwout"
 	fwWaitVethIn3   = "veth-fwin3"
 	fwWaitPeerIn3   = "peer-fwin3"
-	fwWaitVethPPPoE = "veth-fwpppoe"
-	fwWaitPeerPPPoE = "peer-fwpppoe"
+	fwWaitVethPPPoE = "veth-fwppp"
+	fwWaitPeerPPPoE = "peer-fwppp"
 
 	fwWaitVPPIn    = "host-" + fwWaitVethIn
 	fwWaitVPPOut   = "host-" + fwWaitVethOut

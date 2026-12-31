@@ -275,3 +275,14 @@ func TestFWWaitCLIParsersAndPPPoELatency(t *testing.T) {
 		t.Fatalf("computePPPoEMaxWaitMs = (%.2f, %v), want (45.0, nil)", maxMs, missing)
 	}
 }
+
+func TestFWWaitVPPInterfaceNamesFitIFNAMSIZ(t *testing.T) {
+	for _, name := range []string{fwWaitVPPIn, fwWaitVPPOut, fwWaitVPPIn3, fwWaitVPPPPPoE} {
+		if name == "" {
+			t.Fatal("VPP LCP interface name is empty")
+		}
+		if len(name) > 15 {
+			t.Fatalf("VPP LCP interface name %q has length %d, max 15", name, len(name))
+		}
+	}
+}
