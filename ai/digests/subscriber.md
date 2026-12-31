@@ -294,7 +294,9 @@ the kernel unit's disconnect/EOF drain still fences reconnection.
 | `subscriber/service.go` | `DefaultRegistry` singleton + `LookupService()` locator for CLI/plugins |
 | `subscriber/events/events.go` | Cross-access-type EventBus namespace (`SessionUp`/`Down`/`IPAssigned`/`RateChange`/`AuthResult`) |
 | `plugins/authradius/handler.go` | RADIUS `Access-Request` auth handler (`radiusAuth.handle`), registered via `l2tp.RegisterAuthHandler` |
-| `plugins/authradius/acct.go` | RADIUS Accounting Start/Interim/Stop, subscribed to **L2TP-only** events |
+| `pppoe/dataplane/vpp/` | VPP session provider: `pppoe_add_del_session`, VRF/framed routes, RX/TX policers, Form 1/Form 2 reconciliation (`reconcile.go`) |
+| `plugins/pppoe-vpp/` | Registers the `vpp` PPPoE session provider, startup plugin requirements, and VPP lifecycle event bridge (`lifecycle.go`) |
+| `plugins/authradius/acct.go` | RADIUS Accounting Start/Interim/Stop, subscribed to shared `subscriber` events (L2TP and PPPoE) with `ClaimAccountingAssignment` capacity gating |
 | `plugins/authradius/coa.go` | RADIUS CoA/Disconnect-Message UDP listener, cross-access-type lookup via subscriber registry |
 | `plugins/pool/register.go` | Static IPv4 pool `PoolHandler`, registered via `l2tp.RegisterPoolHandler` |
 

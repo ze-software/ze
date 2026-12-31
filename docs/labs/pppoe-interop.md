@@ -923,13 +923,15 @@ The peer trace vocabulary comes from pppd 2.5.5 `chap.c`
 state from the peer kernel rather than log text.
 <!-- source: internal/le/test/deployment/vpppppoe/product_state.go -- productAuth, parseProductLinks -->
 
-This action is the IPv4 product base. Separate required acceptance packages
-cover RADIUS/accounting, framed routes and VRFs, policers and CoA. They also
-cover IPv6 control and delegated prefixes, physical restart/reconnect
-recovery, and all access-index/SID reuse and foreign-object cases. A pass
-here cannot close those acceptance criteria. The `product-framed` action
-below covers one RADIUS Framed-Route with a non-peer gateway, not the rest of
-RADIUS, accounting or VRFs.
+This action is the IPv4 product base. Separate actions cover `Framed-Route`
+(`product-framed` below), per-session VPP policers and CoA (`product-rate`
+below), and VPP loss/restart recovery (`product-restart` below); all four are
+proved against managed VPP v26.06 (`ze-vpp-pppoe-lab`). Firewall link-hold for
+1 and 100 concurrent VPP PPPoE subscribers runs in `./le test deployment vpp`
+under `firewall-links-wait-pppoe`. `product-ipv6` waits on
+`plan/post-release/features/spec-l2tp-ipv6-subscriber.md` for subscriber IPv6
+control and delegated prefixes. A pass here closes only the base IPv4
+criteria.
 <!-- source: internal/le/test/deployment/vpppppoe/product_check.go -- checkProduct -->
 
 Source alone does not record a product-lab pass. Retain the actual named

@@ -6,11 +6,15 @@ over Ethernet to the BNG without an intermediate LAC/LNS tunnel.
 
 ## Architecture
 
-PPPoE uses the same transport-agnostic PPP Driver as L2TP. The PPPoE
-component handles discovery (PADI/PADO/PADR/PADS/PADT) and creates
-kernel PPPoE sessions via AF_PPPOX. The resulting /dev/ppp file
-descriptors feed into the PPP Driver, which runs LCP, authentication,
-and IPCP/IPv6CP through the shared state machines.
+PPPoE uses the same transport-agnostic PPP Driver as L2TP. Under the default
+`kernel` backend, the PPPoE component handles discovery
+(PADI/PADO/PADR/PADS/PADT) and creates kernel PPPoE sessions via AF_PPPOX,
+feeding `/dev/ppp` into the PPP Driver. Under `interface backend vpp`, the
+`internal/component/l2tp/plugins/pppoe-vpp` provider replaces kernel PPP units
+with VPP `pppoe_sessionN` interfaces created through GoVPP while keeping
+discovery and PPP control frames on the Linux LCP TAP. In both cases the PPP
+Driver runs LCP, authentication, and IPCP/IPv6CP through the shared state
+machines.
 
 PPPoE applies RFC 2516's transport restrictions to LCP: neither role requests
 ACCM, ACFC or FCS Alternatives, and both reject peer requests for them.

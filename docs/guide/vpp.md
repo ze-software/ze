@@ -797,11 +797,18 @@ labeled container that the next lab start or that cleanup removes.
 
 PPPoE access follows `interface backend`. When a VPP PPPoE provider is installed
 and access interfaces are configured, its registration selects
-`pppoe_plugin.so` and the `enable-pass-nd-and-dhcpv6` startup flag automatically.
-The candidate must enable both VPP and LCP; a missing provider or disabled
-prerequisite is refused before apply. No separate plugin toggle is required.
+`pppoe_plugin.so` (`doctor-vpp-pppoe-plugin`), `policer_plugin.so`
+(`doctor-vpp-pppoe-policer-plugin`), and the `enable-pass-nd-and-dhcpv6`
+startup flag automatically. The candidate must enable both VPP and LCP; a missing
+provider or disabled prerequisite is refused before apply. No separate plugin
+toggle is required. VPP PPPoE sessions use per-session `mode policer` rate
+limits and RADIUS CoA via `request pppoe rate`, hold data traffic until
+`firewall backend vpp` ACLs attach, and follow Form 1 hold/adopt and Form 2
+loss drain (`doctor-pppoe-backend-lost`) across VPP restarts; see
+[PPPoE Access Concentrator](pppoe.md) for the full configuration and lifecycle.
 <!-- source: internal/component/l2tp/pppoe/backend_gate.go -- validateBackendGate -->
-<!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerStartup, startupRequired -->
+<!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerStartup, registerPolicerStartup, startupRequired -->
+<!-- source: internal/component/l2tp/plugins/pppoe-vpp/lifecycle.go -- subscribeVPPLifecycle -->
 
 ### Plugins loaded for the firewall and tunnels
 

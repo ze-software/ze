@@ -531,6 +531,7 @@ When an operator configures an IPv6 prefix-delegation pool under `l2tp pool` (`i
 |------------|------|-----------------|
 | `field-carries-two-meanings.md` | 2026-11-06 | `disableIPv6CP`, `runNCPPhase` (`internal/component/l2tp/ppp/ncp.go`) |
 | `unwired-feature.md` | 2026-11-20 | `subscriber.Session.IPv6Prefix` (`internal/component/l2tp/subscriber/session.go`), printed as `ipv6-prefix` (transferred from `spec-radius-rfc3162-ipv6-attributes.md` when closed) |
+| `test-against-broken-path.md` | 2026-11-20 | `productIPv6Config` (`vpppppoe/product_ipv6_check.go`) `ipv6-na` pool field and VPP PPPoE `AC-8` / `product-ipv6` acceptance (handed off from `spec-pppoe-vpp-dataplane.md`) |
 
 ## Key Design Decisions
 
