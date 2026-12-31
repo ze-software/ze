@@ -4530,6 +4530,7 @@ Usage: `set system file-descriptors <limit|max>`
 | `show system drift` | read-only | Check intended state against live dataplane state for drift. |
 | `show system file-descriptors` | read-only | Show how many file descriptors the daemon has open. |
 | `show system goroutines` | read-only | Dump goroutine stacks for debugging hangs or deadlocks. |
+| `show system kernel` | read-only | Show running Linux kernel metadata, mitigations, and provenance. |
 | `show system kernel-log` | read-only | Show kernel log messages (dmesg-style). |
 | `show system memory` | read-only | Show how much memory the daemon is using, from the OS's view. |
 | `show system ntp` | read-only | NTP clock synchronization status. |

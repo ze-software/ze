@@ -441,8 +441,10 @@ optional `set`/`del`/`increment`/`decrement` edits and a mandatory `action`:
 
 - `accept`: apply the rule's edits and accept immediately across the chain. On
   export, trailing auto-appended `next-hop:auto`, RFC 4271 Section 5 attribute
-  rules, RFC 1997 well-known community suppression, RFC 9494 `llgr-egress` final
-  judges, and RFC 8893 post-policy RPKI validation still run after acceptance.
+  rules, RFC 9494 `llgr-egress` final judges, and RFC 8893 post-policy RPKI
+  validation still run after acceptance. The
+  [well-known communities](#well-known-communities-rfc-1997) are judged before
+  the export policy, so accepting a route here does not advertise one they hold back.
 - `deny`: drop the route immediately across the chain.
 - `next`: apply the rule's edits (making them visible to later rules in the
   same statement through the route overlay) and step to the next rule, or into

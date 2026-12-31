@@ -36,7 +36,7 @@ but selecting another `image.arch` does not make a foreign kernel build possible
 | VPP bundle | Ze's pinned self-contained VPP runtime under `/usr/lib/ze/vpp` (selected via `ZE_FOLDER=/usr/lib/ze`) |
 | ze-serial-shell | Authenticated emergency shell on serial console (login required) |
 
-When building an image, `ze appliance build` places Ze's pinned VPP bundle at `/usr/lib/ze/vpp` in the read-only root filesystem and sets `ZE_FOLDER=/usr/lib/ze` so Ze starts VPP directly with no external package. Before writing anything, the builder verifies that the cached bundle exists for the target architecture (refusing a cold cache with `./le build vpp bundle arch <arch>`) and refuses any packed root filesystem that exceeds its GPT partition capacity, naming both measured byte counts.
+When building an image, `./bin/ze-host appliance build` places Ze's pinned VPP bundle at `/usr/lib/ze/vpp` in the read-only root filesystem and sets `ZE_FOLDER=/usr/lib/ze` so Ze starts VPP directly with no external package. Before writing anything, the builder verifies that the cached bundle exists for the target architecture (refusing a cold cache with `./le build vpp bundle arch <arch>`) and refuses any packed root filesystem that exceeds its GPT partition capacity, naming both measured byte counts.
 <!-- source: internal/appliance/instance/bundle.go -- addVPPBundle -->
 <!-- source: internal/appliance/vppbundle.go -- CachedVPPBundle -->
 <!-- source: internal/appliance/rootsize.go -- CheckApplianceRootSize, ValidateRootSize -->
@@ -743,7 +743,7 @@ parameters in `/proc/cmdline` are replaced with `<redacted>` in both
 During normal operation on gokrazy, `/boot` (partition 1) stays unmounted.
 `show system kernel` stays read-only and never opens raw block devices, so
 `installed-boot-image` reports `unavailable` when `/boot` is unmounted,
-including after `ze appliance push --no-reboot` before a reboot.
+including after `./bin/ze-host appliance push --no-reboot` before a reboot.
 
 `ze doctor` runs the `host-kernel-audit` pre-config check on appliances. It
 warns with `doctor-host-kernel-manifest-malformed` (fix:

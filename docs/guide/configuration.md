@@ -3501,7 +3501,7 @@ named network instance (`network { instance <name> { isis { ... } } }`) using
 the same settings, per-instance `key-chains`, and per-instance `filter { export { ... } }`.
 When several instances configure `drain-on-shutdown`, Ze drains every active
 instance concurrently within the shared stop deadline. See
-[IS-IS in a named network instance](isis.md#is-is-in-a-named-network-instance)
+[IS-IS in a network instance](isis.md#is-is-in-a-network-instance)
 and [Network instances](network-instances.md).
 
 <!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- isis config root, grouping isis-instance-config, leaf drain-on-shutdown -->
@@ -3786,7 +3786,7 @@ ports can be in the same one.
 
 - Each instance reaches the addresses of the link. To reach a network behind the other
   instance, add a [static route](static-routes.md#routes-in-a-network-instance) in each
-  instance. Routing protocols do not run in a named instance in this version.
+  instance, or run BGP, OSPF or IS-IS [in the instances](network-instances.md) over the link.
 - `mtu` belongs to the pair and applies to both ports.
 - A cross-connect has exactly two ports. When you give one of them another name, Ze deletes
   the pair and makes a new one, so both ports are down for a moment.
@@ -5778,13 +5778,13 @@ A listener that waits gives a warning in the log.
 <!-- source: internal/component/ssh/listener_open.go -- openListener, refuseAbsentDevice, noteWaiting -->
 <!-- source: internal/core/vrffollow/listener.go -- Listen, WithWait -->
 
-No other service can listen in a named instance yet: not the web interface, the looking glass,
-MCP, REST, gRPC, gNMI or Prometheus. Ze refuses each of their entries that names one, also
-when the service is disabled. The refusal names the entry and says why the service cannot
-listen there. To correct the entry, delete the setting:
+The web interface, the looking glass, gRPC, gNMI, MCP and Prometheus can listen in a named
+instance too, with the same setting. REST and the other services cannot yet. Ze refuses each
+of their entries that names an instance, also when the service is disabled. The refusal names
+the entry and says why the service cannot listen there. To correct the entry, delete the setting:
 
 ```
-delete environment web server oob network-instance
+delete environment rest server oob network-instance
 ```
 
 If no instance has the name that you wrote, the refusal lists the instances of the
@@ -5797,7 +5797,7 @@ addresses of the interfaces in the instance of that entry:
 |----------------------|--------------|
 | `0.0.0.0` or `::` | Ze accepts it. The listener answers in its own instance only |
 | An interface of the same instance has the address | Ze accepts it |
-| Only an interface of another instance has the address | Ze refuses the entry. The refusal names the interface and its instance. For SSH, the fix is the `network-instance` that has the address. For a service that listens in the main router only, the fix takes the interface out of the named instance |
+| Only an interface of another instance has the address | Ze refuses the entry. The refusal names the interface and its instance. For a service that can listen there, the fix is the `network-instance` that has the address. For a service that listens in the main router only, the fix takes the interface out of the named instance |
 | No interface in the configuration has the address | Ze accepts it, because the address can come from DHCP |
 
 For example, `eth0` belongs to the instance `mgmt` and has `192.0.2.1`. The SSH entry `oob` is

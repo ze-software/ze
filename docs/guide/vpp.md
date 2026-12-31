@@ -573,9 +573,12 @@ name, and commit again.
 
 Ze runs only its own patched VPP v26.06 bundle
 (`third_party/vpp-patches-v26.06/README.md`) and never falls back to `/usr/bin/vpp`.
-- **Linux hosts:** Release Linux builds of `ze` (`ze_vpp_runtime`) embed the VPP
-  bundle and its file manifest/SHA-256 digests. When configuration enables
-  managed VPP, Ze unpacks the bundle into `<version-dir>/vpp/runtime` under its
+- **Appliance images** can carry the bundle, which `./le build vpp bundle arch
+  <arch>` prepares before the image is built.
+- **Linux hosts:** The Linux downloads do not carry the bundle yet, so VPP does not
+  start from them, and `ze doctor` reports `doctor-vpp-bundle-missing`. A `ze` built
+  with the `ze_vpp_runtime` tag embeds the bundle with the SHA-256 digest of each
+  file. When the configuration of such a build enables VPP, Ze unpacks the bundle into `<version-dir>/vpp/runtime` under its
   installation folder and removes it again when VPP leaves the configuration. If
   one file is damaged or missing, Ze repairs the bundle once before starting
   VPP; a second mismatch refuses startup and reports `doctor-vpp-bundle-damaged`.
@@ -889,7 +892,7 @@ defaults do not fit the workload.
 | Path | Type | Default | What it controls |
 |------|------|---------|------------------|
 | `vpp.enabled` | boolean | `false` | Master switch. `false` means ze does not start VPP at all. |
-| `vpp.api-socket` | string | `/run/vpp/api.sock` | GoVPP Unix socket. Ze validates it is absolute, has no `..`, and fits in 108 characters. |
+| `vpp.api-socket` | string | `/run/ze-vpp/api.sock` | GoVPP Unix socket. Ze validates it is absolute, has no `..`, and fits in 108 characters. |
 | `vpp.startup-cli-file` | absolute path | unset | Optional original VPP CLI file. After the retained API Unix peer matches the supervised child's atomic process descriptor, Ze waits for native command completion on that same API generation before statistics and service readiness. Failure kills and reaps that child before runOnce returns; the independent retained pidfd observer alone proves physical death. The generator omits asynchronous unix exec for this setting. Invalid paths and missing/unreadable or nonregular files are refused before child startup; the doctor names the original path and repair. <!-- source: internal/component/vpp/startup_cli.go -- ExecuteStartupCLI, VPPManager.activateManagedRuntime --> <!-- source: internal/component/vpp/managed_startup.go -- checkManagedStartupCLI, managedStartupCLIDoctorCheck --> |
 | `vpp.cpu.main-core` | uint8 | auto | CPU core pinned to the VPP main thread. The core is excluded from the worker set. Omit for VPP default. A core the host does not hold online is refused at commit. |
 | `vpp.cpu.workers` | uint8 | auto | Number of worker threads. Ze takes the cores from the kernel's isolated set (`/sys/devices/system/cpu/isolated`), lowest first, `main-core` excluded and any CPU no longer online excluded, and writes them as `corelist-workers`. On a host that isolated nothing, the list falls back to `main-core+1 .. main-core+workers` and `ze doctor` reports `doctor-vpp-cpu-isolation`. A count the host cannot satisfy is refused at commit. <!-- source: internal/component/vpp/cpuset.go -- resolveWorkerCores --> |
@@ -902,7 +905,7 @@ defaults do not fit the workload.
 | `vpp.dpdk.interface[pci-address].rx-queues` | uint8 | VPP default | Receive queues (0 writes `num-rx-queues 0` and stays valid). While bound to a kernel driver, `ze config validate`/commit refuse counts above `ETHTOOL_GCHANNELS` (`config-host-backend`); at VPP startup, over-maximum counts are skipped with a warning (`doctor-vpp-dpdk-queues-skipped`) so boot still succeeds. <!-- source: internal/component/vpp/queue_check.go -- verifyVPPDPDKQueues --> |
 | `vpp.dpdk.interface[pci-address].tx-queues` | uint8 | VPP default | Transmit queues (same `ETHTOOL_GCHANNELS` validate/commit check and startup warn-and-skip). <!-- source: internal/component/vpp/doctor_queue_linux.go -- vppDPDKQueuesDoctorCheck --> |
 | `vpp.stats.segment-size` | size string | `512M` | Stats segment shared memory size. Changing it changes `startup.conf` and restarts managed VPP. |
-| `vpp.stats.socket-path` | string | `/run/vpp/stats.sock` | Stats Unix socket path. Separate from the API socket. Changing it changes `startup.conf` and restarts managed VPP. |
+| `vpp.stats.socket-path` | string | `/run/ze-vpp/stats.sock` | Stats Unix socket path. Separate from the API socket. Changing it changes `startup.conf` and restarts managed VPP. |
 | `vpp.stats.poll-interval` | uint16 seconds, 1..3600 | `30` | How often ze reads the stats segment for Prometheus metrics. Changes hot-reload in place without restarting managed VPP. |
 | `vpp.stats.groups` | leaf-list (`interfaces`, `nodes`, `system`, `errors`, `buffer-pools`, `memory`, `workers`) | `[interfaces, nodes, system, errors, buffer-pools, memory]` | Stat-segment groups polled into Prometheus. Selecting any group replaces the default six; `workers` is opt-in. Changes hot-reload in place without restarting managed VPP. Any explicit `vpp stats` setting is refused at validate, boot, commit, and reload when `vpp.enabled` is `false` (fix: `set vpp enabled true`). <!-- source: internal/component/vpp/config.go -- StatsSettings, parseStats, VPPSettings.Validate --> <!-- source: internal/component/vpp/startup_requirements.go -- startsSameVPP --> |
 | `vpp.stats.per-node-counters` | boolean | `false` | When `true`, writes `per-node-counters on` inside `statseg { ... }` in `startup.conf` so VPP populates `/sys/node/` graph-node counters (`ze_vpp_node_*`). Omitted from `startup.conf` when `false`. Changing this leaf restarts managed VPP. Explicitly selecting `nodes` in `vpp.stats.groups` while this leaf is `false` commits with a non-blocking `info` warning and raises the post-config `vpp-stats-per-node-counters` check (`doctor-vpp-stats-per-node-counters`, fix: `set vpp stats per-node-counters true`). <!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf --> <!-- source: internal/component/vpp/register_telemetry.go -- needsPerNodeCountersWarning, verifyVPPWarnings --> <!-- source: internal/component/vpp/runtime_stats_doctor.go -- checkStatsPerNodeCounters --> |
@@ -1014,14 +1017,14 @@ table. The firewall and traffic control have their own.
 <!-- source: internal/plugins/fib/vpp/reply_timeout.go -- vppReplyTimeout -->
 <!-- source: internal/component/vpp/reply_timeout.go -- ReplyTimeout -->
 
-**A limit above about 6 seconds seldom helps a slow VPP.** Each second, Ze also
-asks VPP if it is alive. When that question gets no answer for 5 seconds, Ze gives
-up the connection, and a request that still waits on it can no longer succeed. A
-higher limit helps only when VPP answers that question and is slow on the request
-itself. Otherwise it only delays the error. Do not set the limit below 6 seconds
-either: a busy VPP can then miss a route while the connection stays up, and no
-timer sends that route again.
-<!-- source: internal/component/vpp/conn_health.go -- connectionProbeInterval, connectionProbeTimeout, startHealth -->
+**A limit above `vpp recovery alive-time` seldom helps a slow VPP.** Each second,
+Ze also asks VPP if it is alive. When VPP has answered nothing for `alive-time`, 10
+seconds by default, Ze gives up the connection, and a request that still waits on it
+can no longer succeed. A higher limit helps only when VPP answers that question and
+is slow on the request itself. Otherwise it only delays the error. Do not set a much
+lower limit either: a busy VPP can then miss a route while the connection stays up,
+and no timer sends that route again.
+<!-- source: internal/component/vpp/conn_health.go -- runPolicyHealthWorker, effectiveSilenceLimit -->
 
 **Routes of `fib vpp`.** No commit fails because of a route that VPP did not take.
 `show fib vpp` marks each one with `skipped` and says why in `skip-reason`:
@@ -1397,7 +1400,7 @@ Three places expose VPP state through ze:
 <!-- source: internal/plugins/iface/vpp/yang/ze-vpp-cmd.yang -- show vpp trace -->
 
 Direct VPP introspection (`vppctl show int`, `vppctl show ip fib`) is
-still available through the CLI socket ze writes to `/run/vpp/cli.sock`.
+still available through the CLI socket ze writes to `/run/ze-vpp/cli.sock`.
 <!-- source: internal/component/vpp/startupconf.go -- unix cli-listen -->
 
 ## Implementation status

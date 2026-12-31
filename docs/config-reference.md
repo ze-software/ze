@@ -11,8 +11,10 @@ Unknown keys are rejected with a suggestion for the closest valid key, or with
 the keys the block accepts when none is close. A key ze
 once accepted and has since retired is rejected with the spelling that replaces
 it: `plugin`, `attach`, `process`, and `exabgp` point to `bus` endpoints and
-participant `bus` blocks, and `certificate-fingerprint` becomes
-`ca <pki-ca-name>` on a `bus hub client` block.
+participant `bus` blocks, `certificate-fingerprint` becomes
+`ca <pki-ca-name>` on a `bus hub client` block, and the firewall `domain-group`,
+`source-domain-group` and `destination-domain-group` point to
+`policy address-group <name> { dns [ ... ]; }`, used as `@<name>`.
 <!-- source: internal/component/config/tokenizer.go -- tokenizer for JUNOS-like syntax -->
 <!-- source: internal/component/config/yang_schema.go -- schemaFromResolved lowers the linked schema for config parsing -->
 <!-- source: internal/component/config/retired.go -- retiredKeywords, RetiredKeywordHint -->

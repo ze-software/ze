@@ -133,8 +133,7 @@ kernel provider, the backend refuses to finish closing while a PPP writer still
 holds native custody, and that custody is settled through the writer itself.
 A kernel preparation that fails closes its fresh backend before returning,
 when no writer exists yet. Deferred settlement of retained VPP owners belongs
-to the VPP provider, which works but is not supported in the first release; it
-follows the Design decisions below.
+to the VPP provider and follows the Design decisions below.
 <!-- source: internal/component/l2tp/pppoe/dataplane/access.go -- preparedAccess.Close, closeAccessOwner -->
 <!-- source: internal/component/l2tp/pppoe/dataplane/kernel/prepare.go -- prepareWithCreator -->
 <!-- source: internal/plugins/iface/netlink/native_ppp_linux.go -- nativePPPResources.close, nativePPPWriter.closeOriginal -->

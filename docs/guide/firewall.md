@@ -2756,7 +2756,7 @@ If VPP refuses a queued configuration commit when it connects:
   source NAT term (`snat` or `masquerade`); translating multiple WAN
   interfaces inside the same network instance requires `firewall backend kernel`
   and `interface backend kernel`.
-- **No DHCP client on VPP:** `dhcp` and `dhcpv6` are kernel-only, so the
+- **No IPv4 DHCP client on VPP:** `dhcp` under `ipv4` is kernel-only, so the
   outside interface needs a configured IPv4 address and each `dnat` term needs
   a numeric `/32` public address.
 - **Proxy ARP for NAT addresses:** VPP answers ARP requests on the outside

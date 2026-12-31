@@ -1,6 +1,6 @@
 # VPP Deployment Reference
 
-VPP works with Ze but is not supported in the first release. This page is
+The first release of Ze supports VPP beside the Linux kernel. This page is
 background research: it describes how other operators deploy VPP and what Ze
 generates. The [VPP guide](../guide/vpp.md) says how to use it.
 
@@ -865,6 +865,10 @@ at a time), 256 = saturated (processing full vectors). Production typically 4-16
 | VPP v26.06 works with hugepages, and with a physical card, under a raised `RLIMIT_MEMLOCK` and with no `CAP_IPC_LOCK`. | internal/le/test/deployment/vppiface.go | unverified: neither lab uses hugepages or a card. A run of VPP as Ze's user with an unlimited locked-memory limit and without the capability, once with hugepages and once with a card, settles it | 2026-12-28 |
 
 ## Design decisions
+
+The row of 2026-11-28 that begins "VPP is post-release" no longer holds. The decision of
+2026-12-30 in `docs/architecture/cli/plugin-modes.md` supersedes it: the first release
+supports VPP beside the Linux kernel.
 
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|

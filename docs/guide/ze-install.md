@@ -611,7 +611,7 @@ Standalone installation and purge refuse while a package owns that shared
 state, including with `--no-service`. Remove a packaged installation with its
 package manager (`sudo apt remove ze`, `sudo dnf remove ze`, or
 `brew uninstall ze`). On an appliance, version removal is refused and names
-`ze appliance push <name>`.
+`./bin/ze-host appliance push <name>`.
 <!-- source: internal/plugins/local/native.go -- RunBareUninstallRefusal, RunUninstallAll, nativeRuntime.uninstallAll, packageStateOwnership -->
 <!-- source: internal/plugins/systemd/cmd_uninstall.go -- serviceRuntime.returnRecordedVPPCards -->
 

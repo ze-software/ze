@@ -34,7 +34,7 @@ addresses, or report-bus warnings.
 | | VLAN 802.1p QoS maps (ingress/egress PCP-priority) | have | |
 | | Class-of-service named profiles (802.1p, interface-level inheritance) | have | |
 | | Loopback | have | |
-| | Bonding / LACP | have | Kernel backend proven in QEMU on `7.3.0-ze` (`bond_integration_linux_test.go` and seven `test/plugin/iface-bond-*.ci` tests). Post-release VPP backend (`ze_vpp`) proven against VPP v26.06 by `TestVPPBondLACPDeployment` <!-- source: internal/plugins/iface/netlink/bond_linux.go -- CreateBond, UpdateBond, BondAddMember, BondDelMember --> <!-- source: internal/plugins/iface/vpp/bond.go -- CreateBond, BondAddMember, BondDelMember, fillBondInfos --> |
+| | Bonding / LACP | have | Kernel backend proven in QEMU on `7.3.0-ze` (`bond_integration_linux_test.go` and seven `test/plugin/iface-bond-*.ci` tests). VPP backend (`ze_vpp`) proven against VPP v26.06 by `TestVPPBondLACPDeployment` <!-- source: internal/plugins/iface/netlink/bond_linux.go -- CreateBond, UpdateBond, BondAddMember, BondDelMember --> <!-- source: internal/plugins/iface/vpp/bond.go -- CreateBond, BondAddMember, BondDelMember, fillBondInfos --> |
 | | VXLAN (a `tunnel` encapsulation, kernel and VPP) | have | <!-- source: internal/plugins/iface/netlink/tunnel_linux.go -- buildVxlan --> |
 | | GRE / GRETAP / IPIP / SIT tunnels | have | |
 | | IP6GRE / IP6GRETAP / IP6TNL / IPIP6 tunnels | have | |
@@ -143,7 +143,7 @@ addresses, or report-bus warnings.
 | | MII monitoring | have | `miimon`, `up-delay`, `down-delay` on kernel (`7.3.0-ze` QEMU) <!-- source: internal/component/iface/config_bond_verify.go -- verifyBondDelayMultiple --> |
 | | Min active links | have | `min-links` on kernel (`7.3.0-ze` QEMU) and checked by `doctor-iface-bond-degraded` <!-- source: internal/component/iface/doctor_bond.go -- evaluateBondHealth --> |
 | | Member management | have | Unified Phase 2a release-before-enslave, admin-down before `LinkSetMaster`, enslaved-member skips on kernel; VPP detach/reattach, recreate, role guards, and `OnDrain` withdrawal <!-- source: internal/component/iface/config_bond_apply.go -- releaseRemovedAggregatorMembers, enslaveBondMembers, drainActiveBonds --> |
-| **VRF** | Network instances (`network instance`) | have | On Linux with the `kernel` backend, and on `vpp` (`ze_vpp`, post-release). An instance has static routes, IS-IS, OSPF, and unicast BGP (each with per-instance `redistribute`, with `destination bgp` accepted when the instance configures `bgp`), policy routing, and BFD sessions of its own; on `kernel` (and on `vpp` when `vpp.lcp.enabled`, empty `vpp.lcp.netns`, `fib kernel`, and an LCP-shadowed interface hold), all seven remote management services (SSH, web, looking glass, gRPC, gNMI, MCP, and Prometheus) can listen in it and outbound management clients (RADIUS, TACACS+, NTP, syslog, `system name-server`, `system irr`, `dns-resolver forward`, RPKI `cache-server`, and BMP sender `collector`) bind to a named instance via `network-instance` without falling back to `default`; top-level `firewall {}` rules match named instances (`input-network-instance`/`output-network-instance`) and enslaved member interfaces (`meta sdifname` and `ze_vrf_conntrack` zone isolation on `kernel`, and stateless per-instance ACLs bound solely to member interfaces on `vpp`). Default-only BGP plugins, non-unicast BGP families, and default-only services (REST, `bus hub`, `as112`, `geodns`, `dns-resolver` listeners, DHCP, TFTP, L2TP, BMP receiver) run in the default instance only. See [Network instances](../guide/network-instances.md) <!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree --> <!-- source: internal/plugins/networkinstance/dataplane.go -- networkInstanceDataPlane --> <!-- source: internal/component/firewall/conntrack_zones.go -- BuildVRFConntrackTables --> <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerInputNetworkInstance, lowerInputInterfaceBranches --> <!-- source: internal/plugins/firewall/vpp/instance_acl.go -- expandChainACLTargets --> <!-- source: internal/plugins/isis/instance.go -- isisRuntime --> <!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime --> <!-- source: internal/component/bgp/reactor/instance.go -- instanceBGPConfig --> <!-- source: internal/component/bgp/config/instance_validate.go -- validateInstanceBGPBlocks --> <!-- source: internal/component/ssh/listener_open.go -- openListener --> <!-- source: internal/component/config/listener_instance.go -- RegisterListenerInstances --> <!-- source: internal/component/config/source_address.go -- SourceAddressRegistration.SupportsNetworkInstance --> |
+| **VRF** | Network instances (`network instance`) | have | On Linux with the `kernel` backend, and on `vpp` (`ze_vpp`). An instance has static routes, IS-IS, OSPF, and unicast BGP (each with per-instance `redistribute`, with `destination bgp` accepted when the instance configures `bgp`), policy routing, and BFD sessions of its own; on `kernel` (and on `vpp` when `vpp.lcp.enabled`, empty `vpp.lcp.netns`, `fib kernel`, and an LCP-shadowed interface hold), all seven remote management services (SSH, web, looking glass, gRPC, gNMI, MCP, and Prometheus) can listen in it and outbound management clients (RADIUS, TACACS+, NTP, syslog, `system name-server`, `system irr`, `dns-resolver forward`, RPKI `cache-server`, and BMP sender `collector`) bind to a named instance via `network-instance` without falling back to `default`; top-level `firewall {}` rules match named instances (`input-network-instance`/`output-network-instance`) and enslaved member interfaces (`meta sdifname` and `ze_vrf_conntrack` zone isolation on `kernel`, and stateless per-instance ACLs bound solely to member interfaces on `vpp`). Default-only BGP plugins, non-unicast BGP families, and default-only services (REST, `bus hub`, `as112`, `geodns`, `dns-resolver` listeners, DHCP, TFTP, L2TP, BMP receiver) run in the default instance only. See [Network instances](../guide/network-instances.md) <!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree --> <!-- source: internal/plugins/networkinstance/dataplane.go -- networkInstanceDataPlane --> <!-- source: internal/component/firewall/conntrack_zones.go -- BuildVRFConntrackTables --> <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerInputNetworkInstance, lowerInputInterfaceBranches --> <!-- source: internal/plugins/firewall/vpp/instance_acl.go -- expandChainACLTargets --> <!-- source: internal/plugins/isis/instance.go -- isisRuntime --> <!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime --> <!-- source: internal/component/bgp/reactor/instance.go -- instanceBGPConfig --> <!-- source: internal/component/bgp/config/instance_validate.go -- validateInstanceBGPBlocks --> <!-- source: internal/component/ssh/listener_open.go -- openListener --> <!-- source: internal/component/config/listener_instance.go -- RegisterListenerInstances --> <!-- source: internal/component/config/source_address.go -- SourceAddressRegistration.SupportsNetworkInstance --> |
 | | Route table isolation | have | Each instance has a kernel table of its own, with its connected routes and the default route of its PPPoE session or IPv6 router. The router uses no DNS server learned there <!-- source: internal/component/iface/instance_route.go -- tableFor, InDefaultInstance --> |
 | | Per-VRF address assignment | have | The addresses of an interface go with it into its instance <!-- source: internal/component/iface/instance_place.go -- placeInterfaces --> |
 | | VRF-aware DHCP | missing | medium: a DHCP client on an interface of an instance is refused <!-- source: internal/component/iface/register_interface_use.go -- dhcpClientUses --> |
@@ -163,7 +163,7 @@ addresses, or report-bus warnings.
 | **Platform** | Pluggable backend interface | have | |
 | | Linux kernel backend (default) | have | |
 | | YANG `backend` leaf (config-driven selection) | have | `backend vpp` starts the VPP component with the interface plugin. A build without `ze_vpp` refuses it when the config is validated, committed or booted, naming the leaf and the tag, rather than at apply |
-| | VPP backend (ifacevpp, via GoVPP) | have | Works behind `ze_vpp`, not supported in the first release. Implements lifecycle, addressing, `TableInstanceBackend` (`1000..1999` IPv4/IPv6 tables, `sw_interface_set_table`, address-preserving rebind, teardown, and dump reconcile), untagged and per-VLAN `pipe` `cross-connect` pairs, VPP bridge domains (BVI loopbacks, `BridgeDomainDump` adoption, member readback), VLANs, GRE/GRETAP/IPIP/VXLAN tunnels and WireGuard (with underlay table lookups in `fib vpp table-id` and `fwmark` refused as kernel-only), SPAN mirroring, LCP TAP pairs (with conditional Linux VRF mirroring and TAP enslavement), IPv4 uRPF, MPLS input, ResetCounters via `sw_interface_clear_stats`, `ListKernelRoutes` via `ip_route_v2_dump`, `RouteLookup` and `AddressIsLocal` via `IPRouteLookupV2` (across `default` via `fib vpp table-id` and named instances `1000..1999`), and `ListNeighbors` via `ip_neighbor_dump`. STP (`BridgeSetSTP` skipped when `BridgeSTPUnreported`, explicit `stp true` refused) and stats-socket readback remain unimplemented <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- Backend implementation --> <!-- source: internal/plugins/iface/vpp/vrf.go -- EnsureInstanceTable, SetInterfaceTable --> <!-- source: internal/plugins/iface/vpp/pipe.go -- CreateVeth, deletePipeLocked --> <!-- source: internal/plugins/iface/vpp/bridge.go -- CreateBridge, deleteBridgeLocked, reconstructBridgeDomains --> <!-- source: internal/plugins/iface/vpp/fib_instance.go -- resolveInstanceTables --> <!-- source: internal/plugins/iface/vpp/tunnel.go -- CreateTunnel --> <!-- source: internal/plugins/iface/vpp/vxlan.go -- createVxlanTunnel --> <!-- source: internal/plugins/iface/vpp/wireguard.go -- CreateWireguardDevice --> <!-- source: internal/plugins/iface/vpp/mirror.go -- SetupMirror --> <!-- source: internal/plugins/iface/vpp/host_side.go -- EnsureHostSide --> |
+| | VPP backend (ifacevpp, via GoVPP) | have | Built with `ze_vpp`. Implements lifecycle, addressing, `TableInstanceBackend` (`1000..1999` IPv4/IPv6 tables, `sw_interface_set_table`, address-preserving rebind, teardown, and dump reconcile), untagged and per-VLAN `pipe` `cross-connect` pairs, VPP bridge domains (BVI loopbacks, `BridgeDomainDump` adoption, member readback), VLANs, GRE/GRETAP/IPIP/VXLAN tunnels and WireGuard (with underlay table lookups in `fib vpp table-id` and `fwmark` refused as kernel-only), SPAN mirroring, LCP TAP pairs (with conditional Linux VRF mirroring and TAP enslavement), IPv4 uRPF, MPLS input, ResetCounters via `sw_interface_clear_stats`, `ListKernelRoutes` via `ip_route_v2_dump`, `RouteLookup` and `AddressIsLocal` via `IPRouteLookupV2` (across `default` via `fib vpp table-id` and named instances `1000..1999`), and `ListNeighbors` via `ip_neighbor_dump`. STP (`BridgeSetSTP` skipped when `BridgeSTPUnreported`, explicit `stp true` refused) and stats-socket readback remain unimplemented <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- Backend implementation --> <!-- source: internal/plugins/iface/vpp/vrf.go -- EnsureInstanceTable, SetInterfaceTable --> <!-- source: internal/plugins/iface/vpp/pipe.go -- CreateVeth, deletePipeLocked --> <!-- source: internal/plugins/iface/vpp/bridge.go -- CreateBridge, deleteBridgeLocked, reconstructBridgeDomains --> <!-- source: internal/plugins/iface/vpp/fib_instance.go -- resolveInstanceTables --> <!-- source: internal/plugins/iface/vpp/tunnel.go -- CreateTunnel --> <!-- source: internal/plugins/iface/vpp/vxlan.go -- createVxlanTunnel --> <!-- source: internal/plugins/iface/vpp/wireguard.go -- CreateWireguardDevice --> <!-- source: internal/plugins/iface/vpp/mirror.go -- SetupMirror --> <!-- source: internal/plugins/iface/vpp/host_side.go -- EnsureHostSide --> |
 | | macOS / Darwin | missing | lower |
 | | FreeBSD / OpenBSD | missing | lower |
 | | systemd-networkd | missing | lower |
@@ -262,7 +262,7 @@ verification, and Phase 2a apply logic are implemented. The `ze doctor` checks
 and Prometheus gauges are also implemented. Unit tests,
 `internal/plugins/iface/netlink/bond_integration_linux_test.go`, and seven
 `test/plugin/iface-bond-*.ci` tests cover the kernel path on `7.3.0-ze`
-(`CONFIG_BONDING=y`) in QEMU. The post-release VPP backend (`backend vpp`,
+(`CONFIG_BONDING=y`) in QEMU. The VPP backend (`backend vpp`,
 `ze_vpp`) is implemented with `vpp.plugins.lacp`, `doctor-vpp-lacp`, LCP
 pairing on bonds, member role guards, and `OnDrain` withdrawal on managed VPP
 stops. `TestVPPBondLACPDeployment` proves an `802.3ad` bond against real VPP v26.06.
@@ -398,7 +398,7 @@ unless the candidate config keeps an explicit `mac { address }` on that device
 or moves it into another bond.
 
 For devices that report no `IFLA_PERM_ADDRESS` (such as Linux veths and
-post-release VPP interfaces), Ze persists the pre-override MAC before the first
+VPP interfaces), Ze persists the pre-override MAC before the first
 override or first free-port bond enslavement under the registered ZeFS runtime
 key `meta/iface/original-mac` (`zefs.KeyIfaceOriginalMAC`), accessed through the
 plugin SDK `StateGet`/`StatePut`/`StateRemove` APIs and scoped to the running
@@ -1115,9 +1115,8 @@ give the new encapsulation a new interface name.
 <!-- source: internal/component/iface/config_apply.go -- applyConfig, indexTunnelSpecs -->
 <!-- source: internal/component/iface/tunnel.go -- kernelLinkTypes, the link type each kind reports -->
 
-The table above is for the Linux kernel. With `interface backend vpp`, which is
-not supported in the first release, Ze reads the endpoints of the tunnel that
-holds the name. A tunnel of the configured kind with the same endpoints is kept.
+The table above is for the Linux kernel. With `interface backend vpp`,
+Ze reads the endpoints of the tunnel that holds the name. A tunnel of the configured kind with the same endpoints is kept.
 Any other interface that Ze made is deleted, and the tunnel is made again. Ze
 refuses to replace an interface that it did not make. The
 [VPP guide](../guide/vpp.md) says how Ze recognizes its own interfaces.
@@ -1199,7 +1198,6 @@ interface {
         private-key "$9$..."
         peer site2 {
             public-key "<base64-32-byte-pubkey>"
-            preshared-key "$9$..."
             endpoint {
                 ip 198.51.100.2
                 port 51820
@@ -2307,8 +2305,7 @@ stub backend described below.
 
 ### VPP (opt-in, via GoVPP)
 
-Selected by the `backend vpp` leaf. It works but is not supported in the first
-release. Most methods drive the VPP binary API through GoVPP; the ones marked
+Selected by the `backend vpp` leaf. Most methods drive the VPP binary API through GoVPP; the ones marked
 `err` in the table above return `errNotSupported` with a string naming the reason. The channel to VPP is acquired
 lazily on first method call; before the first successful acquire, every
 method returns `iface.ErrBackendNotReady`.
@@ -2536,16 +2533,38 @@ named VPP API error, and runnable fix command while rolling back earlier steps.
 <!-- source: internal/component/iface/mac_verify.go -- verifyMACChanges -->
 <!-- source: internal/plugins/iface/vpp/mac_capability.go -- VerifyMACChange, macChangeRefusal -->
 
-VPP works, but it is not supported in the first release, which supports only
-the kernel backend. Use the VPP backend only to try VPP, and use kernel for
-production.
-Routes, stats, counter reset, neighbour table, mirrors, and STP are the
+The first release supports the kernel backend and the VPP backend. On VPP,
+routes, stats, counter reset, neighbour table, mirrors, and STP are the
 main gaps against feature parity.
 
-<!-- source: internal/plugins/iface/vpp/ifacevpp.go -- full Backend implementation, errNotSupported reasons per method -->
+Across VPP failure-lifecycle events (`docs/architecture/vpp/` /
+`plan/release/fixes/spec-vpp-failure-lifecycle.md`):
+
+- On `vpp/withdrawn`, the monitor publishes sorted `addr-removed` /
+  `instance-addr-removed` followed by sorted `down` events while retaining
+  its `b.names` mapping so connected/static routes withdraw cleanly without
+  tearing down connections during brief Form 1/Form 2 restarts (`vpp/lost` alone
+  publishes no interface withdrawal).
+- On `vpp/recovered`, the monitor replays live VPP interface `up` and
+  addresses; on `vpp/adopted` (Form 1 reconnect with live VPP state intact), the
+  monitor renews its GoVPP `SwInterfaceEvent`/DAD subscription channel without
+  emitting false down/withdrawal events, while `iface` reconciles VPP state
+  without requiring a config reload.
+- `iface-vpp` registers the `iface-vpp` VPP presence check and
+  `iface-vpp-ports` recovery condition, and runs `runLatePortWorker`
+  (`pollAbsentPorts` via `AbsentPortTracker`): any configured VPP port absent at
+  boot/reconnect is polled periodically on `sw_interface_dump` and emits
+  `interface/created` (`"ethernet"`) as soon as VPP creates it so `iface` binds
+  and programs it with zero config commit.
+
+<!-- source: internal/plugins/iface/vpp/ifacevpp.go -- full Backend implementation, SetPortBindingState, runLatePortWorker, pollAbsentPorts -->
+<!-- source: internal/plugins/iface/vpp/register.go -- checkVPPInterfacesPresent, checkVPPRecoveryPorts -->
 <!-- source: internal/plugins/iface/vpp/query.go -- ListInterfaces/GetInterface/GetMACAddress/SetMACAddress via SwInterfaceDump, IPAddressDump (fillAddresses), SwInterfaceSetMacAddress -->
-<!-- source: internal/plugins/iface/vpp/monitor.go -- StartMonitor/StopMonitor via WantInterfaceEvents + SubscribeNotification -->
+<!-- source: internal/plugins/iface/vpp/monitor.go -- StartMonitor/StopMonitor, publishWithdrawn, publishRecovered, renewAdopted -->
 <!-- source: internal/plugins/iface/vpp/naming.go -- ze short name <-> VPP SwIfIndex map -->
+<!-- source: internal/component/iface/register.go -- subscribeReconcileOnReady -->
+<!-- source: internal/component/iface/restored.go -- FollowDataplaneRestored -->
+<!-- source: internal/component/iface/config_apply.go -- AbsentPortTracker, applyConfigPass -->
 
 ### Stub (non-Linux)
 

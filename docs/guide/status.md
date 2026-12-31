@@ -121,7 +121,7 @@ Unit tests run with the race detector enabled (`-race`). Functional, browser, an
 | ExaBGP compatibility | The bridge does not reproduce every ExaBGP behavior. `./le test functional exabgp` runs every compatibility case and names the ones that fail |
 | macOS MD5 | TCP MD5 auth returns "not supported" on Darwin (kernel limitation, not a bug) |
 | Error messages | Some parse errors could be more specific about what went wrong |
-| Packaging | Versioned install layout (`<prefix>/bin/ze` launcher + `<prefix>/lib/ze/<release>/ze`), package-managed update backend, and `./le build release` (tarballs, `.deb`, signed `.rpm`, Homebrew formula, signed update statements, and news-fragment changelog) are implemented so operators can build packages themselves ([releasing runbook](../contributing/releasing.md)); no prebuilt packages are published yet until the first release, and APT/DNF repository hosting remains post-first-release. |
+| Packaging | Versioned install layout (`<prefix>/bin/ze` launcher + `<prefix>/lib/ze/<release>/ze`), package-managed update backend, and `./le build release` (tarballs, `.deb`, signed `.rpm`, Homebrew formula, signed update statements, and news-fragment changelog) are implemented so operators can build packages themselves ([releasing runbook](../contributing/releasing.md)); unsigned nightly archives and `.deb` packages are published at [nightly.ze-software.net](https://nightly.ze-software.net/ze/), signed packages come with the first release, and APT/DNF repository hosting remains post-first-release. |
 <!-- source: internal/component/bgp/ -- FSM, wire layer, reactor implementation -->
 
 ### API stability

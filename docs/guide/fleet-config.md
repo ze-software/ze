@@ -1045,7 +1045,7 @@ Unfiltered queries across multiple figures yield their slot and requeue between
 figures without counting against the waiting caps or busy timeout once
 admitted.
 
-Measured on Thomas's 16-core Mac (`./le test integration stress-fleet`,
+Measured on a 16-core Mac (`./le test integration stress-fleet`,
 `TestFleetHistorySetQueryCost`, 4,096 devices with 4 labels each and 1 full week
 of 1-minute history): one reduced week-long estate query holds
 `ManagedHistoryStore.mu` for `305.8 ms` in total in slices of at most

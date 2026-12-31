@@ -1688,7 +1688,8 @@ value other than `default` is refused on a disabled service too, and in this ord
   entry and gives the reason of the service, or a general reason when the service
   registered none (`config.RegisterListenerDefaultInstanceOnly`). A start leaves out
   that entry and no other.
-- `interface backend vpp`. A named instance has no Linux VRF device there.
+- `interface backend vpp`, unless `vpp lcp enabled` is `true`, `vpp lcp netns` is empty,
+  `fib kernel` is configured and the instance owns an interface with a Linux device.
 - A loopback address (`127.0.0.0/8` or `::1`), written or the default of the list.
   Linux refuses the bind with "cannot assign requested address", because the
   loopback addresses are in the default instance only. A wildcard passes, and it can
@@ -1702,9 +1703,9 @@ An entry gets one of these refusals at a time, and a start leaves out that entry
 alone for each of the last three. The last one also judges an entry of the default
 instance, while its service is enabled.
 
-SSH is the one service that opens its listeners in a named instance
-(`config.RegisterListenerInstances`). Its socket is bound to the VRF device of the
-instance, and never opens in another instance. When the device does not exist, a
+SSH, the web interface, the looking glass, gRPC, gNMI, MCP and Prometheus open their
+listeners in a named instance (`config.RegisterListenerInstances`). The socket is bound
+to the VRF device of the instance, and never opens in another instance. When the device does not exist, a
 commit that opens the listener is refused, while a start and a return to the earlier
 configuration let the listener wait for the device
 ([A listener follows the VRF device of its instance](../bfd.md#a-listener-follows-the-vrf-device-of-its-instance)).
@@ -1760,8 +1761,8 @@ augments: `adj_rib_in`, `filter_community`, `filter_irr`, `gr`, `hostname`,
 policy, and the 6 NLRI payload modules), while router-global leaves and blocks
 (`as-notation`, `drain-on-shutdown`, read-only `container rib`, `rpki` RTR
 servers, `rs` `route-server` worker queue, `bmp`, `ls-export`, `epe`, and
-`healthcheck`) stay under top-level `bgp` only. Live multi-VRF BGP sessions in
-the reactor land in `4e-2+`.
+`healthcheck`) stay under top-level `bgp` only. The reactor runs unicast BGP
+sessions in each instance.
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- grouping bgp-instance-config, augment /network-instance:network/network-instance:instance -->
 
 ### filter import (Loc-RIB attachments)

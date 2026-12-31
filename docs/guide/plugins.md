@@ -209,9 +209,9 @@ bus {
 
 An ExaBGP script uses the same `network-instance red;` leaf alongside
 `run "ze exabgp plugin ...";`. Ze refuses `network-instance` on an `internal`
-endpoint and refuses any undeclared VRF name. Live multi-VRF BGP sessions land
-in the next step (`4e-2+`); `network { instance <vrf> { bgp { ... } } }`
-currently shares the BGP YANG schema for validation.
+endpoint and refuses any undeclared VRF name. See
+[BGP in a network instance](network-instances.md#bgp-in-a-network-instance) for the
+sessions themselves.
 <!-- source: internal/component/plugin/server/endpoint_network_instance.go -- enforceEndpointNetworkInstance, enforceEndpointNetworkInstanceJSON -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- grouping bgp-instance-config -->
 
