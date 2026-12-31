@@ -841,7 +841,9 @@ existing VLAN sub-interface rather than recreating it.
 `ze config validate`'s checks.
 <!-- source: internal/le/test/deployment/vpppppoe/product_plan.go -- productConfigWith, productInterfaces -->
 
-The lab prepares only AF_PACKET and LCP infrastructure. Ze must create its
+The lab prepares only AF_PACKET, `ip rule add iif eth0 priority 100 blackhole`
+(dropping Linux's duplicate `AF_PACKET` copy before ICMP Destination Net
+Unreachable can race VPP), and LCP infrastructure. Ze must create its
 own PPPoE map, native session, peer host route and session forwarding state.
 The server has no `/dev/ppp` device, and the checker reads both relevant
 namespaces for Linux PPP interfaces.
@@ -981,9 +983,41 @@ must rise. After pppd's graceful close, the session, its host route and the
 <!-- source: internal/le/test/deployment/vpppppoe/product_framed.go -- checkProductFramed, productFramedRoute, framedTraffic -->
 <!-- source: internal/le/test/deployment/vpppppoe/product_state.go -- productOwnedPath -->
 
-This action is authored; a passing run and the counterfactual with the
-non-peer gateway kept must be recorded before the behavior is claimed as
-proved.
+On `2026-12-31` under QEMU KVM on `Rex Claude`, `pppoe-vpp-ze-ac-radius-framed-route`
+passed (`1m24s`) against managed VPP v26.06 (`ze-vpp-pppoe-lab`) and FreeRADIUS
+3.2.10; the standalone non-peer-gateway counterfactual cut remains owed.
+
+### VPP policers and CoA (`product-rate`)
+
+The `product-rate` action validates initial subscriber shaping from `policy shaper`
+(`mode policer`) and FreeRADIUS Access-Accept followed by live CoA rate changes
+via `radclient` without restarting VPP:
+<!-- source: internal/le/test/deployment/vpppppoe/product_rate.go -- productRatePlan, checkProductRate -->
+
+```sh
+./le --name session test qemu docker-lab lab "test deployment vpp-pppoe product-rate" timeout 3600s
+```
+
+`pppoe-vpp-ze-ac-radius-policer-coa` passed (`1m0s`) on `2026-12-31` against
+managed VPP v26.06 (`ze-vpp-pppoe-lab`), confirming per-session RX/TX VPP
+policer installation, CoA update dispatch through `request pppoe rate`, and
+policer teardown on disconnect.
+
+### VPP restart and session drain (`product-restart`)
+
+The `product-restart` action kills managed VPP with `SIGKILL` during an active
+PPPoE subscriber session and requires `doctor-pppoe-backend-lost`, clean
+session drain to zero, automatic VPP restart under a new PID, cleared lifecycle
+warnings, and fresh subscriber dial and traffic recovery:
+<!-- source: internal/le/test/deployment/vpppppoe/product_restart.go -- productRestartPlan, checkProductRestart -->
+
+```sh
+./le --name session test qemu docker-lab lab "test deployment vpp-pppoe product-restart" timeout 3600s
+```
+
+`pppoe-vpp-restart` passed (`1m13s`) on `2026-12-31` on `Rex Claude` QEMU KVM,
+and failed red (`1m18s`: `doctor-pppoe-backend-lost not observed after VPP SIGKILL`)
+when `EventDisconnected` handling was stubbed out in `plugins/pppoe-vpp/lifecycle.go`.
 
 ### Actual Ze IPv6 service over VPP
 

@@ -37,11 +37,14 @@ channel and unit to a kernel session handle before handing borrowed frames to PP
    against an existing `StateDiscovery` session (`pppoe/server.go`), allocates a session ID
    (`AllocSID`, `pppoe/session.go`), creates a `Session{State: StateDiscovery}`
    (`pppoe/server.go`), and calls the selected `dataplane.Backend.Open` factory.
-   Its request carries the resolved device, SID and peer MAC. The kernel provider
-   (`pppoe/dataplane/kernel`) creates PPPoX and the channel/unit lease, then returns
+   Its request carries the resolved device, SID and peer MAC. The registered provider
+   (`pppoe/dataplane/kernel` for kernel PPPoX, or `pppoe/dataplane/vpp` via
+   `plugins/pppoe-vpp` for VPP `pppoe_sessionN` and per-session policers) returns
    one validated `dataplane.OpenedSession`. The session table publishes that owner
    with `setOpened`. **Only after the factory succeeds** does the server send PADS;
-   no alternative backend is tried when it fails.
+   no alternative backend is tried when it fails. Under VPP, `pppoe/subsystem_lifecycle.go`
+   subscribes via `plugins/pppoe-vpp/lifecycle.go` for Form 1 holds/adoption/reconciliation
+   (`pppoe/dataplane/vpp/reconcile.go`) and Form 2 loss drain/recovery.
 5. **Handoff to PPP.** `handlePADR` builds `ppp.StartSession{Frames, Dataplane, ...}`
    and sends it on `s.pppDriver.SessionsIn()`. The driver owns the data-plane lease;
    the access server keeps the separate transport owner, so a realm relay can
@@ -209,12 +212,13 @@ the kernel unit's disconnect/EOF drain still fences reconnection.
     EventBus namespace (`"subscriber"`) both transports emit on
     (e.g. `pppoe/subsystem.go`; `subscriber_bridge.go`).
 23. **RADIUS accounting.** `radiusAcct.subscribeEventBus` (`plugins/authradius/acct.go`)
-    subscribes **only** to `l2tpevents.SessionIPAssigned`/`SessionDown`, NOT the shared
-    `subscriber` namespace, so accounting fires for L2TP sessions only, even though the
-    same RADIUS auth handler authenticates PPPoE sessions too (see Gotchas).
-    - **Start.** `onSessionIPAssigned` keys the record by `sessionKey` (Birth plus
-      tunnel and session ID), so two live sessions that share a tunnel's reused
-      session ID keep separate records. It pins the current `acctEndpoint` (client,
+    subscribes to the shared `subscriber` namespace (`subevents.SessionIPAssigned` and
+    `subevents.SessionDown`), so accounting fires for both L2TP and PPPoE sessions
+    authenticated through the shared registry (with capacity reservation before Accept via
+    `ClaimAccountingAssignment`/`AccountingAdmission`).
+    - **Start.** `onSessionIPAssigned` keys the record by subscriber session ID
+      (`SubscriberID`), keeping concurrent L2TP and PPPoE sessions distinct across reused
+      wire IDs. It pins the current `acctEndpoint` (client,
       NAS identity, source address, server) with `acquire`, mints the
       Acct-Session-Id (`genSessionID`) and starts one task, `runAccounting`.
     - **One task sends every record.** `runAccounting` sends the Start, runs
@@ -223,8 +227,8 @@ the kernel unit's disconnect/EOF drain still fences reconnection.
       unacknowledged Start or Interim. Each record waits at most `acctRecordBound`
       (10 s) in `sendAcctPacket`.
     - **Down never waits for RADIUS.** `onSessionDown` runs on the Down's publisher,
-      which can be the L2TP reactor. It moves the record from `sessions` to
-      `ending` and calls `acctSession.end`, which records the cause, elapsed time,
+      which can be the L2TP reactor or PPPoE subsystem. It moves the record from `sessions`
+      to `ending` and calls `acctSession.end`, which records the cause, elapsed time,
       Event-Timestamp instant and final counters (`captureEnd`) and closes `ended`.
       The Stop reports those end-of-service values (`eventTime`, `recordCounters`)
       even when it leaves later.
@@ -247,11 +251,15 @@ the kernel unit's disconnect/EOF drain still fences reconnection.
     looks up the session in the shared registry first via `findSubscriberSession`
     (`coa.go`, matches on `Acct-Session-Id` across both access types through
     `Registry.LookupByAcctSessionID`, `subscriber/registry.go`), so CoA rate-changes
-    (`subevents.SessionRateChange`, `coa.go`) work for PPPoE and L2TP alike.
-    `handleDisconnect` (`coa.go`) also finds PPPoE sessions this way but is **not wired to
-    PPPoE teardown**: it NAKs and logs `"disconnect-request for PPPoE session not yet wired to
-    PPPoE teardown"` (`coa.go`); only the L2TP fallback path actually tears a session
-    down (`CapturedSession.Teardown`, `coa.go`).
+    (`confirmCoA` in `coa_transaction.go`, `subevents.SessionRateChange`) work for PPPoE
+    and L2TP alike. `rateOwnerCommand` reads `sess.RateOwner` (defaulting to
+    `request l2tp shaper rate`), and `wrapCoACommandDispatch` (`register.go`) routes
+    `request pppoe rate` via `DispatchCommand` with the `source` keyword leaf while
+    keeping plugin rate/CoS owners on `DispatchCommandArgs`.
+    `disconnectSubscriber` (`plugins/authradius/coa_disconnect.go`) ends sessions named
+    through the registry via `subscriber.GetDisconnectHandler(sess.AccessType)` (such as
+    PPPoE teardown) with `TerminateCauseAdminReset` and falls back to L2TP's
+    `CapturedSession.Teardown` for L2TP sessions.
 
 ## Key files
 | File | Role |
@@ -346,15 +354,11 @@ the kernel unit's disconnect/EOF drain still fences reconnection.
   `if bus != nil` (`l2tp/subsystem.go`); L2TP subsystem tests that pass a nil bus get no
   subscriber registration at all. PPPoE guards the same way per-emit (`if s.bus != nil`,
   `pppoe/subsystem.go` etc.) rather than skipping the whole event consumer.
-- **RADIUS accounting is L2TP-only despite the shared auth handler.** `radiusAcct` subscribes
-  to `l2tpevents.SessionIPAssigned`/`SessionDown` (`acct.go` `subscribeEventBus`), which
-  only L2TP's reactor emits; PPPoE sessions authenticated by the same RADIUS handler never
-  get an Accounting-Start/Stop. Adding PPPoE accounting means subscribing
-  `subevents.SessionUp`/`SessionIPAssigned`/`SessionDown` instead (or in addition).
-- **PPPoE Disconnect-Message (RADIUS CoA) is not wired to teardown.** `handleDisconnect`
-  (`plugins/authradius/coa.go`) finds the PPPoE session via the subscriber registry
-  but only logs and NAKs; there is no `pppoe.Subsystem.TeardownSession` equivalent to
-  `l2tp.CapturedSession.Teardown` (`coa.go`) yet. The gap is known and still open.
+- **RADIUS accounting and Disconnect-Message follow the shared `subscriber` registry.**
+  `radiusAcct` (`plugins/authradius/acct.go`) subscribes to `subevents.SessionIPAssigned` and
+  `subevents.SessionDown`, and `disconnectSubscriber` (`plugins/authradius/coa_disconnect.go`)
+  dispatches `Disconnect-Request` via `subscriber.GetDisconnectHandler(sess.AccessType)` so
+  accounting and CoA/Disconnect work across both L2TP and PPPoE.
 - **Registry values are always copies.** `Registry.Add` copies `*Session` into the map
   (`subscriber/registry.go`) and `Get`/`All` return value copies
   (`subscriber/registry.go`); mutating a `Session` obtained from the registry

@@ -119,8 +119,7 @@ Discovery runs only when `enabled` is true and the block lists at least one
 Named access interfaces use the session provider registered for `interface
 backend`. The default `kernel` provider uses kernel PPP sessions. A build
 without the selected provider refuses the access-interface paths before apply;
-the VPP provider requires the `ze_vpp` build tag. VPP works, but it is not
-supported in the first release, which supports only the kernel provider. With
+both the kernel provider and the VPP provider (`ze_vpp`) are supported. With
 the VPP provider installed,
 VPP access also requires `vpp enabled true` and `vpp lcp enabled true` so the
 control frames have a Linux device paired with the VPP interface.
@@ -152,7 +151,8 @@ Sessions owned by PPPoE policers carry `rate-owner` `"request pppoe rate"` so th
 `l2tp-shaper` plugin skips them rather than raising `doctor-l2tp-shaper-not-applied`.
 Dynamic CoA rate replacement in `authradius` validates each session's declared
 `RateOwner` via `confirmCoA` and dispatches VPP PPPoE rate transactions to
-`request pppoe rate` (declared in `authRadiusSends`), keeping rate and CoS
+`request pppoe rate` (declared in `authRadiusSends` and routed through
+`DispatchCommand` with `source` peer propagation), keeping rate and CoS
 owners atomic before emitting `SessionRateChange`.
 <!-- source: internal/component/l2tp/pppoe/dataplane/vpp/factory.go -- openWithOps -->
 <!-- source: internal/component/l2tp/pppoe/subsystem.go -- onSessionIPAssigned, installLocalRate -->

@@ -783,10 +783,11 @@ ways. Inside the reconnect-and-verify limit that follows a failed alive test,
 a reconnect to the same process, proven by comparing retained pidfs
 identities and answering with the data Ze configured, keeps the sessions; a
 retained owner then reads back and cleans its exact native identity over the
-new connection in the background reconciliation. When that limit expires,
-Ze kills the process through its retained pidfd and waits for the exit proof,
-which retires these owners, so no owner waits on a VPP that never exits. That is not built
-yet; `plan/post-release/features/spec-pppoe-vpp-dataplane.md` owns it.
+new connection in the background reconciliation. When that limit expires, Ze kills the process through its retained pidfd and waits for the exit proof,
+which retires these owners, so no owner waits on a VPP that never exits. Both
+Form 1 hold/adoption/reconciliation (`reconcile.go`) and Form 2
+kill/drain/recovery (`plugins/pppoe-vpp/lifecycle.go`, `subsystem_lifecycle.go`)
+are implemented and wired to `internal/component/vpp`.
 <!-- source: internal/component/l2tp/pppoe/dataplane/vpp/rate_owner.go -- policerRates, policerRates.Close, policerRates.cleanup, policerRates.retireExited -->
 <!-- source: internal/component/l2tp/pppoe/dataplane/vpp/rate_transaction.go -- policerRates.Prepare, policerRateTransaction.Apply, policerRateTransaction.Rollback -->
 <!-- source: internal/component/l2tp/pppoe/dataplane/vpp/rate_features.go -- binaryAPI.quarantinePolicers -->
@@ -798,8 +799,9 @@ calls when the captured VPP generation has exited, otherwise disabling all
 policer features before unbinding and deleting), removes owned routes, and only
 deletes the VPP session interface once every policer and route cleanup is
 confirmed. Runtime rate changes on VPP PPPoE sessions execute through
-`Subsystem.ExecuteRateTransaction` (`request pppoe rate`), routed by
-`authradius` `confirmCoA` from `Session.RateOwner`, while
+`Subsystem.ExecuteRateTransaction` (`request pppoe rate`, carrying an optional
+keyword-only `source` leaf for `DispatchCommand` peer propagation from
+`authradius`), routed by `authradius` `confirmCoA` from `Session.RateOwner`, while
 `l2tp-shaper` skips sessions whose `RateOwner` names another command. Offline
 verification (`validateRateSupportGate`) validates `policy shaper` references
 under `pppoe` and `pppoe interface` on all backends and refuses non-`policer`
