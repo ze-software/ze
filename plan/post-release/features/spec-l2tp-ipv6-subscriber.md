@@ -308,6 +308,7 @@ none is configured:
 | AC-6 | QEMU guest runs `test/l2tp/ppp-ipv6cp-negotiation.ci` and `test/l2tp/ppp-ipv6-cease-ra.ci` against real kernel `l2tp_ppp` + `ppp_generic` | `ppp-ipv6cp-negotiation.ci` reaches IPv6CP Opened, verifies the negotiated link-local on `pppN`, completes DHCPv6-PD prefix delegation, and confirms the kernel holds zero routes with next hop `fe80::`; `ppp-ipv6-cease-ra.ci` confirms an initial `RouterLifetime=1800` RA arrives on PPP `0x0057` and teardown delivers a final `RouterLifetime=0` RA on `0x0057` before CDN | None — both functional tests must pass green on Ze's Linux kernel with no skipped assertions |
 | AC-7 | PPPoE interop lab runs `ipv6cp-zero-identifier` and `ipv6cp-missing-option` against `pppd 2.5.5` | Both scenarios run with `ipv6-pd` configured and IPv6 enabled on both containers, match client frames by MAC and Ze answers via `zeAnswer`, pass live (zero IID Naked with usable suggestion then Acked; missing IID option Naked once then Acked), and each has a recorded forced-RED run; the same work removes both names from `awaitingSpec` (`internal/le/interoplab/pppoe/awaiting.go`), so a run with no selector, which is what the nightly starts, holds both scenarios again and prints no `LEFT OUT` line for either | None — `errIPv6CPNeverEngaged` is no longer hit when `ipv6-pd` is configured; an unconfigured IPv4-only scenario continues to decline IPv6CP |
 | AC-8 | L2TP interop lab runs `l2tp-lns-ipv4-only-pppd-rejects-ipv6cp`, `l2tp-lns-pppd-ipv6cp-terminate-after-up`, and `l2tp-lns-pppd-ra-cease-drops-default-route` against `xl2tpd` + `pppd 2.5.5` (and FreeRADIUS for `Framed-IPv6-Route`) | `l2tp-lns-ipv4-only-pppd-rejects-ipv6cp` proves Ze stops sending `0x8057` after `noipv6` Protocol-Reject and keeps IPv4 up past `ncp timeout`; `l2tp-lns-pppd-ipv6cp-terminate-after-up` proves injected IPv6CP `Terminate-Request` draws `Terminate-Ack`, withdraws IPv6 link-local, `Framed-IPv6-Route`, and `show subscriber` `ipv6-interface-id` while IPv4 stays up, and all three return on renegotiation; `l2tp-lns-pppd-ra-cease-drops-default-route` proves the real client kernel installs `default proto ra` from Ze's initial RA and drops it on Ze's `RouterLifetime=0` RA while `ppp0` remains UP; all three carry recorded forced-RED runs | None — every scenario must fail under its corresponding reverted behavior and pass live on a kernel carrying `l2tp` + `l2tp-ppp` |
+| AC-9 | L2TP interop lab runs `l2tp-lns-dhcpv6-pd-delegates-prefix`: `ipv6-pd` configured on Ze, `xl2tpd` + `pppd 2.5.5` on the subscriber side, and a DHCPv6 client of another implementation asking for `IA_PD` on `ppp0` | The client's Solicit and Request are answered and it holds the prefix Ze delegated; Ze has the route to that prefix on `pppN` and prints it as `ipv6-prefix` in `show subscriber`; a Renew keeps the same prefix; the client's Release removes the route and returns the prefix to the pool; the scenario carries a recorded forced-RED run | None: the unit tests and the QEMU tests build the client's messages from Ze's own reading of RFC 9915, so only this scenario proves the exchange with another implementation |
 
 ## End-to-End User Stories
 
@@ -361,6 +362,7 @@ none is configured:
 | `l2tp-lns-ipv4-only-pppd-rejects-ipv6cp` | `test/interop-l2tp/scenarios/` | `xl2tpd 1.3.20` + `pppd 2.5.5` (`noipv6`) | Dual-stack Ze LNS stops sending `0x8057` after `noipv6` Protocol-Reject and keeps IPv4 up past a short `ncp timeout` | |
 | `l2tp-lns-pppd-ipv6cp-terminate-after-up` | `test/interop-l2tp/scenarios/` | `xl2tpd 1.3.20` + `pppd 2.5.5` + FreeRADIUS 3.2.10 | Injected IPv6CP `Terminate-Request` draws `Terminate-Ack`, withdraws IPv6 link-local, `Framed-IPv6-Route`, and `show subscriber` `ipv6-interface-id` while IPv4 stays up, and all three return on renegotiation | |
 | `l2tp-lns-pppd-ra-cease-drops-default-route` | `test/interop-l2tp/scenarios/` | `xl2tpd 1.3.20` + `pppd 2.5.5` | Real Linux client kernel installs `default via fe80::... dev ppp0 proto ra` on Ze's initial RA and drops it on Ze's final `RouterLifetime=0` RA while the relay holds teardown control frames so `ppp0` stays UP | |
+| `l2tp-lns-dhcpv6-pd-delegates-prefix` | `test/interop-l2tp/scenarios/` | `xl2tpd 1.3.20` + `pppd 2.5.5` + a DHCPv6 client that `Dockerfile.lac` does not hold yet | AC-9: Ze's DHCPv6-PD server delegates, renews and releases a prefix with a client of another implementation | |
 
 ## Subsystems changed
 
@@ -479,7 +481,7 @@ When an operator configures an IPv6 prefix-delegation pool under `l2tp pool` (`i
 
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | Every AC-1..AC-8 has an implementation and test at file:line |
+| Completeness | Every AC-1..AC-9 has an implementation and test at file:line |
 | Feature completeness | Every user story 1..5 has a working end-to-end path with no unwired link |
 | Correctness | Unconfigured IPv6 pool declines cleanly; `NoPrefixAvail` is `Advertise` with `IA_PD(StatusCode)`; `Rebind` handles bound and unbound; `ipv6cpDeclined` resets in `resetNCP`/`renegotiateNCP` while `disableIPv6CP` stays immutable |
 | Concurrency & ordering | `OnPrefixAssigned`/`OnPrefixReleased` never deadlock `IPv6Service.Stop()` when `EventsOut()` is full; L2TP prefix events take tunnel notice-order tickets under `tunnelsMu` |
@@ -544,6 +546,17 @@ When an operator configures an IPv6 prefix-delegation pool under `l2tp pool` (`i
 - RADIUS IPv6 attribute extraction (`Delegated-IPv6-Prefix` attr 123, `Framed-IPv6-Pool` attr 100, `Framed-IPv6-Prefix` attr 97, `Framed-Interface-Id` hint on re-auth, and zero-length secret over ESP) is owned by `plan/post-release/features/spec-radius-rfc3162-ipv6-attributes.md`.
 - Full RFC 9915 DHCPv6 server-role enrolment remains post-release: `standards/rfc/short/rfc9915.md` stays enrolled for the `fttx-edge` client role while noting the experimental PPP DHCPv6-PD server; any remaining non-PD server options (IA_NA, Confirm, Decline, Reconfigure) are outside subscriber prefix delegation.
 
+## RFC 9915 extraction walk owed
+
+Owned here because the pool still refuses IPv6, so no subscriber reaches the
+DHCPv6-PD server before this spec opens IPv6CP. Do it with phase 3.
+
+| What | State on 2026-12-31 | Owed |
+|------|---------------------|------|
+| Reasons in `standards/rfc/extraction/rfc9915.json` that end "no ze code acts as the DHCPv6 server" | 61 sites, 3 of them naming the relay agent too. All 61 are false since 4b2a2a0a21 gave `internal/component/l2tp/ppp` the server role for `IA_PD`. List them with `grep 'acts as the DHCPv6 server' standards/rfc/extraction/rfc9915.json` | Judge each site against that server. Map one it must meet to a row of `standards/rfc/short/rfc9915.md`, with its tests and records. Give one it never meets (`IA_NA`, Confirm, Decline, Reconfigure, relayed messages) a reason that is true |
+| The 11 relay-agent reasons | The conclusion holds, but each says "ze implements the client role only" | Correct that sentence |
+| "Scope in Ze" of `standards/rfc/short/rfc9915.md` | Says these sites are not yet walked | Correct it when the walk is done |
+
 ## RFC Documentation (Scope: protocol)
 
 | RFC / section | Default configuration and required behavior | Explicit options / extensions to preserve | Tests of default behavior | Tests preserving options / extensions |
@@ -569,7 +582,7 @@ When an operator configures an IPv6 prefix-delegation pool under `l2tp pool` (`i
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-8 all demonstrated
+- [ ] AC-1..AC-9 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: `./le test unit pkg path ./internal/component/l2tp/plugins/pool/`, `./le test unit pkg path ./internal/component/l2tp/ppp/`, `./le test unit pkg path ./internal/component/l2tp/`, `./le test unit pkg path ./internal/component/l2tp/pppoe/`, `./le test unit pkg path ./internal/component/l2tp/subscriber/...`, `./le test functional l2tp`, and the five interop scenarios (`docker-pppoe-accel`, `docker-l2tp-ppp`). No agent runs any `./le verify` command

@@ -24,7 +24,7 @@ inherited from the skeleton"; the check below answers it more widely.
 **The problem.** A production function can be written, unit-tested and
 committed while nothing `ze` runs ever calls it. Its tests pass, so the work
 reads as done, and the feature it implements does not work. Thomas's
-2026-12-09 reachability audit (`plan/handover/2026-12-09-reachability-audit-fixes.md`)
+2026-12-09 reachability audit ("Work moved from the audit page" below)
 measured it on Ze with the Go `deadcode` tool: about 1,520 functions reached
 only by tests, 75 reached by nothing, and fifteen product defects behind them
 (IS-IS transport loggers never set, BMP's per-peer A flag ignored, built-in
@@ -123,7 +123,7 @@ does not answer; see "Work inherited from the skeleton".
 - Every finding the two lexical checks make on a real defect is still made: an added exported symbol with no non-test reference (`checkWiring`), and an exported symbol with no non-test caller outside its own package (`checkCrossPackageWiring`, which `spec-fixit-unexport-package-private-symbols.md` classifies with), now from type information. The `doc wiring` full-verification stage keeps its identity; `./le repo check` keeps reporting the second finding.
 - `checkWiring`'s relocation exemption, `*ForTest` and test-only exemptions keep their meaning, and every reviewed `wiringAllowlist` entry stays exempt, as an exemption declared on its symbol.
 - `fastStages` and `changedStages` keep their populations: the new stage joins neither.
-- The handover's audit recipe stays in the handover until `report` is built.
+- The audit recipe stays in "How the audit was run" below until `report` is built.
 
 **Behavior to change:**
 - `checkWiring` (with `allowlist.go`) and `checkCrossPackageWiring` are deleted; one type-checked check replaces both, judges added functions, methods, package variables and struct fields, and runs at `./le commit create` through the change-check seam and in `./le repo check`.
@@ -152,7 +152,7 @@ list and the two wiring checks' headers, re-read at the source on 2026-12-09.
 | `unused` linter | `.golangci.yml` | Reports unexported declarations with no use; a test call counts as a use; exported declarations are skipped | Does not apply: it cannot see a function reached only by tests, which is the gap; it stays as it is |
 | `unparam` linter | `.golangci.yml` | Reports a parameter every caller fills the same way, on unexported functions | Does not apply to reachability; it remains the detector for the skeleton's `unparam` rows |
 | Planned type-checked reachability check | `plan/release/fixes/spec-wire-or-delete-unreached-code.md`, "The fix" and "Re-cut" | Designs one type-checked check that replaces both wiring checks and runs at every commit; re-cut on 2026-12-07 to a post-release engineering spec, not built | Absorbed (C-1): its check is this spec's commit-time tier, functions and methods (AC-11), variables and fields (AC-12), exemptions declared at the symbol (AC-19), both old checks deleted (AC-20); its parameter half (AC-3) stays with `unparam`. Its owned journal rows stay there |
-| Hand audit recipe | `plan/handover/2026-12-09-reachability-audit-fixes.md`, "How the audit was run" | Two hand-typed `deadcode` runs and a set difference | Replaces it with `report` once built (a document must not carry what a command prints) |
+| Hand audit recipe | this spec, "How the audit was run" | Two hand-typed `deadcode` runs and a set difference | Replaces it with `report` once built (a document must not carry what a command prints) |
 | Unwired-feature journal | `plan/journal/unwired-feature.md` | Unwired features found by hand, one row each | Does not apply: rows stay with their owning specs; the check prevents new ones |
 
 ## Design documents
@@ -584,6 +584,56 @@ rows stay here as `report` backlog (C-3): `report` does not list them, since
 | `internal/component/l2tp/handler_registry.go` | `unregisterPrefixHandler`, `unregisterPrefixReleaser`, `registerPoolStatsProvider`, `getPoolStatsProvider`; `poolStatsProvider` (variable) | `unused` | `report` backlog; the variable goes in the same deletion pass. The handover's item 5 (L2TP `ReleasePrefix` never set) reads this registry first |
 | `internal/plugins/iface/dhcp/ifacedhcp.go` | `dHCPConfig` (type) | `unused` on darwin only: every file of the package is `//go:build linux` | none: Linux is the only release target, and a type is not a function |
 | `internal/plugins/isis/circuit/circuit.go` | `(*Circuit).advertisedHoldTime` | `unused` | `report` backlog |
+
+## Work moved from the audit page
+
+Moved on 2026-12-31 from the audit's handover page, whose last text is
+`git show dde8d2e3c1:plan/handover/2026-12-09-reachability-audit-fixes.md`.
+Where this spec says "the handover", it means this section. This spec owns the
+rows. Nobody meets this dead code, so each row is deleted when its package is
+next worked on, or in one pass once `report` exists.
+
+### How the audit was run
+
+| Step | Command or fact |
+|------|-----------------|
+| Install the tool | `GOBIN=<scratch>/bin GOFLAGS=-mod=mod go install golang.org/x/tools/cmd/deadcode@v0.52.0` |
+| Shipped tags, from the `feature-tags` shell file | `. ./feature-tags; T=ze_core,ze_distro,$(feature_tags feature-gates.txt ",")` |
+| Patched Go root, set as `GOROOT` and first on `PATH` for both runs | `G=$(./le go stdpatch goroot)` |
+| Run A, what the program does not reach | `deadcode -tags "$T" -filter github.com/ze-software/ze/ ./cmd/ze > A.txt` |
+| Module dependencies | `go list -tags "$T" -deps ./cmd/ze`, keeping the lines that start with `github.com/ze-software/ze/`, into `deps.txt` |
+| Run B, what tests do not reach either | `deadcode -test -tags "$T" -filter github.com/ze-software/ze/ ./cmd/ze $(cat deps.txt) > B.txt` |
+| Reading | A minus B is "reached only by tests". B is "reached by nothing", plus helpers of test files |
+| Cost | Run B takes about 5 minutes and 20 GB of memory: one heavy job, admitted through `./le job report` |
+| False positive | A function called only inside a templ component closure (A-3) |
+
+### Dead code still in product files
+
+Checked at 692da94200 by text search over non-test Go files. Each symbol has no
+product caller outside its own row.
+
+| File | Symbols | Keep, or do first |
+|------|---------|-------------------|
+| `internal/component/bgp/route/route.go` | `parseUpdateCommand`, `parseAttributesNLRI`, `parseSplitArg`, `parseSAFI`, `splitPrefix`, `addToAddr` | Keep `ParseRouteAttributes`, `ParseBracketedValue` and `ParseParenthesizedValue`: live. `internal/component/bgp/config/loader_prefix.go` has its own live `addToAddr`, and its comments name the two in `route` |
+| `internal/component/bgp/reactor/peer_send.go` | `Session.sendUpdateWithSplit`; `Peer.sendWithdraw` and `Peer.sendRawUpdateBody`, the only callers of the `Session` methods of the same names | Keep `sendUpdateOwnedWithSplit` and `sendBodyOwnedWithSplit`: live. RFC-tagged tests drive the dead methods, so retarget them first, through `ze-test-judge` |
+| `internal/component/bgp/reactor/peer_send.go`, `reactor_connection.go` | `Peer.pauseReading`, `Peer.resumeReading`, `Peer.isReadPaused`; `Reactor.pauseAllReads`, `Reactor.resumeAllReads` | Keep `Session.peerReadControl`: live |
+| `internal/component/bgp/config/variables.go`, `bgp_util.go` | `ResolveVariables`, `ResolveFilterChain`, `ResolveASPathStrings`, `ResolveCommunityStrings`; `IPGlobMatch` | - |
+| `internal/component/bgp/plugins/rs/server_handlers.go`, `withdrawal_store.go` | `sendDepartureRoutes`, `buildDepartureCommands`, `takeWithdrawalEntriesLocked`; `SetPeerMap`, `peerWithdrawalsFromMap`, `peerWithdrawals.ToMap` | Keep `buildDepartureCommandsFromPeer`: live. Tests read the store through `ToMap`, so it moves to a test file |
+| `internal/component/bgp/plugins/hostname/hostname.go`, `llnh/llnh.go` | `DecodableCapabilities`, `lLNHDecodableCapabilities` | - |
+| `internal/component/config/yang/command.go` | `PathToDescription`, `PathToHelp` | About 30 files name them, nearly all tests, one in `bgp/plugins/cmd/rib` |
+| `internal/component/cli/client/main.go` | `buildRuntimeTree`, `fetchPeerSelectors` | Keep `runtimeTreeFromDispatch` and `fetchPeerSelectorsFromDispatch`: live. A comment still names the deleted `StreamCommand` |
+| `json.go` of the VPN, labeled, MUP, MVPN, SR-Policy, FlowSpec, RTC and VPLS NLRI packages, and their NLRI interface methods | `AppendJSON` and the interface methods | Not proven dead. `appendNLRIJSONValue` (`internal/component/bgp/format/text_json.go`) calls them through `nlri.JSONAppender`, so only the recipe above can tell. Keep them until it does |
+| the whole tree | What run B lists that no row above names | One package at a time |
+
+### Pages that name it
+
+| Page | What it says | Correct when |
+|------|--------------|--------------|
+| `docs/architecture/update-building.md` | `sendUpdateWithSplit` is the send path, in "Option B", "Files involved" and two source anchors | `sendUpdateWithSplit` goes. The live function is `sendUpdateOwnedWithSplit` |
+| `docs/architecture/edge-cases/extended-message.md` | the same, in one sentence and one anchor | the same |
+| `docs/architecture/core-design.md` | the same, where it lists what separates two update groups | the same |
+| `docs/architecture/bgp/README.md` | the same, in "Two disjoint UPDATE split paths" and its anchor | the same |
+| `docs/architecture/api/json-format.md`, `docs/architecture/wire/qualifiers.md`, `ai/patterns/bgp-family.md` | the NLRI `AppendJSON` writers produce the JSON | only if the recipe shows the writers dead |
 
 ## Checklist
 
