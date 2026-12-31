@@ -1,577 +1,710 @@
 # Spec: withdraw only the routes a peer was sent
 
-<!-- DESIGN-TIME template: everything that must exist BEFORE code is written.
-     The closure half (Implementation Summary, Audit, Goal Validation, Review
-     Gate, Pre-Commit Verification, Mistake Log) lives in
-     plan/templates/TEMPLATE-CLOSURE.md and is APPENDED by /ze-close at step 1.
-     Do not copy it in advance: sections copied 300 lines ahead of their use
-     reach closure untouched, the ones created when needed get filled. -->
-
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
 | Subsystem | bgp |
-| Release reason | Egress withdrawal bookkeeping must reflect routes actually advertised to each destination. In four cases a peer keeps, or is still sent, a route that Ze must withdraw. |
+| Release reason | Egress withdrawal bookkeeping must reflect routes actually advertised to each destination. In four active cases (three direct/forward egress bookkeeping gaps and one full `bgp-rib` best-path interner table), a peer keeps a route it must lose or receives an announcement after withdrawing it. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-23 |
+| Updated | 2026-12-31 |
 
-<!-- Scope drives which optional blocks below apply. Say which one this is, so
-     an absent section reads as "inapplicable" rather than "skipped".
-     The file's DIRECTORY carries the release bucket: plan/immediate/ for a defect
-     an operator meets, plan/pre-release/ for work the release cannot go out
-     without, plan/ for everything else (plan/README.md). -->
-
-Bucket: immediate. An operator with an export filter on a full table sees
-unbounded withdrawal traffic: every UPDATE the filter rejects reaches the peer
-as a withdrawal, forever, including for routes the peer was never sent.
-
-Recovery after compaction: `.claude/rules/post-compaction.md`.
+Bucket: release fix. Originally opened for spurious egress withdrawals (`AC-1..AC-10`, superseded on HEAD by `010e649057` and `c8a2168953`); now owns four active unfixed held-route / best-path-purge withdrawal defects (`AC-11..AC-14`) plus the remaining GR/LLGR export-deny interop scenario `bgp-stale-route-export-deny-frr`.
 
 ## Task
 
-Since commit f93a30fbfc ("reactor: withdraw a held-back route at every withhold
-gate", 2026-10-03) every forward withhold gate on both forward rails converts
-the destination's copy of the UPDATE into a withdrawal of every route it names.
-The gates are: next-hop self with no local address, the peer's own address as
-next hop, the RR Link-Local-only reflection rule, a Link-Local-only next hop
-towards a multihop peer, RFC 8950 without Extended Next Hop, a Link-Local-only
-next hop without capability 77, RFC 1997 well-known communities, RFC 7947
-control communities, and a genuine egress policy reject. The conversion is
-unconditional because neither forward rail knows whether the destination holds
-the route.
+### Original scope (`AC-1..AC-10`, landed on HEAD; see Disposition)
 
-The consequence: a peer an export policy rejects receives a withdrawal for
-every UPDATE that policy rejects, for as long as the session lives, even for
-prefixes it never received. On a full table with a restrictive export policy
-that is roughly one withdrawal per received UPDATE per filtered peer, all of it
-wire traffic and receiver work that changes nothing.
+Commit `f93a30fbfc` made every forward withhold gate convert a refused UPDATE into an unconditional withdrawal. Owner decision (Thomas, 2026-10-04, "Track exported routes") and RFC 4271 Section 9.1.3 require Ze to track, per destination peer, which paths were actually advertised and withdraw only those. Commit `010e649057` ("bgp: withdraw a withheld route only where it was advertised") and `c8a2168953` ("halve adjRIBOutRoute and reclaim mass-withdrawal memory") landed that core mechanism via `Session.beginAdjOut`, `adjOutWrite.allow`, `adjOutWrite.filter`, and `adjRIBOut`.
 
-Owner decision (Thomas, 2026-10-04, "Track exported routes"): ze tracks, per
-destination peer, which paths it actually exported, and withdraws only those.
-A gate that refuses a route the destination does not hold sends nothing. A gate
-that refuses a route the destination does hold sends the withdrawal of that
-route only. This is what BIRD does (see "Comparison with BIRD and FRR").
+### Added on 2026-12-23: held routes that must be withdrawn and are not (`AC-11..AC-13`)
 
-RFC 4271 Section 9.1.3 states the obligation in exactly those terms: "If a
-route in Loc-RIB is excluded from a particular Adj-RIB-Out, the previously
-advertised route in that Adj-RIB-Out MUST be withdrawn from service by means
-of an UPDATE message (see 9.2)." The obligation is on the previously advertised
-route, so a record of what was advertised is what discharges it without excess.
+Three egress withdrawal defects still leave a peer holding (or later receiving) a route it must lose:
 
-Goal: the withdrawal a destination receives names exactly the routes that
-destination holds and must lose, on both forward rails, at every withhold gate,
-for the source's own withdrawals as well as for converted announcements.
+1. **A plugin's withdraw command with a closed and full queue (`AC-11`).** A peer's operation queue (`Peer.opQueue`, queued when not established or draining initial routes) is closed and full. A plugin withdraws a route that no other plugin holds. `withdrawDirectWithOwnership` removes the plugin's record from `directOriginTable`, and `writeWithdrawNLRIBatch` cannot queue the withdrawal into `Peer.opQueue` (`ErrOpQueueFull`). The plugin's own announcement may still sit in `Peer.opQueue` and be sent on drain, and any version the peer already holds stays on the wire. Ending the plugin already settles both through `endPastQueue` and `replacePastQueue` (`origin_behind.go`). When `batch.RestoreConfigured` is set while queued, `restoreConfiguredWhere` also removes kept NLRIs without retiring `owner`'s queued announcements.
+2. **An older version denied while a newer command writes (`AC-12`).** `recordAnnounced` inserts a command's version into `directOriginTable` just before `sendBatchUpdate` writes, so `directOriginTable.behind` treats it as live. If export policy denies another participant's older version during that window, `offerBehind` stops without withdrawing the older held route. If the newer command then ends without writing (session/context deadline or cancellation), `restoreUnsent` calls `restoreEarlier` and settles nothing (and if the newer command gets an unanswered filter `markUnanswered`, `passOverVersion` marks it `withheld` and settles nothing either), leaving the peer with the route that the denied version was to replace.
+3. **A forwarded route whose export change cannot be built (`AC-13`).** Every export filter answered and accepted the route, but the requested rewrite failed to build (`runEgressPolicyChainASN4ForPeer` returns `egressStepResult{failed: true, unbuilt: true}`). `forwardUpdateSection` reads `res.failed` alone, treats it like an unanswered filter drop (`tally.owed++`), keeps the peer's held version, and reports a retry as owed even though retrying yields the same build failure. `reactorForwardRSSectionResult` likewise checks `if res.failed` alone and defers the destination via `skipped` to the plugin rail. Originated routes already withdraw the held version via `errExportRewriteUnbuilt`; unanswered filters (no filter answer yet) must still drop without withdrawing.
 
-### Added on 2026-12-23: held routes that must be withdrawn and are not
+### Added on 2026-12-30: a full best-path table keeps a removed route (`AC-14`)
 
-The behavior above has landed since (see "Disposition"). The same goal has a
-second half: a route that the peer holds and must lose is withdrawn. Three cases
-miss it. Each was read at its producer and none was run. This spec now owns them.
+4. **A full `bestPrevInterner` table in `bgp-rib` (`AC-14`).** `bgp-rib` encodes each best path using 16-bit indices into three 65536-entry tables on `bestPrevInterner`: peers (`peers`, `peerOwners`, `peerRefs`, `peersFree`), next hops (`nextHops`), and metrics (`metrics`, storing MED/AIGP). `internNextHop` and `internMetric` never free unused slots, and all three tables reject new values at 65536 (`doctor-bgp-best-change-untracked`). When any table fails to intern a surviving best path, `checkRouteBestChangeLocked` marks the prefix `unrecorded` and returns before updating `bestPrevStore`, Loc-RIB, or neighbor advertisements. On a non-session purge leaving another path, the removed route remains in Loc-RIB and neighbors; on a session-end purge, `purgeBestPrevSlot` removes the record first and `emitPurgedWithdraws` + `withdrawIfUnheld` drop the removed route but withdraw the prefix completely instead of failing over to the surviving path.
 
-1. **A plugin's withdraw command with a full queue.** A peer's queue is closed
-   while its session starts, for example, and it can be full. The plugin
-   withdraws a route, and no other plugin holds the prefix.
-   `withdrawDirectWithOwnership` removes the plugin's record and
-   `writeWithdrawNLRIBatch` cannot queue the withdrawal, so the command reports
-   `queue-full`. The plugin's own announcement can still wait in that queue.
-   Nothing retires it, so the drain sends the route after the plugin took it
-   back. A version that the peer already holds stays too. The end of the plugin
-   settles both through `endPastQueue` and `replacePastQueue`
-   (`origin_behind.go`).
-2. **An older version denied while a newer command writes.** `recordAnnounced`
-   records a command's version just before its write, and
-   `directOriginTable.behind` then answers that a newer version owns the slot. If
-   export policy denies another plugin's older version at that moment, nothing is
-   settled for it. If the newer command then ends without writing, for its time
-   limit or its session, `restoreUnsent` corrects the record and settles nothing.
-   The peer keeps the route that the denied version was to replace. The window is
-   one write. `docs/architecture/bgp/structural-forwarding.md` records it as a
-   known gap.
-3. **A forwarded route whose export change cannot be built.** Every filter
-   answered and the export chain accepted the route, and the change they ask for
-   cannot be built. `runEgressPolicyChainASN4ForPeer` marks that as `unbuilt`
-   beside `failed`. `forwardUpdateSection`, which `forwardUpdateCore` runs, reads
-   `failed` alone. It drops the announced routes, sends only the withdrawals the
-   UPDATE carried, and counts a retry as owed, although a retry gets the same
-   answer. `reactorForwardRSSection` hands the destination to that rail. The
-   version the peer holds stays. A route that Ze originates is withdrawn in the
-   same case (`errExportRewriteUnbuilt`). A filter that did not answer is a
-   different case: it decides nothing, and the held version stays.
+### HEAD Reconciliation (`2026-12-31`)
 
-RFC 4271 Section 9.1.3, quoted above, governs the second and the third case. In
-the first one the plugin has withdrawn the route, and the peer must not get it
-or keep it.
+Read-only verification against `HEAD` confirmed:
+- `AC-1..AC-10` remain settled on `HEAD`: an exhaustive scan of `bufWriter.Write` and `conn.Write` under `internal/component/bgp/` confirmed zero BGP UPDATE writers bypass `Session.beginAdjOut` (`session_write.go` `writeUpdateBodyWithOptions`, `writeMessageHeld`, `SendRawMessage`, `writeRawPacketHeld`). `AC-8` (BoRR/EoRR bracket + explicit withdrawal) and `AC-10` (`adj_rib_out_reclaim_test.go`) are unit-tested; only an explicit duplicate-LLGR-withdrawal unit test (`AC-7`), `bgp-export-filter-withdraw-only-exported-frr`, `bgp-export-filter-no-spurious-withdraw.ci`, and a `./le perf` RSS bound remain absent (see Choice `C-2`).
+- `AC-11`, `AC-12`, `AC-13`, and `AC-14` are all **UNFIXED** on `HEAD`.
+- `bgp-stale-route-export-deny-frr` (moved here 2026-12-30 for commit `1e65b6d4bb`: `decideStaleReadvertise`, `sendStaleReadvertiseUnit`, `runStaleChain`) is **ABSENT** from both `test/interop/scenarios/` and `internal/le/interoplab/bgp/`.
 
-### Added on 2026-12-30: a full best-path table keeps a removed route
+**Goal:** Every withdrawal defect in `AC-11..AC-14` is resolved so a peer never holds (or later receives) a route withdrawn by an ended/withdrawing plugin, a superseded older denied version whose successor failed to write, a forwarded route whose export rewrite could not be built, or a purged best path when `bestPrevInterner` faces churn or >65536 distinct values; and `bgp-stale-route-export-deny-frr` proves stale export denial on the wire against FRR.
 
-A fourth case, read at its producer and not run. `bgp-rib` records each best path
-with an index into three tables of at most 65536 values: peers, next hops and
-metrics (MED and AIGP). `internNextHop` and `internMetric` never free a value. When
-a table is full, `checkRouteBestChangeLocked` returns before it updates the Loc-RIB
-and the neighbors. A purge that leaves another path then leaves the removed route in
-both. The end of a session is not affected: its purge drops the route from both
-first. A full peer table has the same gap, although it frees its slots. Ze reports
-`doctor-bgp-best-change-untracked` once.
-
-Two repairs are not enough. `removeAdvertise` alone leaves the forwarding wrong, and
-it would withdraw valid routes whose MED changed. To publish alone announces a route
-that is not installed (RFC 4271 Section 9.1.3). The design needs values that are
-freed, or an election that installs without a record.
+**Out of scope:**
+- Changing the behavior of unanswered egress filters (RPC timeout/error where no policy verdict arrived): held routes remain on the peer and retry remains owed.
+- Changes to non-source-bound operator/manual API withdrawals (`!w.sourceBound()`), which retain session-level `hasAdvertised` gating.
+- Per-UPDATE wire/RPC schema changes (none of `AC-11..AC-14` alters BGP wire framing or `pkg/plugin/rpc` structs).
 
 ## Required Reading
 
-<!-- NEVER tick [ ] to [x] -- these checkboxes are template markers, not progress.
-     Capture what you learned as -> Decision: / -> Constraint: annotations, which
-     survive compaction; track reading progress in the session state file. -->
+### Doors and Subsystem Indices
+- [ ] `ai/doors/system.md` - platform-wide boundaries, `pkg/plugin/rpc` invariants, internal vs external plugin equivalence
+- [ ] `internal/component/bgp/README.md` - BGP engine package boundaries (`reactor`, `policychain`, `wireu`) and primary design docs
+- [ ] `internal/component/bgp/plugins/rib/README.md` - `bgp-rib` storage, best-path selection, Loc-RIB mirroring, and runtime doctor checks
+- [ ] `internal/le/README.md`, `test/README.md` - interop lab tooling and `.ci` / Docker scenario boundaries
 
 ### Architecture Docs
-- [ ] `docs/architecture/bgp/structural-forwarding.md` - section "Withheld routes are withdrawn" describes today's unconditional withdrawal
-  → Constraint: the page says "neither rail keeps a per-peer Adj-RIB-Out that could say it does not, so the withdrawal is unconditional". The implementing change makes that sentence false and MUST rewrite the section in the same piece of work (`ai/rules/documentation.md`).
-  → Constraint: the two rails ask the next-hop gates through one function (`egressNextHopWithheld`) so they cannot answer differently; the export record MUST be consulted the same way, through one shared function, never spelled once per rail.
+- [ ] `docs/architecture/bgp/structural-forwarding.md` - sections "Withheld routes are withdrawn" and direct-origin / RS fast-path forwarding
+  -> Decision: `adjOutWrite.allow` admits withdrawals per destination session (`Session.beginAdjOut`), keeping non-advertised routes silent.
+  -> Decision: `egressStepResult.unbuilt` withdraws originated routes via `errExportRewriteUnbuilt` and clears prior held state; forwarded routes currently lag behind on `res.failed` alone and MUST adopt the same refusal-withdrawal rule (`errForwardWithdrawn`) plus update the documented one-write `restoreUnsent` gap (`AC-12`, `AC-13`).
 - [ ] `docs/architecture/update-building.md` - section "The Adj-RIB-Out on the API Rails"
-  → Decision: an Adj-RIB-Out already exists per peer for the API origination rail only (`adjRIBOut`), keyed on the NLRI as written to the wire (ADD-PATH id included), emptied by withdrawal and by session teardown.
-  → Constraint: that table's safe reading of "unknown" is "the peer does not hold it" (a failed write forgets), because its job is suppression. A withdrawal gate needs the opposite safe reading: "the peer may hold it, so withdraw". One structure serving both jobs MUST keep the two defaults distinct.
-  → Constraint: config-driven initial sync (`peer_initial_sync.go`) and the `SendRoutes` transaction rail do not record into `adjRIBOut`. Any route that reaches a peer and is not recorded would, under this spec, never be withdrawn. Every send path MUST record.
-- [ ] `docs/architecture/plugin/rib-storage-design.md` - section "Adj-RIB-Out native inventory"
-  → Decision: the bgp-rib plugin keeps its own per-destination sent inventory (`ribOut`), built from "sent" events after the reactor writes, used for replay, refresh and GR/LLGR lifecycle.
-  → Constraint: that inventory lives across a plugin boundary and is fed after the send, so it cannot answer the reactor's per-destination question synchronously on the forward hot path. It also exists only when the rib plugin is loaded.
-- [ ] `docs/architecture/testing/interop.md` - interop scenario rules
-  → Constraint: a wire-visible change owes an interop scenario, named, with a recorded red phase.
+  -> Decision: per-peer `adjRIBOut` carries all origination rails and suppression vs withdrawal ownership semantics under `Session.writeMu`.
+  -> Constraint: withdrawal settlement that cannot take `Peer.opQueue` (when closed and full) must settle via `endPastQueue` / `replacePastQueue` rather than leaving queued `PeerOpAnnounce` active (`AC-11`).
+- [ ] `docs/architecture/plugin/rib-storage-design.md` - `bestPathRecord`, `bestPrevInterner`, `bestPrevStore`, and peer-down purge
+  -> Decision: `bestPrevRecord` is 24 bytes with 0 GC pointers so BART fringe nodes stay scan-free at 1M-prefix scale.
+  -> Constraint: any widening or recycling of `bestPrevInterner` (`nextHops`, `metrics`, `peers`) MUST keep `bestPrevRecord` pointer-free and within 24 bytes (or justify any memory trade-off explicitly; see Choice `C-1`) (`AC-14`).
+- [ ] `docs/architecture/doctor-and-health-checks.md` - runtime health check `bgp-rib-runtime-health` (`doctor-bgp-best-change-untracked`)
+  -> Constraint: `doctor-bgp-best-change-untracked` is covered by component wiring tests; keeping vs retiring it when removing the 65536 cap requires Choice `C-1`.
+- [ ] `docs/architecture/testing/interop.md` - Docker interop rules and FRR GR/LLGR facts
+  -> Constraint: writing `bgp-stale-route-export-deny-frr` requires reading FRR 10.7.1 source first for GR/LLGR source stale behavior (`ai/rules/interop-and-goal-validation.md`).
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4271.md` - Section 3.2 (Adj-RIB-Out), 4.3 (withdrawn routes), 9.1.3 (Phase 3), 9.2 (Update-Send)
-  → Constraint: Section 4.3, a withdrawn route "unambiguously identifies the route in the context of the BGP speaker - BGP speaker connection to which it has been previously advertised". The record is per connection and dies with the connection (Section 6.3).
-  → Constraint: Section 9.1.3, an excluded route that was previously advertised MUST be withdrawn. A route that was not previously advertised owes nothing.
-- [ ] `rfc/short/rfc7606.md` - Section 2, treat-as-withdraw
-  → Constraint: the RFC text is "the UPDATE message containing the path attribute in question MUST be treated as though all contained routes had been withdrawn just as if they had been listed in the WITHDRAWN ROUTES field". It governs the RECEIVER's Adj-RIB-In. The forward rails borrowed it for egress conversion. Under this spec the converted withdrawal still names every contained route the destination holds, and none it does not.
-- [ ] `rfc/short/rfc7911.md` - ADD-PATH path identifiers
-  → Constraint: the destination names a path by (prefix, path identifier ze sent). The record MUST key on the egress identifier ze minted (`fwdPathIDs`), never on the source's received identifier. A destination without ADD-PATH names a path by prefix alone.
-- [ ] `rfc/short/rfc4724.md` - Graceful Restart
-  → Constraint: when the SOURCE restarts, its stale routes stay exported to destinations; the purge at End-of-RIB or timer expiry withdraws them, and that withdrawal MUST consult the record like any other.
-- [ ] `rfc/short/rfc9494.md` - LLGR
-  → Constraint: the LLGR egress filter converts a stale route to a withdrawal for an EBGP peer without LLGR (`mods.SetWithdraw`, the same conversion the gates use). That withdrawal MUST also consult and update the record.
-- [ ] `rfc/short/rfc2918.md` and `rfc/short/rfc7313.md` - ROUTE-REFRESH and Enhanced Route Refresh
-  → Constraint: RFC 2918 Section 4 re-advertises the Adj-RIB-Out "based on its outbound route filtering policy". Under RFC 7313 the receiver purges at EoRR every route the BoRR marked stale that was not re-sent, so after an enhanced refresh the record MUST equal exactly what was re-sent in the window.
+- [ ] `standards/rfc/short/rfc4271.md` - Sections 3.2, 4.3, 9.1.3, 9.2
+  -> Constraint: `RFC4271-9.2-3` requires withdrawing any previously advertised route excluded from Adj-RIB-Out (governs `AC-12`, `AC-13`, `AC-14`); `RFC4271-9.2-7` requires advertising newly selected/unfeasible routes cleanly on purge failover (`AC-14`).
+- [ ] `standards/rfc/short/rfc7606.md` - Section 2 treat-as-withdraw
+  -> Constraint: egress withhold/refusal conversion reuses full-section withdrawal framing constrained by `adjOut` ownership.
+- [ ] `standards/rfc/short/rfc7911.md` - ADD-PATH path identifiers
+  -> Constraint: `adjOutWrite.allow` keys ADD-PATH paths by Ze's egress `fwdPathIDs`; `bestPrevRecord` retains received `pathID` per winner (`AC-5`, `AC-14`).
+- [ ] `standards/rfc/short/rfc4724.md`, `standards/rfc/short/rfc9494.md` - GR and LLGR stale purges and export policy
+  -> Constraint: GR/LLGR non-session source purges (`removePhysicalSource`) and stale export-deny reloads must withdraw held versions and fail over cleanly (`AC-7`, `AC-14`, `bgp-stale-route-export-deny-frr`).
+- [ ] `standards/rfc/short/rfc7313.md` - Enhanced Route Refresh BoRR/EoRR
+  -> Constraint: refresh brackets preserve `adjOut` accuracy via inline explicit withdrawals (`SelectRefresh`, `denyExpected`, `retireSelected`).
 
-**Key insights:** (minimal context to resume after compaction)
-- The reactor already has a per-peer Adj-RIB-Out (`adjRIBOut`), but for the API origination rail only. The forward rails neither read nor write it.
-- The rib plugin's `ribOut` is a second per-peer sent inventory, downstream of the send and across a plugin boundary.
-- BIRD keeps one bit per (channel, route id) in `export_map`; FRR keeps one `bgp_adj_out` per (destination node, update subgroup, addpath tx id). Both withdraw only what the record says was sent.
-- No dense per-path id exists in the reactor today: `fwdPathIDs` mints one id per path only for sources that frame ADD-PATH, and one id for a whole session otherwise.
+**Key insights:**
+- **AC-11 reuse:** `Peer.retireQueuedVersions` (`queued_refused.go`), `Peer.replaceRetired`, and `endPastQueue` / `replacePastQueue` already perform past-queue retirement and withdrawal for ended plugins (`endDirectOriginOwner`); `writeWithdrawNLRIBatch` simply drops to `CommitReasonQueueFull` instead of invoking them when `owner` is tracked.
+- **AC-12 invariant:** Ignoring in-flight entries in `directOriginTable.behind` would break duplicate-bytes suppression (`holdsLocal`) and `noteTaken` ordering. Adding per-contribution `inFlight` / `shielded` / `shieldedNewest` hand-off under `directOriginTable.mu` keeps duplicate suppression intact while closing both `restoreUnsent` and `markUnanswered` windows.
+- **AC-13 reuse:** `egressStepResult.unbuilt` (`filter_ordered.go`), `mods.SetWithdraw`, `groupRefused`, and `errForwardWithdrawn` already exist. `forwardUpdateSection` only needs `stepUnbuilt := res.unbuilt`, `stepFailed := res.failed && !res.unbuilt`, and `groupRefused = stepUnbuilt`, while `forward_rs.go` changes `if res.failed` to `if res.failed && !res.unbuilt`.
+- **AC-14 layout gift:** `bestPrevRecord` currently wastes 3 trailing padding bytes plus 13 unused bits in `flags`, allowing 32-bit `metricIdx`, 32-bit `nextHopIdx`, and 24-bit `peerIdx` + 8-bit `flags` inside the exact same 24-byte, 0-GC-pointer struct alongside refcount/free-list recycling on `nextHops` and `metrics` (plus fixing a minor leak where `checkRouteBestChangeLocked` captures `snaps.leak`/`snaps.l3vpn` before `internNextHop`/`internMetric` saturation returns).
 
 ## Current Behavior (MANDATORY)
 
-**Source files read:** (must read BEFORE you write this spec)
-- [ ] `internal/component/bgp/reactor/reactor_api_forward.go` - `forwardUpdateSection`: per destination, RFC 1997 and RFC 7947 set a local withhold flag, which becomes `mods.SetWithdraw()` after `mods.Reset()`; a genuine egress policy reject (not a failed step) sets `SetWithdraw` and drops the wire override; `egressNextHopWithheld` sets it for the next-hop gates; then a single `IsWithdraw` branch calls `buildWithdrawalPayload` and queues the result. A failed filter step is a drop. The comment above the loop states the withdrawal is unconditional because the rail keeps no per-peer Adj-RIB-Out.
-- [ ] `internal/component/bgp/reactor/forward_rs.go` - `reactorForwardRS`: the route-server rail, same gate set (RFC 1997, RFC 7947, egress reject, `egressNextHopWithheld`), same `buildWithdrawalPayload` conversion, same unconditional comment.
-- [ ] `internal/component/bgp/reactor/forward_build.go` - `buildWithdrawalPayload`: converts the whole UPDATE into one withdrawal naming every route it announces AND every route it already withdraws, in one Withdrawn Routes field and at most one MP_UNREACH_NLRI. Refuses a source whose MP_UNREACH and MP_REACH name different families. It has no per-destination input: it cannot name a subset.
-- [ ] `internal/component/bgp/reactor/forward_next_hop.go` - `egressNextHopWithheld`: the ordered next-hop gates both rails call; returns which gate refused.
-- [ ] `internal/component/bgp/reactor/adj_rib_out.go` - `adjRIBOut`: per peer, family to wire-NLRI key to attribute signature; `record`, `forget` (called for every withdrawal whether or not the write succeeded), `reset` (session teardown), `withheld` counter. Bound stated as "one entry for each route this session has advertised and not withdrawn".
-- [ ] `internal/component/bgp/reactor/reactor_api_batch.go` - `withdrawBatchFromPeers` and `splitOnAdvertised`: on the API rail a withdrawal is withheld only when the connection has advertised nothing at all (`hasAdvertised`, `withdrawBehindForwards`); a per-route check is not made there either.
-- [ ] `internal/component/bgp/reactor/peer.go` - field `adjOut`, and `clearEncodingContexts`, which resets it on session teardown.
-- [ ] `internal/component/bgp/reactor/forward_path_id.go` - `fwdPathIDTable`: the egress ADD-PATH identifier per ingress path. Unframed sources get one identifier per session (`bySource`); framed sources one per (source, received id, family, prefix key) (`byPath`), released on withdraw and on peer removal (not session down).
-- [ ] `internal/component/bgp/plugins/rib/rib.go` - `RIBManager.ribOut` and `handleSent`: the plugin's per-destination sent inventory, keyed per family by `ribOutKey` (prefix, path id, native key), fed from sent events, skipping replay and lifecycle events. Its comment says it stores routes "for replay on reconnect"; no clear on session down was found in `rib.go` (deletes occur on withdrawal, in `rib_structured.go` and `rib_sent_lifecycle.go`). Not traced further.
-- [ ] `internal/component/bgp/plugins/rib/rib_sent_lifecycle.go` - GR/LLGR lifecycle reconciliation over `ribOut` against received ownership.
-- [ ] `internal/component/bgp/reactor/forward_withhold_withdraw_test.go` and `draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go` - assert today's unconditional withdrawal at every gate on both rails.
+### AC-1..AC-10 (Superseded on HEAD)
+- Every BGP UPDATE writer routes through `Session.writeUpdateBodyWithOptions` -> `Session.beginAdjOut` -> `adjOutWrite.filter` -> `adjOutWrite.record` / `recordDeletion` (`internal/component/bgp/reactor/session_ownership.go`, `session_write.go`, `adj_rib_out.go`).
+- Exhaustive check of `bufWriter.Write` / `conn.Write` under `internal/component/bgp/` confirms no UPDATE writer bypasses `beginAdjOut`. `TestValidationHeldPathWithdrawsOnlyAdvertised`, `TestSelectedFlipLive/static-route-unresolved-withdrawal`, and `adj_rib_out_reclaim_test.go` pass in tree (`AC-8`, `AC-10`). Only `AC-7` duplicate-LLGR-withdrawal unit assertion, `./le perf` RSS bound, `bgp-export-filter-withdraw-only-exported-frr`, and `bgp-export-filter-no-spurious-withdraw.ci` are absent (`Choice C-2`).
 
-**What per-peer sent state exists today:**
+### AC-11: Plugin withdrawal on closed and full `Peer.opQueue`
+- `withdrawDirectWithOwnership` (`internal/component/bgp/reactor/origin_direct.go`) removes `owner`'s entry from `directOriginTable`. When another participant holds a surviving entry, `replaceDirectOrigin` (`origin_behind.go`) calls `replacePastQueue` on `ErrOpQueueFull`.
+- When NO survivor exists (or for `plan.toWithdraw`), `withdrawDirectWithOwnership` calls `writeWithdrawNLRIBatch` (`reactor_api_batch.go`), which does not receive `owner`. When `queueWithdrawForPeer` returns `(taken, ErrOpQueueFull)`, `writeWithdrawNLRIBatch` records `CommitReasonQueueFull` for `peerBatch.NLRIs[taken:]` and continues without calling `endPastQueue` or `retireQueuedVersions` (and collapses `lastErr` to `route.ErrNoPeersAcceptedFamily` when `acceptedCount == 0`).
+- When `batch.RestoreConfigured == true` while `queued == true`, `restoreConfiguredWhere` removes kept NLRIs from `peerBatch.NLRIs` before queuing, leaving `owner`'s queued `PeerOpAnnounce` unretired in `Peer.opQueue`.
 
-| State | Where | Rail | Keyed on | Cleared | Usable by the forward gates |
-|-------|-------|------|----------|---------|------------------------------|
-| `adjRIBOut` | reactor, `Peer.adjOut` | API origination only | family, NLRI wire bytes incl. ADD-PATH id | per route on withdraw, whole on session teardown | not today: the forward rails never record into it, so it is empty for forwarded routes |
-| `hasAdvertised` / `withdrawBehindForwards` | reactor, `Peer` | API withdraw guard | the session, not the route | session teardown | no: one bit per session |
-| `fwdPathIDs` | reactor, package global | both forward rails | ingress path | per path on relayed withdraw, per source on peer removal | it is an id allocator, not a sent record |
-| `RIBManager.ribOut` | bgp-rib plugin | whatever the reactor reports as sent | destination, family, `ribOutKey` | per route on withdrawal | no: plugin boundary, fed after the send, absent when the plugin is not loaded |
+### AC-12: Denied older version shielded by an uncompleted newer write
+- `announceBatchToPeers` (`reactor_api_batch.go`) calls `recordAnnounced` (`origin_announced.go`) before `sendBatchUpdate`, placing `B1` (`withheld = false`) in `directOriginTable`.
+- Concurrent denial of plugin A's `A2` calls `withdrawRefusedBatch` -> `settleRefusedOrigins` (`origin_refused.go`) -> `offerBehind` -> `directOriginTable.behind` (`origin_behind.go`), sees `B1`, and exits `settled = true` without withdrawing `A1`.
+- If `B1`'s `sendBatchUpdate` then fails without writing (context timeout/cancellation) via `restoreUnsent` -> `restoreEarlier`, or receives `withheldUnanswered` via `markUnanswered` -> `passOverVersion`, neither path settles what `B1` shielded, stranding `A1` on the peer.
 
-**Behavior to preserve:** (unless the user explicitly said to change it)
-- A destination that DOES hold a route a gate now refuses receives its withdrawal (the f93a30fbfc behavior, RFC 4271 Section 9.1.3).
-- A failed filter step stays a drop and sends nothing.
-- The two rails answer identically at every gate.
-- The withdrawal of a source's own withdrawn routes still reaches every destination that holds them.
-- The MP_UNREACH and MP_REACH single-attribute rule (RFC 7606 Section 3(g)) and the two-family refusal.
-- The API rail's Section 9.2 suppression and its counters.
+### AC-13: Forwarded route whose export rewrite is `unbuilt`
+- `runEgressPolicyChainASN4ForPeer` (`internal/component/bgp/reactor/filter_ordered.go`) already sets `egressStepResult{failed: true, unbuilt: true}` when all filters accept yet payload rewrite fails (`filter_library.go` `libraryResult.failed`), and `egress_inject_filter.go` + `session_write.go` (`errExportRewriteUnbuilt`) withdraw originated routes.
+- `forwardUpdateSection` (`reactor_api_forward.go`) reads only `stepFailed = res.failed`, taking the unanswered-filter `stepCarried` drop branch (`tally.owed++`, held version stays, returns `errNoEstablishedPeersToForwardTo`).
+- `reactorForwardRSSectionResult` (`forward_rs.go`) checks `if res.failed` alone and defers via `skipped` to `bgp-rs` -> `ForwardUpdatesDirect` -> `forwardUpdateSection`, hitting the same drop bug (and risking double chain run / double refusal counts).
 
-**Behavior to change:** (only what the user asked for)
-- A destination is never sent a withdrawal for a route it was not sent on the current session: not by a withhold gate, not by a relayed source withdrawal, not by the LLGR conversion.
-- A withdrawal that does go names only the routes the destination holds.
+### AC-14: Full `bestPrevInterner` table in `bgp-rib`
+- `bestPrevInterner` (`internal/component/bgp/plugins/rib/rib_bestchange.go`) caps `peers`, `nextHops`, and `metrics` at `internerCap = 65536`. Only `peers` recycles via `releasePeer` / `peersFree`; `internNextHop` and `internMetric` are append-only.
+- On saturation, `checkRouteBestChangeLocked` sets `unrecorded` (`doctor-bgp-best-change-untracked`) and returns early before `sh.store.insert`, `mirrorToLocRIB()`, and `commitReceivedAdvertise()` (after already populating `snaps.leak` and `snaps.l3vpn`, which `electRoute` then dispatches anyway).
+- Non-session purge (`removePhysicalSource` / withdrawal) leaving a surviving candidate leaves the removed route in Loc-RIB and neighbors; session-end purge (`purgeBestPrevSlot` + `emitPurgedWithdraws` + `withdrawIfUnheld`) removes the old best record first and withdraws the prefix rather than failing over to the survivor.
 
-## Comparison with BIRD and FRR
+### `bgp-stale-route-export-deny-frr`
+- Stale decision engine landed in commit `1e65b6d4bb` (`decideStaleReadvertise`, `sendStaleReadvertiseUnit` in `reactor_api_batch.go`; `runStaleChain` in `stale_readvertise_chain.go`), noted unproved by interop. No scenario exists in `test/interop/scenarios/` or `internal/le/interoplab/bgp/`.
 
-Read from BIRD v2.19.0-48-g0de7b8235 (`nest/rt-table.c`, `nest/proto.c`,
-`nest/protocol.h`) and FRR master (`bgpd/bgp_updgrp_adv.c`, `bgpd/bgp_route.c`,
-`bgpd/bgp_advertise.h`), fetched 2026-10-04.
+## Existing Mechanisms
 
-**BIRD.** Every channel carries `export_map`, a bitmap documented as "Keeps
-track which routes passed export filter". The deciding function is
-`rt_notify_basic`: it runs the export filter on the new route; then, if there
-is an old route whose id is not set in the channel's `export_map`, it forgets
-the old route; and if neither a new nor an old route remains, it returns
-without notifying the protocol. So a rejected route whose predecessor was never
-exported produces no message at all, and a rejected route whose predecessor was
-exported produces a withdrawal of that predecessor. `do_rt_notify` maintains
-the map: it clears the old route's bit and sets the new route's bit at the
-moment it hands the change to the protocol. `rt_notify_accepted` and
-`rt_notify_merged` apply the same test for the other export modes.
+| Mechanism | Where (`file` + symbol) | What it does today | Action in this spec | Reason |
+|-----------|------------------------|--------------------|---------------------|--------|
+| `adjRIBOut` / `Session.beginAdjOut` / `adjOutWrite.allow` | `internal/component/bgp/reactor/adj_rib_out.go`, `session_ownership.go` | Per-session sent inventory gating every UPDATE withdrawal (`AC-1..AC-10`) | Keep / rely on | Already enforces per-destination withdrawal only for sent routes across all UPDATE writers |
+| `retireQueuedVersions` / `replaceRetired` / `endPastQueue` / `replacePastQueue` | `internal/component/bgp/reactor/queued_refused.go`, `origin_direct.go`, `origin_behind.go` | Retires queued `PeerOpAnnounce` and settles held versions past a full `Peer.opQueue` on plugin exit | Extend / reuse (`AC-11`) | `writeWithdrawNLRIBatch` must call the same past-queue settlement when a tracked `owner` hits `ErrOpQueueFull` or `restoreConfiguredWhere` keeps a prefix |
+| `directOriginTable` (`recordAnnounced`, `behind`, `restoreUnsent`, `withdrawRefusedBatch`) | `internal/component/bgp/reactor/origin_direct.go`, `origin_announced.go`, `origin_behind.go`, `origin_refused.go` | Coordinates concurrent direct plugin originations and version settlement | Extend (`AC-12`) | Add `inFlight` / `shielded` / `shieldedNewest` hand-off and extract shared settlement tail for `restoreUnsent` & `markUnanswered` |
+| `egressStepResult.unbuilt` / `mods.SetWithdraw` / `errForwardWithdrawn` | `internal/component/bgp/reactor/filter_ordered.go`, `reactor_api_forward.go`, `forward_rs.go`, `forward_result.go` | Marks unbuilt accepted rewrites (`unbuilt: true`) and models refusal withdrawal without retry | Extend (`AC-13`) | Forward rails currently ignore `res.unbuilt` (`groupRefused = stepUnbuilt` on cached rail; direct withdrawal on RS fast rail) |
+| `bestPrevInterner` (`peersFree`, `peerRefs`) & `bestPrevRecord` / `bestPrevSibling` | `internal/component/bgp/plugins/rib/rib_bestchange.go` | Packs peer/next-hop/metric indices into 24-byte pointer-free `bestPrevRecord` | Extend (`AC-14`) | Add refcount/free-list recycling to `nextHops` and `metrics` and widen indices inside the 24-byte struct (`Choice C-1`) |
+| `decideStaleReadvertise` / `sendStaleReadvertiseUnit` / `runStaleChain` | `internal/component/bgp/reactor/reactor_api_batch.go`, `stale_readvertise_chain.go` | Re-evaluates stale routes on export policy change (`1e65b6d4bb`) | Keep / test only | Producer code already landed; `bgp-stale-route-export-deny-frr` proves it against FRR |
 
-The ids are dense small integers: `rte_recalculate` takes the first zero bit of
-the table's `id_map` for a new route and keeps the old id when a route is
-replaced, and clears it when the route goes. So the per-channel cost is one bit
-per route in the table, about 150 KB for 1.2 million routes. The map is
-created at 1024 bits when the channel starts and reset by
-`channel_stop_export`, which is the session-down path.
+## Design documents
 
-**FRR.** FRR keeps, per destination node, an RB tree of `struct bgp_adj_out`,
-one per (update subgroup, addpath tx id), holding the advertised attribute.
-`subgroup_process_announce_selected` calls `bgp_adj_out_unset_subgroup` when
-the selected path fails `subgroup_announce_check` (the export policy), or when
-nothing is selected. The deciding function is `bgp_adj_out_unset_subgroup`: it
-looks up the adjacency for (node, subgroup, addpath tx id); only if one exists
-AND it carries an advertised attribute does it queue a withdrawal on the
-subgroup's withdraw FIFO; an adjacency with no attribute (a pending, never-sent
-advertisement) is simply freed; no adjacency means nothing is queued. Memory is
-amortized by update groups: peers with the same outbound policy share one
-subgroup and so one adjacency per route.
-
-**What this says for ze.**
-
-| Question | BIRD | FRR | Consequence for the design |
-|----------|------|-----|----------------------------|
-| What is recorded | one bit per exported route | one adjacency with attributes per sent route | ze's forward rail needs membership only; the API rail additionally needs the signature for Section 9.2 |
-| Key | table-wide dense route id | (node, subgroup, addpath tx id) | ze has no dense per-route id in the reactor today; one would have to be introduced, or the key is the wire NLRI as `adjRIBOut` uses |
-| Granularity of sharing | per channel | per update subgroup | ze forwards per destination peer; sharing across peers with equal policy is out of scope unless the design needs it for memory |
-| Reset | channel stop | subgroup peer removal | ze's `clearEncodingContexts` is the existing hook |
-| Unknown state | not representable | not representable | a failed write in ze must leave the bit SET (peer may hold it) for the withdrawal question |
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "A commit fails when it configures a feature that programs only the Linux kernel, or that" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "A configuration that holds such a mismatch is refused at daemon start as well as at" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "The VPP firewall verifier, not a YANG annotation, decides whether" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "annotation names are the same word. A second implementation on the same plane, such as" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "I would think that all the rewrite should be in the prefix export and not under" | agrees | Preserved (`AC-13` keeps policy rewrite semantics and withdraws unbuilt exports). |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "policy { statement <name> { rule <name> { when { ... } set { next-hop self" | agrees | Preserved (`AC-13` keeps policy rewrite semantics and withdraws unbuilt exports). |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "Option A: Built-in BGP engine step appended at config compile time (like loop-detection;" | agrees | Preserved (`AC-13` keeps policy rewrite semantics and withdraws unbuilt exports). |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "Option A: Provenance check on raw overrides (like MED): skip trailing auto only when the" | agrees | Preserved (`AC-13` keeps policy rewrite semantics and withdraws unbuilt exports). |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | ", are refused on import chains at config load. Selected by Thomas on 2026-11-23 and moved" | agrees | Preserved (`AC-13` keeps policy rewrite semantics and withdraws unbuilt exports). |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "Option A: Trailing next-hop:auto applies to forwarded routes only (preserves" | agrees | Preserved (`AC-13` keeps policy rewrite semantics and withdraws unbuilt exports). |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "displays every extra chain member alongside the operator's written filter list. In" | agrees | Preserved (`AC-13` keeps policy rewrite semantics and withdraws unbuilt exports). |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "entry with no certificate to present, and a looking-glass address list that does not" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "(voice-transcribed). The reason is the one of the row above: a daemon that does not start" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "The two rows of 2026-11-26 above hold for the additional services only. The essential" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "is accepted, with a doctor warning about the risk. Each essential plugin declares that" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "with its fixes; a commit of the corrected config brings ze into service without a" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "Keep existing plugin failure handling. This supersedes both plugin proposals of" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | ". A peer added after the load is safe: it starts with its watermark raised to the next" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | ") choose their peers under the lock, release it, and then write. This is done beside the" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group that" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "An accepted configuration commit retries every BGP neighbour whose effective definition" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "), and a single member is still written bare. This was chosen over comma text such as the" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | ") when the resolved next hop matches the advertising peer (RFC 5036 Section 3.5.7)." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "may name them with no definition. An operator profile with the same name replaces the" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "bounds, or matches its exact length when neither is set, and a group that holds both" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | ", which names both neighbors and the fix. Approved by Thomas in answer to the question" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | ") left out because its configuration was refused, and refusing to start is not the answer" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "The two 2026-11-26 and 2026-11-29 rows above stand with the earlier-configuration start" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/core-design.md` | Design decisions | `## Subsystems changed` | "By default a long-lived stale route is to be withheld from every BGP neighbor that did" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | `## Subsystems changed` | "Record the exact count, latest reason and time for each peer and route refusal class." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | `## Subsystems changed` | "When next-hop self resolves to an IPv6 address for an IPv4 nlri add route, the BGP" | agrees | Preserved (`AC-13` keeps policy rewrite semantics and withdraws unbuilt exports). |
+| `docs/architecture/plugin/rib-storage-design.md` | Design decisions | `## Subsystems changed` | "The RIB owes no order between different prefixes it sends together: selected output to" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/update-building.md` | Design decisions | `## Subsystems changed` | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit" | agrees | Preserved (`AC-13` keeps policy rewrite semantics and withdraws unbuilt exports). |
+| `docs/architecture/update-building.md` | Design decisions | `## Subsystems changed` | ", the answer to a ROUTE-REFRESH, the Configured phase of the selected refresh) of a route" | agrees | Preserved (`AC-13` keeps policy rewrite semantics and withdraws unbuilt exports). |
+| `docs/architecture/update-building.md` | Design decisions | `## Subsystems changed` | "Preserve LLGR_STALE on every further advertisement of a route whose received COMMUNITIES" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/update-building.md` | Design decisions | `## Subsystems changed` | "suppresses standard communities, the Section 4.6 NO_EXPORT the GR egress filter adds is" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | `## Subsystems changed` | "With no daemon running, a command that parses a config starts each declared external" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | `## Subsystems changed` | ") runs as one VRF-aware process serving all network instances (Option B2): one multi-VRF" | agrees | Preserved (`AC-13` keeps policy rewrite semantics and withdraws unbuilt exports). |
+| `docs/architecture/le-tooling.md` | Design decisions | `## Subsystems changed` | "for each release. Project pages showcase the latest features." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/le-tooling.md` | Design decisions | `## Subsystems changed` | "Use the feature catalogue for discovery, a primary operator guide for instructions and" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/le-tooling.md` | Design decisions | `## Subsystems changed` | "Validate rendered examples using the checkout's daemon and the CLI parser for laptop" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/le-tooling.md` | Design decisions | `## Subsystems changed` | "For Codex CLI, use the in-process adapter and verified reads. Keep one check chain with" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/le-tooling.md` | Design decisions | `## Subsystems changed` | "built from the same commit and reads the list it prints. A test that runs Ze's code" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/le-tooling.md` | Design decisions | `## Subsystems changed` | "keeps only the shared toolbox: the code that reads commands and prints their answers, and" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/le-tooling.md` | Design decisions | `## Subsystems changed` | "When a child spec closes, a page corrected in a commit of its own umbrella counts as" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/route-selection.md` | Design decisions | `## Subsystems changed` | "block. It loads the connected routes source itself, as a dependency its own registration" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | "comment on the same line after the statement naming what was added and why, rather than" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | "Everything on the bus is a participant named by its configuration path. A participant" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | "list written on a participant replaces the destinations its messages have by" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | "list limits who may address a participant. Absent means everybody; present and empty" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | ") exist on every participant: absent means everything declared, empty means nothing. The" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | "section compile into one filter per participant. A disagreement between the two places," | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | "The bus does not arbitrate between participants: no exclusive-role rule, no commit" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | "One display shows every registered default beside what the operator wrote, the defaults a" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | "Keep allowing plaintext gNMI on loopback (127.0.0.1 / ::1) only, while continuing to" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | "REST, gRPC and gNMI give no access to a caller that did not log in, on loopback too, as" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | "Route distribution that is not normal BGP distribution is controlled on the bus only," | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | "(Path Identifier 0 included) goes to a destination peer on the direct rail, outside the" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | "The dissemination role graph is compiled once per input generation (the published node" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | "An API config session (REST, gRPC, gNMI) commits its recorded changes (delta against its" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `## Subsystems changed` | "with a reason, and a plugin identity is authorized by a profile compiled from its filter" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `## Subsystems changed` | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `## Subsystems changed` | "At boot, a plugin that only an optional dependency edge loads (one the config does not" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `## Subsystems changed` | "external endpoint, so only migrated ExaBGP scripts may originate RFC 9774 Section 3" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/behavior/peer-lifecycle.md` | Design decisions | `## Subsystems changed` | "we should treat process creating routes like peers when looking at the EOR marker. We" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "The pipe wins: a command path names the subject and stops; scope, presentation and format" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "A pipe operation works on the answer of the command before it. It may narrow that answer," | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "When BGP graceful restart is enabled, reserve storage for its restart marker before it is" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "output, a record holding scalar keys beside a nested list renders its scalar key-value" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "'s declared pipes away from sibling" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "), MTU, MAC address, and interface/IP migration are declarative through configuration" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "stay: they change the machine's state directly, in place of the Unix commands. The CLI" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "Each operational subject owns one rich, logically nested data tree. Its bare default" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "are standard pipe commands across subjects. Server-side indexed narrowing uses" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | ") fits the terminal horizontally. Ze uses horizontal columns when they fit and switches" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "or anywhere in Ze. Every operational answer uses lists of rows carrying identity fields (" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "peer-row commands: Carry both fields with distinct meanings on all five commands (" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | ") nested attribute lookup. Amended 2026-12-17 by spec-show-rib-5-bgp-rib C-2, which" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "key types). The plugin declares it where it registers its pipe filters. One word typed" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | ", and each gives the same answer as its pipe form. The word is judged in this order: a" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "groups: the dispatcher recognises a modifier group's words from the model before the" | agrees | Preserved (`AC-13` keeps policy rewrite semantics and withdraws unbuilt exports). |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "keys, the type of the key's value, and has its default key: a word typed after the" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "are accepted nowhere and named by no message (the 2026-12-13 row on former command" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "Before the first release Ze owes no backward compatibility to its own earlier command" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "A command may not register a view (a pipe operation or a pipe alias of that command)" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "runs the RIB command. It is a warning and never a refusal: the configuration keeps the" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "is an IP form and only an IP form, as on other routers, where the word after the" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "limit family ipv4/unicast .. the status output would be passed to limit, if there is a" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "itself becomes a branch whose words are only its child subjects, so a word typed after it" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "answers the whole BGP data (the speaker figures and the rest of the tree), with no peer" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "on Junos, IOS XR, EOS, FRR and the others): the speaker header (the router id, the local" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "; when it is established, that peer's active, received, accepted and damped route counts," | agrees | Preserved (`AC-13` keeps policy rewrite semantics and withdraws unbuilt exports). |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | ", as the peer rows do under the second 2026-12-14 row above. Shown a history example" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | ", and offline CLI tables) print those exact keys rather than renaming or abbreviating" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | ". This supersedes the key spelling in the two 2026-12-14 decisions about peer rows." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "Thomas said (voice-transcribed) “we also want to be able to filter per the destination ip" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | ". This clarifies the first decision of this date. Thomas said (voice-transcribed) “yes" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "selects a configured name only. A remote address, list or address pattern belongs to" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | ". This is an agent's design, made under Thomas's order to fix the reported defects; he" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/syntax.md` | Design decisions | `## Subsystems changed` | ", the web config view), the hierarchical printer drops the braces where a block holds one" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/syntax.md` | Design decisions | `## Subsystems changed` | "A list the printer groups into one multi-entry block prints its entry on the list's own" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/syntax.md` | Design decisions | `## Subsystems changed` | "draws the hint on its line. Thomas was asked what the view under a context's path does" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/syntax.md` | Design decisions | `## Subsystems changed` | ", and the editor and every other door refuse the command that would create such a pair," | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/syntax.md` | Design decisions | `## Subsystems changed` | ", which edits the stored config through the daemon. A loose file, a folder with no store," | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/syntax.md` | Design decisions | `## Subsystems changed` | ", which bound the password to another address, is removed before the first release. The" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/syntax.md` | Design decisions | `## Subsystems changed` | ". The reason is that a peer Ze does not run was otherwise admitted by the group, without" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/syntax.md` | Design decisions | `## Subsystems changed` | "reads leaves down only the peers that route reaches, and each one is reported. Ze runs" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "we should use/store the hash of the yang we pre-compiled and check against it to prevent" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "A fresh download generates the built-in YANG cache on its first build. Git tracks the" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "The interactive CLI and config editor follow shell key conventions: Ctrl+C cancels active" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "The settings a client gives feature X (the BFD timers or the BFD profile a BGP peer uses)" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "): Move them together with BGP BFD into BFD's compound-gated augment (" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "BFD client grammar across BGP, OSPFv2/OSPFv3, and static routes: Standardize all BFD" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | ". The offer never blocks on a yes/no prompt. Anything else declines: the changes stay" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "The adoption offer is by identity (account and origin). It does not check whether the" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "permission, the one typing the same changes needs; a user whose profile refuses it is" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "Only the sessions of the same user and the same origin are offered for adoption or can be" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "), because editing sessions come from SSH, web and local origins. In Thomas's words" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "The allow and deny source lists of a service are checked by the service itself, on the" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "wireguard should allow this rule and merge it with the firewall if the firewall is" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "is Ze's one named list of addresses and prefixes. Every config leaf where an operator" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "Refuse the commit: a deny, drop or reject rule that names an empty address group is" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "is a group deliberately holding nobody. An empty list or an empty group never means" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "is explicit, so the operator said nobody on purpose, for example as a placeholder. Thomas" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "is: the group says nobody on purpose. Only a group holding nothing at all is refused in a" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "from any firewall table, service or protocol, and the firewall builds the kernel set" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "policy { address-group noc { cidr [ 198.51.100.0/24 192.0.2.7 ]; } address-group partners" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "without editing the rule. This qualifies the earlier empty-group refusals. A sole empty" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "Keep `address-group` with `cidr`, `port-group` with `port`, `interface-group` with `interface`, `mark-group` with `mark` and `mac-group` with `mac` under `policy`." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "A nonempty group with no address of the table’s family is refused even beside usable" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | ". A host allow overrides a broader deny and a host deny overrides a broader allow." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "Equal-length matches on both service lists deny access. This applies to literals and" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "A management access change that would lock out the committing session requires a" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "root against data-plane pruning at startup. Refuse startup if that pruning would change" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "Investigate chained set lookups and XFRM marks before setting any expansion limit on" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | ". A placeholder has none. Members of a bracketed match list are alternatives (OR)." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "accepts HTTP and HTTPS without a scheme warning. HTTPS verifies the certificate and" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "modifier for the complement of membership. The default is ordinary membership." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | ". Empty or unavailable source data must never yield a universal match." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "matches every packet on an empty set and has no packet-path check for non-empty sets." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "policy { address-pair-group <name> { pair <id> { source <cidr" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "refused at commit, prefix-only readers refused, and live elements preserved in place" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "The two 2026-12-18 rows above are superseded where they add" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "When the same YANG structure or type is needed in two places, factor it into a reusable" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "for IS-IS and OSPF key references. Thomas wrote “Use TCP-MSS.” and “use key-chain”." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | ", which lets the operating system choose. Ze refuses the configuration when neither is" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "The source address of the row above is set on each server, not once for the service, and" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "Ze has no built-in server. It contacts no outside service, a DNS or whois server for" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | ", and Ze refuses the peer when neither is written. Asked exactly that, shown a peer with" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "Completion lists the well-known public DNS servers (Google, Cloudflare and others) and" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "so better if we express the concept and the logic of us, wanting to use the source IP" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | ". When data-plane pruning or a post-parse refusal inside a policy route rejects startup" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "The shared draft of the session editor keeps the full text of every saved change, and is" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "to a marker in the user's pending-change file, and yes to the shared draft listing the" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "When Ze cannot tell what the operator meant, or a commit would override something a" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "An entry renamed, saved, and renamed again shows as two pending changes. Asked whether it" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "When you delete an entry in which a colleague had saved an edit, their edit stays" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "clears a shared draft that Ze cannot read. It names the users who would lose saved" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | "works the same way and that the web shows the same message with a checkbox." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `## Subsystems changed` | ". Told that the alternative was to refuse the resume until one side is discarded, Thomas" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/meta/role.md` | Design decisions | `## Subsystems changed` | "Follow the RFC, BIRD and FRR for a private-ASN OTC at the Internet edge: the route is" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `## Subsystems changed` | "answers a route refresh the way ExaBGP does: Ze re-sends the routes the scripts announced" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `## Subsystems changed` | "Use the 5.0 format for API 4 neighbor inspection." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `## Subsystems changed` | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper; the bridge config" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `## Subsystems changed` | ", so the operator sees the switch: no migrated source feeds the RIB, so the RIB has" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `## Subsystems changed` | "upd <flags> <local-as> <remote-as> <conn-id> <peer> <local> <router-id> <extra-addpath>" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/guide/graceful-restart.md` | Design decisions | `## Subsystems changed` | "Graceful Restart and Long-Lived Graceful Restart use symmetric" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/bgp/filter-irr.md` | Design decisions | `## Subsystems changed` | "A peer filtered by IRR does not start until its list is downloaded. On a listen range," | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/bgp/filter-irr.md` | Design decisions | `## Subsystems changed` | "Lists refresh at the configured interval. A refresh that fails keeps the stored list, and" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/aaa-tacacs.md` | Design decisions | `## Subsystems changed` | "A RADIUS or TACACS+ server that stops answering is handled as Nokia SR OS handles it," | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/aaa-tacacs.md` | Design decisions | `## Subsystems changed` | "Nothing goes to a TACACS+ server for a command that no operator gave: neither an" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `## Subsystems changed` | "Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support. This" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `## Subsystems changed` | "Interface and neighbor change re-advertisement runs the first flip immediately, then" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `## Subsystems changed` | "The unit of an interface or neighbor change re-advertisement is the candidate family" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `## Subsystems changed` | "A peer's link scope is published by the watch fan-out, the configuration reload and the" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `## Subsystems changed` | "A commit that removes an address BGP uses is refused. When the address goes away in" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `## Subsystems changed` | "The loss of its local address does not stop an established session. When the session" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `## Subsystems changed` | "Start interfaces first, then configured SSH independently of BGP, then routing protocols" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `## Subsystems changed` | "Start eligible routing protocols in ascending order of configured" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `## Subsystems changed` | "Start configured SSH without waiting for VPP firewall programming. Enforce service access" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `## Subsystems changed` | "Stagger eligible routing protocol starts by one second, starting the first immediately." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `## Subsystems changed` | "The three ordering decisions of 2026-12-13 govern configuration apply order on boot," | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `## Subsystems changed` | "Order BGP in the routing configuration apply sequence by" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | `## Subsystems changed` | "Proactive dataplane drift sweep interval is configured by YANG leaf" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | `## Subsystems changed` | "(storing compact intended MPLS/VPP forwarding specs and comparing normalized VPP paths)" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | `## Subsystems changed` | "), reporting IP and MPLS findings under the owning FIB subsystem rather than splitting" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/environment.md` | Design decisions | `## Subsystems changed` | "Whenever a setting has an environment variable, precedence is strictly: (1) command-line" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/environment.md` | Design decisions | `## Subsystems changed` | "I believe perhaps having an ARM section for things which are part of the configuration" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/environment.md` | Design decisions | `## Subsystems changed` | "The precedence order in the first 2026-12-24 row above is superseded: precedence is" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/environment.md` | Design decisions | `## Subsystems changed` | "We should probably have another env value to change what configuration is being used by" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/environment.md` | Design decisions | `## Subsystems changed` | "). While syslog is not yet online (at early boot before DNS is ready or during a" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/environment.md` | Design decisions | `## Subsystems changed` | "maps ExaBGP topics onto Ze's canonical names) and omit internal implementation words such" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/config/environment.md` | Design decisions | `## Subsystems changed` | "), and ExaBGP compatibility for logging/log-subsystem naming is dropped rather than" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/rib/unified-locrib.md` | Design decisions | `## Subsystems changed` | "The RIB code the reactor code are based on the same commit compile and therefore the" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/testing/interop.md` | Design decisions | `## Subsystems changed` | "); suites whose selected scenarios require none run without unrelated kernel features" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/testing/interop.md` | Design decisions | `## Subsystems changed` | "End the historical 4.2 api-flow comparison when the first route has been added back after" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/testing/interop.md` | Design decisions | `## Subsystems changed` | "Repair the scoped VPN helper startup race in spec #4. Thomas chose “Fix it within #4”." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/storage-backends.md` | Design decisions | `## Subsystems changed` | "Configuration restore uses the active saved filter records in an existing backup. If a" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/storage-backends.md` | Design decisions | `## Subsystems changed` | "During a live configuration restore, stage the selected configuration with its filter" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/storage-backends.md` | Design decisions | `## Subsystems changed` | ", outside the tree that full-store recovery replaces, never under a key of the restorable" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/fleet-config.md` | Design decisions | `## Subsystems changed` | "A reload that changes the certificate a serving hub's managed listener presents installs" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/fleet-config.md` | Design decisions | `## Subsystems changed` | "Thomas chose “Allow first provisioning and later edits from the device’s web Config tab”." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/web-interface.md` | Design decisions | `## Subsystems changed` | "No default: refuse to start Looking Glass unless auth-mode (open, token, or user) is" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/web-interface.md` | Design decisions | `## Subsystems changed` | "Login form + session cookie (matching the web UI), plus header auth for scripts/programs." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/web-interface.md` | Design decisions | `## Subsystems changed` | "Gate the JSON API under the same per-user authentication as HTML pages." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/web-interface.md` | Design decisions | `## Subsystems changed` | "Enforce each authenticated user's RBAC profile against the underlying show commands" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/web-interface.md` | Design decisions | `## Subsystems changed` | "for an htmx request. The web UI always requires a login, while a looking glass may be" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/web-interface.md` | Design decisions | `## Subsystems changed` | ". No alias accepts the old names, and the operator-visible fields and messages of these" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/web-interface.md` | Design decisions | `## Subsystems changed` | "I TOLD YOU THE LOOKING GLASS IS A PUBLIC NON-PRIVATE SERVICE. IT DOES NOT REQUIRE TLS OR" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/web-interface.md` | Design decisions | `## Subsystems changed` | "mode a listener on a non-loopback address is served over TLS only. This replaces the last" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/web-interface.md` | Design decisions | `## Subsystems changed` | ", and the audit row of a confirmed discard lists what it took from others. Asked whether" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/web-interface.md` | Design decisions | `## Subsystems changed` | ". The rest of this row is the main session's wording: the row names the session and lists" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/container/runtime.md` | Design decisions | `## Subsystems changed` | "Container workloads ship in the first release (" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `## Subsystems changed` | "An install of Ze that is not a package lives under /usr/local, as the Filesystem" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `## Subsystems changed` | "The launcher runs the latest installed version, unless an environment variable set in the" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `## Subsystems changed` | "The systemd unit that ze install systemd writes runs the launcher. In Thomas's words" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `## Subsystems changed` | "Old versions are kept: installing a version removes no other. The ze script provides the" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `## Subsystems changed` | ". In Thomas's words (voice-transcribed), asked whether the commands take the grammar's" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `## Subsystems changed` | "There is no install.sh. The Linux tarball holds its files under the paths where they are" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `## Subsystems changed` | "Ze does not require root to run. It runs as the ze user, provided the capabilities its" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `## Subsystems changed` | "A first-release version directory holds ze alone: the VPP folder beside ze" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `## Subsystems changed` | "On vendor Linux kernels, the generated ze.service unit emits the root-privileged" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `## Subsystems changed` | "VPP is supported in the first release alongside the Linux kernel dataplane, so" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/address-group-owner.md` | Design decisions | `## Subsystems changed` | ", its commands and its plugin are removed, with every config, test and doc that uses it" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/address-group-owner.md` | Design decisions | `## Subsystems changed` | "so the owner plugin works identically internal and forked without a raw-disk path or" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `## Subsystems changed` | "Static policy groups hold values without per-entry expiry. This applies when policy" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `## Subsystems changed` | "All firewall tables referencing a dynamic policy group share its learned addresses." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `## Subsystems changed` | "Refresh the shared expiry of a learned address on each successful insertion." | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `## Subsystems changed` | "address group to at most one firewall table, keeping Ze's 1:1 kernel table model. Chains" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `## Subsystems changed` | "group entries and remaining timeouts across unrelated firewall reloads via in-place chain" | agrees | Unaffected by `AC-11..AC-14` egress bookkeeping and best-path interner fixes. |
+| `docs/architecture/bgp/structural-forwarding.md` | Withheld routes are withdrawn | `internal/component/bgp/reactor` | "Every egress gate that refuses a destination an announcement sends it the withdrawal of every route the UPDATE names instead" | agrees | Preserves `adjOutWrite.allow` per-destination admission and adds `AC-11..AC-13` direct/forward withdrawal bookkeeping. |
+| `docs/architecture/bgp/structural-forwarding.md` | Withheld routes are withdrawn | `internal/component/bgp/reactor` | "An UPDATE that passed every gate and then cannot be built for the destination is withdrawn the same way, on both rails." | agrees | Closes `AC-13` where `forwardUpdateSection` and `reactorForwardRSSectionResult` previously ignored `res.unbuilt`. |
+| `docs/architecture/plugin/rib-storage-design.md` | Generic `Store[T]` and bestPrev Consolidation | `internal/component/bgp/plugins/rib` | "The record is 24 bytes per prefix." | agrees | Widens `bestPathRecord` indices (`uint32` metric/next-hop, 24-bit peer) inside the same 24-byte pointer-free struct (`AC-14`). |
+| `standards/rfc/short/rfc4271.md` | Compliance Checklist | `internal/component/bgp/reactor`, `internal/component/bgp/plugins/rib` | "[RFC4271-9.2-3] [MUST] If a route in Loc-RIB is excluded from a particular Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE message (§9.1.3)" | agrees | Enforces Section 9.1.3 withdrawal across `AC-12`, `AC-13`, and `AC-14` non-session purges. |
+| `standards/rfc/short/rfc4271.md` | Compliance Checklist | `internal/component/bgp/plugins/rib` | "[RFC4271-9.2-7] [SHALL] All newly installed routes and all newly unfeasible routes for which there is no replacement route SHALL be advertised to its peers by means of an UPDATE message. (§9.2)" | agrees | Ensures `AC-14` fails over to surviving paths or withdraws cleanly even after 65536 values. |
+| `standards/rfc/short/draft-ietf-idr-linklocal-capability.md` | Compliance | `internal/component/bgp/reactor` | "[DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-1] [MUST] If, after completing these procedures, there are no IPv6 next hop addresses included in the next hop, the BGP route MUST not be advertised to its peer. (§4)" | agrees | Preserved by `AC-1..AC-10` `adjOutWrite.allow` withhold-withdraw gating. |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-- A received UPDATE from a source peer, forwarded by `ForwardUpdate` (reactor rail, driven by a plugin's forward command) or `reactorForwardRS` (route-server rail, on the source's read path).
-- The API origination rails, initial sync, the `SendRoutes` transaction rail, refresh replay and LLGR lifecycle sends, each of which puts routes on a destination's wire.
-
-### Transformation Path
-1. Destination selection and source classification (both rails).
-2. Per destination: the withhold gates set `mods.SetWithdraw`, or the route passes.
-3. Today: `buildWithdrawalPayload` converts the whole UPDATE. Proposed (design open): the record is consulted per route; the withdrawal is built only for routes the destination holds; a destination holding none is skipped.
-4. The per-peer forward pool queues the bytes; the writer puts them on TCP.
-5. Proposed: the record is updated for every route announced to and withdrawn from that destination, in order with the send.
+- **AC-11:** Plugin `withdraw` command -> `withdrawNLRIBatch` -> `withdrawDirectWithOwnership` -> `writeWithdrawNLRIBatch` -> `Peer.opQueue` (when closed & full) -> `endPastQueue` -> `replacePastQueue`.
+- **AC-12:** Concurrent plugin `announce` commands -> `announceBatchToPeers` -> `recordAnnounced` (`inFlight: true`) -> `sendBatchUpdate` fails (`restoreUnsent`) or filter unanswered (`markUnanswered`) -> shared shielded settlement -> `offerBehind` / `sendRefusedRoutes`.
+- **AC-13:** Forwarded UPDATE -> `forwardUpdateSection` / `reactorForwardRSSectionResult` -> `runEgressPolicyChainASN4ForPeer` (`res.failed: true, res.unbuilt: true`) -> `mods.SetWithdraw()` + `groupRefused = stepUnbuilt` -> `buildWithdrawalPayload` + `errForwardWithdrawn`.
+- **AC-14:** Best-path purge or UPDATE election -> `checkRouteBestChangeLocked` -> `bestPrevInterner` (`internPeer`, `internNextHop`, `internMetric`, `release*`) -> `bestPrevStore` -> `mirrorToLocRIB` + `commitReceivedAdvertise`.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Engine ↔ Plugin | the rib plugin learns sends from "sent" events; the forward command arrives from a plugin | No |
-| Reactor rail ↔ per-peer forward pool | queued `fwdItem` carrying the built bytes | No |
+| Engine <-> Plugin (`opQueue` / `withdraw`) | Plugin RPC `UpdateRoute` enters `reactorAPIAdapter`; past-queue settlement stays inside `reactor` over existing `Session` / `adjRIBOut` | Yes |
+| `bgp-rib` <-> `locrib` / neighbors | `bestPrevInterner` stays private to `bgp-rib`; `mirrorToLocRIB` and `BestChange` events keep identical shapes | Yes |
+
+### Changed-Wire Census
+
+Search scope across Go and non-Go sources (`internal/component/bgp/`, `pkg/plugin/rpc/`, `internal/component/bgp/plugins/rib/`, `test/`):
+- **Grep controls verified:** `Session.writeUpdateBodyWithOptions` (`internal/component/bgp/reactor/session_write.go`), `FilterUpdateInput` / `FilterUpdateOutput` / `UpdateRouteOutput` (`pkg/plugin/rpc/types.go`), `ribevents.BestChangeEntry` (`internal/component/bgp/plugins/rib/`).
+- **Result:** Zero BGP wire frame layouts, wire attribute encodings, or `pkg/plugin/rpc` wire messages change under `AC-11..AC-14`. All four fixes emit standard RFC 4271 withdrawal or announcement UPDATEs over existing writers (`Session.beginAdjOut` / `writeUpdateBodyWithOptions`).
 
 ### Integration Points
-- `adjRIBOut` (`adj_rib_out.go`) - candidate home for the record, or the thing the record replaces (no-layering applies).
-- `egressNextHopWithheld` and the two rails' gate branches - the consumers.
-- `buildWithdrawalPayload` - must learn to emit a per-destination subset, or be bypassed when nothing is held.
-- `fwdPathIDs` - the egress ADD-PATH id the key needs.
-- `Peer.clearEncodingContexts` - the session-reset hook.
+- `writeWithdrawNLRIBatch` & `endPastQueue` (`origin_direct.go`, `reactor_api_batch.go`, `queued_refused.go`) - AC-11.
+- `directOriginContribution`, `behind`, `restoreUnsent`, `markUnanswered`, `settleRefusedOrigins` (`origin_direct.go`, `origin_announced.go`, `origin_behind.go`, `origin_refused.go`) - AC-12.
+- `forwardUpdateSection` (`reactor_api_forward.go`) and `reactorForwardRSSectionResult` (`forward_rs.go`) - AC-13.
+- `bestPrevInterner`, `bestPathRecord`, `bestPrevRecord`, `bestPrevSibling`, `checkRouteBestChangeLocked`, `doctor_codes.go`, `doctor_runtime.go` (`internal/component/bgp/plugins/rib/`) - AC-14.
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | design not done |
-| No unintended coupling (components stay isolated) | No | design not done |
-| No duplicated functionality (extends existing, does not recreate) | No | design must decide the relation to `adjRIBOut` and the rib plugin's `ribOut` |
-| Zero-copy preserved where applicable (refs, not copies) | No | design not done; see R-2 |
-| Registration over hardcoding, outbound | No | design not done |
-| Registration over hardcoding, inbound | No | design not done |
+| No bypassed layers | Yes | Every withdrawal/announcement passes `Session.beginAdjOut`; `bgp-rib` still publishes only through `mirrorToLocRIB` and `commitReceivedAdvertise` |
+| No unintended coupling | Yes | `AC-11..AC-13` stay confined to `internal/component/bgp/reactor`; `AC-14` stays confined to `internal/component/bgp/plugins/rib` (plus wiring tests in `all/` only if `C-1(a)` retires the doctor code) |
+| No duplicated functionality | Yes | Reuses `endPastQueue`/`retireQueuedVersions`, shared refusal settlement tail, existing `res.unbuilt` flag, and existing `peersFree` pattern |
+| Zero-copy preserved | Yes | `AC-14` preserves 24-byte, 0-GC-pointer `bestPrevRecord`; `AC-13` reuses existing `withdrawals.of` / `buildWithdrawalPayload` |
+| Registration over hardcoding | Yes | No hardcoded plugin/peer names; doctor check registration updates cleanly per `C-1` |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The owner's decision covers the source's own relayed withdrawals, not only the gate conversions | BIRD's `rt_notify_basic` applies the same test to a plain withdrawal; RFC 4271 Section 4.3 ties a withdrawal to a previously advertised route | scope narrower: only gate conversions filtered | owner confirmation at design | unvalidated |
-| A-2 | Every path that writes a route to a destination can record it | `update-building.md` names two paths (initial sync, `SendRoutes`) that do not record into `adjRIBOut` today | an unrecorded route is never withdrawn: a stuck prefix at the peer | grep of every UPDATE writer at design | unvalidated |
-| A-3 | The record can be updated in order with the send on the per-peer forward pool | `forward_pool.go` per-peer workers | a race between a queued announce and a later gate decision withdraws nothing for a route that is about to arrive | design review of the pool ordering | unvalidated |
-| A-4 | For a destination without ADD-PATH the key is the prefix alone | RFC 7911; FRR keys addpath tx id 0 in that case | a best-path change to a rejected path leaves the old one at the peer | unit test at design | unvalidated |
+| A-1..A-4 (original) | `AC-1..AC-10` forward gating assumptions | `010e649057` settled `adjRIBOut` across `Session.beginAdjOut` | N/A | Exhaustive writer scan + `TestValidationHeldPathWithdrawsOnlyAdvertised` | superseded (done) |
+| A-5 | `writeWithdrawNLRIBatch` can safely accept an optional `owner plugin.SelectedOwner` (zero for operator/untracked withdrawals) without changing untracked operator behavior | `withdrawDirectWithOwnership` is the tracked caller; operator callers pass zero `owner` | Operator full-queue withdrawal behavior would alter unexpectedly | Guard `owner.Done() != nil` + existing operator queue tests | open |
+| A-6 | A retained (`keep`) route whose exited incarnation queued a `PeerOpAnnounce` may be withdrawn by its restarted successor (`SameIssuer` + closed `Done()`) while `opQueue` is closed and full | `removeForWithdraw` matches `c.retained && sameIssuer`; `retireQueuedVersions` currently checks `SameIncarnation` | Restarted successor's withdrawal leaves old incarnation's queued announce active | Unit test for retained exited incarnation + closed full queue | open |
+| A-7 | Using `limit = max(newest_B, shieldedNewest)` covers the case where `B1` loaded `newest_B` before `A1` wrote and before `A2` loaded `newest_A` | `directOriginTable.mu` coordinates concurrent commands sharing `currentMsgID()` | `heldSlot` check skips settling `A1` due to `rev > newest_B` | Unit test reproducing overlapping `newest_B < A1_rev <= newest_A` | open |
+| A-8 | `C-1` widened 24B `bestPrevRecord` indices (`32b` metric, `32b` next hop, `24b` peer = 16.7M live peers, 4.29B live next hops/metrics) cannot overflow in practice before system RAM/FD exhaustion | Size comparison on `bestPrevRecord` (`24B`) and `bestPrevSibling` (`8B`) | Theoretical >16.7M distinct live concurrent peers | `BenchmarkBestPathRecordHeapFootprint` + Choice `C-1` | open |
+| A-9 | FRR 10.7.1 GR/LLGR source stale behavior matches Ze's `bgp-stale-route-export-deny-frr` test setup | Prior FRR 10.7.1 reads recorded in `docs/architecture/testing/interop.md` | Scenario expectation mis-specifies FRR withdrawal/timer behavior | Mandatory FRR 10.7.1 source read in Phase 5 before creating `bgp-stale-route-export-deny-frr` | open |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | Memory: a per-peer set keyed on NLRI bytes costs tens of bytes per route; 1.2 million routes times 100 peers is several GB | `./le perf` RSS with a full table and many peers | a dense interned path id plus a per-peer bitmap, as BIRD does (about 150 KB per peer per 1.2 million routes); the id allocator is new code shared by both rails |
-| R-2 | Zero-copy loss: today a relayed withdrawal and a converted withdrawal can share bytes across destinations; a per-destination subset forces a per-destination build | forward benchmarks (`forward_update_bench_test.go`) | build a subset only when membership differs from the whole UPDATE; skip the destination entirely when it holds nothing |
-| R-3 | A record that misses a send never withdraws that route: a stale route at the peer until session reset | an interop scenario where a route is sent by initial sync then rejected by policy change | every UPDATE writer records (A-2); failed writes leave the bit set |
-| R-4 | Three records of what a peer holds (`adjRIBOut`, the new record, the rib plugin's `ribOut`) drift | disagreement between `show` output and the wire | one fact declared once (`ai/rules/principles.md`): the design picks one reactor-side record; the rib plugin's inventory stays a replay source, or derives |
-| R-5 | GR and LLGR: a stale route converted to a withdrawal for a non-LLGR peer must clear its bit; re-announced on source return must set it | `llgr_sent_lifecycle_test.go` style tests | route LLGR conversion through the same record update |
-| R-6 | RFC 7313 Enhanced Route Refresh: routes in the record that are not re-sent before EoRR are purged by the receiver | `test/plugin/plugin-refresh.ci` | clear the family's record at BoRR, rebuild it from what is re-sent |
-| R-7 | RFC 7606 treat-as-withdraw on INGRESS (a malformed UPDATE from a source becomes withdrawals) relays withdrawals downstream; those must also be filtered | not traced: where ze relays an ingress treat-as-withdraw | trace the ingress treat-as-withdraw relay at design |
-| R-8 | Session reset must clear the record, or the next session's re-advertisement is withheld or its withdrawals skipped | reconnect tests | clear in `clearEncodingContexts`, as `adjRIBOut.reset` does today |
-| R-9 | Policy change (soft reconfiguration outbound, `clear bgp rib out`): a route exported under the old policy and rejected under the new one must be withdrawn | config reload test | the record answers this directly; it is the case the record exists for |
+| R-1..R-9 (original) | `AC-1..AC-10` forward record risks | `010e649057` / `c8a2168953` | Settled in `adj_rib_out.go` / `session_ownership.go` / `adj_rib_out_reclaim_test.go`; `AC-7` dedup & `C-2` tests tracked separately |
+| R-10 | `forwardUpdateSection` sets `mods.SetWithdraw()` for `stepUnbuilt` without setting `groupRefused = stepUnbuilt`, causing `tally.outcome()` to return `nil` instead of `errForwardWithdrawn` | Caller (`ForwardUpdate` / `SendSelectedRoutes` / `replayForwardPlan`) treats refused update as announced | Always set `groupRefused = stepUnbuilt` and assert `errForwardWithdrawn` / caller outcomes in `export_rewrite_unbuilt_test.go` |
+| R-11 | `reactor_api_forward.go` `stepUnbuilt` branch receives an End-of-RIB marker (`IsEOR()`), hitting `errWithdrawalLayout` in `buildWithdrawalPayload` | Unexpected error on empty EOR | Guard `mods.SetWithdraw()` with `if _, isEOR := sourceWire.IsEOR(); !isEOR` matching `forward_rs.go` |
+| R-12 | Two-family RS fast-path handback on `withdrawalBySection` runs `evaluateLibraryChain` once on RS rail and again on cached rail, double-counting refusal stats | Refusal counter = 2 instead of 1 on two-family RS unbuilt route | Share/preserve `rejudged` refusal accounting guard consistent with `buildForwardPayload` |
+| R-13 | Adding `Lock()` in `internNextHop` / `releaseNextHop` could alter lock ordering with `TestRIBPeerDownDoesNotMissPendingFirstPublication` (which locks `nextHopsMu`) | Deadlock or race in `rib_shutdown_test.go` | Never hold `peersMu`, `nextHopsMu`, or `metricsMu` across another interner lock or shard lock; verify with `-race` |
+| R-14 | `checkRouteBestChangeLocked` populates `snaps.leak` and `snaps.l3vpn` before `internNextHop`/`internMetric` could fail, leaking snapshots even on aborted election | `electRoute` dispatches leak/L3VPN snapshot for uncommitted best path | Clear/defer `snaps` capture or zero `snaps` whenever interning refuses an election |
+| R-15 | `rib_best_owner_test.go` inserts synthetic `0` next-hop/metric indices into `shard.store.insert`; adding `release*` calls on `purgeBestPrevSlot` could underflow un-interned synthetic `0` refs | Panic or test failure in `rib_best_owner_test.go` | Guard/handle zero or unallocated index cleanly in `release*` OR use valid interned test setup (`C-1`) |
 
 ## Blast Radius
 
 | Question | Answer |
 |----------|--------|
-| What breaks if this is wrong? | a route the peer holds is never withdrawn (blackhole or leak at the peer), or a route is withheld on a new session |
-| How is it reverted? | single commit revert restores unconditional withdrawal |
-| Who else touches this path? | the forward rails (`reactor_api_forward.go`, `forward_rs.go`, `forward_next_hop.go`), the ADD-PATH and link-local specs in `plan/immediate/`, the rib plugin's sent lifecycle |
+| What breaks if wrong? | Peers retain stale/withdrawn routes (`AC-11`, `AC-12`, `AC-13`), receive withdrawn plugin routes later (`AC-11`), or retain removed best paths when interner tables saturate (`AC-14`) |
+| How is it reverted? | Single phase commit revert per fix |
+| Who else touches this path? | `internal/component/bgp/reactor/` (`adjOutWrite`, `directOriginTable`, forward rails) and `internal/component/bgp/plugins/rib/` (`bestPrevInterner`) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
-Names are planned at skeleton and fixed at design.
-
-| Entry Point | → | Feature Code | Test |
+| Entry Point | -> | Feature Code | Test |
 |-------------|---|--------------|------|
-| received UPDATE, export policy rejects, destination never held the route | → | reactor rail gate branch consulting the record | `TestForwardRejectSendsNothingForRouteNeverExported` (planned) |
-| received UPDATE, export policy rejects, destination holds the route | → | reactor rail gate branch consulting the record | `TestForwardRejectWithdrawsRouteExportedEarlier` (planned) |
-| same two cases on the route-server rail | → | `reactorForwardRS` gate branch | `TestRouteServerRejectWithdrawsOnlyExported` (planned) |
-| `.ci` with an export filter over many UPDATEs | → | whole daemon | `test/plugin/bgp-export-filter-no-spurious-withdraw.ci` (planned) |
+| Plugin withdraws while `opQueue` closed & full (`AC-11`) | -> | `withdrawDirectWithOwnership` -> `writeWithdrawNLRIBatch` -> `endPastQueue` | `TestWithdrawFullQueueRetiresQueuedAndWithdrawsHeld` (planned) |
+| Older denied version shielded by in-flight write that cancels (`AC-12`) | -> | `recordAnnounced` / `directOriginTable.behind` / `restoreUnsent` | `TestDeniedOlderVersionWithdrawnAfterShieldingWriteCancels` (planned) |
+| Forwarded route with `egressStepResult.unbuilt == true` (`AC-13`) | -> | `forwardUpdateSection` / `reactorForwardRSSectionResult` -> `mods.SetWithdraw` | `TestForwardUnbuiltExportChangeWithdrawsHeldRoute` (planned) |
+| Full `bestPrevInterner` on non-session & session-end purge (`AC-14`) | -> | `bestPrevInterner` (recycled + widened indices) -> `checkRouteBestChangeLocked` | `TestRIBBestChangeFullInternerPurgeUpdatesLocRIBAndNeighbors` (planned) |
 
 ## Acceptance Criteria
 
-Draft at skeleton; fixed at design.
+*(Note: `AC-1..AC-10` were superseded on HEAD by `010e649057` and `c8a2168953`; `AC-7` dedup unit proof, `AC-10` `./le perf`, and the two `AC-1..AC-9` FRR/`.ci` scenarios depend on Choice `C-2`. Active release defects are `AC-11..AC-14` plus `bgp-stale-route-export-deny-frr`.)*
 
-| AC ID | Input / Condition | Expected Behavior |
-|-------|-------------------|-------------------|
-| AC-1 | an export policy rejects every UPDATE for a prefix the destination was never sent | the destination receives no UPDATE for that prefix |
-| AC-2 | a route was sent to the destination, then a later UPDATE for it is rejected by any withhold gate | the destination receives the withdrawal of that route, once |
-| AC-3 | one UPDATE names routes the destination holds and routes it does not, and a gate refuses it | the withdrawal names only the held routes |
-| AC-4 | the source withdraws a route the destination was never sent | the destination receives nothing for it |
-| AC-5 | ADD-PATH destination: two paths for one prefix, one held | only the held (prefix, egress path id) is withdrawn |
-| AC-6 | the destination session resets and re-establishes | the record is empty; the first rejected UPDATE sends nothing; the first accepted one is sent |
-| AC-7 | LLGR: a stale route is converted to a withdrawal for a non-LLGR EBGP destination | the withdrawal goes once; a later withdrawal of the same route sends nothing |
-| AC-8 | RFC 7313 refresh with a now-rejecting policy | after EoRR the record matches what was re-sent |
-| AC-9 | both rails, every gate listed in Task | identical answers |
-| AC-10 | full table, many filtered peers | memory per peer within a bound the design states and `./le perf` measures |
-| AC-11 | a plugin withdraws a route that no other plugin holds while the peer's queue is closed and full, and the plugin's announcement of it is still queued | the peer is never sent that route, and a version it already holds is withdrawn |
-| AC-12 | export policy denies one plugin's older version while another plugin's newer command writes, and the newer command ends without writing | the version the peer holds, which the denied one was to replace, is withdrawn |
-| AC-13 | every export filter answers for a forwarded route, and the change they ask for cannot be built, on either rail | the version the peer holds is withdrawn, and no retry is owed. When a filter did not answer, the held version still stays |
-| AC-14 | the next-hop table, the metric table or the peer table of `bgp-rib` is full, and a purge removes the best path of a prefix that has another path | the Loc-RIB and every neighbor go to the other path, and none keeps the removed one. With no other path, the prefix is withdrawn |
+| AC ID | Input / Condition | Expected Behavior & Permitted Survivors |
+|-------|-------------------|-----------------------------------------|
+| AC-1..AC-10 | Spurious egress withdrawals for routes never sent | Settled on `HEAD` by `Session.beginAdjOut` / `adjOutWrite.allow` / `adjOutWrite.filter`; no remaining UPDATE writer bypasses `beginAdjOut` |
+| AC-11 | A tracked plugin withdraws a prefix with no surviving participant while `Peer.opQueue` is closed and full (partial `taken > 0`, `taken == 0`, or `RestoreConfigured` keeping a configured route), including a queued `PeerOpAnnounce` and/or an already-held route on `currentSession` | Queued `PeerOpAnnounce` versions of the withdrawing plugin never go out on drain, and any held version owned by that participant on `currentSession` is withdrawn (or superseded by a newer participant survivor). **Permitted survivors:** `originSlotStatic`, `originSlotDefault`, `originSlotOperator`, RIB-selected, and received slots are spared; non-tracked (`owner.Done() == nil`) operator commands keep existing queue-full behavior |
+| AC-12 | Plugin A's older version `A2` is denied by export policy while plugin B's in-flight write `B1` is recorded in `directOriginTable`, and `B1` then ends without writing (`restoreUnsent` / `restoreEarlier`) or hits `withheldUnanswered` (`markUnanswered`), including `newest_B < rev <= newest_A` | `B1`'s cleanup settles the shielded obligation (`offerBehind` -> hand-back -> withdrawal of `A1`), so the peer loses `A1` promptly under `settleContext`. **Permitted survivors:** routes written after `max(newest_B, shieldedNewest)` or owned by another origin kind are spared; identical-bytes `holdsLocal` suppression remains intact when `B1` succeeds |
+| AC-13 | Export filters accept a forwarded UPDATE (`Action == OutcomeAccept`) and rewrite building fails (`egressStepResult{failed: true, unbuilt: true}`), on both `forwardUpdateSection` (including replay/selected/AIGP/recovery callers) and `reactorForwardRSSectionResult` | Previously advertised versions of the announced prefixes are withdrawn once (`mods.SetWithdraw()` + `groupRefused = stepUnbuilt`), `forwardTally.outcome()` returns `errForwardWithdrawn` (no retry owed), carried withdrawals still go out, and RS fast path withdraws directly without bouncing to `bgp-rs`. **Permitted survivors:** unanswered filters (`res.failed && !res.unbuilt`, no filter answer) keep the held version untouched and still owe retry; End-of-RIB markers pass unchanged; `next-hop`/fanout peers whose rewrite succeeds still receive their announcements via isolated `fwdBodyCache` / `fwdDedupTable` |
+| AC-14 | `bestPrevInterner` faces high churn (>65536 historical peers/next-hops/metrics) or >65536 simultaneously live values, followed by non-session purge (`removePhysicalSource` / withdrawal) or session-end purge leaving an alternate valid path (or no path) | Unused `nextHops` and `metrics` slots are freed and recycled, indices accommodate >65536 live entries without pointer/size growth (`24B` `bestPrevRecord`), Loc-RIB and neighbors fail over cleanly to the surviving best path (or withdraw when none remains), and aborted elections never leak `snaps.leak`/`snaps.l3vpn`. **Permitted survivors:** routes with unchanged winner (`sameBest`) incur 0 allocations and only `RLock` reads; `doctor-bgp-best-change-untracked` disposition follows Choice `C-1` |
 
 ## End-to-End User Stories
 
 | # | User does | Path through system | Test proving it works |
 |---|-----------|--------------------|-----------------------|
-| 1 | configures an export filter towards a peer and receives a full table | wire, forward rail, gate, record, nothing on the wire | `test/plugin/bgp-export-filter-no-spurious-withdraw.ci` (planned) |
-| 2 | tightens the export filter on a running session | reload, refresh out, gate, record, withdrawal of previously exported routes only | name at design |
+| 1 | A dynamic plugin withdraws a route while a peer queue is full during session startup/drain (`AC-11`) | `withdrawDirectWithOwnership` -> `writeWithdrawNLRIBatch` -> `endPastQueue` -> `replacePastQueue` | `TestWithdrawFullQueueRetiresQueuedAndWithdrawsHeld` |
+| 2 | Two plugins update a prefix concurrently; one gets denied by export policy while the other times out (`AC-12`) | `announceBatchToPeers` -> `recordAnnounced` -> `behind` -> `restoreUnsent` -> shared settlement | `TestDeniedOlderVersionWithdrawnAfterShieldingWriteCancels` |
+| 3 | An operator configures an export rewrite that cannot be encoded for a forwarded route (`AC-13`) | `forwardUpdateSection` / `reactorForwardRSSectionResult` -> `res.unbuilt` -> `errForwardWithdrawn` | `TestForwardUnbuiltExportChangeWithdrawsHeldRoute` |
+| 4 | A core router sees >65536 churned or live next hops/MEDs in `bgp-rib` and loses one path (`AC-14`) | `removePhysicalSource` / `purgeBestPrevSlot` -> `checkRouteBestChangeLocked` -> Loc-RIB + neighbors | `TestRIBBestChangeFullInternerPurgeUpdatesLocRIBAndNeighbors` |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| names at design | `internal/component/bgp/reactor/` | AC-1 to AC-9 | |
+| `TestWithdrawFullQueueRetiresQueuedAndWithdrawsHeld`, partial `taken`, `RestoreConfigured && queued`, exited retained `SameIssuer` | `internal/component/bgp/reactor/origin_announced_test.go` | `AC-11` | |
+| `TestDeniedOlderVersionWithdrawnAfterShieldingWriteCancels`, `markUnanswered` after shielding, `newest_B < rev <= newest_A`, chain hand-off across 2+ in-flight writes, `holdsLocal` regression | `internal/component/bgp/reactor/origin_announced_test.go` | `AC-12` | |
+| `TestForwardUnbuiltExportChangeWithdrawsHeldRoute`, unanswered contrast, mixed-UPDATE carried withdrawals, `SendSelectedRoutes` / `replayForwardPlan` / `replayAIGP` callers, fanout-dedup isolation, RS fast-path unbuilt | `internal/component/bgp/reactor/export_rewrite_unbuilt_test.go`, `forward_refused_outcome_test.go`, `forward_refused_callers_test.go`, `forward_rs_export_chain_test.go` | `AC-13` | |
+| `TestRIBBestChangeFullInternerPurgeUpdatesLocRIBAndNeighbors` (>65536 live next hops, metrics, peers; non-session & session-end purges), churn free-list tests, `bestPrevRecord` 24B layout test | `internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go`, `rib_shutdown_test.go`, `doctor_test.go`, `rib_bestchange_bench_test.go` | `AC-14` | |
+| `TestRFC9494SecondLLGRWithdrawalOfSameRouteSendsNothing` | `internal/component/bgp/reactor/rfc9494_llgr_cached_forward_test.go` | `AC-7` dedup | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
 |-------|-------|------------|---------------|---------------|
-| interned path id (if the design adds one) | design decides | design decides | N/A | design decides |
+| `bestPathRecord` indices (`AC-14`, `C-1`) | `metricIdx` `0..MaxUint32`, `nextHopIdx` `0..MaxUint32`, `peerIdx` `0..(1<<24)-1` | `MaxUint32`, `MaxUint32`, `(1<<24)-1` | negative (unsigned) | `MaxUint32 + 1` / `1<<24` (refused gracefully if cap test enabled) |
+| Partial full `opQueue` batch index `taken` (`AC-11`) | `0..len(NLRIs)` | `0`, `taken=1`, `taken=len(NLRIs)` | N/A | N/A |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `bgp-export-filter-no-spurious-withdraw` | `test/plugin/` | rejected routes never reach the peer as withdrawals | |
+| Existing reactor / rib unit & functional suites + optional `bgp-export-filter-no-spurious-withdraw` (`C-2`) | `test/plugin/` | Per-destination withdrawal gating (`C-2`) | |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `bgp-export-filter-withdraw-only-exported-frr` | `test/interop/scenarios/` | FRR | FRR's received-update counters show no withdrawal for a never-exported prefix, and one withdrawal for an exported prefix later rejected | |
-| `bgp-stale-route-export-deny-frr` | `test/interop/scenarios/` | FRR, as the GR or LLGR source peer | The fix of 1e65b6d4bb on the wire: a reload adds an export deny while the source's route is stale, and the destination peer loses the route it held and never receives the stale one (`decideStaleReadvertise`, `sendStaleReadvertiseUnit`, `runStaleChain`). A research agent reads FRR's GR and LLGR stale handling first | planned, moved here 2026-12-30 |
+| `bgp-stale-route-export-deny-frr` | `test/interop/scenarios/bgp-stale-route-export-deny-frr/` | FRR (`10.7.1`) | Commit `1e65b6d4bb` on the wire: export-deny reload on GR/LLGR stale routes withdraws held routes and never sends stale ones (`decideStaleReadvertise`, `sendStaleReadvertiseUnit`, `runStaleChain`) after reading FRR 10.7.1 source | planned (moved 2026-12-30) |
+| `bgp-export-filter-withdraw-only-exported-frr` (optional `C-2`) | `test/interop/scenarios/bgp-export-filter-withdraw-only-exported-frr/` | FRR | FRR counters show 0 withdrawals for never-exported prefixes and 1 for previously exported routes denied later | `C-2` |
 
-## Files to Modify
-- `internal/component/bgp/reactor/reactor_api_forward.go` - gate branch consults the record
-- `internal/component/bgp/reactor/forward_rs.go` - same
-- `internal/component/bgp/reactor/forward_build.go` - per-destination withdrawal subset
-- `internal/component/bgp/reactor/adj_rib_out.go` - extend or replace (design decides)
-- `internal/component/bgp/reactor/peer.go` - reset hook
-- `internal/component/bgp/reactor/forward_withhold_withdraw_test.go`, `draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go` - assertions move from "always withdraws" to "withdraws what was exported"
-- `docs/architecture/bgp/structural-forwarding.md` - "Withheld routes are withdrawn"
-- `docs/architecture/update-building.md` - the Adj-RIB-Out section, if the table changes
+## Subsystems changed
 
-## Files to Create
-- `test/plugin/bgp-export-filter-no-spurious-withdraw.ci` - functional test
-- `test/interop/scenarios/bgp-export-filter-withdraw-only-exported-frr/` - interop scenario
+- `internal/component/bgp/reactor` -- AC-11 `writeWithdrawNLRIBatch` past-queue retirement/settlement with tracked `owner` and `RestoreConfigured`, AC-12 `directOriginTable` `inFlight`/`shielded`/`shieldedNewest` hand-off and shared settlement in `restoreUnsent`/`markUnanswered`, AC-13 `res.unbuilt` withdrawal + `errForwardWithdrawn` on `forwardUpdateSection` and direct unbuilt withdrawal on `reactorForwardRSSectionResult`, plus `AC-7` duplicate-LLGR-withdrawal unit test.
+- `internal/component/bgp/plugins/rib` -- AC-14 24-byte widened `bestPrevRecord` indices (`uint32` metric/next-hop, 24-bit peer + 8-bit flags), refcount/free-list recycling for `nextHops` and `metrics`, aborted-election snapshot leak fix, `ze_rib_bestpath_interner_size` description update, and `doctor-bgp-best-change-untracked` / `unrecorded` handling per Choice `C-1`.
+- `internal/component/plugin/all` -- ONLY if Choice `C-1(a)` is chosen to retire `doctor-bgp-best-change-untracked` (update `bgp_doctor_codes_test.go` and `bgp_doctor_runtime_wiring_test.go`).
+- `internal/le/interoplab/bgp` -- Add `bgp-stale-route-export-deny-frr` checker, pure predicate, unit tests, and registration (and `bgp-export-filter-withdraw-only-exported-frr` if Choice `C-2(b)`).
+- `test/interop/scenarios` -- Add `bgp-stale-route-export-deny-frr` FRR scenario configuration (and `bgp-export-filter-withdraw-only-exported-frr` if Choice `C-2(b)`).
+- `test/plugin` -- ONLY if Choice `C-2(b)` keeps `bgp-export-filter-no-spurious-withdraw.ci`.
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | N-A | no new config; behavior change only |
-| YANG validation constraints | N-A | no new leaf |
-| YANG custom validators | N-A | no new leaf |
-| CLI commands/flags | N-A | none planned |
-| CLI grammar (keyword before value) | N-A | none planned |
-| Editor autocomplete | N-A | none planned |
-| Functional test for new RPC/API | N-A | no new RPC |
-| Pipe completeness | N-A | no new output |
-| Env var registration | N-A | none planned |
-| Doctor check for runtime dependencies | N-A | no runtime dependency |
-| Prometheus counters/metrics | design decides | a per-peer count of withdrawals not sent would let an operator see the saving |
-| BGP family surface (new SAFI / capability / attribute) | N-A | no new family |
+| YANG schema (new RPCs/config) | N-A | Behavior fixes only; no config leaves or RPCs added |
+| YANG validation constraints | N-A | No new leaf |
+| YANG custom validators | N-A | No new leaf |
+| CLI commands/flags | N-A | None added |
+| CLI grammar (keyword before value) | N-A | None added |
+| Editor autocomplete | N-A | None added |
+| Functional test for new RPC/API | N-A | No new RPC |
+| Pipe completeness | N-A | `show rib` format unchanged unless `C-1(a)` retires unrecorded `null` rows |
+| Env var registration | N-A | None added |
+| Doctor check for runtime dependencies | Yes | `internal/component/bgp/plugins/rib/doctor_codes.go`, `doctor_runtime.go` (`doctor-bgp-best-change-untracked` fate per Choice `C-1`) |
+| Prometheus counters/metrics | Yes | `internal/component/bgp/plugins/rib/rib.go` (`ze_rib_bestpath_interner_size` help string references 65536 cap today) |
+| BGP family surface (new SAFI / capability / attribute) | N-A | No new family |
 
 ### Documentation Update Checklist (BLOCKING)
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
-| 1 | New user-facing feature? | No | behavior fix |
-| 2 | Config syntax changed? | No | |
-| 3 | CLI command added/changed? | No | |
-| 4 | API/RPC added/changed? | No | |
-| 5 | Plugin added/changed? | design decides | rib plugin only if its inventory changes |
-| 6 | Has a user guide page? | design decides | |
-| 7 | Wire format changed? | No | the messages are the same shape, fewer of them |
-| 8 | Plugin SDK/protocol changed? | No | |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc4271.md` Section 9.1.3 row |
-| 10 | Test infrastructure changed? | No | |
-| 11 | Affects daemon comparison? | design decides | `docs/comparison.md` |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/bgp/structural-forwarding.md`, `docs/architecture/update-building.md` |
-| 13 | Route metadata keys added/changed? | No | |
-| 14 | Prometheus counters added/changed? | design decides | |
-| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | design decides | |
-| 16 | Any changed source file referenced by existing doc source anchors? | design decides | run `./le spec citation anchors` at design |
-| 17 | Existing docs show config/CLI/API examples for this area? | No | |
+| 1 | New user-facing feature? | No | Egress bookkeeping bug fixes |
+| 2 | Config syntax changed? | No | No syntax change |
+| 3 | CLI command added/changed? | No | No CLI change |
+| 4 | API/RPC added/changed? | No | `UpdateRoute` / `FilterUpdate` unchanged |
+| 5 | Plugin added/changed? | Yes | `internal/component/bgp/plugins/rib/README.md` (`bestPrevInterner` unchanged boundary; docs in `rib-storage-design.md`) |
+| 6 | Has a user guide page? | Yes | `docs/guide/redistribution.md`, `docs/features/bgp-protocol.md` (clarify `unbuilt` export rewrite withdraws held forwarded route, matching originated routes) |
+| 7 | Wire format changed? | No | Standard RFC 4271 UPDATE withdrawals |
+| 8 | Plugin SDK/protocol changed? | No | No SDK/RPC change |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc4271.md` (`RFC4271-9.2-3` / `9.2-7` links if newly added tests verify them) |
+| 10 | Test infrastructure changed? | No | Existing FRR Docker harness reused (`test/interop/scenarios/`, `internal/le/interoplab/bgp/`) |
+| 11 | Affects daemon comparison? | Yes | `docs/comparison.md` (verify RS/forward rail export-refusal wording at line covering RS fast path deferral) |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/bgp/structural-forwarding.md` (retire one-write `restoreUnsent` gap, update full-queue withdraw and forwarded `unbuilt` prose), `docs/architecture/plugin/rib-storage-design.md` (update `uint16` / 65536 `bestPathRecord` description), `docs/architecture/doctor-and-health-checks.md` (`C-1`), `docs/architecture/testing/interop.md` (Phase 5 scenario) |
+| 13 | Route metadata keys added/changed? | No | No metadata key changes |
+| 14 | Prometheus counters added/changed? | Yes | `internal/component/bgp/plugins/rib/rib.go` (`ze_rib_bestpath_interner_size` description) |
+| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | Only if `C-1(a)` retires `doctor-bgp-best-change-untracked` (`bgp-rib-runtime-health`) |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Run `./le spec citation anchors` during Phase 2..4 edits to refresh `<!-- source: ... -->` lines |
+| 17 | Existing docs show config/CLI/API examples for this area? | No | Internal protocol/bookkeeping invariants only |
+
+### Public Pages
+
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
+|---------|-------------------------------|----------------------------------------|-------|
+| Feature declaration (`features/`) | `none: rg -n -i "best-change-untracked\|spurious withdrawal\|restoreUnsent\|unbuilt" features/` | Internal edge-case bookkeeping; feature page accurate | - |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/features/bgp-protocol.md`, `docs/guide/redistribution.md` | Both state `"suppresses"` / `"withheld from that destination"` for unapplyable modification (`AC-13` withdraws held version on unbuilt rewrite) | Phase 3 |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: rg -n -i "best-change-untracked\|spurious withdrawal\|restoreUnsent\|unbuilt" website/` | No affected website copy | - |
+| Comparison (`docs/comparison.md`, `website/compare/`) | `docs/comparison.md`; `none: rg -n "export.*fail\|unbuilt" website/compare/` | `docs/comparison.md` notes RS fast path hands export failure back to plugin rail; clarify direct withdrawal on `unbuilt` (`AC-13`) | Phase 3 |
+| Wiki (`../wiki/`) | Unavailable in sandbox (`../wiki/.git` inaccessible); sync `docs/features/bgp-protocol.md` and `docs/guide/redistribution.md` downstream | Update wiki mirrors during release doc sync | post-close |
+
+## Design presentation
+
+### What changes
+1. **`AC-11` (Full `opQueue` withdrawal):** When a tracked plugin withdraws while `Peer.opQueue` is closed and full (or while `RestoreConfigured` keeps a configured route), `writeWithdrawNLRIBatch` settles unqueued/kept NLRIs via `endPastQueue`, retiring the plugin's queued `PeerOpAnnounce` and withdrawing any held version owned by that plugin on the wire while sparing static/default/operator/RIB/received slots.
+2. **`AC-12` (Cancelled newer write):** `directOriginTable` tracks `inFlight`, `shielded`, and `shieldedNewest` on in-flight writes (`recordAnnounced`), handing the shield to the lowest higher `seq` or transferring it on overwrite, and invoking the shared settlement tail from `restoreUnsent` and `markUnanswered` under `settleContext` so an older denied plugin version's held route is promptly withdrawn when the shielding write never lands.
+3. **`AC-13` (Unbuilt forwarded export rewrite):** Forwarded routes whose export filters accepted (`Action == OutcomeAccept`) yet failed rewrite construction (`res.unbuilt == true`) withdraw any held prior route (`mods.SetWithdraw()`, `groupRefused = stepUnbuilt`, `errForwardWithdrawn`, zero retry owed) on both `forwardUpdateSection` and direct on `reactorForwardRSSectionResult`, while unanswered filters (`res.failed && !res.unbuilt`) still drop without withdrawing.
+4. **`AC-14` (`bestPrevInterner` capacity & recycling):** All three reverse tables recycle released slots via refcounts/free-lists, indices widen inside the existing 24-byte pointer-free `bestPrevRecord` (`uint32` metrics, `uint32` next hops, 24-bit peers + 8-bit flags), non-session and session-end purges always fail over to surviving paths or withdraw cleanly, and aborted elections no longer dispatch leaked `leak`/`l3vpn` snapshots.
+5. **Interop (`bgp-stale-route-export-deny-frr`):** Read FRR 10.7.1 GR/LLGR source and prove stale export-deny reloads against FRR on the wire (`1e65b6d4bb`).
+
+### Before and after
+1. **`AC-11` (Plugin withdraw on full closed queue):**
+   - Before: Plugin withdraws `203.0.113.0/24`; `writeWithdrawNLRIBatch` returns queue-full, old route stays on peer, and plugin's queued announcement drains when session finishes sync.
+   - After: Queued `PeerOpAnnounce` is retired immediately, held slot is withdrawn past the queue (or replaced by a survivor), and no drained announcement ever leaves.
+2. **`AC-12` (Shielding write times out):**
+   - Before: Plugin A's `A2` is denied by export policy while Plugin B's `B1` is recorded before writing; `B1` hits deadline before acquiring `writeMu`, calls `restoreUnsent`, and peer keeps `A1` indefinitely.
+   - After: `B1` saw `behind` rely on its `inFlight` entry (`shielded = true`), so `B1`'s `restoreUnsent` settles the slot (offers any survivor or withdraws `A1`).
+3. **`AC-13` (Forwarded export rewrite cannot be built):**
+   - Before: Filter accepts UPDATE and asks for a modification that exceeds attr limits / fails build; `forwardUpdateSection` treats it like a hung filter (`owed++`), leaves peer holding the old route, and `rs` bounces it back.
+   - After: Both `forwardUpdateSection` and `reactorForwardRSSectionResult` convert the UPDATE to a withdrawal (`adjOut` emits only if peer holds it) and settle with `errForwardWithdrawn` (no retry).
+4. **`AC-14` (>65536 next hops / MEDs on purge leaving another path):**
+   - Before: Peer 1's path is purged (`removePhysicalSource`) leaving Peer 2 with a new MED; `internMetric` saturates at 65536, returns early, and Peer 1's dead next hop remains in Loc-RIB and neighbor Adj-RIB-Out (or session-end purge drops the prefix completely).
+   - After: Freed metrics/next-hops are recycled and indices widen to 32-bit without extra memory per route; Loc-RIB and neighbors immediately switch to Peer 2.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| (`AC-12`) Have `directOriginTable.behind` skip `inFlight` entries instead of hand-off tracking | Breaks duplicate-bytes suppression (`holdsLocal` withdraws `A1` even if `B1` carries identical bytes) and breaks `noteTaken` ordering |
+| (`AC-13`) Bounce `res.unbuilt` from `forward_rs.go` to `bgp-rs` via `skipped` | Evaluates the export chain twice and double-counts modification failures; direct `mods.SetWithdraw()` matches every other RS build refusal |
+| (`AC-14`) Refcount + free-list only while keeping 16-bit indices (65536 cap) | Fails when >65536 distinct next hops or MEDs are simultaneously live |
+| (`AC-14`) Keep 16-bit tables + per-shard overflow side-map | Duplicates every `bestPrevStore` reader/writer (`collectBestPaths`, `gatherAggregateContributors`, `rib_leak`, `withdrawIfUnheld`, `show rib`) with higher memory/route than widening in place |
+| (`AC-14`) Elect & install into Loc-RIB without a `bestPrev` record on overflow | Breaks `purgeBestPrevSlot`, `withdrawIfUnheld`, BMP/redistribution `collectBestPaths`, aggregates, VRF leak reloads, and `show rib \| best` invariants |
+
+### Documents departed from
+
+`none`. Existing `docs/architecture/bgp/structural-forwarding.md` ("One gap is known" at `restoreUnsent`, and forwarded `unbuilt` scope) and `docs/architecture/plugin/rib-storage-design.md` (`uint16` / 65536 `bestPathRecord` narrative) are updated in the implementing phases to match fixed code (`ai/rules/documentation.md`).
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-1 | Fate of the 65536 cap and `doctor-bgp-best-change-untracked` after `AC-14` (`internal/component/bgp/plugins/rib/doctor_codes.go`, `rib_bestchange.go`) | With `bestPrevRecord` widened in its existing 24 bytes to 32-bit next-hops/metrics (4.29B), 24-bit peers (16.7M), and refcount/free-lists on all three tables, 65536 saturation disappears. **(a) Recommended:** Retire `doctor-bgp-best-change-untracked`, `unrecorded` maps, and unrecorded `show rib` `selected: null` UI (`bgp_doctor_codes_test.go`, `bgp_doctor_runtime_wiring_test.go`) because the cap is structurally gone; **(b)** Keep `doctor-bgp-best-change-untracked` + `unrecorded` maps wired behind a raised cap field (16.7M peers / 4.29B next-hops & metrics, overridable in unit tests) to preserve `spec-show-rib-5` AC-20 UI contracts and doctor check parity | |
+| C-2 | Remaining historical `AC-1..AC-10` verification artifacts (`bgp-export-filter-withdraw-only-exported-frr` FRR scenario, `bgp-export-filter-no-spurious-withdraw.ci`, `./le perf` RSS bound; Note: `AC-7` duplicate-LLGR-withdrawal unit test adds directly to `internal/component/bgp/reactor/`) | **(a) Recommended:** Add the cheap `AC-7` duplicate-LLGR-withdrawal unit test here, accept `010e649057` + `c8a2168953` (`TestValidationHeldPathWithdrawsOnlyAdvertised` + `adj_rib_out_reclaim_test.go`) as settling `AC-1..AC-10`, and close this spec once `AC-11..AC-14` + `bgp-stale-route-export-deny-frr` land (splitting any desired extra `AC-1..AC-10` `.ci`/FRR/perf campaign into `plan/post-release/` or `plan/release/validation/` validation work per Disposition); **(b)** Keep `bgp-export-filter-withdraw-only-exported-frr`, `bgp-export-filter-no-spurious-withdraw.ci`, and `./le perf` RSS inside this P1 release spec before closing it | |
 
 ## Implementation Steps
 
-Not written at skeleton. Phase 1 is wiring, as the template requires.
+1. **Phase 1: Wiring (`AC-11..AC-14` failing tests)** -- Write failing unit tests in `internal/component/bgp/reactor` (`origin_announced_test.go`, `export_rewrite_unbuilt_test.go`, `forward_rs_export_chain_test.go`) and `internal/component/bgp/plugins/rib` (`rfc4271_rib_bestchange_test.go`) proving each of the four defects fails on HEAD for its exact root cause.
+   - Verify: new tests compile and fail specifically for `AC-11..AC-14`.
+2. **Phase 2: `AC-11` & `AC-12` (unblocked direct-origin fixes in `internal/component/bgp/reactor`)** -- Thread optional `owner` into `writeWithdrawNLRIBatch` to run `endPastQueue` on `ErrOpQueueFull` / `RestoreConfigured && queued` (plus `SameIssuer` retained check in `retireQueuedVersions`); add `inFlight`/`shielded`/`shieldedNewest` hand-off in `directOriginTable` and call shared settlement helper from `restoreUnsent` / `markUnanswered`; update `docs/architecture/bgp/structural-forwarding.md` and the three owned reactor journal rows.
+   - Verify: scoped `./le test unit pkg path ./internal/component/bgp/reactor/ vet`.
+3. **Phase 3: `AC-13` (unblocked forward-rail `unbuilt` fixes in `internal/component/bgp/reactor`)** -- Handle `res.unbuilt` explicitly in `forwardUpdateSection` (`groupRefused = stepUnbuilt`, `IsEOR()` guard, `errForwardWithdrawn`) and `reactorForwardRSSectionResult` (`if res.failed && !res.unbuilt`, avoiding double refusal counting); add `AC-7` duplicate-LLGR-withdrawal unit test; update `docs/architecture/bgp/structural-forwarding.md`, `docs/features/bgp-protocol.md`, `docs/guide/redistribution.md`, `docs/comparison.md`, and the `AC-13` journal row.
+   - Verify: scoped `./le test unit pkg path ./internal/component/bgp/reactor/ vet`.
+4. **Phase 4: `AC-14` (`internal/component/bgp/plugins/rib`, after Choice `C-1`)** -- Widen `bestPrevRecord` / `bestPrevSibling` indices inside 24B/8B pointer-free layout, add refcount/free-list recycling on `nextHops` and `metrics`, clear aborted `snaps`, update `ze_rib_bestpath_interner_size` and `doctor-bgp-best-change-untracked` per `C-1`, update `docs/architecture/plugin/rib-storage-design.md` (and `doctor-and-health-checks.md` if `C-1(a)`), and mark journal row fixed.
+   - Verify: scoped `./le test unit pkg path ./internal/component/bgp/plugins/rib/ vet` and `BenchmarkBestPathRecordHeapFootprint` (plus `./internal/component/plugin/all/` if `C-1(a)`).
+5. **Phase 5: Interop (`bgp-stale-route-export-deny-frr`, plus `C-2` tests)** -- Read FRR 10.7.1 GR/LLGR source and record facts in `docs/architecture/testing/interop.md`; author `bgp-stale-route-export-deny-frr` in `test/interop/scenarios/` and `internal/le/interoplab/bgp/` verifying commit `1e65b6d4bb` on the wire (and execute any `C-2(b)` items if chosen); run `./le doc check all` and `./le rfc check`.
+   - Verify: live Docker interop scenario passes on Linux (`claude` via `./le coord host`), scoped Go tests + lint green.
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | Every AC-N has an implementation at file:line |
-| Correctness | no UPDATE writer escapes the record; a failed write leaves the route recorded as held |
-| Data flow | one function decides "held" for both rails |
-| Rule: no-layering | one reactor-side record, not `adjRIBOut` plus a second table beside it |
+| Completeness | `AC-11..AC-14` and `bgp-stale-route-export-deny-frr` implemented and proven |
+| Correctness | Zero UPDATE writers bypass `Session.beginAdjOut`; failed `opQueue` withdrawals retire queued announces and settle held routes; shielded in-flight writes settle on cancel/unanswered; `unbuilt` returns `errForwardWithdrawn`; purged best paths never stick in Loc-RIB or neighbors |
+| Data flow | `forwardUpdateSection` and `reactorForwardRSSectionResult` agree on `unbuilt` vs `failed`; `bestPrevStore` remains single source of truth |
+| Memory & Locks | `bestPrevRecord` remains 24B with 0 pointers; `-race` passes on `reactor` and `rib` (`nextHopsMu` / `metricsMu` / `peersMu` lock ordering) |
 
 ### Deliverables Checklist
 | Deliverable | Verification method |
 |-------------|---------------------|
-| design not done | |
+| `AC-11..AC-13` reactor fixes + tests | `./le test unit pkg path ./internal/component/bgp/reactor/ vet` + `./le go lint run scope ./internal/component/bgp/reactor` |
+| `AC-14` `bgp-rib` interner fix + tests | `./le test unit pkg path ./internal/component/bgp/plugins/rib/ vet` + `./le go lint run scope ./internal/component/bgp/plugins/rib` |
+| `bgp-stale-route-export-deny-frr` interop | Live Docker run of `bgp-stale-route-export-deny-frr` + `./le doc check all` + `./le rfc check` |
 
 ### Security Review Checklist
 | Check | What to look for |
 |-------|-----------------|
-| Resource exhaustion | the record is bounded by what the peer holds; a peer cannot grow it beyond the routes ze sends |
+| Resource exhaustion (`AC-14`) | Unbounded next-hop / MED churn from external peers can no longer saturate 65536 slots or lock out Loc-RIB failover |
+| Route hijack / zombie route containment (`AC-11`, `AC-12`, `AC-13`) | Withdrawn or unbuildable routes cannot linger on peer Adj-RIB-Out or drain out after plugin revocation |
 
 ### Failure Routing
-
 | Failure | Route To |
 |---------|----------|
 | Compilation error | Fix in the phase that introduced it |
-| Test fails for the wrong reason | Fix the test assertion or setup |
-| Test fails on behavior mismatch | Re-read the source in Current Behavior. If misunderstood → RESEARCH |
-| Lint failure | Fix inline. If architectural → DESIGN |
-| Functional test fails | Check the AC: wrong AC → DESIGN, correct AC → IMPLEMENT |
-| Audit finds a missing AC | Back to the relevant phase and implement |
-| 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
+| Test fails for wrong reason | Fix test assertion or setup |
+| Test fails on behavior mismatch | Re-read source in Current Behavior; if misunderstood -> RESEARCH |
+| Lint failure | Fix inline; if architectural -> DESIGN |
+| Interop scenario fails | Check FRR 10.7.1 source facts (`interop.md`) and scenario config |
+| 2 failed verification attempts in execution | Hand back with `enter_plan_mode` |
 
 ## Design Insights
 
-- The API rail's `adjRIBOut` and the withdrawal question have opposite safe defaults for an unknown outcome: suppression must assume "not held", withdrawal must assume "held".
-- The forwarding unit is the UPDATE message, the record's unit is the route. Every decision this spec adds sits at the seam between the two.
+- The API rail's `adjRIBOut` and forward gates now share one per-session table (`Session.beginAdjOut`), while the four remaining defects sit at queue boundaries (`Peer.opQueue` vs `adjOut`), write-window concurrency (`recordAnnounced` vs `offerBehind`), filter outcome classification (`res.unbuilt` vs `res.failed`), and fixed-width 16-bit interning (`bestPrevInterner`).
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
-| open: record shape | per-peer set keyed on wire NLRI (as `adjRIBOut`); per-peer bitmap over a dense interned path id (as BIRD); shared adjacency per policy group (as FRR) | to be decided against R-1 and R-2 with a measured `./le perf` result |
-| open: relation to `adjRIBOut` | extend it to the forward rails; replace it with one record serving both | no-layering forbids two |
+| (`AC-11`) Thread optional `owner` into `writeWithdrawNLRIBatch` to reuse `endPastQueue` | Duplicate `replacePastQueue` loop directly in `withdrawDirectWithOwnership` | Single settlement path covering both `!anySurvivor` and `plan.toWithdraw`, plus `RestoreConfigured` |
+| (`AC-12`) Add `inFlight`/`shielded`/`shieldedNewest` hand-off in `directOriginTable` | Ignore `inFlight` in `behind` | Preserves `holdsLocal` duplicate-bytes suppression and `noteTaken` ordering |
+| (`AC-13`) Separate `res.unbuilt` from unanswered `res.failed` directly on both forward rails | Hand `res.unbuilt` from RS fast path back via `skipped` | Avoids double chain evaluation and double refusal counting; achieves parity with `errExportRewriteUnbuilt` |
+| (`AC-14`) Widen indices inside 24B `bestPrevRecord` + add refcount/free-lists to `nextHops` and `metrics` | Keep 65536 cap; overflow side-map; elect without record | Eliminates 65536 limit with 0 extra bytes/route and 0 GC pointers while bounding churn memory |
 
 ## Known Limitations
-- None recorded at skeleton.
+- `bestPrevInterner` retains an architectural bound of `16,777,216` simultaneously live distinct peer slots (`24`-bit `peerIdx`) and `4,294,967,296` live distinct next hops / metric tuples (`32`-bit indices) once `AC-14` lands.
 
 ## Owned journal rows
 
-| Class file | Date | Surface (short) |
-|------------|------|-----------------|
-| `guard-added-to-one-half-of-a-pair.md` | 2026-12-23 | `writeWithdrawNLRIBatch`: a plugin's withdrawal with a full queue (AC-11) |
-| `record-written-before-the-operation-succeeds.md` | 2026-12-23 | `recordAnnounced`: an older version denied while a newer command writes (AC-12) |
-| `guard-added-to-one-half-of-a-pair.md` | 2026-12-23 | `forwardUpdateSection`: a forwarded route whose export change cannot be built (AC-13) |
-| `guard-addition-drops-what-it-refuses.md` | 2026-12-30 | `internNextHop`, `internMetric` of `bgp-rib`: a full best-path table keeps a removed route (AC-14) |
+| Class file | Date | Surface (short) | Status at HEAD |
+|------------|------|-----------------|----------------|
+| `plan/journal/guard-added-to-one-half-of-a-pair.md` | 2026-12-23 | `writeWithdrawNLRIBatch`: a plugin's withdrawal with a full queue (`AC-11`) | open |
+| `plan/journal/record-written-before-the-operation-succeeds.md` | 2026-12-23 | `recordAnnounced`: an older version denied while a newer command writes (`AC-12`) | open |
+| `plan/journal/guard-added-to-one-half-of-a-pair.md` | 2026-12-23 | `forwardUpdateSection`: a forwarded route whose export change cannot be built (`AC-13`) | open |
+| `plan/journal/guard-addition-drops-what-it-refuses.md` | 2026-12-30 | `internNextHop`, `internMetric` of `bgp-rib`: a full best-path table keeps a removed route (`AC-14`) | open |
 
 ## RFC Documentation (Scope: protocol)
 
-Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code.
-The withdrawal decision quotes RFC 4271 Section 9.1.3 and Section 4.3 at the
-function that decides "held".
+| RFC / section | Default configuration and required behavior | Explicit options / extensions to preserve | Tests of default behavior | Tests preserving options / extensions |
+|---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
+| RFC 4271 Section 9.1.3 & Section 4.3 | Excluded routes previously advertised MUST be withdrawn; routes not held send nothing | Unanswered export filter (`failed && !unbuilt`) preserves held route and owes retry; non-source-bound bare API withdrawals preserve `hasAdvertised` | `TestForwardUnbuiltExportChangeWithdrawsHeldRoute`, `TestDeniedOlderVersionWithdrawnAfterShieldingWriteCancels`, `TestRIBBestChangeFullInternerPurgeUpdatesLocRIBAndNeighbors`, `TestWithdrawFullQueueRetiresQueuedAndWithdrawsHeld` | Unanswered filter contrast test, `holdsLocal` duplicate-bytes test |
 
 ## Disposition
 
 | Field | Value |
 |-------|-------|
-| Date | 2026-12-07 |
-| Checked at | ab1b1789a4 |
-| Verdict | SUPERSEDED |
-| Evidence | Commit 010e649057 (2026-10-23, "bgp: withdraw a withheld route only where it was advertised") landed the behavior this spec asks for |
-| Evidence | `internal/component/bgp/reactor/session_ownership.go` `adjOutWrite.allow`, forwarded branch: a withdrawal whose key has no entry in the destination's `adjOut` returns without writing, for a received withdrawal and for a synthesized one alike |
-| Evidence | `internal/component/bgp/reactor/session_ownership.go` `adjOutWrite.filter`: the admission runs once per NLRI of the Withdrawn Routes field and of each MP_UNREACH_NLRI, so a withdrawal names only the keys the destination holds |
-| Evidence | `internal/component/bgp/reactor/adj_rib_out.go` `adjRIBOut`: one table per destination session, written by every final writer under the session write lock, reset with the session |
-| Evidence | `internal/component/bgp/reactor/forward_validation_unadvertised_test.go` `TestValidationHeldPathWithdrawsOnlyAdvertised`: a path never advertised gets no withdrawal, and an advertised one gets exactly one. The commit body records it red before the fix (four withdrawals, zero wanted) and green after |
-| Evidence | `docs/architecture/bgp/structural-forwarding.md`, "Withheld routes are withdrawn": the page now states the per-destination rule and quotes the FRR and BIRD functions |
-| Not verified | No test was run for this disposition: an agent runs none. AC-7 (LLGR), AC-8 (RFC 7313) and AC-10 (a measured memory bound) were not traced to a named test |
-
-The verdict covers AC-1 to AC-10 only. AC-11 to AC-13 were added on 2026-12-23
-for three faults that are open, so the spec is not to be removed before they are
-fixed.
-
-The spec was written on 2026-10-04, when neither forward rail kept a record of
-what a destination had been sent, so every withhold gate withdrew
-unconditionally. Since then the reactor gained one Adj-RIB-Out per destination
-session that every final writer goes through, and commit 010e649057 made the
-final writer refuse a withdrawal for a key the destination holds no record of.
-The decision this spec records ("track exported routes, withdraw only those")
-is what that code does, and the page that described the unconditional
-withdrawal was rewritten in the same commit.
-
-The design this skeleton left open (the record's shape, its relation to
-`adjRIBOut`) was settled by that work: the record is `adjRIBOut` itself, keyed
-on the wire NLRI with its path identifier, and no second table exists. A design
-written from this skeleton today would build beside it.
-
-What would overturn the verdict: a writer that puts a route on a destination's
-wire without going through `Session.beginAdjOut`, or a scoped run of
-`TestValidationHeldPathWithdrawsOnlyAdvertised` that is red at HEAD.
-
-Three acceptance criteria were not traced to a test by name. AC-7 and AC-8 use
-the same final writer, so the same admission applies to them, which is a
-derived conclusion and not an observed test. AC-10 asks for a measured memory
-bound; commit c8a2168953 ("halve adjRIBOutRoute and reclaim mass-withdrawal
-memory") worked on it, and no `./le perf` figure was read here. Removing this
-spec is Thomas's decision. If he wants those three proven first, they fit
-`plan/release/validation/` as test work, not a design.
+| Date | 2026-12-07 (re-checked 2026-12-31) |
+| Checked at | `ab1b1789a4` (re-checked against current `HEAD`) |
+| Verdict | SUPERSEDED for `AC-1..AC-10`; OPEN for `AC-11..AC-14` + `bgp-stale-route-export-deny-frr` |
+| Evidence | Commit `010e649057` (`Session.beginAdjOut`, `adjOutWrite.allow`, `adjOutWrite.filter`, `adjRIBOut`) and `c8a2168953` (`adj_rib_out_reclaim_test.go`) settled `AC-1..AC-10`; zero BGP UPDATE writers bypass `beginAdjOut` on current `HEAD` |
+| Evidence | `AC-11` (`writeWithdrawNLRIBatch`), `AC-12` (`recordAnnounced`/`restoreUnsent`), `AC-13` (`forwardUpdateSection`/`reactorForwardRSSectionResult` ignoring `res.unbuilt`), `AC-14` (`bestPrevInterner` 65536 cap / no free-list on `nextHops` and `metrics`), and `bgp-stale-route-export-deny-frr` remain unfixed/absent on `HEAD` |
 
 ## Checklist
 
 ### Pre-Spec Verification (before the design is presented)
-- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
+- [ ] Metadata table present, with a valid Status, Subsystem, Priority, Scope, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
-- [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
+- [ ] A `standards/rfc/short/` summary exists for every RFC referenced
+- [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never ticked
 - [ ] No code snippets
-- [ ] Files to Modify names feature code, not only tests
-- [ ] Current Behavior and Data Flow sections completed
-- [ ] AC-N rows carry testable assertions
+- [ ] `## Subsystems changed` names directories, never files
+- [ ] Current Behavior and Data Flow sections completed with Changed-Wire Census
+- [ ] AC-N rows carry testable assertions and permitted survivors
 - [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
-- [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
-- [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
+- [ ] Required Reading carries `-> Decision:` / `-> Constraint:` checkpoints
+- [ ] Integration and Documentation checklists answered cleanly
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-N all demonstrated
+- [ ] Active `AC-11..AC-14` and `bgp-stale-route-export-deny-frr` all demonstrated (`AC-1..AC-10` settled per Disposition and `C-2`)
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] `./le verify worktree` passes
-- [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
-- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
-- [ ] Architectural Verification table filled, including registration over hardcoding
+- [ ] Scoped package unit tests (`./le test unit pkg path ./internal/component/bgp/reactor/ vet`, `./le test unit pkg path ./internal/component/bgp/plugins/rib/ vet`), lint, and Docker interop (`bgp-stale-route-export-deny-frr`) pass after edits (no `./le verify`)
+- [ ] Integration and Documentation checklists updated with evidence
+- [ ] Architectural Verification table filled
 - [ ] Critical Review passes, and `ai/rules/quality.md` is satisfied
-- [ ] Every A-N confirmed or broken, none `unvalidated`
-- [ ] Every item this spec did not do is a spec of its own, named here, in its own bucket
+- [ ] Every `A-N` confirmed or broken, none `open`
 
 ### TDD
 - [ ] Tests written
 - [ ] Tests FAIL (paste output)
 - [ ] Tests PASS (paste output)
-- [ ] Boundary tests for all numeric inputs (or N-A when the feature takes none)
-- [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] Interop tests for protocol features (or N-A with a reason)
-
-### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
-- [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
-- [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+- [ ] Boundary tests for all numeric inputs
+- [ ] Functional `.ci` tests if `C-2(b)` is chosen
+- [ ] Interop test `bgp-stale-route-export-deny-frr` passes against FRR
