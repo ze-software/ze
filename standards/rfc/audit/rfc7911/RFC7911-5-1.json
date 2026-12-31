@@ -2,7 +2,7 @@
   "note": "Independent re-judgment against HEAD. RFC 7911 Section 5 requires the local speaker to advertise Send (2) or Both (3) and receive Receive (1) or Both (3) for the corresponding <AFI, SAFI> before sending multiple paths. Commit 19522b471a edited only the RFC requirement comment wording on TestFromNegotiatedAddPath; all assertions are unchanged. TestFromNegotiatedAddPath proves all 9 (Receive, Send, Both) pairs through Negotiate and FromNegotiatedSend/Recv, enabling send iff local is Send/Both and remote is Receive/Both and keeping send false for local Receive-only. TestRFC7911AddPathNegotiationIsPerFamily crosses IPv4/IPv6 and unicast/multicast across all 4 valid local-send/remote-receive mode pairs while MP offers all 3 families, proving send is enabled solely for the exact matching <AFI, SAFI>. TestNegotiateAddPath confirms Both/Receive yields AddPathSend.",
   "requirement_sha": "1b66371d2804b242",
   "tests": {
-    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateAddPath": "84e6d84a632fcb29",
+    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateAddPath": "5581ed7ba23acdf3",
     "internal/core/bgp/capability/rfc7911_family_scope_test.go::TestRFC7911AddPathNegotiationIsPerFamily": "f7ae5c583612a411",
     "internal/core/bgp/capability/rfc7911_family_scope_test.go::TestRFC7911AddPathNegotiationIsPerFamily#2": "f7ae5c583612a411",
     "internal/core/bgp/context/rfc7911_negotiated_test.go::TestFromNegotiatedAddPath": "e7992fa60e0da8ca",

@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestRFC5492UnrecognizedCapabilitiesIgnoredAtTheSession": "b3ef37187c8d04f7",
     "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestRFC5492UnrecognizedCapabilityNeverReadAsKnown": "b3ef37187c8d04f7",
-    "internal/core/bgp/capability/capability_test.go::TestParseRejectsMalformedKnownCapabilityLength": "727a4760133e4464",
-    "internal/core/bgp/capability/capability_test.go::TestParseUnknownCapability": "727a4760133e4464"
+    "internal/core/bgp/capability/capability_test.go::TestParseRejectsMalformedKnownCapabilityLength": "d7a33165b0bd3b61",
+    "internal/core/bgp/capability/capability_test.go::TestParseUnknownCapability": "d7a33165b0bd3b61"
   },
   "units": {
     "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestRFC5492UnrecognizedCapabilitiesIgnoredAtTheSession": "11a18f6ff74ad27b",

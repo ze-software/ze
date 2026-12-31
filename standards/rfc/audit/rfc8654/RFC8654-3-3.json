@@ -2,7 +2,7 @@
   "note": "Independent rejudgment against RFC 8654 Section 3 (Capability Code 6, Capability Length 0). Positive: TestRFC8654ExtendedMessageWireIsCode6Length0 verifies Len()==2, exact 06 00 wire output at non-zero offset, and Parse(06 00) returning one *ExtendedMessage; TestCapabilityRoundTrip supplements with a pack/parse round-trip. Negative: TestRFC8654ExtendedMessageNonZeroLengthRefused supplies syntactically complete code-6 TLVs with lengths 1 and 4 (06 01 00 and 06 04 00 00 00 00), isolating parseZeroLengthCapability and requiring ErrInvalidLength with no returned capability.",
   "requirement_sha": "954f18394d7fca80",
   "tests": {
-    "internal/core/bgp/capability/capability_test.go::TestCapabilityRoundTrip": "727a4760133e4464",
+    "internal/core/bgp/capability/capability_test.go::TestCapabilityRoundTrip": "d7a33165b0bd3b61",
     "internal/core/bgp/capability/rfc8654_extended_message_test.go::TestRFC8654ExtendedMessageNonZeroLengthRefused": "da88a8cf44ddeea0",
     "internal/core/bgp/capability/rfc8654_extended_message_test.go::TestRFC8654ExtendedMessageWireIsCode6Length0": "da88a8cf44ddeea0"
   },

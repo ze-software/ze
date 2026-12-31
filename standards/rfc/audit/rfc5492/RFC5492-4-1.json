@@ -3,7 +3,7 @@
   "requirement_sha": "2ad7c926df955bc6",
   "tests": {
     "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestRFC5492RepeatedCapabilityInstancesAcceptedAtTheSession": "b3ef37187c8d04f7",
-    "internal/core/bgp/capability/capability_test.go::TestParseAcceptsMultipleIdenticalCapabilityInstances": "727a4760133e4464"
+    "internal/core/bgp/capability/capability_test.go::TestParseAcceptsMultipleIdenticalCapabilityInstances": "d7a33165b0bd3b61"
   },
   "units": {
     "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestRFC5492RepeatedCapabilityInstancesAcceptedAtTheSession": "29fb443f05d0168c",

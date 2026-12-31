@@ -1,5 +1,5 @@
 {
-  "note": "Independent re-judgment for RFC 5549 Section 4 (superseded by RFC8950-4-1). Comment-only cleanup in TestNegotiateExtendedNextHop and TestNegotiateExtendedNextHopMismatch left all assertions intact. TestNegotiateExtendedNextHop and TestNegotiateExtendedNextHopMismatch prove capability intersection and remote-absence refusal in capability.Negotiate; TestCanUseNextHopFor_ExtendedNH and TestCanUseNextHopFor_CrossFamilyNoCap pin Peer.canUseNextHopFor; TestRFC8950IPv6NextHopFollowsTheNegotiatedPair and TestRFC8950ExplicitIPv6NextHopFollowsTheNegotiatedPair prove per-pair licensing and wrong-pair/absent ErrNextHopIncompatible refusal across <1,1,2> and <1,128,2> for next-hop self and explicit next hops, including live AnnounceNLRIBatch wire suppression for IPv4 unicast, backed by verified mutant records on internal/component/bgp/reactor/peer.go Peer.canUseNextHopFor. VPN-IPv4 assertions stay at Peer.resolveNextHop, and forwarding-rail withholding via egressNextHopLacksExtendedNextHop is covered under the superseding RFC8950-4-1.",
+  "note": "Independent re-audit against RFC 5549 Section 4 (obsoleted and restated by RFC8950-4-1) after doc-comment period cleanup in TestNegotiateExtendedNextHop and TestNegotiateExtendedNextHopMismatch. TestNegotiateExtendedNextHop and TestNegotiateExtendedNextHopMismatch verify capability intersection and remote-absence refusal in capability.Negotiate; TestCanUseNextHopFor_ExtendedNH and TestCanUseNextHopFor_CrossFamilyNoCap pin Peer.canUseNextHopFor; TestRFC8950IPv6NextHopFollowsTheNegotiatedPair and TestRFC8950ExplicitIPv6NextHopFollowsTheNegotiatedPair isolate per-pair licensing across <1,1,2> and <1,128,2> for both next-hop self and explicit IPv6 next hops (refusing the unnegotiated pair or absent capability with ErrNextHopIncompatible and asserting zero wire UPDATEs on live AnnounceNLRIBatch for IPv4 unicast), backed by verified mutant discrimination records on internal/component/bgp/reactor/peer.go::canUseNextHopFor. VPN-IPv4 assertions stay at Peer.resolveNextHop, and forwarding-rail withholding is verified under the superseding RFC8950-4-1.",
   "requirement_sha": "eef7f1476d7f202a",
   "tests": {
     "internal/component/bgp/reactor/peer_test.go::TestCanUseNextHopFor_CrossFamilyNoCap": "98cdb89f061ccab1",
@@ -8,8 +8,8 @@
     "internal/component/bgp/reactor/reactor_a_rfc8950_explicit_nexthop_test.go::TestRFC8950ExplicitIPv6NextHopFollowsTheNegotiatedPair#2": "1fedf613c0499ae7",
     "internal/component/bgp/reactor/rfc8950_nexthop_pair_test.go::TestRFC8950IPv6NextHopFollowsTheNegotiatedPair": "d594579e92237315",
     "internal/component/bgp/reactor/rfc8950_nexthop_pair_test.go::TestRFC8950IPv6NextHopFollowsTheNegotiatedPair#2": "d594579e92237315",
-    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHop": "84e6d84a632fcb29",
-    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHopMismatch": "84e6d84a632fcb29"
+    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHop": "5581ed7ba23acdf3",
+    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHopMismatch": "5581ed7ba23acdf3"
   },
   "units": {
     "internal/component/bgp/reactor/peer_test.go::TestCanUseNextHopFor_CrossFamilyNoCap": "2044d66ac70676f4",
@@ -18,8 +18,8 @@
     "internal/component/bgp/reactor/reactor_a_rfc8950_explicit_nexthop_test.go::TestRFC8950ExplicitIPv6NextHopFollowsTheNegotiatedPair#2": "e6b8ca8a82005540",
     "internal/component/bgp/reactor/rfc8950_nexthop_pair_test.go::TestRFC8950IPv6NextHopFollowsTheNegotiatedPair": "247c511b47d5880f",
     "internal/component/bgp/reactor/rfc8950_nexthop_pair_test.go::TestRFC8950IPv6NextHopFollowsTheNegotiatedPair#2": "247c511b47d5880f",
-    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHop": "922cd36f63cbf2d0",
-    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHopMismatch": "4693af258e3647f4"
+    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHop": "3373d91a7f9ce598",
+    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHopMismatch": "43e953ffb18d0650"
   },
   "verdict": "enforced"
 }

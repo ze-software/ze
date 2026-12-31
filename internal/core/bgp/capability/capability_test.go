@@ -596,7 +596,7 @@ func TestExtendedNextHopCapability(t *testing.T) {
 // RFC requirement: RFC5549-4-3 positive -- WriteTo emits the capability and Parse reads it back as an
 // ExtendedNextHop, so the writer and the reader use the same Capability Code, CodeExtendedNextHop
 // (ExtendedNextHop.WriteTo, internal/core/bgp/capability/capability.go). The test does not compare the
-// code octet with 5; TestCapabilityCodeConstants pins the constant
+// code octet with 5; TestCapabilityCodeConstants pins the constant.
 func TestExtendedNextHopRoundTrip(t *testing.T) {
 	t.Parallel()
 	original := &ExtendedNextHop{

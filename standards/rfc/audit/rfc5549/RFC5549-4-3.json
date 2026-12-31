@@ -1,14 +1,14 @@
 {
-  "note": "Independent re-judgment for RFC 5549 Section 4 (superseded by RFC8950-4-3). Replacing TestCapabilityCodeConstants with TestRFC8950CapabilityEncodingOctets strengthens the proof: TestRFC8950CapabilityEncodingOctets compares ExtendedNextHop.WriteTo wire bytes directly against literal Capability Code 0x05, TestExtendedNextHopCapability requires a raw 0x05 TLV to parse as *ExtendedNextHop via capability.Parse, and TestExtendedNextHopRoundTrip confirms encode/parse agreement, with verified mutant records on internal/core/bgp/capability/capability.go ExtendedNextHop.WriteTo (CodeExtendedNextHop -> Code(4)). The {single-polarity: positive} annotation holds because CodeExtendedNextHop = 5 is a fixed constant with no alternate-value code path.",
+  "note": "Independent re-audit against RFC 5549 Section 4 (obsoleted and restated by RFC8950-4-3) after doc-comment period cleanup in TestExtendedNextHopRoundTrip. TestRFC8950CapabilityEncodingOctets compares ExtendedNextHop.WriteTo output byte-for-byte against literal Capability Code 0x05 (plus length 0x0c and two 6-octet triples), TestExtendedNextHopCapability parses a raw 0x05 TLV through capability.Parse into *ExtendedNextHop, and TestExtendedNextHopRoundTrip verifies encoder/parser agreement, backed by verified mutant discrimination records on internal/core/bgp/capability/capability.go::ExtendedNextHop.WriteTo (CodeExtendedNextHop -> Code(4)). The {single-polarity: positive} annotation holds because CodeExtendedNextHop = 5 is a fixed constant with no alternate-code branch.",
   "requirement_sha": "e936e886b3bcee34",
   "tests": {
-    "internal/core/bgp/capability/capability_test.go::TestExtendedNextHopCapability": "727a4760133e4464",
-    "internal/core/bgp/capability/capability_test.go::TestExtendedNextHopRoundTrip": "727a4760133e4464",
+    "internal/core/bgp/capability/capability_test.go::TestExtendedNextHopCapability": "d7a33165b0bd3b61",
+    "internal/core/bgp/capability/capability_test.go::TestExtendedNextHopRoundTrip": "d7a33165b0bd3b61",
     "internal/core/bgp/capability/rfc8950_capability_encoding_test.go::TestRFC8950CapabilityEncodingOctets": "f038723aeb49ac45"
   },
   "units": {
     "internal/core/bgp/capability/capability_test.go::TestExtendedNextHopCapability": "9addc799b7755412",
-    "internal/core/bgp/capability/capability_test.go::TestExtendedNextHopRoundTrip": "54b3e9d77f1b0a56",
+    "internal/core/bgp/capability/capability_test.go::TestExtendedNextHopRoundTrip": "e53f283e2202624d",
     "internal/core/bgp/capability/rfc8950_capability_encoding_test.go::TestRFC8950CapabilityEncodingOctets": "4f91813bab7f4233"
   },
   "verdict": "enforced"

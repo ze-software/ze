@@ -5,9 +5,9 @@
     "internal/component/bgp/reactor/rfc4760_peer_rib_routes_nexthop_test.go::TestBuildRIBRouteUpdate_RefusesANextHopWithNoWireForm": "59564457cb10335f",
     "internal/component/bgp/rib/rfc4760_commit_nexthop_test.go::TestCommitRefusesAnAnnounceWhoseNextHopHasNoWireForm": "e95a22c6a645c4b7",
     "internal/component/bgp/rib/rfc4760_commit_nexthop_test.go::TestCommitVPNAnnounceCarriesTheRFC4364NextHop": "e95a22c6a645c4b7",
-    "internal/core/bgp/attribute/mpnlri_test.go::TestMPReachNLRI_WriteTo": "127fd9f11d250c12",
-    "internal/core/bgp/attribute/mpnlri_test.go::TestParseMPReachNLRI": "127fd9f11d250c12",
-    "internal/core/bgp/attribute/mpnlri_test.go::TestParseMPReachNLRI_InvalidNextHopLength": "127fd9f11d250c12",
+    "internal/core/bgp/attribute/mpnlri_test.go::TestMPReachNLRI_WriteTo": "075a72f883f3743a",
+    "internal/core/bgp/attribute/mpnlri_test.go::TestParseMPReachNLRI": "075a72f883f3743a",
+    "internal/core/bgp/attribute/mpnlri_test.go::TestParseMPReachNLRI_InvalidNextHopLength": "075a72f883f3743a",
     "internal/core/bgp/attribute/rfc4760_mpnlri_nexthop_wire_test.go::TestMPReachNextHopLengthCountsTheOctetsWritten": "bd147ba04b9bb229",
     "internal/core/bgp/attribute/rfc4760_mpnlri_nexthop_wire_test.go::TestMPReachValidateNextHopsRefusesAnAddressWithNoWireForm": "bd147ba04b9bb229"
   },

@@ -327,7 +327,7 @@ func TestMismatchString(t *testing.T) {
 //
 // RFC requirement: RFC5549-4-1 positive -- when local and remote both advertise the IPv4/Unicast -> IPv6
 // tuple, Negotiate records it and ExtendedNextHopAFI returns IPv6 for IPv4/Unicast
-// (internal/core/bgp/capability/negotiated.go, Negotiate). The test sends no route
+// (internal/core/bgp/capability/negotiated.go, Negotiate). The test sends no route.
 func TestNegotiateExtendedNextHop(t *testing.T) {
 	t.Parallel()
 	// Both peers advertise IPv4/Unicast can use IPv6 next-hop
@@ -366,7 +366,7 @@ func TestNegotiateExtendedNextHop(t *testing.T) {
 //
 // RFC requirement: RFC5549-4-1 negative -- when only the local side advertises the IPv4/Unicast -> IPv6
 // tuple, Negotiate does not record it and ExtendedNextHopAFI returns 0 for IPv4/Unicast
-// (internal/core/bgp/capability/negotiated.go, Negotiate). The test sends no route
+// (internal/core/bgp/capability/negotiated.go, Negotiate). The test sends no route.
 func TestNegotiateExtendedNextHopMismatch(t *testing.T) {
 	t.Parallel()
 	// Only local advertises ExtNH

@@ -365,7 +365,7 @@ func TestParseMPUnreachNLRI(t *testing.T) {
 //
 // RFC requirement: RFC5549-3-1 positive -- an IPv4 NLRI (AFI=1) with a 16-byte next-hop is decoded as
 // one IPv6 next-hop: NextHopProfile.DecodeNextHops selects the protocol from the length
-// (internal/core/bgp/attribute/mpnexthop.go)
+// (internal/core/bgp/attribute/mpnexthop.go).
 func TestParseMPReachNLRI_ExtendedNextHop(t *testing.T) {
 	t.Parallel()
 	// RFC 5549 Section 3: IPv4 NLRI with 16-byte (IPv6) next-hop
@@ -423,7 +423,7 @@ func TestParseMPReachNLRI_ExtendedNextHop(t *testing.T) {
 //
 // RFC requirement: RFC5549-3-1 positive -- a VPN-IPv4 NLRI (SAFI=128) with a legacy 16-byte next-hop
 // (no Route Distinguisher) is decoded as one IPv6 next hop by the attribute codec,
-// NextHopProfile.DecodeNextHops (internal/core/bgp/attribute/mpnexthop.go). The test calls the codec only
+// NextHopProfile.DecodeNextHops (internal/core/bgp/attribute/mpnexthop.go). The test calls the codec only.
 func TestParseMPReachNLRI_ExtendedNextHop_VPN(t *testing.T) {
 	t.Parallel()
 	// RFC 5549 Section 6.2: VPN-IPv4 NLRI with IPv6 next-hop
@@ -471,7 +471,7 @@ func TestParseMPReachNLRI_ExtendedNextHop_VPN(t *testing.T) {
 // RFC requirement: RFC5549-3-1 positive -- an IPv4 NLRI with a 32-byte next-hop field is decoded as two
 // IPv6 next hops: NextHopProfile.DecodeNextHops selects the protocol from the length
 // (internal/core/bgp/attribute/mpnexthop.go). The test checks the count and that both are IPv6, not the
-// address values
+// address values.
 func TestParseMPReachNLRI_ExtendedNextHop_DualStack(t *testing.T) {
 	t.Parallel()
 	// RFC 5549 Section 3 + RFC 2545: 32-byte next-hop = global + link-local

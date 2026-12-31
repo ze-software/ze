@@ -4,7 +4,7 @@
   "tests": {
     "internal/component/bgp/reactor/rfc_open_family_capability_test.go::TestRFC4760FamilyNotAdvertisedIsNotExchanged": "93eef4fe5d0c0eea",
     "internal/component/bgp/reactor/rfc_open_family_capability_test.go::TestRFC4760OpenAdvertisesEveryConfiguredFamily": "93eef4fe5d0c0eea",
-    "internal/core/bgp/capability/capability_test.go::TestParseCapabilities": "727a4760133e4464"
+    "internal/core/bgp/capability/capability_test.go::TestParseCapabilities": "d7a33165b0bd3b61"
   },
   "units": {
     "internal/component/bgp/reactor/rfc_open_family_capability_test.go::TestRFC4760FamilyNotAdvertisedIsNotExchanged": "759afafee7d53850",

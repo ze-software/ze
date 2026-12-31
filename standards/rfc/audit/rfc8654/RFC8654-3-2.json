@@ -2,7 +2,7 @@
   "note": "Independent rejudgment against RFC 8654 Section 3. Single-polarity positive annotation is valid because Capability Code 6 is a single fixed assignment with no distinct refusal behavior for other codes. TestRFC8654ExtendedMessageWireIsCode6Length0 verifies Code()==6, WriteTo at offset 1 writes exact octets 0x06 0x00 without disturbing surrounding sentinels, and Parse of 06 00 returns one *ExtendedMessage; TestCapabilityCodeConstants supplements by pinning CodeExtendedMessage==6. Any drift in CodeExtendedMessage, WriteTo, or parseCapability dispatch fails the test.",
   "requirement_sha": "17ec49c1f17d39be",
   "tests": {
-    "internal/core/bgp/capability/capability_test.go::TestCapabilityCodeConstants": "727a4760133e4464",
+    "internal/core/bgp/capability/capability_test.go::TestCapabilityCodeConstants": "d7a33165b0bd3b61",
     "internal/core/bgp/capability/rfc8654_extended_message_test.go::TestRFC8654ExtendedMessageWireIsCode6Length0": "da88a8cf44ddeea0"
   },
   "units": {

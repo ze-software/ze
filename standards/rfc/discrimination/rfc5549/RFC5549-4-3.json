@@ -4,7 +4,7 @@
     "polarity": "positive",
     "unit": "internal/core/bgp/capability/capability_test.go::TestExtendedNextHopRoundTrip",
     "unit-sha": "a289c6e0376cd356",
-    "claim-sha": "b8db166b23df8d28",
+    "claim-sha": "5230368ac1c42110",
     "route": "mutant",
     "producer": "internal/core/bgp/capability/capability.go::ExtendedNextHop.WriteTo",
     "producer-sha": "b0d89bbc1eca9df6",

@@ -2,8 +2,8 @@
   "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 3, the same sentence for the Flags for Address Family octet. Sender: TestGracefulRestartEncodeReservedBits reads mask 0x7F as zero with F set, and the whole octet as zero with F clear. Receiver: TestRFC4724ReceiverIgnoresReservedAddressFamilyFlags sets all seven reserved bits with F clear and with F set and requires the clean parse, so F read as flags != 0 turns it red.",
   "requirement_sha": "82503bdc2d2d8e2e",
   "tests": {
-    "internal/core/bgp/capability/capability_test.go::TestGracefulRestartEncodeReservedBits": "727a4760133e4464",
-    "internal/core/bgp/capability/capability_test.go::TestGracefulRestartEncodeReservedBits#2": "727a4760133e4464",
+    "internal/core/bgp/capability/capability_test.go::TestGracefulRestartEncodeReservedBits": "d7a33165b0bd3b61",
+    "internal/core/bgp/capability/capability_test.go::TestGracefulRestartEncodeReservedBits#2": "d7a33165b0bd3b61",
     "internal/core/bgp/capability/rfc4724_reserved_bits_test.go::TestRFC4724ReceiverIgnoresReservedAddressFamilyFlags": "22761b4223e9384d",
     "internal/core/bgp/capability/rfc4724_reserved_bits_test.go::TestRFC4724ReceiverIgnoresReservedAddressFamilyFlags#2": "22761b4223e9384d"
   },
