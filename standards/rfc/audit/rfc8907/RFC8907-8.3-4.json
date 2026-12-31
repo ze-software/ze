@@ -4,8 +4,8 @@
   "tests": {
     "cmd/ze/hub/rfc8907_aaa_lifecycle_test.go::TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap": "c7dfb9bf86e71023",
     "cmd/ze/hub/rfc8907_aaa_lifecycle_test.go::TestRFC8907BundleRetirementWaitsForAccountingPair": "c7dfb9bf86e71023",
-    "cmd/ze/hub/rfc8907_api_test.go::TestAPIStreamSourceAuthorizesReadOnly": "f3deefade84cda8b",
-    "cmd/ze/hub/rfc8907_api_test.go::TestAPIStreamSourceRunsStreamingHandler": "f3deefade84cda8b",
+    "cmd/ze/hub/rfc8907_api_test.go::TestAPIStreamSourceAuthorizesReadOnly": "c152195c42c107de",
+    "cmd/ze/hub/rfc8907_api_test.go::TestAPIStreamSourceRunsStreamingHandler": "c152195c42c107de",
     "internal/component/plugin/server/rfc8907_accounting_test.go::TestRFC8907PluginDispatchAccountsCommand": "0d7a7582c592faf1",
     "internal/component/plugin/server/rfc8907_accounting_test.go::TestRFC8907TypedDispatchAccountsDeniedCommand": "0d7a7582c592faf1",
     "internal/component/plugin/server/rfc8907_command_test.go::TestDispatcherAccountingWithoutUsername": "a73a7a33beccfcd3",
