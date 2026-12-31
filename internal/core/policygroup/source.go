@@ -91,10 +91,14 @@ const (
 // key (matching the prefix of Key before ';'), WrittenSubSources holds opaque
 // sub-source name -> digest for each sub-source that IS written, and
 // MissingSubSources lists the sorted names of sub-sources that are NOT written.
+// Fix holds the commands that write them, worded by the source's owner, so a
+// consumer names a repair that works without knowing the source. It derives
+// from the rest, so Equal does not compare it.
 type PartialSource struct {
 	BaseKey           string
 	WrittenSubSources map[string]string
 	MissingSubSources []string
+	Fix               string
 }
 
 // SourceIdentity identifies the configured source of a sourced address-group.

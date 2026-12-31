@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -78,6 +79,10 @@ func (r *sourcedReader) snapshotDesiredIssues() map[sourcedIssueKey]sourcedIssue
 	defer r.stateMu.RUnlock()
 
 	desired := make(map[sourcedIssueKey]sourcedIssueEntry)
+	var identities map[string]policygroup.SourceIdentity
+	if r.cfg != nil {
+		identities = r.cfg.SourcedIdentities
+	}
 
 	for _, table := range slices.Sorted(maps.Keys(r.heldTables)) {
 		groups := r.heldTables[table]
@@ -90,7 +95,7 @@ func (r *sourcedReader) snapshotDesiredIssues() map[sourcedIssueKey]sourcedIssue
 		}
 		desired[key] = sourcedIssueEntry{
 			message: pendingTableMessage(table, groups),
-			fix:     pendingTableFix(groups),
+			fix:     pendingTableFix(groups, identities),
 		}
 	}
 
@@ -164,7 +169,7 @@ func (r *sourcedReader) syncReportIssues(ctx context.Context) {
 			Code:     key.code,
 			Subject:  key.subject,
 			Message:  entry.message,
-			Fix:      entry.fix,
+			Fix:      reportBusFix(entry.fix),
 		})
 		if err != nil {
 			r.warnReportBusFailure("firewall: failed to raise sourced address-group warning on report bus", key, err)
@@ -200,7 +205,24 @@ func pendingTableMessage(table string, groups []string) string {
 		Join(groups, ", ").Str(" has no stored members for its current source yet; other firewall tables remain programmed").String()
 }
 
-func pendingTableFix(groups []string) string {
+// reportBusFix answers fix when the report bus can carry it. The bus refuses a
+// longer one and the warning with it, so the warning then names the command
+// that prints the finding with its whole fix.
+func reportBusFix(fix string) string {
+	if len(fix) <= rpc.ReportFixMax {
+		return fix
+	}
+	return "show doctor"
+}
+
+// pendingTableFix names what fills the first missing group of a held table. A
+// group whose source is not fully written cannot be fetched, so its owner's
+// commands come instead of an update that would be refused.
+func pendingTableFix(groups []string, identities map[string]policygroup.SourceIdentity) string {
+	partial := identities[groups[0]].Partial
+	if partial != nil && partial.Fix != "" {
+		return partial.Fix
+	}
 	var tb textbuf.Buffer
 	return tb.Str("update policy address-group ").Str(groups[0]).String()
 }

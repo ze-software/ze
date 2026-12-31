@@ -679,7 +679,7 @@ func (r *sourcedReader) runPassLocked(ctx context.Context, req sourcedPassReq) (
 			nextHeld[meta.BareName] = missing
 			delete(nextApplyErrs, meta.BareName)
 			r.log.Warn("firewall: table held back because sourced policy address-group has no stored members yet",
-				"table", meta.BareName, "groups", missing, "code", codeSourcedGroupPending, "fix", pendingTableFix(missing))
+				"table", meta.BareName, "groups", missing, "code", codeSourcedGroupPending, "fix", pendingTableFix(missing, cfg.SourcedIdentities))
 			continue
 		}
 

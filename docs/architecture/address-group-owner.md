@@ -291,7 +291,11 @@ explicit `update policy address-group <name>`.
   naming an unpopulated sourced group is held back whole (matching
   `dropTablesMissingAProvidedSet`) with a WARN, report-bus issue, and
   `doctor-firewall-sourced-group-pending`, and programs automatically once the
-  owner publishes data. Because holding back a table withholds every other rule
+  owner publishes data. The finding names `update policy address-group <name>`,
+  or, when the group's source is not fully written, the commands its owner put in
+  `PartialSource.Fix`, because that update would be refused. The report-bus
+  warning names `show doctor` when those commands do not fit its fix field.
+  Because holding back a table withholds every other rule
   in that same table until the feed lands, operators should keep baseline
   safety and management rules in a separate table from sourced-group rules, and
   keep in mind that any permit rule keyed on a URL or DNS name trusts whoever

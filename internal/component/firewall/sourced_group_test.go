@@ -12,6 +12,7 @@ import (
 	"errors"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -25,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -167,7 +169,18 @@ func newFakeIssueReporter() *fakeIssueReporter {
 	return &fakeIssueReporter{active: make(map[string]sdk.Issue)}
 }
 
+// RaiseIssue refuses what the engine refuses, its length limits included.
 func (f *fakeIssueReporter) RaiseIssue(_ context.Context, input sdk.Issue) error {
+	if err := rpc.ValidateReportIssue(&rpc.ReportIssueInput{
+		Action:   rpc.ReportRaise,
+		Severity: input.Severity,
+		Code:     input.Code,
+		Subject:  input.Subject,
+		Message:  input.Message,
+		Fix:      input.Fix,
+	}); err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.raises++
@@ -713,6 +726,53 @@ func TestFirewallFirstBootHoldsBackThenPrograms(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, diags, "pending doctor finding must clear once sourced table is programmed")
 	assert.Equal(t, 0, reporter.count(), "report-bus issue must clear once sourced table is programmed")
+}
+
+// VALIDATES: a table held back by a group whose source is not fully written
+// reports the source owner's own commands, in the doctor finding and on the
+// report bus.
+// PREVENTS: recommending `update policy address-group`, which is refused until
+// the missing sources are written, and losing the warning because the report bus
+// refuses a long fix.
+func TestFirewallHeldTableNamesOwnersFixForPartialSource(t *testing.T) {
+	registerTestSourcedSources(t)
+	_ = installRecordingBackend(t, "test-partial")
+
+	// Ten lines, as for a country group with no registry written.
+	ownerFix := strings.TrimSuffix(strings.Repeat("set test source missing-one url https://lists.example.net/one\n     ", 10), "\n     ")
+	require.Greater(t, len(ownerFix), rpc.ReportFixMax)
+	fwJSON := `{"firewall":{"backend":"test-partial","table":{"sourced_tbl":{"family":"inet","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":[{"name":"block-bad","when":{"source-address":"@badlist"},"then":{"drop":{}}}]}}}}}}`
+	polJSON := `{"policy":{"address-group":{"badlist":{"url":"https://lists.example.net/bad.txt"}}}}`
+
+	var activeCfg atomic.Pointer[firewallConfig]
+	require.NoError(t, configureAtStart([]sdk.ConfigSection{
+		{Root: ConfigRoot, Data: fwJSON},
+		{Root: configRootPolicy, Data: polJSON},
+	}, &activeCfg, nil, slogutil.DiscardLogger()))
+	cfg := activeCfg.Load()
+	cfg.SourcedIdentities["badlist"] = policygroup.SourceIdentity{
+		Kind: "url",
+		Partial: &policygroup.PartialSource{
+			BaseKey:           "badlist",
+			MissingSubSources: []string{"missing-one"},
+			Fix:               ownerFix,
+		},
+	}
+
+	reporter := newFakeIssueReporter()
+	reader := newSourcedReader(slogutil.DiscardLogger())
+	reader.bind(newMemStateStore(), reporter)
+	reader.setInitialConfig(cfg)
+	reader.reconcileInitial(context.Background())
+
+	diags, err := reader.answerDoctorCheck(sourcedGroupsDoctorCheckDecl().Name)
+	require.NoError(t, err)
+	require.Len(t, diags, 1)
+	assert.Equal(t, codeSourcedGroupPending, diags[0].Code)
+	assert.Equal(t, ownerFix, diags[0].Fix)
+	raised, onBus := reporter.active[codeSourcedGroupPending+"|table sourced_tbl"]
+	require.True(t, onBus, "the warning must reach the report bus")
+	assert.Equal(t, "show doctor", raised.Fix)
 }
 
 // VALIDATES: Two-step startup strictly separates OnConfigure (Step A: static

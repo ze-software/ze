@@ -180,7 +180,7 @@ reject=stderr:contains=connect ftp.arin.net
 reject=stderr:pattern=panic
 
 cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"blocked"' '"source":""':exit=0
-cmd=foreground:seq=6:exec=ze cli -c "show doctor | json":exit=0
+cmd=foreground:seq=6:exec=ze cli -c "show doctor config no-rir-files.conf | json":exit=0
 expect=stdout:contains=set system rir delegation-source ripencc url
 reject=stdout:contains=update policy address-group
 cmd=stop:seq=7:name=nolist:signal=term
@@ -189,7 +189,7 @@ cmd=stop:seq=7:name=nolist:signal=term
 cmd=background:seq=8:name=seed:exec=ze start seed-rir.conf:ready=Ze running.
 cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"blocked"' '"198.51.100.0/24"':exit=0
 cmd=stop:seq=10:name=seed:signal=term
-cmd=foreground:seq=11:exec=sh -c "rm -f rir-peers.log":exit=0
+cmd=foreground:seq=11:exec=truncate -s 0 rir-peers.log:exit=0
 
 # Part 2 (with stored list): restart with NO RIR entries -> stored list stays enforced, empty source, zero requests.
 cmd=background:seq=12:name=daemon:exec=ze start no-rir-files.conf:ready=Ze running.
@@ -202,11 +202,11 @@ expect=stdout:contains="members-ipv4":1
 expect=stdout:contains="source":""
 reject=stdout:contains="next-attempt"
 
-cmd=foreground:seq=15:exec=ze cli -c "show doctor | json":exit=0
+cmd=foreground:seq=15:exec=ze cli -c "show doctor config no-rir-files.conf | json":exit=0
 expect=stdout:contains=set system rir delegation-source ripencc url
 reject=stdout:contains=update policy address-group
 
-cmd=foreground:seq=16:exec=sh -c "test ! -s rir-peers.log":exit=0
+cmd=foreground:seq=16:exec=test ! -s rir-peers.log:exit=0
 
 # Committing the five registries continues the stored list with no gap.
 cmd=foreground:seq=17:exec=le test fixture plugin/session-editor $PORT no-rir-files.conf add-rir.script:exit=0

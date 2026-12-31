@@ -981,6 +981,7 @@ func countrySourceIdentity(group map[string]any, extraSections map[string]map[st
 				BaseKey:           baseKey,
 				WrittenSubSources: rirSourceDigests(sources),
 				MissingSubSources: missing,
+				Fix:               missingRegistriesFix(sources),
 			},
 		}, nil
 	}

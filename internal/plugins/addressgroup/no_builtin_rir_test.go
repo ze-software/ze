@@ -398,6 +398,19 @@ func TestCountryFindingsGiveRegistryLines(t *testing.T) {
 		}
 	}
 
+	// The identity a consumer reads carries the same lines, so the firewall's
+	// finding for a held table gives them too.
+	id, err := countrySourceIdentity(map[string]any{sourceKindCountry: []any{"NL"}}, nil)
+	if err != nil {
+		t.Fatalf("countrySourceIdentity: %v", err)
+	}
+	if id.Partial == nil {
+		t.Fatal("identity without registries must be partial")
+	}
+	if want := missingRegistriesFix(cfg.rirSources); id.Partial.Fix != want {
+		t.Errorf("Partial.Fix = %q, want %q", id.Partial.Fix, want)
+	}
+
 	// 2. Runtime findings when an RIR failure or problem exists while registries are missing.
 	o := newOwner(store, &memNoticeSink{store: store}, nil, nil, nil)
 	o.installConfig(ctx, cfg)
