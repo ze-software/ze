@@ -38,11 +38,19 @@ const (
 	keptIPv4  = "198.51.100.0/24"
 	keptIPv6  = "2001:db8:51::/48"
 	blueTable = 1001
+	// keptLabeled is the route of labeled unicast, in the table of keptIPv4.
+	keptLabeled = "198.51.101.0/24"
+	// keptLabeledIPv6 is the same for IPv6, in the table of keptIPv6.
+	keptLabeledIPv6 = "2001:db8:52::/48"
 )
 
 var (
 	flowIPv4 = family.Family{AFI: family.AFIIPv4, SAFI: 133}
 	evpn     = family.Family{AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN}
+	// labeledIPv4 has its routes in the forwarding table of IPv4 unicast.
+	labeledIPv4 = family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIMPLSLabel}
+	// labeledIPv6 has its routes in the forwarding table of IPv6 unicast.
+	labeledIPv6 = family.Family{AFI: family.AFIIPv6, SAFI: family.SAFIMPLSLabel}
 )
 
 // plannedRestart is one planned restart of a router with a test forwarding plane:
@@ -54,6 +62,7 @@ type plannedRestart struct {
 	families    []family.Family // what the plane declares
 	cold        bool            // no stop: the store holds no record and no reservation
 	noRoutes    bool            // BGP won no route at the stop
+	labeled     bool            // BGP won keptLabeled and keptLabeledIPv6 too
 	boot        string          // the kernel's boot at the start, when it is another one
 	truncate    bool            // the record comes back damaged
 	lost        []string        // "<table> <prefix>" that the plane lost in between
@@ -169,6 +178,15 @@ func (p *plannedRestart) run(t *testing.T) *retainedroutes.Start {
 		for fam, prefix := range map[family.Family]string{family.IPv4Unicast: keptIPv4, family.IPv6Unicast: keptIPv6} {
 			rib.Insert(fam, netip.MustParsePrefix(prefix), locrib.Path{
 				Source: retainedroutes.Source, IsBGP: true, NextHop: netip.MustParseAddr("192.0.2.1"),
+			})
+		}
+		if !p.labeled {
+			continue
+		}
+		for fam, prefix := range map[family.Family]string{family.IPv4Unicast: keptLabeled, family.IPv6Unicast: keptLabeledIPv6} {
+			rib.Insert(fam, netip.MustParsePrefix(prefix), locrib.Path{
+				Source: retainedroutes.Source, Instance: ribevents.LocRIBInstanceLabeled, IsBGP: true,
+				NextHop: netip.MustParseAddr("192.0.2.1"), Labels: []uint32{500},
 			})
 		}
 	}
@@ -522,6 +540,80 @@ func TestForwardingStateBitNeedsEveryWriterOfTheFamily(t *testing.T) {
 		return true
 	})
 	assert.Equal(t, 1, putBack, "the kernel route waits for BGP to select again")
+}
+
+// Goal: unicast and labeled unicast of one address family use one forwarding table, so
+// what that table lost clears the bit of both, and the bits of the other table stay.
+// Method: record one route of each family at the stop. Lose one, release one family
+// before the others, with its route selected again or not, or run a writer that loses
+// the tables or lacks one. Read code 64, code 71 and the logged causes.
+//
+// VALIDATES: spec-bgp-graceful-restart-rfc-defects D16, "The rule for F", for labeled
+// unicast. RFC 4724 Section 4.1: "can be set only if the forwarding state has indeed
+// been preserved for that address family during the restart".
+// PREVENTS: neighbors that drop the labeled routes of ze at each planned restart,
+// although the kernel kept them, and a bit that stays set for one family after a route
+// left the table it shares with the other.
+func TestForwardingStateBitOfLabeledUnicast(t *testing.T) {
+	ipv4 := []family.Family{family.IPv4Unicast, labeledIPv4}
+	ipv6 := []family.Family{family.IPv6Unicast, labeledIPv6}
+	offers := slices.Concat(ipv4, ipv6)
+	tables := []family.Family{family.IPv4Unicast, family.IPv6Unicast}
+	const missing = "the forwarding table of this address family no longer holds 1 of the recorded routes, for example "
+	const over = "route selection after the restart is over for this address family"
+	const swept = "route selection after the restart is over for another address family that uses the same forwarding table"
+	const lossy = "over a restart: test-lossy-writer"
+	const noWriter = "no FIB writer that runs says that it keeps routes of this address family"
+	for _, tc := range []struct {
+		name     string
+		beside   string          // the block of a second writer, empty for none
+		declares []family.Family // what the writers declare
+		lost     string          // the prefix the plane lost, empty for none
+		again    string          // the prefix BGP selected again for released, empty for none
+		released family.Family   // the family bgp-rib is done with, zero for none
+		want     []family.Family
+		causes   map[family.Family]string // logged for each clear family
+	}{
+		{name: "kept", declares: tables, want: offers},
+		{name: "the labeled route is lost", declares: tables, lost: keptLabeled, want: ipv6, causes: map[family.Family]string{family.IPv4Unicast: missing + keptLabeled, labeledIPv4: missing + keptLabeled}},
+		{name: "the unicast route is lost", declares: tables, lost: keptIPv4, want: ipv6, causes: map[family.Family]string{family.IPv4Unicast: missing + keptIPv4, labeledIPv4: missing + keptIPv4}},
+		{name: "the labeled IPv6 route is lost", declares: tables, lost: keptLabeledIPv6, want: ipv4, causes: map[family.Family]string{family.IPv6Unicast: missing + keptLabeledIPv6, labeledIPv6: missing + keptLabeledIPv6}},
+		{name: "labeled unicast is released", declares: tables, released: labeledIPv4, want: ipv6, causes: map[family.Family]string{family.IPv4Unicast: swept, labeledIPv4: over}},
+		{name: "unicast is released", declares: tables, released: family.IPv4Unicast, want: ipv6, causes: map[family.Family]string{family.IPv4Unicast: over, labeledIPv4: swept}},
+		{name: "labeled unicast is released and removes nothing", declares: tables, again: keptLabeled, released: labeledIPv4, want: []family.Family{family.IPv4Unicast, family.IPv6Unicast, labeledIPv6}, causes: map[family.Family]string{labeledIPv4: over}},
+		{name: "unicast is released and removes nothing", declares: tables, again: keptIPv4, released: family.IPv4Unicast, want: []family.Family{labeledIPv4, family.IPv6Unicast, labeledIPv6}, causes: map[family.Family]string{family.IPv4Unicast: over}},
+		{name: "another writer loses the tables", declares: tables, beside: "lossy-plane", causes: map[family.Family]string{family.IPv4Unicast: lossy, labeledIPv4: lossy, family.IPv6Unicast: lossy, labeledIPv6: lossy}},
+		{name: "no writer has the IPv4 table", declares: tables[1:], want: ipv6, causes: map[family.Family]string{family.IPv4Unicast: noWriter, labeledIPv4: noWriter}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tree := planeTree("plane")
+			if tc.beside != "" {
+				tree = planeTree("plane", tc.beside)
+			}
+			restart := plannedRestart{stop: tree, start: tree, families: tc.declares, labeled: true, lost: []string{"default " + tc.lost}}
+			r := reactorAfter(restart.run(t), time.Now().Add(time.Hour), []plugin.InjectedCapability{gr64(120, offers...), llgr71(offers...)})
+			if tc.again != "" {
+				table, pathInstance := ribevents.LocRIBTarget(tc.released)
+				rib, prefix := locrib.Default(), netip.MustParsePrefix(tc.again)
+				rib.Insert(table, prefix, locrib.Path{
+					Source: retainedroutes.Source, Instance: pathInstance, IsBGP: true, NextHop: netip.MustParseAddr("192.0.2.1"),
+				})
+				t.Cleanup(func() { rib.Remove(table, prefix, retainedroutes.Source, pathInstance) })
+			}
+			if tc.released != (family.Family{}) {
+				restart.reportFamilySelected(t, tc.released)
+			}
+			restarted, code64, code71 := sentFlags(t, r, "")
+			assert.True(t, restarted)
+			assert.Equal(t, tc.want, code64, "code 64")
+			assert.Equal(t, tc.want, code71, "code 71")
+			assert.Len(t, r.forwardingClearLogged.seen, len(tc.causes), "one cause for each clear family")
+			for cause := range r.forwardingClearLogged.seen {
+				require.Contains(t, tc.causes, cause.family)
+				assert.Contains(t, cause.why, tc.causes[cause.family])
+			}
+		})
+	}
 }
 
 // Goal: the log explains a clear bit of the restart, and of nothing that comes after.

@@ -1,6 +1,7 @@
 // Design: docs/architecture/hub-architecture.md -- BGP's work before the first plugin phase
 // Related: start.go -- newStart, judge
 // Related: wait.go -- the end of the wait
+// Related: rfc4724_start_test.go -- the RFC-tagged test over the same scene
 
 package retainedroutes
 
@@ -207,39 +208,6 @@ var (
 	windowBoth  = map[uint32]uint32{254: 120, 1001: 120}
 	alwaysThere = func(string) bool { return true }
 )
-
-// VALIDATES: AC-9, AC-16 (b), (e): a recorded route is put back as a stale
-// candidate only while the forwarding plane holds it. One it lost is missing,
-// and a route of another protocol then wins the prefix at once.
-// PREVENTS: a stale winner that nothing programs, over a prefix the kernel lost.
-func TestStartHookSeedsOnlyHeldPrefixes(t *testing.T) {
-	scene := &scene{
-		tree: tree("60", ""), windows: windowBoth,
-		routes: []Route{
-			route("", 254, "198.51.100.0/24", via("192.0.2.1")),
-			route("", 254, "203.0.113.0/24", via("192.0.2.1")),
-		},
-		lost: []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")},
-	}
-	start := scene.start(t)
-	assert.Equal(t, []string{"198.51.100.0/24"}, scene.stale(254))
-	assert.Equal(t, []string{" 203.0.113.0/24"}, missing(start))
-	assert.True(t, start.RecordValid())
-
-	for _, prefix := range []string{"198.51.100.0/24", "203.0.113.0/24"} {
-		scene.tables.Main().Insert(family.IPv4Unicast, netip.MustParsePrefix(prefix), locrib.Path{Source: otherSource, NextHop: netip.MustParseAddr("192.0.2.9")})
-	}
-	kept, _ := scene.tables.Main().Best(family.IPv4Unicast, netip.MustParsePrefix("198.51.100.0/24"))
-	assert.Equal(t, Source, kept.Source, "the retained eBGP route still wins over OSPF")
-	replaced, _ := scene.tables.Main().Best(family.IPv4Unicast, netip.MustParsePrefix("203.0.113.0/24"))
-	assert.Equal(t, otherSource, replaced.Source)
-
-	scene.planeErr = errors.New("listing refused")
-	start = scene.start(t)
-	assert.Empty(t, scene.stale(254), "a plane that cannot answer holds nothing")
-	assert.Len(t, start.Missing(), 2)
-	assert.Equal(t, 1, reports())
-}
 
 // VALIDATES: AC-4, AC-24 (a): the end of one family of one instance removes the
 // stale candidates of that family there, the end of an instance removes the rest
@@ -543,4 +511,134 @@ func TestInstanceWithoutBGPKeepsItsImportUntilItsOwnRelease(t *testing.T) {
 	assert.Empty(t, scene.stale(1002))
 	assert.Zero(t, note("green"))
 	assert.NotZero(t, note("blue"), "the timer did not end the wait: blue still selects")
+}
+
+var (
+	labeledIPv4 = family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIMPLSLabel}
+	labeledIPv6 = family.Family{AFI: family.AFIIPv6, SAFI: family.SAFIMPLSLabel}
+)
+
+// Goal: a lost route counts for each BGP family that uses the forwarding table it is
+// missing from, and for no other table.
+// Method: lose one route of each path instance, each in a restart of its own, and ask
+// for unicast and for labeled unicast of both address families in every network instance.
+//
+// VALIDATES: spec-bgp-graceful-restart-rfc-defects D16, "The rule for F", condition 4:
+// whichever route is lost, it counts for unicast and for labeled unicast of its address
+// family, in the instance whose table held it.
+// PREVENTS: a family that keeps its Forwarding State bit although a prefix is gone from
+// its forwarding table, because the record names the route of the other family there.
+func TestLostRouteCountsForEveryFamilyOfItsTable(t *testing.T) {
+	ipv4 := []family.Family{family.IPv4Unicast, labeledIPv4}
+	ipv6 := []family.Family{family.IPv6Unicast, labeledIPv6}
+	const prefixIPv4, prefixIPv6 = "203.0.113.0/24", "2001:db8:113::/48"
+	for _, tc := range []struct {
+		name         string
+		instance     string
+		table        uint32
+		prefix       string
+		pathInstance uint32
+		want         []family.Family
+	}{
+		{"best path", "", 254, prefixIPv4, ribevents.LocRIBInstanceBest, ipv4},
+		{"aggregate", "", 254, prefixIPv4, ribevents.LocRIBInstanceAggregate, ipv4},
+		{"labeled", "", 254, prefixIPv4, ribevents.LocRIBInstanceLabeled, ipv4},
+		{"labeled, IPv6", "", 254, prefixIPv6, ribevents.LocRIBInstanceLabeled, ipv6},
+		{"labeled in a named instance", "blue", 1001, prefixIPv4, ribevents.LocRIBInstanceLabeled, ipv4},
+		{"VPN import", "green", 1002, prefixIPv4, ribevents.LocRIBInstanceVPNImport, ipv4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lost := netip.MustParsePrefix(tc.prefix)
+			path := via("192.0.2.1")
+			path.Instance = tc.pathInstance
+			scene := &scene{
+				tree: tree("60", "30"), windows: windowBoth, lost: []netip.Prefix{lost},
+				routes: []Route{route(tc.instance, tc.table, tc.prefix, path)},
+			}
+			start := scene.start(t)
+			start.JudgeNamedInstances(alwaysThere)
+			for _, instance := range []string{"", "blue", "green"} {
+				for _, fam := range slices.Concat(ipv4, ipv6) {
+					var want LostRoutes
+					if instance == tc.instance && slices.Contains(tc.want, fam) {
+						want = LostRoutes{Count: 1, First: lost}
+					}
+					assert.Equal(t, want, start.Lost(instance, fam), "%s in %q", fam, instance)
+				}
+			}
+		})
+	}
+}
+
+// Goal: a family that still waits no longer claims its stale routes once the end of
+// the other family of its forwarding table takes one out of that table, and keeps the
+// claim when that end takes none.
+// Method: put one route back in the default instance and in blue, and end one family of
+// the default instance. A subscriber of the Loc-RIB asks for the other family at each
+// change of the table, so while the route is being removed. Ask again afterwards, for
+// the other address family and for blue too.
+//
+// VALIDATES: spec-bgp-graceful-restart-rfc-defects D16, "The rule for F", condition 5:
+// both directions, unicast before labeled unicast and the reverse, an aggregate that
+// goes with unicast, and each way in which the end removes nothing.
+// PREVENTS: an OPEN that says the forwarding state of a family was kept, while or after
+// Ze removes a route from its forwarding table, and a bit that is clear for no reason.
+func TestFamilyEndCountsForTheOtherFamilyOfItsTable(t *testing.T) {
+	const prefix = "198.51.100.0/24"
+	for _, tc := range []struct {
+		name         string
+		pathInstance uint32 // of the route that was put back
+		again        bool   // BGP selected that route again before the end
+		ends, other  family.Family
+		removed      bool
+	}{
+		{name: "unicast ends and removes its route", pathInstance: ribevents.LocRIBInstanceBest, ends: family.IPv4Unicast, other: labeledIPv4, removed: true},
+		{name: "unicast ends and removes an aggregate", pathInstance: ribevents.LocRIBInstanceAggregate, ends: family.IPv4Unicast, other: labeledIPv4, removed: true},
+		{name: "labeled unicast ends and removes its route", pathInstance: ribevents.LocRIBInstanceLabeled, ends: labeledIPv4, other: family.IPv4Unicast, removed: true},
+		{name: "unicast ends with its route selected again", pathInstance: ribevents.LocRIBInstanceBest, again: true, ends: family.IPv4Unicast, other: labeledIPv4},
+		{name: "labeled unicast ends with its route selected again", pathInstance: ribevents.LocRIBInstanceLabeled, again: true, ends: labeledIPv4, other: family.IPv4Unicast},
+		{name: "unicast ends beside a labeled route", pathInstance: ribevents.LocRIBInstanceLabeled, ends: family.IPv4Unicast, other: labeledIPv4},
+		{name: "labeled unicast ends beside a unicast route", pathInstance: ribevents.LocRIBInstanceBest, ends: labeledIPv4, other: family.IPv4Unicast},
+		{name: "unicast ends beside a VPN import", pathInstance: ribevents.LocRIBInstanceVPNImport, ends: family.IPv4Unicast, other: labeledIPv4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := via("192.0.2.1")
+			path.Instance = tc.pathInstance
+			scene := &scene{
+				tree: tree("60", "30"), windows: windowBoth,
+				routes: []Route{route("", 254, prefix, path), route("blue", 1001, prefix, path)},
+			}
+			start := scene.start(t)
+			start.JudgeNamedInstances(alwaysThere)
+			require.Equal(t, []string{prefix}, scene.stale(254))
+			require.Equal(t, StaleKept, start.StaleState("", tc.other))
+			if tc.again {
+				fresh := path
+				fresh.Source = Source
+				fresh.IsBGP = true
+				scene.tables.Main().Insert(family.IPv4Unicast, netip.MustParsePrefix(prefix), fresh)
+			}
+
+			var during []StaleState
+			defer scene.tables.OnChange(func(locrib.Change) {
+				during = append(during, start.StaleState("", tc.other))
+			})()
+			_, err := ribevents.FamilySelectionComplete.Emit(scene.bus, &ribevents.FamilySelectionCompleteEvent{Family: tc.ends})
+			require.NoError(t, err)
+
+			assert.Equal(t, StaleSelectionOver, start.StaleState("", tc.ends))
+			if tc.removed {
+				assert.Empty(t, scene.stale(254))
+				assert.Equal(t, []StaleState{StaleTableSwept}, during, "while the route is removed")
+				assert.Equal(t, StaleTableSwept, start.StaleState("", tc.other))
+			} else {
+				assert.Empty(t, during, "nothing was removed")
+				assert.Equal(t, StaleKept, start.StaleState("", tc.other))
+			}
+			assert.Equal(t, StaleKept, start.StaleState("", family.IPv6Unicast), "another table")
+			assert.Equal(t, StaleKept, start.StaleState("", labeledIPv6), "another table")
+			assert.Equal(t, StaleKept, start.StaleState("blue", tc.other), "another instance")
+			assert.Equal(t, []string{prefix}, scene.stale(1001))
+		})
+	}
 }

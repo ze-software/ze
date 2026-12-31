@@ -1,14 +1,18 @@
 {
   "code": {
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "9661d75175d7df9e"
+    "internal/component/sysrib/stalesweep/schedule.go::Schedule.readNotes": "56dd378ef1bd59a8",
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "9661d75175d7df9e",
+    "internal/plugins/fib/vpp/routesource.go::routeSource.markStale": "79769aed9da9ad3d"
   },
-  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 4724 Section 4.1: \"It MUST NOT differentiate between stale and other information during forwarding.\" The test requires no delete, no replace and no add after startupSweep, so a sweep that removed a stale route or gave it another metric turns it red. The change of the test comes after these assertions. The single-polarity annotation still describes the code: startupSweep and startupNexthopSweep list and mark, and the kernel forwards by the same entry.",
+  "note": "Independent re-judgement 2026-12-31 at 28644b1db5, by reading; no test was run. RFC 4724 Section 4.1: \"It MUST NOT differentiate between stale and other information during forwarding.\" Both data planes forward by the entry they hold, so Ze could differentiate only by changing that entry. For the kernel the test requires no delete, replace or add after startupSweep. For VPP, TestVPPStaleRouteOutlivesTheSelectionDeferral counts every ip_route_add_del_v2 of the running writer, adds included, and requires none while BGP defers, past the 30 seconds, with and without the batcher. A sweep or a rewrite with another preference turns one of them red. The mark is a Go map in both writers (staleRoutes, routeSource.stale) and never reaches the data plane. The single-polarity annotation is true but names fib-kernel alone; the same argument holds for fib-vpp. Limit: the VPP count starts after the writer opened, so a rewrite inside the open is not seen; markStale only dumps.",
   "requirement_sha": "af0da39317e5e83a",
   "tests": {
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "912ba720e404075f"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "912ba720e404075f",
+    "internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go::TestVPPStaleRouteOutlivesTheSelectionDeferral": "e206b4d920e7a8cd"
   },
   "units": {
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "62409be9daf4f44a"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "62409be9daf4f44a",
+    "internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go::TestVPPStaleRouteOutlivesTheSelectionDeferral": "3b2569776077e333"
   },
   "verdict": "enforced"
 }

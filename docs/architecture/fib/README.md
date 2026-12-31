@@ -50,13 +50,13 @@ What belongs to no single instance goes once, after the last instance (`SweepSha
 
 Each writer gives the schedule one more request, the one it sends as it starts (`Opening`). An instance of which BGP says nothing is not swept before its answer, or before 5 minutes without one. A writer can start long after BGP selected its routes: after a restart of the plugin, and in `fib-vpp` also on `vpp/adopted` or when VPP connects late. Then no event and no note of BGP tells it to wait, and only the answer says that the selected routes have reached it. The request is sent again until it is answered, also after the last sweep, because VPP's recovery waits for the answer too ([fib-vpp-route-ownership.md](fib-vpp-route-ownership.md#the-sweep)). A request of `fib-vpp` is not sent again while a part of a replay arrives.
 
-<!-- source: internal/plugins/fib/stalesweep/schedule.go -- Schedule, New, Step, InstanceOf, readNotes, selectionDeferred, selectionComplete, dueLocked, takeDue -->
-<!-- source: internal/plugins/fib/stalesweep/schedule.go -- replayDue, replayComplete, ReplayRetry, ReplayWait, Opening -->
+<!-- source: internal/component/sysrib/stalesweep/schedule.go -- Schedule, New, Step, InstanceOf, readNotes, selectionDeferred, selectionComplete, dueLocked, takeDue -->
+<!-- source: internal/component/sysrib/stalesweep/schedule.go -- replayDue, replayComplete, ReplayRetry, ReplayWait, Opening -->
 <!-- source: internal/plugins/fib/kernel/fibkernel.go -- waitAndSweepStale, sweepInstance, sweepShared, orphanSubject -->
 <!-- source: internal/plugins/fib/kernel/register.go -- init -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- newSweepSchedule, settleRoutes -->
 <!-- source: internal/plugins/fib/vpp/register.go -- init -->
-<!-- test: internal/plugins/fib/stalesweep/schedule_test.go -- TestStepSettlesBeforeItSweeps, TestFailedSettleSweepsNothing, TestOpeningRequestOutlivesTheSweeps, TestInstanceOfATable -->
+<!-- test: internal/component/sysrib/stalesweep/schedule_test.go -- TestStepSettlesBeforeItSweeps, TestFailedSettleSweepsNothing, TestOpeningRequestOutlivesTheSweeps, TestInstanceOfATable -->
 <!-- test: internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go -- TestSweepLeavesTheInstanceStillDeferred, TestSweepWaitsForANamedInstanceAlone, TestShortBoundFedInstanceOutlastsItsFeeder, TestInstanceThatWaitedForNothingIsSweptAtSweepDelay, TestSweepKeepsTheOrphanWarningOfEachInstance, TestLabelsAreSweptWithTheLastInstance -->
 <!-- source: internal/component/sysrib/route_view_output.go -- publish -->
 <!-- source: internal/component/plugin/server/engine_event.go -- dispatch -->
@@ -71,11 +71,19 @@ Each writer gives the schedule one more request, the one it sends as it starts (
 
 What a protocol may tell its neighbors is a stricter question, and `registry.PreservedFamilies` answers it: a family counts only when every running writer that declares it keeps its routes, because the neighbors' traffic can enter any of the planes. With `fib-kernel` beside `fib-vpp`, `PreservedFamilies` is empty and `WritersLosingFamily` names `fib-vpp`, so BGP leaves the Forwarding State bit clear and logs that name. The kernel routes there serve the router's own traffic. `ForwardingStatePreserved` and `ForwardingStateHeld` still answer for `fib-kernel` alone, so those routes are recorded at a planned restart and put back at the start.
 
+The family that a writer declares names a forwarding table, and one BGP family can use the table of another. Labeled unicast (SAFI 4) has its routes in the table of unicast, each with the label to push. BGP therefore asks the registry for the family that `ribevents.LocRIBTarget` answers, and no writer declares labeled unicast. A listing by table and prefix says enough for such a route, because Ze binds no label of its own to it ([MPLS](../../guide/mpls.md)), so the family has no `AF_MPLS` entry that a restart could lose. When Ze binds one, the answer has to cover that entry too. A lost route counts for every BGP family that uses the table it is missing from (`Start.Lost`), so for unicast and labeled unicast of one address family together, in the network instance of that table. The record holds only the winner of a prefix, so it cannot say whether the other family had a route for it too. A stale route that the end of route selection of one family removes counts for the other family as well (`StaleTableSwept`).
+
 `fib-kernel` answers from a listing of the kernel, by table and prefix, on a socket of its own. It needs no running plugin and changes nothing. A route is held when Ze installed it and one of its next hops is live. A route can also redirect: a next hop sends the packet to be looked up again in another table. Such a route is held only when each table it names forwards the same prefix, by a route of any owner. That target does not count when it is gone, has only dead next hops, discards the packet, or is itself a redirect. The other tables are listed only when a held route has a redirect.
 
 <!-- source: internal/component/plugin/registry/forwarding_held.go -- ForwardingStateHeld, ForwardingRoute, PreservedFamilies, WritersLosingFamily -->
 <!-- test: internal/component/plugin/registry/forwarding_state_test.go -- TestPreservedFamiliesNeedEveryWriterOfTheFamily -->
 <!-- test: internal/component/bgp/reactor/forwarding_state_test.go -- TestForwardingStateBitNeedsEveryWriterOfTheFamily -->
+<!-- source: internal/component/bgp/retainedroutes/start.go -- FamilyPreserved, WritersLosingFamily, Lost, StaleTableSwept -->
+<!-- source: internal/component/bgp/retainedroutes/wait.go -- familyComplete, holdsStale -->
+<!-- source: internal/core/bgp/ribevents/loc_rib_target.go -- LocRIBTarget -->
+<!-- test: internal/component/bgp/reactor/forwarding_state_test.go -- TestForwardingStateBitOfLabeledUnicast -->
+<!-- test: internal/component/bgp/retainedroutes/start_test.go -- TestLostRouteCountsForEveryFamilyOfItsTable, TestFamilyEndCountsForTheOtherFamilyOfItsTable -->
+<!-- source: test/ldp/restart-keeps-bgp-route-at-push-slot.ci -- labeled routes stay in the kernel over `request restart`, and the bit is set -->
 <!-- source: internal/component/bgp/retainedroutes/record.go -- runningFIBWriters, fibWritersOfStart -->
 <!-- source: internal/plugins/fib/kernel/forwarding_held.go -- heldForwardingState, forwardingTargets -->
 <!-- source: internal/plugins/fib/kernel/forwarding_held_linux.go -- openForwardingReader, listTableRoutes, parseTableRoute, applyNexthopObject -->

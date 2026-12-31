@@ -77,11 +77,15 @@ func (r *Reactor) restartFlagsFor(caps []plugin.InjectedCapability, settings *Pe
 //
 // So a prediction is not enough. The restart was a planned one and its time is not
 // over. The stop recorded its routes on this boot of the kernel. Some forwarding
-// plane that runs declares the family, and each one that declares it keeps its
-// routes, because the traffic of the neighbors can enter any of them. Every
-// recorded route of the family in this instance is still held. And BGP still waits
-// with its route selection for the family, because the routes nobody refreshed are
-// removed when that ends. An instance with max-delay 0 waits for nothing and claims nothing.
+// plane that runs declares the forwarding table of the family, and each one that
+// declares it keeps its routes, because the traffic of the neighbors can enter any of
+// them. Every recorded route of that table in this instance is still held. And BGP
+// still waits with its route selection for the family, because the routes nobody
+// refreshed are removed when that ends. An instance with max-delay 0 waits for nothing and claims nothing.
+//
+// Unicast and labeled unicast of one address family use one forwarding table. So a
+// route that is lost from it clears the bits of both, and so does the end of route
+// selection of one of them when it removes a route of the last run.
 //
 // The VRF device is asked about for each answer, and not only at the start: a
 // reload, or its undo, can make the device again with the table it had, and the
@@ -119,7 +123,7 @@ func (r *Reactor) forwardingStateKept(instance string, fam family.Family, now ti
 	}
 	if lost := start.Lost(instance, fam); lost.Count > 0 {
 		var tb textbuf.Buffer
-		return false, tb.Str("the forwarding plane no longer holds ").
+		return false, tb.Str("the forwarding table of this address family no longer holds ").
 			Int(int64(lost.Count)).Str(" of the recorded routes, for example ").Str(lost.First.String()).String()
 	}
 	switch start.StaleState(instance, fam) {
@@ -127,6 +131,8 @@ func (r *Reactor) forwardingStateKept(instance string, fam family.Family, now ti
 		return true, ""
 	case retainedroutes.StaleSelectionOver:
 		return false, "route selection after the restart is over for this address family"
+	case retainedroutes.StaleTableSwept:
+		return false, "route selection after the restart is over for another address family that uses the same forwarding table, and ze removed routes of the last run from that table"
 	case retainedroutes.StaleNeverWaited:
 		return false, "bgp update-delay max-delay is 0 for this network instance, so ze put back no route of the last run"
 	case retainedroutes.StaleUnspecified:

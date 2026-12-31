@@ -512,8 +512,9 @@ Removing the config while the daemon runs still withdraws through
 
 **The default behavior changed.** An orderly stop now removes every ze-owned nftables
 table. Set `firewall { flush-on-shutdown false; }` to use ze as a one-shot
-provisioner that programs rules and exits. This is process lifecycle only and is
-unrelated to BGP graceful restart, which never restarts the daemon.
+provisioner that programs rules and exits. The leaf does not
+depend on BGP graceful restart. A planned restart (`ze request restart`) is an orderly
+stop too, so it removes the tables, and the next start programs them again.
 
 **Keep-on-crash is automatic.** The teardown runs on the orderly-stop path only.
 SIGKILL, a panic and a power loss all bypass it, so the tables persist.

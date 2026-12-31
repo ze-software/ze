@@ -500,16 +500,23 @@ before, and the grant of a planned restart when one is still valid
 first makes the start a restarting one, whatever ended the last run and however
 long ago. The reactor reads it as `RestartingStart`. The retained routes follow the
 grant alone. The Forwarding State bit follows the grant and what the hook learned: a
-valid record, the families that every FIB writer of this start which programs them
-keeps (`FamilyPreserved`), and the recorded routes that are missing (`Lost`). It ends with
+valid record, the families whose forwarding table every FIB writer of this start which
+programs it keeps (`FamilyPreserved`), and the recorded routes that are missing from
+that forwarding table (`Lost`). Unicast and labeled unicast of one address family use one
+table, so a missing route counts for both. The bit ends with
 the wait that the hook started: `StaleState` answers `StaleSelectionOver` for a family
-once the table below ended it, and always `StaleNeverWaited` where `max-delay` is 0. The
-log names each of the two in its own words. A reload that gives a named instance
+once the table below ended it, and always `StaleNeverWaited` where `max-delay` is 0. When
+the end of one of these two families removes a stale route, `StaleState` answers
+`StaleTableSwept` for the other one, which still waits. It does so before the first route
+goes, so no OPEN claims a table that is being swept. The
+log names each of the three in its own words. A reload that gives a named instance
 another table drops the grant of that instance. One that makes its VRF device
 again, undone or not, leaves the grant and clears the bit there: the reactor asks
 `networkinstance.InstanceForwardingPreserved` for each OPEN.
 <!-- source: internal/component/bgp/reactor/peer_gr_flags.go -- forwardingStateKept -->
-<!-- source: internal/component/bgp/retainedroutes/start.go -- StaleState -->
+<!-- source: internal/component/bgp/retainedroutes/start.go -- StaleState, Lost -->
+<!-- source: internal/component/bgp/retainedroutes/wait.go -- familyComplete, staleState -->
+<!-- test: internal/component/bgp/retainedroutes/start_test.go TestLostRouteCountsForEveryFamilyOfItsTable, TestFamilyEndCountsForTheOtherFamilyOfItsTable -->
 <!-- source: internal/component/bgp/reactor/instance_reconcile.go -- reconcileInstanceWithJournal -->
 <!-- source: internal/component/bgp/reactor/operation.go -- ensureInstanceForOperation -->
 
@@ -552,7 +559,8 @@ that one has released too (`docs/architecture/plugin/rib-storage-design.md`,
 <!-- source: internal/component/bgp/reactor/restart_start.go -- RestartingStart -->
 <!-- source: internal/component/bgp/retainedroutes/wait.go -- deferralBounds, startWait, familyComplete, instanceComplete, boundsDecided, expired -->
 <!-- source: internal/component/bgp/plugin/register.go -- applyStartupGRMarkers -->
-<!-- test: internal/component/bgp/retainedroutes/start_test.go TestStartHookSeedsOnlyHeldPrefixes, TestRetainedStaleSweepOnEventsAndTimer, TestStartHookNotesDeferralForKernelSweep, TestRestartingStartNeedsNoWindow -->
+<!-- test: internal/component/bgp/retainedroutes/rfc4724_start_test.go TestStartHookSeedsOnlyHeldPrefixes -->
+<!-- test: internal/component/bgp/retainedroutes/start_test.go TestRetainedStaleSweepOnEventsAndTimer, TestStartHookNotesDeferralForKernelSweep, TestRestartingStartNeedsNoWindow -->
 <!-- test: internal/component/bgp/config/restarting_start_test.go TestCutOffRunMakesARestartingStart, TestSecondBGPStartAsksTheStorageOwner -->
 <!-- test: internal/component/bgp/plugin/retained_instance_test.go TestNamedInstanceSeedNeedsItsDeviceAndTable -->
 <!-- test: internal/component/bgp/config/retained_routes_test.go TestStartConsumesTheRecordOnce, TestStartHookHandsRecordValidFact -->

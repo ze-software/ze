@@ -17,7 +17,7 @@
     "unit-sha": "41f11fea990c8b33",
     "claim-sha": "a976884d1477d0be",
     "route": "mutant",
-    "producer": "internal/plugins/fib/stalesweep/schedule.go::readNotes",
+    "producer": "internal/component/sysrib/stalesweep/schedule.go::readNotes",
     "producer-sha": "365df1ea3a68c440",
     "break": "line 282: \"sweep.deadline = s.earliest.Add(noted)\" -\u003e \"sweep.deadline = s.earliest\""
   }

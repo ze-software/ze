@@ -1,20 +1,47 @@
 {
   "code": {
+    "internal/component/bgp/config/register.go::recordRunningRoutes": "7e9c3b61ebb7185c",
+    "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::RIBManager.reconcileFlowSpecs": "ddd8ca568aec77ca",
+    "internal/component/bgp/reactor/reactor.go::Reactor.StopForRestart": "a201b65e03c1d27d",
+    "internal/component/bgp/reactor/restart_start.go::Reactor.keepRoutesForRestart": "051841b151921fe2",
+    "internal/component/bgp/retainedroutes/record.go::Record": "5ebb63809914b83e",
+    "internal/component/bgp/retainedroutes/start.go::Start.judge": "ecbb04c97e297f3d",
+    "internal/component/bgp/retainedroutes/start.go::Start.putBack": "402598b7a211df72",
+    "internal/component/bgp/retainedroutes/wait.go::wait.holds": "5ea6bcd6fd81bb44",
+    "internal/component/config/storage/restart_marker.go::store.consumeRestartRecord": "d0b7e3072c475f9b",
+    "internal/component/firewall/engine.go::flushOnStop": "b6d7e0867b6c84b6",
+    "internal/component/sysrib/stalesweep/schedule.go::Schedule.readNotes": "56dd378ef1bd59a8",
+    "internal/component/vpp/lifecycle.go::VPPManager.stopAndCleanupActive": "56dddd4fe7c8429a",
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.run": "cebb28122289fffa",
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "9661d75175d7df9e",
     "internal/plugins/fib/kernel/register.go::parseFIBConfig": "5d239669c5e02957",
-    "internal/plugins/fib/vpp/fibvpp.go::fibVPP.runBatchLoop": "26de04cdc810c9fb",
-    "internal/plugins/fib/vpp/fibvpp.go::fibVPP.runSweepOnly": "0f73355831a81815"
+    "internal/plugins/fib/kernel/register.go::preservesForwardingState": "382e6c41ab7d17b8",
+    "internal/plugins/fib/vpp/register.go::runFibVPPWithOpeners": "ca05dffc78949338",
+    "internal/plugins/flowspec-firewall/engine.go::clearStaleRules": "09f8d88c0ae58048"
   },
-  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 4724 Section 4.1: \"When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB\". For fib-kernel the proof holds: no delete at the stop by default, none in startupSweep, and a delete with flush-on-stop true. The change of the test (a system RIB that answers replays) touches none of that. But Ze has a second data plane, and no tagged test drives it. A VPP in its systemd unit keeps the routes over a restart of Ze, so to retain them is possible. fib-vpp marks them (routeSource.markStale) and removes each unclaimed one labelSweepDelay, 30 seconds, after it starts (fibVPP.runBatchLoop, runSweepOnly). It reads neither selection-deferred nor selection-complete, while bgp-rib defers for up to 120 seconds by default at a restart and has no route to pass on until then. So with one slow neighbor the BGP routes of the last run leave VPP before route selection, and every tagged test stays green. The clear Forwarding State bit is honest to the neighbors and does not lift this duty. The earlier verdict judged fib-kernel alone. Found by reading, not observed in a run.",
-  "requirement_sha": "2ddf81c616c9924e",
+  "note": "Independent re-judgement 2026-12-31 of the working tree, after the annotation changed; by reading, no test was run. RFC 4724 Section 4.1: \"When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB\". Tested: \"it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB\". Gap: \"When the Restarting Speaker restarts\", producer internal/component/bgp/retainedroutes/record.go::Record. The verdict before this one was weak because two cases in which Ze does not retain were inside Tested: max-delay 0 and the FlowSpec rules. The Gap now names both, as (e) and (f), and (a) now covers every restart with no FIB writer that keeps its routes (fib-vpp alone, fib-p4, fib-kernel with flush-on-stop true) and a VPP that Ze spawned. Cases (a) to (f) are what the code does, and I found no other. A stop that records nothing because no peer has graceful restart, every time is zero or the record failed is in (c). The FlowSpec rules also go at a start after a crash or SIGTERM: those restarts are in (c), whose text does not say it. What is left in Tested is a planned restart with a FIB writer that keeps its routes, in an instance that defers. Tagged tests reach each step of it: the Loc-RIBs refuse BGP before a session closes (TestStopForRestartRefusesBGPBeforeFirstClose), the stop records the held routes and no other (TestPrepareWritesRetainedRoutes), fib-kernel and fib-vpp delete nothing at the stop, fib-kernel deletes nothing as it lists the old routes at the start, fib-vpp removes none while BGP defers, and the start puts a held route back so that it wins over OSPF, and a lost one not (TestStartHookSeedsOnlyHeldPrefixes). Each claim matches its body, both polarities exist, and each of the nine covers has a recorded mutant. Limits of the tagged proof, none of which contradicts Tested: the seeding is tagged for the default instance alone (TestRetainedRoutesNameTheirInstance proves the named ones, untagged), and no tagged test covers the call of SetRouteTables with the Loc-RIBs of the daemon (internal/component/bgp/config/register.go) or that the restart command calls StopForRestart (cmd/ze/hub/infra_setup.go).",
+  "requirement_sha": "5ea27c331c2520dd",
   "tests": {
+    "internal/component/bgp/config/rfc4724_prepare_test.go::TestPrepareWritesRetainedRoutes": "02f0e26522b53625",
+    "internal/component/bgp/config/rfc4724_prepare_test.go::TestPrepareWritesRetainedRoutes#2": "02f0e26522b53625",
+    "internal/component/bgp/reactor/restart_start_test.go::TestStopForRestartRefusesBGPBeforeFirstClose": "642e829a10ebd4c0",
+    "internal/component/bgp/retainedroutes/rfc4724_start_test.go::TestStartHookSeedsOnlyHeldPrefixes": "3e03dcc972974844",
+    "internal/component/bgp/retainedroutes/rfc4724_start_test.go::TestStartHookSeedsOnlyHeldPrefixes#2": "3e03dcc972974844",
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "912ba720e404075f",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "912ba720e404075f"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "912ba720e404075f",
+    "internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go::TestVPPStaleRouteOutlivesTheSelectionDeferral": "e206b4d920e7a8cd",
+    "internal/plugins/fib/vpp/rfc4724_stop_test.go::TestVPPKeepsItsRoutesWhenThePluginStops": "69bf1fc5ccb7a619"
   },
   "units": {
+    "internal/component/bgp/config/rfc4724_prepare_test.go::TestPrepareWritesRetainedRoutes": "7e3b5ba45c38c686",
+    "internal/component/bgp/config/rfc4724_prepare_test.go::TestPrepareWritesRetainedRoutes#2": "7e3b5ba45c38c686",
+    "internal/component/bgp/reactor/restart_start_test.go::TestStopForRestartRefusesBGPBeforeFirstClose": "343085a6c31a08fa",
+    "internal/component/bgp/retainedroutes/rfc4724_start_test.go::TestStartHookSeedsOnlyHeldPrefixes": "4e43e9f7bab032bc",
+    "internal/component/bgp/retainedroutes/rfc4724_start_test.go::TestStartHookSeedsOnlyHeldPrefixes#2": "4e43e9f7bab032bc",
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "62409be9daf4f44a",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "62409be9daf4f44a"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "62409be9daf4f44a",
+    "internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go::TestVPPStaleRouteOutlivesTheSelectionDeferral": "3b2569776077e333",
+    "internal/plugins/fib/vpp/rfc4724_stop_test.go::TestVPPKeepsItsRoutesWhenThePluginStops": "6e93cea00f8d083f"
   },
-  "verdict": "weak"
+  "verdict": "partial"
 }

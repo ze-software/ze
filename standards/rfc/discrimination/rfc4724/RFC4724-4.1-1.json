@@ -2,6 +2,61 @@
   {
     "rid": "RFC4724-4.1-1",
     "polarity": "positive",
+    "unit": "internal/component/bgp/config/rfc4724_prepare_test.go::TestPrepareWritesRetainedRoutes",
+    "unit-sha": "e012d94b52a0adfc",
+    "claim-sha": "5bc78362b899e49a",
+    "route": "mutant",
+    "producer": "internal/component/bgp/retainedroutes/record.go::Record",
+    "producer-sha": "14bb4c71a79ff43e",
+    "break": "line 137: \"return encoded, nil\" -\u003e \"_ = encoded; return nil, nil\""
+  },
+  {
+    "rid": "RFC4724-4.1-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/config/rfc4724_prepare_test.go::TestPrepareWritesRetainedRoutes",
+    "unit-sha": "e012d94b52a0adfc",
+    "claim-sha": "55c74542f5c7d3d8",
+    "route": "mutant",
+    "producer": "internal/component/bgp/retainedroutes/record.go::Record",
+    "producer-sha": "14bb4c71a79ff43e",
+    "break": "line 129: \"held[i]\" -\u003e \"held[i] || true\""
+  },
+  {
+    "rid": "RFC4724-4.1-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/restart_start_test.go::TestStopForRestartRefusesBGPBeforeFirstClose",
+    "unit-sha": "7eada5ecac2a4a4e",
+    "claim-sha": "2e87082dcc1efcd8",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/restart_start.go::keepRoutesForRestart",
+    "producer-sha": "57d8d6e1ff59df9f",
+    "break": "line 114: \"r.routeTables != nil\" -\u003e \"r.routeTables != nil \u0026\u0026 false\""
+  },
+  {
+    "rid": "RFC4724-4.1-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/retainedroutes/rfc4724_start_test.go::TestStartHookSeedsOnlyHeldPrefixes",
+    "unit-sha": "fbe71127a2bce9f4",
+    "claim-sha": "2782f6ffcf9ac563",
+    "route": "mutant",
+    "producer": "internal/component/bgp/retainedroutes/start.go::putBack",
+    "producer-sha": "a9c4cf52785d246c",
+    "break": "line 347: \"rib.InsertStale(route.Family, route.Prefix, path)\" -\u003e \"_ = path\""
+  },
+  {
+    "rid": "RFC4724-4.1-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/retainedroutes/rfc4724_start_test.go::TestStartHookSeedsOnlyHeldPrefixes",
+    "unit-sha": "fbe71127a2bce9f4",
+    "claim-sha": "7b04969f5fb1d030",
+    "route": "mutant",
+    "producer": "internal/component/bgp/retainedroutes/start.go::judge",
+    "producer-sha": "0085a165e6793f67",
+    "break": "line 322: \"!held[i]\" -\u003e \"!held[i] \u0026\u0026 false\""
+  },
+  {
+    "rid": "RFC4724-4.1-1",
+    "polarity": "positive",
     "unit": "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState",
     "unit-sha": "5366d84b3985aa2c",
     "claim-sha": "767c7d8d44c771be",
@@ -28,8 +83,19 @@
     "unit-sha": "41f11fea990c8b33",
     "claim-sha": "4b3457274ab71eba",
     "route": "mutant",
-    "producer": "internal/plugins/fib/stalesweep/schedule.go::readNotes",
+    "producer": "internal/component/sysrib/stalesweep/schedule.go::readNotes",
     "producer-sha": "365df1ea3a68c440",
     "break": "line 282: \"sweep.deadline = s.earliest.Add(noted)\" -\u003e \"sweep.deadline = s.earliest\""
+  },
+  {
+    "rid": "RFC4724-4.1-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/fib/vpp/rfc4724_stop_test.go::TestVPPKeepsItsRoutesWhenThePluginStops",
+    "unit-sha": "0b819832416080e6",
+    "claim-sha": "2eede6afcac6b669",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/vpp/register.go::runFibVPPWithOpeners",
+    "producer-sha": "98ae484cdbf9f401",
+    "break": "line 385: \"false\" -\u003e \"true\""
   }
 ]

@@ -7,17 +7,17 @@
     "internal/component/bgp/reactor/update_delay.go::updateDelayHold.arm": "91aa8a9ca7ef53af",
     "internal/component/bgp/reactor/update_delay.go::updateDelayHold.boundPassed": "dc7aefe1043191b5"
   },
-  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 4724 Section 4.1: \"an implementation MUST support a (configurable) timer that imposes this upper bound.\" arm now hands the whole bound to resume, which starts the timer; a hold that goes on after a reload gets what is left of it. Both tagged tests hold at one second before 45 and before 90 seconds and release at each, and arm nothing for zero, so a fixed, a longer or a missing timer turns them red. The bgp-rib test hands the seconds to armSelectionDeferral itself; the way from the leaf to that call is proved by the untagged tests its header names.",
+  "note": "Independent re-judgement 2026-12-31 at 28644b1db5, by reading; no test was run. RFC 4724 Section 4.1: \"an implementation MUST support a (configurable) timer that imposes this upper bound.\" The bgp-rib test keeps the route out of the Loc-RIB one second before 45 and before 90 seconds and selects it at each; the reactor test holds and releases at the same times, and zero arms nothing in both. A fixed, a longer or a missing timer turns them red. Limit: the tagged tests hand the value to the timer themselves. The way from the max-delay leaf is held by untagged tests: TestDeferralBoundFollowsRestartAndMaxDelay (the parsed leaf to the bound), TestReactorPublishesDeferralBoundBeforePeersStart (the bound to the event) and TestSelectionDeferralArmsOnDefaultBound (the event to the timer).",
   "requirement_sha": "cbb447e289521efb",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer": "24fe33c6dfc58c13",
-    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer#2": "24fe33c6dfc58c13",
+    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer": "de2b12e8f9992599",
+    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer#2": "de2b12e8f9992599",
     "internal/component/bgp/reactor/rfc4724_restarting_test.go::TestRFC4724SelectionDeferralTimerAndExclusions": "b38bdd0b0e9d9d08",
     "internal/component/bgp/reactor/rfc4724_restarting_test.go::TestRFC4724SelectionDeferralTimerAndExclusions#2": "b38bdd0b0e9d9d08"
   },
   "units": {
-    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer": "17c3fdef7fc7a508",
-    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer#2": "17c3fdef7fc7a508",
+    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer": "abf6deb434711d17",
+    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer#2": "abf6deb434711d17",
     "internal/component/bgp/reactor/rfc4724_restarting_test.go::TestRFC4724SelectionDeferralTimerAndExclusions": "246c58969a3aa7eb",
     "internal/component/bgp/reactor/rfc4724_restarting_test.go::TestRFC4724SelectionDeferralTimerAndExclusions#2": "246c58969a3aa7eb"
   },

@@ -17,7 +17,7 @@
     "unit-sha": "5366d84b3985aa2c",
     "claim-sha": "96b6aec74a187104",
     "route": "mutant",
-    "producer": "internal/plugins/fib/stalesweep/schedule.go::replayComplete",
+    "producer": "internal/component/sysrib/stalesweep/schedule.go::replayComplete",
     "producer-sha": "5413e6705ee07c06",
     "break": "line 427: \"sweep.deadline = s.dueLocked(sweep, s.config.Clock.Now())\" -\u003e \"_ = sweep.deadline\""
   },
@@ -39,7 +39,7 @@
     "unit-sha": "82c525a6a4209dc4",
     "claim-sha": "ee5f18e3e3e34c9a",
     "route": "mutant",
-    "producer": "internal/plugins/fib/stalesweep/schedule.go::dueLocked",
+    "producer": "internal/component/sysrib/stalesweep/schedule.go::dueLocked",
     "producer-sha": "441c0d0c8cdd4e77",
     "break": "line 355: \"s.earliest\" -\u003e \"s.config.Clock.Now()\""
   },
@@ -50,7 +50,7 @@
     "unit-sha": "b4a3ea184f72ec9b",
     "claim-sha": "cea321eb1814aa3d",
     "route": "mutant",
-    "producer": "internal/plugins/fib/stalesweep/schedule.go::selectionDeferred",
+    "producer": "internal/component/sysrib/stalesweep/schedule.go::selectionDeferred",
     "producer-sha": "c0febd7bc6178ffd",
     "break": "line 304: \"s.config.Clock.Now().Add(ev.MaxDelay + s.config.SweepDelay)\" -\u003e \"s.earliest\""
   },
@@ -61,7 +61,7 @@
     "unit-sha": "316f28d80348f068",
     "claim-sha": "0a38cb9e91eea8d9",
     "route": "mutant",
-    "producer": "internal/plugins/fib/stalesweep/schedule.go::takeDue",
+    "producer": "internal/component/sysrib/stalesweep/schedule.go::takeDue",
     "producer-sha": "fe21dacdd4ba1d1f",
     "break": "line 472: \"!sweep.deadline.After(now)\" -\u003e \"(!sweep.deadline.After(now) \u0026\u0026 false)\""
   },
@@ -72,7 +72,7 @@
     "unit-sha": "316f28d80348f068",
     "claim-sha": "7233e75578ac08d2",
     "route": "mutant",
-    "producer": "internal/plugins/fib/stalesweep/schedule.go::takeDue",
+    "producer": "internal/component/sysrib/stalesweep/schedule.go::takeDue",
     "producer-sha": "fe21dacdd4ba1d1f",
     "break": "line 472: \"!sweep.deadline.After(now)\" -\u003e \"(!sweep.deadline.After(now) || true)\""
   },
@@ -83,7 +83,7 @@
     "unit-sha": "66208419ffbab03c",
     "claim-sha": "0ca931e9465752a0",
     "route": "mutant",
-    "producer": "internal/plugins/fib/stalesweep/schedule.go::readNotes",
+    "producer": "internal/component/sysrib/stalesweep/schedule.go::readNotes",
     "producer-sha": "365df1ea3a68c440",
     "break": "line 280: \"noted \u003e 0 {\" -\u003e \"noted \u003e 0 \u0026\u0026 name == networkinstance.DefaultName {\""
   },
@@ -94,7 +94,7 @@
     "unit-sha": "2d83e74f7a8a6cbb",
     "claim-sha": "8fdde4d76efa6c93",
     "route": "mutant",
-    "producer": "internal/plugins/fib/stalesweep/schedule.go::replayComplete",
+    "producer": "internal/component/sysrib/stalesweep/schedule.go::replayComplete",
     "producer-sha": "5413e6705ee07c06",
     "break": "line 427: \"sweep.deadline = s.dueLocked(sweep, s.config.Clock.Now())\" -\u003e \"_ = sweep.deadline\""
   },
@@ -105,7 +105,7 @@
     "unit-sha": "2d83e74f7a8a6cbb",
     "claim-sha": "a5d3bdfd61aa58ba",
     "route": "mutant",
-    "producer": "internal/plugins/fib/stalesweep/schedule.go::selectionComplete",
+    "producer": "internal/component/sysrib/stalesweep/schedule.go::selectionComplete",
     "producer-sha": "48cebe7e5c4ba539",
     "break": "line 339: \"sweep.deadline = s.dueLocked(sweep, s.config.Clock.Now().Add(ReplayWait))\" -\u003e \"sweep.deadline, sweep.awaiting = s.dueLocked(sweep, s.config.Clock.Now()), false\""
   },
@@ -116,7 +116,7 @@
     "unit-sha": "dbc8e831b5a94fdf",
     "claim-sha": "7296e98c45d581dd",
     "route": "mutant",
-    "producer": "internal/plugins/fib/stalesweep/schedule.go::selectionComplete",
+    "producer": "internal/component/sysrib/stalesweep/schedule.go::selectionComplete",
     "producer-sha": "48cebe7e5c4ba539",
     "break": "line 339: \"s.config.Clock.Now().Add(ReplayWait)\" -\u003e \"s.config.Clock.Now().Add(100*ReplayWait)\""
   },
@@ -127,7 +127,7 @@
     "unit-sha": "41f11fea990c8b33",
     "claim-sha": "4107a90fcb8028cf",
     "route": "mutant",
-    "producer": "internal/plugins/fib/stalesweep/schedule.go::replayComplete",
+    "producer": "internal/component/sysrib/stalesweep/schedule.go::replayComplete",
     "producer-sha": "5413e6705ee07c06",
     "break": "line 427: \"sweep.deadline = s.dueLocked(sweep, s.config.Clock.Now())\" -\u003e \"_ = sweep.deadline\""
   },
@@ -149,7 +149,7 @@
     "unit-sha": "392a71485d2ce8bc",
     "claim-sha": "a3c820bf506300fe",
     "route": "mutant",
-    "producer": "internal/plugins/fib/stalesweep/schedule.go::selectionComplete",
+    "producer": "internal/component/sysrib/stalesweep/schedule.go::selectionComplete",
     "producer-sha": "48cebe7e5c4ba539",
     "break": "line 339: \"s.config.Clock.Now().Add(ReplayWait)\" -\u003e \"s.config.Clock.Now().Add(100*ReplayWait)\""
   },

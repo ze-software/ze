@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/networkinstance"
@@ -35,14 +36,15 @@ import (
 const DefaultMaxDelay = 120 * time.Second
 
 // MissingPrefix is a prefix the record names and the forwarding plane no longer
-// holds. It says nothing about another network instance or another family.
+// holds. It says nothing about another network instance or another table.
 type MissingPrefix struct {
 	// Instance is the network instance that advertised the route, empty for the
 	// default one.
 	Instance string
 	Table    uint32
-	Family   family.Family
-	Prefix   netip.Prefix
+	// Family names the forwarding table, which labeled unicast shares with unicast.
+	Family family.Family
+	Prefix netip.Prefix
 }
 
 // Start is what one start of BGP learned from the restart record, and the wait
@@ -63,7 +65,7 @@ type Start struct {
 
 	writers      []string        // the FIB writers that run for tree
 	writersKnown bool            // false also for a Start that WithoutHook built
-	families     []family.Family // the ones no writer that programs them loses in a restart
+	families     []family.Family // the forwarding tables no writer that programs them loses in a restart
 
 	ranBefore   bool
 	deadlines   map[uint32]time.Time
@@ -72,19 +74,20 @@ type Start struct {
 	mu      sync.Mutex
 	later   []Route // judged by JudgeNamedInstances
 	missing []MissingPrefix
-	lost    map[instanceFamily]LostRoutes // missing, counted
+	lost    map[instanceFamily]LostRoutes // missing, counted by forwarding table
 }
 
 // instanceFamily names one address family of one network instance, "" for the
-// default one.
+// default one. Where it names a forwarding table, the family is the one that
+// ribevents.LocRIBTarget answers.
 type instanceFamily struct {
 	instance string
 	family   family.Family
 }
 
-// LostRoutes says how many recorded routes of one family in one network instance
-// the forwarding plane no longer holds, and names one of them. Count zero is an
-// answer: it lost none.
+// LostRoutes says how many recorded routes of one forwarding table in one network
+// instance the forwarding plane no longer holds, and names one of them. Count zero
+// is an answer: it lost none.
 type LostRoutes struct {
 	Count int
 	First netip.Prefix
@@ -397,13 +400,16 @@ func (s *Start) Missing() []MissingPrefix {
 	return slices.Clone(s.missing)
 }
 
-// Lost answers what Missing lists of one family in one network instance, "" for
-// the default one, without a copy of the list. It is final once
-// JudgeNamedInstances returned.
+// Lost answers what Missing lists of the forwarding table of the BGP family fam in one
+// network instance, "" for the default one, without a copy of the list. A missing route
+// counts for each family that uses the table, so for unicast and labeled unicast alike:
+// the record holds only the winner of a prefix, and cannot say whether the other family
+// had a route for it too. It is final once JudgeNamedInstances returned.
 func (s *Start) Lost(instance string, fam family.Family) LostRoutes {
+	table, _ := ribevents.LocRIBTarget(fam)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.lost[instanceFamily{instance: instance, family: fam}]
+	return s.lost[instanceFamily{instance: instance, family: table}]
 }
 
 // StaleState says whether the routes of the last run stay in place for one address
@@ -417,12 +423,17 @@ const (
 	StaleKept
 	// StaleSelectionOver: the wait ended, and what nothing refreshed is removed.
 	StaleSelectionOver
+	// StaleTableSwept: BGP still waits for this family. The wait of another family that
+	// uses the same forwarding table ended, and took a route of the last run out of it.
+	StaleTableSwept
 	// StaleNeverWaited: the instance waits for nothing, because its max-delay is 0, so
 	// no route was put back. A Start that WithoutHook built answers it too.
 	StaleNeverWaited
 )
 
-// StaleState answers for fam in one network instance, "" for the default one.
+// StaleState answers for the BGP family fam in one network instance, "" for the
+// default one. bgp-rib releases labeled unicast and unicast each on its own, but both
+// are in one forwarding table: what the end of one removes there counts for the other.
 func (s *Start) StaleState(instance string, fam family.Family) StaleState {
 	return s.wait.staleState(instance, fam)
 }
@@ -444,14 +455,24 @@ func (s *Start) NoWriterKeepsRoutes() bool {
 }
 
 // FamilyPreserved reports whether the FIB writers that run for the configuration
-// of this start keep the routes of fam over a restart: one of them declares the
-// family, and each one that declares it keeps its routes.
-func (s *Start) FamilyPreserved(fam family.Family) bool { return slices.Contains(s.families, fam) }
+// of this start keep the routes of the BGP family fam over a restart: one of them
+// declares the forwarding table of the family, and each one that declares it keeps
+// its routes.
+//
+// The routes of that table are the whole forwarding state of labeled unicast,
+// because ze binds no label of its own to such a route. A ze that binds one MUST ask
+// for the entry of that label here too, because the neighbors then send to it.
+func (s *Start) FamilyPreserved(fam family.Family) bool {
+	table, _ := ribevents.LocRIBTarget(fam)
+	return slices.Contains(s.families, table)
+}
 
-// WritersLosingFamily answers the FIB writers of this start that declare fam and
-// do not claim to keep their routes over a restart, by name.
+// WritersLosingFamily answers the FIB writers of this start that declare the
+// forwarding table of the BGP family fam and do not claim to keep their routes over
+// a restart, by name.
 func (s *Start) WritersLosingFamily(fam family.Family) []string {
-	return registry.WritersLosingFamily(s.tree, s.writers, fam)
+	table, _ := ribevents.LocRIBTarget(fam)
+	return registry.WritersLosingFamily(s.tree, s.writers, table)
 }
 
 // BoundsDecided says how long the reactor defers at most, over every network

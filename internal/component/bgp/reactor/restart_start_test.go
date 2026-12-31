@@ -26,6 +26,8 @@ import (
 // Method: the refusal waits for a writer that already holds a shard. The test
 // keeps one there, so StopForRestart waits between the refusal and the stop, and
 // the reactor MUST NOT be stopping yet.
+//
+// RFC requirement: RFC4724-4.1-1 positive -- a planned restart closes the Loc-RIBs to BGP before it begins to stop a session, and a later withdrawal by BGP leaves the route in place.
 func TestStopForRestartRefusesBGPBeforeFirstClose(t *testing.T) {
 	prefix := netip.MustParsePrefix("198.51.100.0/24")
 	bgpPath := locrib.Path{Source: retainedroutes.Source, NextHop: netip.MustParseAddr("192.0.2.1"), IsBGP: true}

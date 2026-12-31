@@ -233,8 +233,11 @@ for each network instance on its own. The bit is 1 only when all of these hold:
    routes after the restart before, because it does not know yet which ones are
    missing.
 3. Every plugin that writes routes of this family to a forwarding plane tells Ze that it
-   keeps them over a restart. The kernel FIB says so for IPv4 and IPv6 unicast. The VPP
-   FIB writes the same two and does not say so, because Ze does not check which routes
+   keeps them over a restart. The kernel FIB says so for IPv4 and IPv6 unicast, plain and
+   labeled (`ipv4/mpls-label`, `ipv6/mpls-label`). With Ze as the next hop, the default
+   towards an external peer, labeled traffic sent to Ze is lost, before and after a
+   restart alike ([MPLS](mpls.md), "Ze as the next hop"). The VPP
+   FIB writes the same families and does not say so, because Ze does not check which routes
    VPP kept. The bit is therefore 0 wherever the VPP FIB runs, also beside the kernel FIB.
    For FlowSpec, EVPN and VPN families the bit is always 0. This has to hold for the
    plugins that ran at the stop, and for the ones that the new start loads. When Ze
@@ -251,15 +254,17 @@ for each network instance on its own. The bit is 1 only when all of these hold:
    no FIB plugin for your route protocols, and the bit is 0.
 4. The kernel still holds every recorded route of the family. One lost route, for
    example one that another program deleted, clears the bit for its family in its
-   network instance. The bit is also 0 in a network instance whose VRF device was made
-   again since Ze stopped, by the start or by a later commit.
+   network instance. Plain and labeled unicast of one address family use one table, so a
+   lost route clears the bit of both. The bit is also 0 in a network instance whose VRF
+   device was made again since Ze stopped, by the start or by a later commit.
 5. Ze still waits with the route selection of the family. When that ends, the routes
    that no peer sent again are removed, so a session that opens later gets 0. One
-   family can end before another. With `max-delay 0` there is no wait, and the bit is
-   always 0.
+   family can end before another. When the end of plain unicast removes a route, the bit
+   of labeled unicast is 0 from then on too, and the reverse. With `max-delay 0` there is
+   no wait, and the bit is always 0.
 
-| The configuration | The bit for IPv4 and IPv6 unicast after `ze request restart` |
-|-------------------|--------------------------------------------------------------|
+| The configuration | The bit for IPv4 and IPv6 unicast, plain and labeled, after `ze request restart` |
+|-------------------|----------------------------------------------------------------------------------|
 | `fib { kernel { } }` | 1 |
 | No `fib` block, with static routes, OSPF, IS-IS, LDP, RSVP-TE or BGP EPE | 1: Ze loads the kernel FIB itself, so you need no block. With `interface { backend vpp; }` it loads the VPP FIB, and the bit is 0 |
 | `fib { kernel { flush-on-stop true; } }` | 0 |
@@ -302,7 +307,7 @@ re-establishment rather than waiting for Ze to re-advertise.
 <!-- source: internal/component/bgp/retainedroutes/record.go -- runningFIBWriters -->
 <!-- test: internal/component/bgp/config/retained_routes_test.go TestStopRecordsWhatTheRunningWritersHold -->
 <!-- source: internal/component/plugin/registry/forwarding_held.go -- PreservedFamilies, WritersLosingFamily -->
-<!-- test: internal/component/bgp/reactor/forwarding_state_test.go TestForwardingStateBitNeedsRecordOfThisBoot, TestForwardingStateBitPerFamily, TestForwardingStateBitNeedsEveryWriterOfTheFamily -->
+<!-- test: internal/component/bgp/reactor/forwarding_state_test.go TestForwardingStateBitNeedsRecordOfThisBoot, TestForwardingStateBitPerFamily, TestForwardingStateBitNeedsEveryWriterOfTheFamily, TestForwardingStateBitOfLabeledUnicast -->
 <!-- source: internal/component/bgp/reactor/restart_start.go -- RestartingStart, owesRestartState, endRestartState -->
 <!-- source: internal/component/bgp/grmarker/grmarker.go -- SetRBit, SetFBit -->
 <!-- test: internal/component/bgp/reactor/restart_state_bit_test.go TestRestartStateBitEndsAtFirstEstablished -->
@@ -453,16 +458,46 @@ line, so give them the one the daemon has.
 ### The Routes Ze Keeps While It Restarts
 
 A planned restart (`ze request restart`) leaves the BGP routes in the kernel when the
-kernel FIB runs and keeps them, for every peer, whatever it negotiated. It runs with
-`fib { kernel { } }`, also beside `fib { vpp { } }`, and without a `fib` block when Ze
-loads it for another protocol. Ze also
-records which routes those are. The next start puts them back before OSPF, IS-IS or
-a static route can take their place, so the kernel keeps the BGP route of a prefix
-until BGP has chosen again.
+kernel FIB runs and keeps them. It runs with `fib { kernel { } }`, also beside
+`fib { vpp { } }`, and without a `fib` block when Ze loads it for another protocol.
+
+Ze also records which routes those are, when it offers graceful restart to at least one
+peer with a `restart-time` or a long-lived `stale-time` above zero. One such peer is
+enough, in any network instance. The record then holds the IPv4 and IPv6 unicast routes
+that BGP has chosen and the kernel holds, from every peer and in every network instance,
+whatever the other peers negotiated. The next start puts them back before OSPF, IS-IS or
+a static route can take their place, so the kernel keeps the BGP route of a prefix until
+BGP has chosen again. It does so only while the longest `restart-time` and `stale-time`
+together still run.
+
+With no such peer, `ze request restart` works and gives no warning, but the next start
+puts no BGP route back:
+
+| The configuration | What you see after `ze request restart` |
+|-------------------|-----------------------------------------|
+| No peer has `graceful-restart`, and no `max-delay` is written | OSPF, IS-IS or a static route can replace a BGP route at once. The kernel FIB removes the old routes that nobody has announced again: 30 seconds after its start by default (`fib kernel sweep-delay`), or later when Ze needs longer to pass on its routes |
+| Peers have `graceful-restart`, and all their times are zero | OSPF, IS-IS or a static route can replace a BGP route until BGP has chosen. The other old routes stay in the kernel until then |
+<!-- source: internal/component/bgp/config/register.go -- prepareGRMarker, grRestartTables, recordRunningRoutes -->
+<!-- source: internal/component/bgp/grmarker/grmarker.go -- RestartWindow -->
+<!-- source: internal/component/bgp/retainedroutes/record.go -- Record, selectedRoutes, recordFamilies -->
+<!-- source: internal/component/config/storage/restart_marker.go -- consumeRestartRecord, localDeadlines -->
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- DeferralBound, declaresGracefulRestart -->
+<!-- source: internal/plugins/fib/kernel/yang/ze-fib-conf.yang -- sweep-delay leaf -->
 
 When you restart Ze again before BGP has chosen its routes, Ze records none, and the
 start after that puts none back. OSPF, IS-IS or a static route can then replace a BGP
 route until BGP has chosen.
+
+Only a planned restart makes this record. After a crash, a kill or `SIGTERM`
+(`systemctl stop`), Ze has no record of the BGP routes that it kept, and puts none back.
+Until BGP has chosen its routes, an OSPF, IS-IS or static route for the same prefix can
+then replace the BGP route in the forwarding plane, also with the kernel FIB. After a
+planned restart with the kernel FIB that does not happen to a recorded route, because Ze
+puts it back first. The next paragraph has the exceptions.
+<!-- source: internal/component/bgp/config/register.go -- prepareGRMarker, recordRunningRoutes -->
+<!-- source: internal/component/config/storage/restart_marker.go -- ConsumeRestartMarkerTables -->
+<!-- source: internal/component/bgp/retainedroutes/start.go -- newStart, decode, putBack -->
+<!-- test: internal/component/config/storage/restart_running_test.go TestConsumeLeavesRecordRunning -->
 
 A route that is ranked better than BGP still wins at once. A route BGP does not
 learn again gives way when route selection ends, or 30 seconds after the longest
@@ -486,18 +521,36 @@ one slow neighbor does not cost the traffic of a route that comes back late. Ze
 does not record the routes in VPP and does not put them back into its RIB. Until BGP has
 chosen, an OSPF, IS-IS or static route for the same prefix therefore replaces the BGP
 route in VPP.
-<!-- source: internal/plugins/fib/stalesweep/schedule.go -- ReplayWait, replayComplete -->
+<!-- source: internal/component/sysrib/stalesweep/schedule.go -- ReplayWait, replayComplete -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- newSweepSchedule -->
 <!-- test: internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go TestVPPStaleRouteOutlivesTheSelectionDeferral, TestVPPStaleSweepIsBounded, TestVPPSweepsEachInstanceAlone -->
 <!-- source: internal/plugins/fib/kernel/fibkernel.go -- waitAndSweepStale -->
 <!-- test: internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go TestRouteRefreshedAfterTheCompletionIsNotSwept, TestUnansweredReplayIsAskedAgainAndBounded -->
+
+Ze does not keep FlowSpec filters over `ze request restart`, whichever FIB plugin runs. The
+stop removes them, or the next start when you set `firewall { flush-on-shutdown false; }`.
+They come back when BGP has chosen the routes of the FlowSpec family again. Until then,
+traffic that they dropped passes.
+<!-- source: internal/component/firewall/engine.go -- flushOnStop -->
+<!-- source: internal/plugins/flowspec-firewall/engine.go -- clearStaleRules -->
+
+The record is a file beside the database, and it needs free disk space there until the
+next start. A route with one next hop takes 53 bytes for IPv4 and 77 bytes for IPv6, so
+1,000,000 IPv4 and 250,000 IPv6 routes take about 72 MB. An interface name, a label or
+another equal-cost next hop adds to that. `ze request restart` answers only when the file
+is on the disk, and another request to stop, restart or reboot Ze waits for it. The time
+and the memory that this takes with a large table have not been measured.
+<!-- source: internal/component/bgp/retainedroutes/codec.go -- encodeRecord, appendPath -->
+<!-- source: internal/component/config/storage/restart_routes.go -- installRestartRoutes, removeRestartRoutes -->
+<!-- source: internal/component/plugin/server/daemon_restart.go -- acceptStop -->
 
 A restart whose routes cannot be recorded or read back goes on without them.
 `ze show errors` then shows `doctor-bgp-gr-marker` with the reason.
 <!-- source: internal/component/bgp/retainedroutes/record.go -- Record -->
 <!-- source: internal/component/bgp/retainedroutes/start.go -- BeforeStart, JudgeNamedInstances -->
 <!-- source: internal/component/bgp/retainedroutes/wait.go -- deferralBounds, startWait -->
-<!-- test: internal/component/bgp/config/retained_routes_test.go TestPrepareWritesRetainedRoutes, TestStartHookHandsRecordValidFact -->
+<!-- test: internal/component/bgp/config/rfc4724_prepare_test.go TestPrepareWritesRetainedRoutes -->
+<!-- test: internal/component/bgp/config/retained_routes_test.go TestStartHookHandsRecordValidFact -->
 
 ### Normal Session
 
