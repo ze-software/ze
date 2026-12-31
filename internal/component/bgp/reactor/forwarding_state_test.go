@@ -752,3 +752,40 @@ func TestConfiguredForwardingStateBitStays(t *testing.T) {
 	assert.Equal(t, []family.Family{family.IPv4Unicast, evpn}, code64)
 	assert.Empty(t, r.forwardingClearLogged.seen)
 }
+
+// Goal: the restart window of one network instance decides its own Forwarding State
+// bits, and those of no other one.
+// Method: run a planned restart that kept every route of both instances. End the
+// window of blue alone, and leave every other condition of the bit true for it. Read
+// the OPEN of a session in each instance, and the Loc-RIB of blue.
+//
+// VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-17 (e): the bits of blue are
+// clear and those of the default instance are set, in code 64 and in code 71. The
+// routes of blue are put back all the same: the record is valid and the plane holds them.
+// PREVENTS: neighbors in blue that are told of kept forwarding after the time that Ze
+// gave them, because the default instance has a longer one.
+func TestEndedWindowOfOneInstanceClearsItsBitsAlone(t *testing.T) {
+	both := []family.Family{family.IPv4Unicast, family.IPv6Unicast}
+	restart := plannedRestart{stop: planeTree("plane"), start: planeTree("plane"), families: both}
+	start := restart.run(t)
+	r := reactorAfter(start, time.Now().Add(time.Hour), []plugin.InjectedCapability{gr64(120, both...), llgr71(both...)})
+	r.SetInstanceRestartMarker("blue", time.Now().Add(-time.Second), start.ForwardingPreserved())
+
+	restarted, code64, code71 := sentFlags(t, r, "")
+	assert.True(t, restarted)
+	assert.Equal(t, both, code64, "code 64 in the default instance")
+	assert.Equal(t, both, code71, "code 71 in the default instance")
+
+	restarted, code64, code71 = sentFlags(t, r, "blue")
+	assert.True(t, restarted, "no window limits the Restart State bit")
+	assert.Empty(t, code64, "code 64 in blue")
+	assert.Empty(t, code71, "code 71 in blue")
+
+	rib, known := locrib.DefaultTables().Lookup(blueTable)
+	require.True(t, known)
+	for fam, prefix := range map[family.Family]string{family.IPv4Unicast: keptIPv4, family.IPv6Unicast: keptIPv6} {
+		best, found := rib.Best(fam, netip.MustParsePrefix(prefix))
+		require.True(t, found, prefix)
+		assert.True(t, best.Stale, prefix)
+	}
+}

@@ -8,6 +8,7 @@ package reactor
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -428,4 +429,59 @@ func TestReactorEndsTheWaitOfTheStartHook(t *testing.T) {
 			assert.Equal(t, tc.want, ribevents.ActiveSelectionDeferral())
 		})
 	}
+}
+
+// Goal: the wait of the retained routes follows the longest bound of all network
+// instances, wherever that one is in their order.
+// Method: the default instance comes first and green last, both with max-delay 0, and
+// blue between them defers for 60 seconds. The timer of the start hook runs on the real
+// clock, so the test runs it in a synctest bubble. The configuration of the hook writes
+// no max-delay: its own timer would end the wait after 150 seconds, and that of the
+// reactor ends it after 90.
+//
+// VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-4 (a): the wait ends the longest
+// bound of all instances plus 30 seconds after the reactor armed its holds.
+// PREVENTS: retained routes of blue that go at once, because the first or the last
+// instance defers nothing, and ones that stay until the timer of the hook.
+func TestReactorPassesOnTheLongestBoundOfAllInstances(t *testing.T) {
+	const longest = 60 * time.Second
+	off := UpdateDelay{Off: true}
+	lab := newHoldLab(t, "", holdPeerA)
+	lab.r.config.UpdateDelay = off
+	lab.r.pluginCapabilitySeam = declareGracefulRestart
+	require.NoError(t, lab.r.ConfigureInstance("blue", 1001, "", nil, &Config{UpdateDelay: UpdateDelay{MaxDelay: longest}}))
+	require.NoError(t, lab.r.ConfigureInstance("green", 1002, "", nil, &Config{UpdateDelay: off}))
+	require.NoError(t, lab.r.AddPeerInInstance("blue", barrierTestPeer(holdPeerB)))
+	require.Equal(t, []string{"", "blue", "green"}, lab.r.activeInstances(), "the one that defers is neither first nor last")
+
+	synctest.Test(t, func(t *testing.T) {
+		store := storage.CreateMemory()
+		t.Cleanup(func() { require.NoError(t, store.Close()) })
+		owner, err := storage.RestartMarkerFor(store)
+		require.NoError(t, err)
+		require.NoError(t, owner.ReserveRestartMarker())
+		t.Cleanup(retainedroutes.BeforeStart(registry.BeforeStartInput{
+			Config: map[string]any{
+				"bgp": map[string]any{},
+				"network": map[string]any{"instance": map[string]any{
+					"blue":  map[string]any{"table": "1001"},
+					"green": map[string]any{"table": "1002"},
+				}},
+			},
+			Store: store,
+		}))
+		hook := retainedroutes.TakeStart()
+		require.NotNil(t, hook)
+		lab.r.SetRestartStart(hook)
+		lab.start()
+		require.True(t, hook.Selecting(), "blue defers")
+
+		time.Sleep(longest + ribevents.SelectionReleaseMargin - time.Nanosecond)
+		synctest.Wait()
+		assert.True(t, hook.Selecting(), "one nanosecond before the longest bound and its margin")
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		assert.False(t, hook.Selecting())
+		assert.Zero(t, ribevents.ActiveSelectionDeferralInInstance("blue"))
+	})
 }
