@@ -241,20 +241,9 @@ func emitRescueReport(report rescueReport, state *RescueState, log *slog.Logger,
 }
 
 // checkConfigRescue returns the runtime doctor finding while this daemon runs
-// an earlier configuration. Reading activeRescue directly keeps the finding in
-// sync with endRescue.
+// an earlier configuration (earlier_config_health.go).
 func checkConfigRescue(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	state := activeRescue.Load()
-	if state == nil {
-		return nil
-	}
-	report := buildRescueReport(state)
-	return []diagnostic.Diagnostic{{
-		Code:     codeDoctorConfigRescue,
-		Severity: diagnostic.SeverityError,
-		Message:  report.DoctorMessage,
-		Fix:      report.DoctorFix,
-	}}
+	return earlierConfigFindings()
 }
 
 // rescueLoginWarning returns the CLI login warning while this daemon runs an

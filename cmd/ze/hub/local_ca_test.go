@@ -382,6 +382,8 @@ func bootCARollbackConfig(dir, pid string, future bool) []byte {
 
 func newBootRecoveryFixture(t *testing.T, original []byte, history ...[]byte) (storage.Storage, string) {
 	t.Helper()
+	// A recovery is recorded for the process, and other tests read the record.
+	t.Cleanup(clearDowngradeRecovery)
 	path := filepath.Join(t.TempDir(), "ze.conf")
 	require.NoError(t, os.WriteFile(path, original, 0o600))
 	store := newTestFileStore(t, path)

@@ -3666,7 +3666,16 @@ lost, the normal DPD path still removes the stale remote SA.
 
 ## Health and metrics
 
-The IPsec component registers with the health registry. It reports `healthy` when all configured tunnels are established, `degraded` when some are down, and `down` when critical tunnels fail.
+`show health` has an `ipsec` row while the configuration holds a `vpn` block. A router with no such block has no row.
+
+| Status | When |
+|--------|------|
+| `healthy` | Every configured peer is established, or no peer is configured |
+| `degraded` | A peer is not established, or the kernel does not hold the state that Ze installed, or Ze cannot read it |
+| `down` | IPsec is configured and its IKE engine does not run |
+
+`down` makes `/health` answer 503. Run `ze doctor` to see why the engine does not run.
+<!-- source: internal/component/ike/engine/health.go -- RegisterHealthCheck, ipsecHealthApplies, checkIPsecHealth -->
 
 Prometheus exposes `ze_ipsec_sa_count`, `ze_ipsec_tunnel_up{peer}`, `ze_ipsec_tunnel_degraded{peer}`, and `ze_ipsec_rekey_total{peer}`.
 

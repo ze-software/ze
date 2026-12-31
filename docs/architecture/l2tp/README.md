@@ -12,6 +12,15 @@ listener address: it accepts the change, logs a warning with the restart
 command, and the next start decides. This holds for a running L2TP and for one
 that refused to start. `ze doctor` reports an address that did not bind.
 
+The `l2tp` row of `show health` exists while L2TP is configured: an `l2tp` block
+or a listener, and no `l2tp enabled false`. Beside a `pppoe` block, an `l2tp`
+block with no listener counts only when it holds a `relay` or `relay-realm`
+entry: otherwise it holds the authentication and the address pool that PPPoE
+shares, and asks for no L2TP. The row also exists while the service
+runs. So a reload that adds L2TP shows the row as degraded until ze restarts,
+and one that removes L2TP keeps the row until then.
+<!-- source: internal/component/l2tp/health_applies.go -- healthApplies, l2tpConfigured -->
+
 PPPoE differs: its reload starts, changes and stops discovery, so a reload that
 PPPoE cannot serve is refused. See [bng-5-pppoe.md](bng-5-pppoe.md).
 <!-- source: internal/component/l2tp/subsystem_reload.go -- Reload, reloadRefused -->

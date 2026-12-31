@@ -26,6 +26,12 @@ type xfrmGuardStubBackend struct {
 
 func (*xfrmGuardStubBackend) Close() error { return nil }
 
+// GetStats answers counters that never move. The interface row of a health
+// report reads them from whichever backend a test left loaded.
+func (*xfrmGuardStubBackend) GetStats(string) (*iface.InterfaceStats, error) {
+	return &iface.InterfaceStats{}, nil
+}
+
 func (b *xfrmGuardStubBackend) GetLink(name string) (*iface.InterfaceInfo, error) {
 	info, ok := b.ifaces[name]
 	if !ok {

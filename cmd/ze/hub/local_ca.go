@@ -88,6 +88,7 @@ func recoverBootConfig(store storage.Storage, path string, current []byte, plugi
 		return nil, localCARecoveryRefusal(nil, "rollback history contains no configuration this Ze build can validate")
 	}
 	recovered.config = loaded
+	recordDowngradeRecovery(path)
 	return recovered, nil
 }
 

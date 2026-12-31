@@ -26,6 +26,7 @@ import (
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/runningconfig"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/configvalue"
@@ -644,13 +645,28 @@ func promoteReloadCandidate(source reloadSource, store storage.Storage, configPa
 	if err != nil {
 		return err
 	}
+	endEarlierConfiguration(store, configPath)
+	return nil
+}
+
+// endEarlierConfiguration ends the state of a daemon that runs an earlier
+// configuration, after a start that refused the text or after the recovery of
+// a downgrade, and records the accepted version as the recovery one. In an
+// ordinary run it only records.
+//
+// The caller MUST call it after the accepted version is the active one on
+// disk, and never for a refused change: recordRecoveryIfSettled reads the
+// active pointer. It records nothing while activeRescue is set, so endRescue
+// comes first.
+func endEarlierConfiguration(store storage.Storage, configPath string) {
+	window := daemonConfirmWindow.Load()
 	if activeRescue.Load() != nil {
-		endRescue(store, daemonConfirmWindow.Load())
+		endRescue(store, window)
 	}
-	if recErr := recordRecoveryIfSettled(store, configPath, daemonConfirmWindow.Load()); recErr != nil {
+	clearDowngradeRecovery()
+	if recErr := recordRecoveryIfSettled(store, configPath, window); recErr != nil {
 		slogutil.Logger("daemon.reload").Warn("could not record recovery config pointer after reload", "source", configPath, "error", recErr, "code", diagnostic.CodeDoctorInternalDefect)
 	}
-	return nil
 }
 
 // promotionRefusal answers a reload whose runtime applied and whose candidate
@@ -1478,6 +1494,12 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 	acceptPublished := func() error {
 		// Host state and the complete identity generation become visible only
 		// after the accepted active version has been selected durably.
+		if filterRestore != nil {
+			// The restore published its own version, now or in the worker of
+			// recoverSelection. promoteReloadCandidate did this for an ordinary
+			// candidate. The archive reader below must not read the overlay.
+			endEarlierConfiguration(store, configPath)
+		}
 		applyHostTuningFromMap(newTree)
 		applyConsoleFromMap(newTree)
 		applyKernelHostnameFromMap(newTree)
@@ -1515,6 +1537,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			}
 		}
 		clearKeptServicesNotStarted(slogutil.Logger("config"))
+		runningconfig.ClearStartOmission()
 		reconcileLogSyslogRestartFromTree(parsedTree, slogutil.Logger("daemon.reload"))
 		storeAcceptedConfigTree(parsedTree)
 		if owner := activeClientOwner.Load(); owner != nil {

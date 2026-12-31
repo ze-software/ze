@@ -1,7 +1,7 @@
 $ sshpass -e ssh ze-demo
 Warning: stale-prefix-data has stale prefix data (updated 2024-01-01)
 $ sshpass -e ssh ze-demo 'show health'
-ipsec  down  ike engine not running
+bgp  healthy
 $ sshpass -e ssh ze-demo 'show warnings | limit source bgp'
 bgp  prefix-stale  warning  127.0.0.2  ... 2024-01-01
 $ sshpass -e ssh ze-demo 'request peer 127.0.0.2 teardown 4'

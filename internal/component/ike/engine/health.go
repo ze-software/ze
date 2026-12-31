@@ -3,11 +3,29 @@
 
 package engine
 
-import "github.com/ze-software/ze/internal/core/health"
+import (
+	"github.com/ze-software/ze/internal/component/plugin/runningconfig"
+	"github.com/ze-software/ze/internal/core/health"
+)
 
 // RegisterHealthCheck registers the IPsec health check with the default registry.
+// A router that configures no IPsec has no row.
 func RegisterHealthCheck() {
-	health.Register("ipsec", checkIPsecHealth)
+	health.RegisterWhen("ipsec", ipsecHealthApplies, checkIPsecHealth)
+}
+
+// ipsecHealthApplies reports whether the configuration asks for IPsec. It never
+// asks whether the engine runs: an engine that stopped, or never started, is
+// what the down row reports.
+func ipsecHealthApplies() bool {
+	return runningconfig.Asks(ipsecConfigured)
+}
+
+// ipsecConfigured reports whether tree holds the root that starts the IKE
+// engine (ConfigRoots, register.go).
+func ipsecConfigured(tree map[string]any) bool {
+	_, configured := tree[configRootVPN]
+	return configured
 }
 
 func checkIPsecHealth() (health.Status, string) {

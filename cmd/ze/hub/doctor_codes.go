@@ -25,6 +25,10 @@ const (
 	// codeDoctorConfigRescue reports that Ze refused the startup configuration
 	// text and runs an earlier configuration instead (rescue_report.go).
 	codeDoctorConfigRescue = "doctor-config-rescue"
+	// codeDoctorConfigDowngraded reports that a newer Ze wrote the startup
+	// configuration, and that Ze replaced it with a saved one
+	// (earlier_config_health.go).
+	codeDoctorConfigDowngraded = "doctor-config-downgraded"
 	// CodeDoctorConfigPushNotApplied reports that Ze did not keep a pushed
 	// configuration file. cmd/ze, which owns the file, reports it.
 	CodeDoctorConfigPushNotApplied = "doctor-config-push-not-applied"
@@ -94,6 +98,14 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"The refused text stays untouched, no change made after that earlier version is in force, and configuration commits are refused until a corrected configuration is accepted. " +
 			"For an explicit file, correct the file and run ze signal reload. For a stored configuration, inspect it with ze config cat file/active/<name>, correct a copy, and run ze config import --name <name> <file>, or roll back when the earlier version runs whole.",
 		Examples: []string{zeDoctorCommand, showDoctorCommand, "ze show diagnostic doctor-config-rescue"},
+	},
+	{
+		Code:  codeDoctorConfigDowngraded,
+		Title: "Ze replaced a configuration that a newer release wrote",
+		Description: "A newer Ze release wrote the startup configuration, and this release could not load it. Ze started the newest saved configuration that it can load, and made it the active one. " +
+			"The replaced text stays in the configuration history. A service that only that text configures does not run. " +
+			"The finding ends when a reload is accepted, or when Ze starts again.",
+		Examples: []string{showDoctorCommand, "ze config history <file>"},
 	},
 	{
 		Code:  CodeDoctorConfigPushNotApplied,

@@ -53,6 +53,7 @@ import (
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	pluginmgr "github.com/ze-software/ze/internal/component/plugin/manager"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/plugin/runningconfig"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	resolvecmd "github.com/ze-software/ze/internal/component/resolve/cmd"
@@ -631,6 +632,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// The record of the services this start leaves down is this start's own
 	// (service_not_started.go).
 	resetServicesNotStarted()
+	runningconfig.ClearStartOmission()
+	defer clearDowngradeRecovery()
 	restoreDoctorStore := doctor.SetDaemonStore(store)
 	defer restoreDoctorStore()
 	// Before the first validation context, which keeps the secret it is built
@@ -884,6 +887,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	for _, excl := range loadResult.ExcludedDataPlane {
 		reportServiceNotStarted(slogutil.Logger("config"), os.Stderr, dataPlaneExcluded(excl))
 	}
+	recordStartOmission(data, loadResult)
 
 	// Phase 1b: Schema evolution. Apply registered evolutions newer than the
 	// config's stamped release, then re-stamp and write back unless start

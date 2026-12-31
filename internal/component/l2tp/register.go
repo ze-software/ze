@@ -5,7 +5,6 @@ package l2tp
 import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/health"
 	"github.com/ze-software/ze/internal/core/slogutil"
 
@@ -50,7 +49,7 @@ func init() {
 	}); err != nil {
 		panic("BUG: l2tp: data-plane feature registration failed: " + err.Error())
 	}
-	health.Register("l2tp", checkHealth)
+	health.RegisterWhen("l2tp", healthApplies, checkHealth)
 	// Register the redistribute source at init so `import l2tp` resolves during
 	// `ze config validate`, which imports plugins but does not start their engines.
 	// Subsystem.Start also calls this; sync.Once makes the second call a no-op.
@@ -65,21 +64,8 @@ func init() {
 // VPP, so L2TP is in use only when at least one `environment l2tp server`
 // entry exists and `l2tp enabled` is not false.
 func l2tpDataPlaneInUse(tree map[string]any) registry.DataPlaneFeatureUse {
-	l2tpEnv := configvalue.Section("environment/l2tp", tree)
-	if l2tpEnv == nil {
+	if l2tpDisabled(tree) {
 		return registry.DataPlaneFeatureUse{}
 	}
-	if len(configvalue.ListEntries(l2tpEnv["server"])) == 0 {
-		return registry.DataPlaneFeatureUse{}
-	}
-	if l2tpRoot := configvalue.Section("l2tp", tree); l2tpRoot != nil {
-		if raw, present := l2tpRoot["enabled"]; present {
-			if enabled, ok := configvalue.Bool(raw); ok {
-				if !enabled {
-					return registry.DataPlaneFeatureUse{}
-				}
-			}
-		}
-	}
-	return registry.DataPlaneFeatureUse{InUse: true}
+	return registry.DataPlaneFeatureUse{InUse: l2tpHasListener(tree)}
 }

@@ -1,7 +1,8 @@
 // Design: docs/architecture/core-design.md -- l2tp health surface
 // Related: service_locator.go -- LookupService consulted by the check
 // Related: subsystem.go -- kernelDataPlane, the state the check reads
-// Related: register.go -- health.Register wiring
+// Related: register.go -- health.RegisterWhen wiring
+// Related: health_applies.go -- healthApplies, when the row exists
 
 package l2tp
 

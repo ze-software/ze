@@ -35,8 +35,8 @@ Enter
 Wait+Screen /\$ /
 Type "sshpass -e ssh ze-demo 'show health'"
 Enter
-Wait+Screen /ipsec/
-Wait+Screen /status\s+down/
+Wait+Screen /bgp\s+healthy/
+Wait+Screen /status\s+(healthy|degraded)/
 Sleep 3s
 Type "sshpass -e ssh ze-demo 'show warnings | limit source bgp'"
 Enter
