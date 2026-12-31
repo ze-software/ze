@@ -54,8 +54,13 @@ following the `DT_NEEDED` entries of each file. Never preload every library of t
 bundle: `libvcl_ldpreload.so` exists to take over the socket calls of a program,
 and preloading it would do that to VPP.
 
-The bundle's own `libc.so.6` is one of the preloaded libraries, so VPP uses no
-library of the host. The loader does not enforce that: glibc 2.39 searches `/lib` and
+The bundle's own `libc.so.6` is one of the preloaded libraries, so VPP links to no
+library of the host. One can still enter later: glibc loads `libgcc_s.so.1` by itself
+when a thread is cancelled or a backtrace is taken with `backtrace()`, which the DPDK
+plugin can do, and the bundle does not hold that library. This is the same when VPP
+starts from files, and ends when a later bundle holds the library.
+
+The loader does not enforce any of it: glibc 2.39 searches `/lib` and
 `/usr/lib` last, whatever `--library-path` says, and takes a library from there without
 a message. So Ze MUST refuse to start when the bundle lacks a library that a chosen file
 needs.
@@ -362,6 +367,8 @@ The functions a change starts from:
 | VPP v26.06 opens its own program file, by the path it read from `/proc/self/exe`, to read its symbols. | https://github.com/FDio/vpp c3200b88dc src/vppinfra/elf_clib.c add_section | verified: read in the source, and VPP printed that open as failed in the side test and ran on | 2026-12-31 |
 | The glibc loader searches its built-in folders `/lib` and `/usr/lib` last, whatever `--library-path` and `--inhibit-cache` say, and then takes a library from the host with no message. | https://github.com/bminor/glibc glibc-2.39 elf/dl-load.c _dl_map_object | verified: read in the source | 2026-12-31 |
 | A kernel that does not know `MFD_EXEC` answers `EINVAL`. The flag dates from Linux 6.3, and pidfs from Linux 6.9. | https://github.com/torvalds/linux v7.3 mm/memfd.c, https://github.com/torvalds/linux v6.9 fs/pidfs.c | verified: read in the source of the named versions | 2026-12-31 |
+| glibc loads `libgcc_s.so.1` by itself, by name, for `backtrace`, `pthread_cancel` and `pthread_exit`. No file of the VPP v26.06 bundle names it as needed, the bundle does not hold it, and `dpdk_plugin.so` imports `backtrace` and `pthread_cancel`. | https://github.com/bminor/glibc glibc-2.39 misc/unwind-link.c __libc_unwind_link_get, https://github.com/bminor/glibc glibc-2.39 nptl/pthread_cancel.c | verified: read in the source, and the imports read from the amd64 bundle | 2026-12-31 |
+| The VPP v26.06 CLI command `restart` closes the open files of VPP, its CLI and API sockets among them, and then executes the first word of its command line. Ze gives VPP the first word `vpp`, which is no path, so nothing starts. | https://github.com/FDio/vpp c3200b88dc src/vlib/cli.c restart_cmd_fn | verified: read in the source, not run | 2026-12-31 |
 
 ## Design decisions
 
