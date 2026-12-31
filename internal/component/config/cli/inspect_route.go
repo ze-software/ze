@@ -490,7 +490,8 @@ func documentPlugins(document map[string]any, text, path string) []dumpPlugin {
 	}
 	var names []string
 	if firstPass, err := config.FirstPass(text, path, nil); err == nil {
-		for _, external := range firstPass.External {
+		for i := range firstPass.External {
+			external := &firstPass.External[i]
 			if _, held := entries[external.Name]; held {
 				names = append(names, external.Name)
 			}

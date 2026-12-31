@@ -35,7 +35,8 @@ func validateSweepCarrier(body, source string) *validationResult {
 	}
 	var families []rpc.FamilyDecl
 	if first, err := config.FirstPass(body, source, nil); err == nil {
-		for _, endpoint := range first.External {
+		for i := range first.External {
+			endpoint := &first.External[i]
 			argv, err := runner.SplitCommand(endpoint.Run)
 			if err != nil {
 				continue
