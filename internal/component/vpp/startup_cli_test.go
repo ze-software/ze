@@ -296,3 +296,33 @@ func TestVPPStartupCLIRefusesUnavailableTransport(t *testing.T) {
 		})
 	}
 }
+
+func TestExecuteCLIHoldsLongReadAndRecordsReply(t *testing.T) {
+	t0 := time.Unix(1_700_000_000, 0)
+	now := t0
+	var stream *startupCLITestStream
+	var owner *Connector
+	stream = &startupCLITestStream{
+		receive: func() (api.Message, error) {
+			now = t0.Add(10 * time.Second)
+			if got := owner.effectiveSilenceLimit(now); got != 60*time.Second {
+				t.Fatalf("effectiveSilenceLimit during slow CLI = %v, want 60s", got)
+			}
+			return &startupCLIReply{Retval: 0}, nil
+		},
+	}
+	owner, _ = startupCLITestOwner(t, stream)
+	owner.SetRecoverySettings(RecoverySettings{AliveTime: 2, LongReadTime: 60})
+	owner.healthClock = func() time.Time { return now }
+	owner.resetHealthClock(t0)
+
+	if err := ExecuteStartupCLI(t.Context(), owner, 7, "/original/bootstrap.cli"); err != nil {
+		t.Fatalf("ExecuteStartupCLI() error = %v", err)
+	}
+	if got := owner.effectiveSilenceLimit(now); got != 2*time.Second {
+		t.Fatalf("effectiveSilenceLimit after CLI return = %v, want 2s", got)
+	}
+	if got := owner.lastReplyTime(); !got.Equal(t0.Add(10 * time.Second)) {
+		t.Fatalf("lastReplyTime() = %v, want %v", got, t0.Add(10*time.Second))
+	}
+}

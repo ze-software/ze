@@ -63,6 +63,8 @@ func executeCLI(ctx context.Context, connector *Connector, generation uint64, co
 	if stream == nil {
 		return errors.New("VPP returned no native stream for a command")
 	}
+	endLongRead := connector.BeginLongRead("cli")
+	defer endLongRead()
 	defer func() {
 		failure = errors.Join(failure, stream.Close())
 		failure = errors.Join(failure, ctx.Err())
@@ -82,6 +84,7 @@ func executeCLI(ctx context.Context, connector *Connector, generation uint64, co
 	if err != nil {
 		return err
 	}
+	connector.RecordReply()
 	reply, ok := message.(*startupCLIReply)
 	if !ok {
 		return fmt.Errorf("VPP answered a command with the unexpected reply %T", message)
