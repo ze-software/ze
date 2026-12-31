@@ -573,6 +573,14 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		}
 		return req
 	}
+	// refusePushed is for a refusal that ends the start of any other text: when
+	// this start runs a pushed one, Ze goes on with the stored configuration. The
+	// caller returns 1 after it.
+	refusePushed := func(cause error) {
+		if pushed != nil {
+			pendingRescue = captureRescue(RescueReasonLoadConfig, cause)
+		}
+	}
 	retainCleanupFailure := func(owner string, failure error) {
 		if failure != nil {
 			cleanupFailure = errors.Join(cleanupFailure, fmt.Errorf("%s: %w", owner, failure))
@@ -877,6 +885,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 				refusal := privilegeDropOperatorError(dropErr)
 				fmt.Fprintln(os.Stderr, "error:", refusal.Error())
 				logStartupFailure(stageDropPrivileges, refusal)
+				refusePushed(refusal)
 				return 1
 			}
 		}
@@ -972,10 +981,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	if err := kernelcap.RefuseForStart(loadResult.Tree, loadRecord); err != nil {
 		fmt.Fprintln(os.Stderr, "error: kernel capability: "+err.Error())
 		logStartupFailure("kernel capability", err)
-		if pushed != nil {
-			// This kernel ran the stored configuration, so Ze goes back to it.
-			pendingRescue = captureRescue(RescueReasonLoadConfig, err)
-		}
+		refusePushed(err)
 		return 1
 	}
 
@@ -1107,11 +1113,13 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	if pkiErr != nil {
 		fmt.Fprintf(os.Stderr, "error: pki config: %v\n", pkiErr)
 		logStartupFailure("pki config", pkiErr)
+		refusePushed(pkiErr)
 		return 1
 	}
 	if pkiErr := zepki.Load(pkiConfig); pkiErr != nil {
 		fmt.Fprintf(os.Stderr, "error: pki config: %v\n", pkiErr)
 		logStartupFailure("pki load", pkiErr)
+		refusePushed(pkiErr)
 		return 1
 	}
 
@@ -1268,6 +1276,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			"ze config validate")
 		fmt.Fprintln(os.Stderr, "startup failed:", refusal)
 		logStartupFailure("plugin hub source access", refusal)
+		refusePushed(refusal)
 		return 1
 	}
 	hubConfig.SourceAccess = acceptorPolicy
