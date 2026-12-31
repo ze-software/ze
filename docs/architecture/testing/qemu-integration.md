@@ -1687,13 +1687,17 @@ committed host name must survive.
 After the updated runtime boots healthy, the proof replays the pushed image's
 signed statement (equal `issued` timestamp) and the first image's older signed
 statement to `PUT /update/ze-statement` and requires HTTP 403 naming the
-persisted `/perm/ze/image-statement.json` downgrade floor. Finally it reboots
+persisted `/perm/ze/image-statement.json` downgrade floor. Still in the test
+boot, it signs the same image again, pushes it without `--testboot`, and
+requires a refusal that names the root slot in use
+(`ota-testboot-push-refused`). Finally it reboots
 without switching slots and checks the original runtime, the same grown
 persistent storage sizes, and the same persistent
 configuration again. Testboot retains the original root as the next boot
 selection; calling the updater's switch endpoint would instead promote the
 tested root.
 <!-- source: internal/le/test/qemu/install_ota.go -- executeApplianceOTA, otaGuest.assertSignedFeatures, otaGuest.assertDivertRefused, otaGuest.assertUnsignedRefused, otaGuest.assertReplayRefused, otaGuest.await, otaGuest.assertHost -->
+<!-- source: internal/le/test/qemu/install_ota_testboot.go -- Installer.assertTestbootPushRefused -->
 
 `./le test qemu appliance-storage` is a manual deployment proof for persistent
 storage growth on a booted appliance. It builds one native-architecture image,

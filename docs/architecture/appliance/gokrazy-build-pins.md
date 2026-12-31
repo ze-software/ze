@@ -118,8 +118,10 @@ The pinned runtime source carries three reviewed patches under `third_party/gokr
   before disk write, refuses `/update/switch` and `/update/testboot` until every
   listed payload has matched (atomically persisting `/perm/ze/image-statement.json`
   on commit), refuses every update request from the moment a switch or testboot
-  starts until the device reboots, and disables `/divert` and `/uploadtemp/`
-  with HTTP 403. It removes the `/update/device-specific/<name>` handlers. Upstream registers one
+  starts until the device reboots, accepts no statement while the device runs a
+  testboot from the root slot an update writes, keeps the active root in the
+  boot command line on `/update/boot` as on `/update/bootonly`, and disables
+  `/divert` and `/uploadtemp/` with HTTP 403. It removes the `/update/device-specific/<name>` handlers. Upstream registers one
   for each raw-disk bootloader file of the board it runs on (Odroid HC1,
   Rock64, NanoPi Neo), chosen by the model the device reports rather than by
   the image's config, and each wrote the request body to the disk with no

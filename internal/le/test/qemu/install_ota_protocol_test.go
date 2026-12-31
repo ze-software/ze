@@ -268,10 +268,14 @@ func newOTAProtocolFixture(t *testing.T, legacy bool) *otaProtocolFixture {
 			if err := os.WriteFile(imgPath+".statement.sig", []byte("-----BEGIN SSH SIGNATURE-----\nfixture\n-----END SSH SIGNATURE-----\n"), 0o600); err != nil {
 				return commandResult{}, err
 			}
+		case "sign":
 		case "push":
 			fixture.mu.Lock()
+			defer fixture.mu.Unlock()
+			if fixture.runtime == "updated" {
+				return commandResult{Code: 1, Stderr: "error: " + otaTestbootRefusal}, nil
+			}
 			fixture.runtime = "updated"
-			fixture.mu.Unlock()
 		default:
 			return commandResult{}, fmt.Errorf("unexpected host command: %v", spec.Args)
 		}

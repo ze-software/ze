@@ -28,10 +28,13 @@ the previous image.
 | `--testboot` uses the updater's testboot path rather than switch | the device reverts on its own when the new root fails to boot |
 | `--no-reboot` streams and switches without rebooting | batch updates decide their own reboot order. A second push before the reboot is refused at its statement, before any payload is sent (`rebootFirstRefusal`) |
 | The device refuses every update request from the moment a switch or testboot starts until it reboots (`signedUpdateVerifier.commitStarted`) | the next boot can already start the root slot an update writes, and `/update/root` writes before it can check the digest. The refusal starts before the boot command line is edited, not on success: the edit covers two files, so one that failed can have changed the next boot. The flag and every write share one mutex, so no request races the commit. It is held in memory, and `/reboot` never reads it |
+| During a testboot the device accepts no image statement, so it writes nothing until it reboots (`targetSlotRefusal`) | it runs from the slot an update writes, and the other slot is the one the next boot starts, so neither is free. `/proc/cmdline` still names the slot the kernel started, so `runsFromPartition` compares the device mounted at `/` with the target partition instead, once at start. A comparison that fails refuses too. The check follows the downgrade floor, so an image that was not signed again is refused for its signature first |
+| `/update/boot` puts the active root back into the boot command line, as `bootonly` does (`handleBoot`) | the boot image names root slot 2, so on a device that runs from slot 3 the write alone can select the other slot with no switch. Ze's push sends `bootonly`. `/update/boot` is what gokrazy's own `gok update` sends, which sends no statement and is refused |
 | Updater errors are mapped back onto the existing protocol-error type | the "unreachable versus protocol error" distinction survives the library change. A refused device certificate is neither, and prints its own cause (`remote-operations.md`) |
 | The push itself is an injectable function variable | tests drive the full protocol against a mock, with no device |
 
-<!-- source: third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go -- signedUpdateVerifier, rebootFirstRefusal, handleCommit -->
+<!-- source: third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go -- signedUpdateVerifier, rebootFirstRefusal, targetSlotRefusal, handleBoot, handleCommit -->
+<!-- source: third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go -- runsFromPartition, initUpdate -->
 
 The A/B guarantee applies to the root filesystem. The boot filesystem is shared
 by both root slots, so an interrupted boot write still requires recovery media.

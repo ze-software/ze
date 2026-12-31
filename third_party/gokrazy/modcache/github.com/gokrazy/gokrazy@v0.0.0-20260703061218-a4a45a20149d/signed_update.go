@@ -73,7 +73,8 @@ type signedUpdateSession struct {
 // Safe for concurrent use.
 type signedUpdateVerifier struct {
 	mu               sync.Mutex
-	commitStarted    bool // guarded by mu; set before a commit writes, cleared only by a reboot
+	commitStarted    bool   // guarded by mu; set before a commit writes, cleared only by a reboot
+	slotRefusal      string // why this boot takes no update, "" when it takes one; never changes
 	keysPath         string
 	floorPath        string
 	buildManifest    string
@@ -85,8 +86,11 @@ type signedUpdateVerifier struct {
 	pending          *signedUpdateSession
 }
 
-func newSignedUpdateVerifier() *signedUpdateVerifier {
+// newSignedUpdateVerifier takes what targetSlotRefusal answered for the root
+// slot that updates write.
+func newSignedUpdateVerifier(slotRefusal string) *signedUpdateVerifier {
 	return &signedUpdateVerifier{
+		slotRefusal:      slotRefusal,
 		keysPath:         imageSigningKeysPath,
 		floorPath:        imageStatementFloorPath,
 		buildManifest:    buildManifestPath,
@@ -114,6 +118,25 @@ func rebootFirstRefusal(part string) string {
 	return "The device refused " + part + ": an earlier update already reached the step that selects the next boot, and the device has not rebooted since\n" +
 		"Another update writes to the root slot that boot can start before its bytes are verified, so push it after the reboot\n" +
 		"ssh -p <ssh-port> <username>@<device-address> \"request reboot\""
+}
+
+// targetSlotRefusal answers why the device takes no update during this boot,
+// from what runsFromPartition found for the root slot that updates write, and
+// "" when it takes one. After a testboot the device runs from that slot, and
+// the other slot is the one the next boot starts, so neither can be written.
+func targetSlotRefusal(running bool, err error) string {
+	const next = "ssh -p <ssh-port> <username>@<device-address> \"request reboot\""
+	if err != nil {
+		return "The device refused the image statement: it cannot tell which root slot it runs from: " + err.Error() + "\n" +
+			"An update could overwrite the running system, so push it after a reboot\n" +
+			next
+	}
+	if running {
+		return "The device refused the image statement: it runs a test boot, from the root slot this update would overwrite\n" +
+			"The next boot starts the previous root, and an update can then replace the tested one, so push it after the reboot\n" +
+			next
+	}
+	return ""
 }
 
 func digestMismatchRefusal(part string) string {
@@ -208,6 +231,13 @@ func (v *signedUpdateVerifier) handleStatement(w http.ResponseWriter, r *http.Re
 
 	if err := v.checkIssuedFloor(verified.Statement.Issued); err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+
+	// Without an accepted statement every write, switch and testboot is
+	// refused, so this one check covers them all.
+	if v.slotRefusal != "" {
+		http.Error(w, v.slotRefusal, http.StatusForbidden)
 		return
 	}
 
@@ -405,6 +435,9 @@ func streamAndVerifyRoot(dest string, expected updatesig.PartDigest, updateHashH
 	return respHash.Sum(nil), true, nil
 }
 
+// handleBoot serves /update/boot and /update/bootonly alike; bootOnly only names
+// the endpoint in a refusal. The boot image names root slot 2, so both put the
+// active root back: only a switch or a testboot changes what the device boots.
 func (v *signedUpdateVerifier) handleBoot(dest string, bootOnly bool) http.HandlerFunc {
 	partName := "boot"
 	if bootOnly {
@@ -461,13 +494,11 @@ func (v *signedUpdateVerifier) handleBoot(dest string, bootOnly bool) http.Handl
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if bootOnly {
-			activeRoot := v.activeRootFn()
-			if err := v.switchRootFn(activeRoot); err != nil {
-				slog.Error("switching root partition failed", "partition", activeRoot, "error", err)
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
+		activeRoot := v.activeRootFn()
+		if err := v.switchRootFn(activeRoot); err != nil {
+			slog.Error("switching root partition failed", "partition", activeRoot, "error", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
 		}
 
 		v.pending.bootMatched = true

@@ -218,6 +218,10 @@ func (installer *Installer) executeApplianceOTA(ctx context.Context) (report Ins
 		return report, err
 	}
 	report.passed("ota-signed-floor", "persisted /perm/ze/image-statement.json refused equal and older statement replay")
+	if err := installer.assertTestbootPushRefused(ctx, image, updateImage); err != nil {
+		return report, err
+	}
+	report.passed("ota-testboot-push-refused", "a newly signed push during the test boot was refused for the root slot in use")
 	report.passed("updated-runtime", before.BuildTimestamp+" -> "+after.BuildTimestamp)
 	report.passed("updated-health", "live daemon health checks passed after update")
 	report.passed("persistent-config", "host and login survived update; persistent UUID unchanged")

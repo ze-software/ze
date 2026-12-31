@@ -631,15 +631,18 @@ Check the version and retained configuration again after recovery.
 To keep the tested image, sign it again and push it without `--testboot`. The
 second push needs a new signature because the device refuses a statement that is
 not newer than the last one it accepted, and the test push used the first one.
-Reboot the device first, so that the push replaces the tested slot and leaves
-the previous root in the other one. Wait until it answers before you push:
+Reboot the device first: during the test boot it runs from the slot that the
+push would write, so it refuses every update until it reboots. The push then
+replaces the tested slot and leaves the previous root in the other one. An image
+from before this check does not refuse, and a push during its test boot
+overwrites the system that runs. Wait until the device answers before you push:
 
 ```bash
 ssh -p <ssh-port> <username>@<device-address> "request reboot"
 ./bin/ze-host appliance sign image <name> ~/.config/ze/appliances/<name>/ze-YYYYMMDD-HHMMSS.img
 ./bin/ze-host appliance push --image ze-YYYYMMDD-HHMMSS.img <name>
 ```
-<!-- source: third_party/gokrazy/patches/signed-update.patch -- checkIssuedFloor, handleCommit -->
+<!-- source: third_party/gokrazy/patches/signed-update.patch -- checkIssuedFloor, targetSlotRefusal, runsFromPartition -->
 <!-- source: internal/appliance/cmd_sign.go -- runSignImage -->
 
 A `push` without `--testboot` selects the new root persistently. Both modes leave the persistent store

@@ -12,7 +12,7 @@ Design: docs/architecture/appliance/ota-push.md and
 docs/architecture/appliance/gokrazy-build-pins.md.
 
 diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go
-index 80b577b43b..6bbed3753b 100644
+index 676979e27a..9df0f22c3f 100644
 --- a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go
 +++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go
 @@ -4,39 +4,48 @@ import (
@@ -64,7 +64,7 @@ index 80b577b43b..6bbed3753b 100644
  
  	// divertDisabledMessage is the operator refusal for /divert and /uploadtemp/.
  	divertDisabledMessage = "gokrazy run and divert are disabled on Ze images\n" +
-@@ -72,18 +81,20 @@ type signedUpdateVerifier struct {
+@@ -73,21 +82,23 @@ type signedUpdateVerifier struct {
  	switchRootFn     func(newRootPartition int) error
  	enableTestbootFn func() error
  	activeRootFn     func() int
@@ -72,8 +72,11 @@ index 80b577b43b..6bbed3753b 100644
  	pending          *signedUpdateSession
  }
  
- func newSignedUpdateVerifier() *signedUpdateVerifier {
+ // newSignedUpdateVerifier takes what targetSlotRefusal answered for the root
+ // slot that updates write.
+ func newSignedUpdateVerifier(slotRefusal string) *signedUpdateVerifier {
  	return &signedUpdateVerifier{
+ 		slotRefusal:      slotRefusal,
  		keysPath:         imageSigningKeysPath,
  		floorPath:        imageStatementFloorPath,
  		buildManifest:    buildManifestPath,
@@ -85,7 +88,7 @@ index 80b577b43b..6bbed3753b 100644
  	}
  }
  
-@@ -505,17 +516,78 @@ func (v *signedUpdateVerifier) handleMBR(dest string) http.HandlerFunc {
+@@ -536,17 +547,78 @@ func (v *signedUpdateVerifier) handleMBR(dest string) http.HandlerFunc {
  			return
  		}
  

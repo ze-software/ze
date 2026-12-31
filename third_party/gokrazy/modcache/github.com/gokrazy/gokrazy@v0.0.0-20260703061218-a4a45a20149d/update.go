@@ -253,6 +253,24 @@ func nonConcurrentTestbootHandler(newRootPartition int) func(http.ResponseWriter
 	}
 }
 
+// runsFromPartition reports whether the device's root filesystem is mounted from
+// partition. The kernel command line cannot tell: after a testboot it still
+// names the root slot the kernel started, not the one switchToInactiveRoot
+// moved to.
+func runsFromPartition(partition string) (bool, error) {
+	var root, slot syscall.Stat_t
+	if err := syscall.Stat("/", &root); err != nil {
+		return false, fmt.Errorf("stat /: %w", err)
+	}
+	if err := syscall.Stat(partition, &slot); err != nil {
+		return false, fmt.Errorf("stat %s: %w", partition, err)
+	}
+	if slot.Mode&syscall.S_IFMT != syscall.S_IFBLK {
+		return false, fmt.Errorf("%s is not a block device", partition)
+	}
+	return root.Dev == slot.Rdev, nil
+}
+
 // Allow for slow VM shutdown of 90 seconds, and then some
 const defaultSignalDelay = 100 * time.Second
 
@@ -291,15 +309,13 @@ func initUpdate() error {
 	})
 	inactiveRootPartition := rootdev.InactiveRootPartition()
 	log.Printf("update handler will be called with inactiveRootPartition = %v", inactiveRootPartition)
-	verifier := newSignedUpdateVerifier()
+	verifier := newSignedUpdateVerifier(targetSlotRefusal(runsFromPartition(rootdev.Partition(inactiveRootPartition))))
 	http.HandleFunc("/update/ze-statement", verifier.handleStatement)
 	http.HandleFunc("/update/mbr", verifier.handleMBR(rootdev.BlockDevice()))
 	http.HandleFunc("/update/root", verifier.handleRoot(rootdev.Partition(inactiveRootPartition)))
 	http.HandleFunc("/update/switch", verifier.handleSwitch(inactiveRootPartition))
 	http.HandleFunc("/update/testboot", verifier.handleTestboot(inactiveRootPartition))
 
-	// bakery updates only the boot partition, which would reset the active root
-	// partition to 2.
 	http.HandleFunc("/update/boot", verifier.handleBoot(rootdev.Partition(rootdev.Boot), false))
 	http.HandleFunc("/update/bootonly", verifier.handleBoot(rootdev.Partition(rootdev.Boot), true))
 	http.HandleFunc("/reboot", func(w http.ResponseWriter, r *http.Request) {

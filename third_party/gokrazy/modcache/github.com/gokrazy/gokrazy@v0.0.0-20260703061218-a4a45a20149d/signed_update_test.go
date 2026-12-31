@@ -596,6 +596,124 @@ func TestSignedUpdateRebootEndsTheRefusal(t *testing.T) {
 	uploadSignedUpdate(t, fx, issued.Add(time.Hour))
 }
 
+// VALIDATES: /update/boot and /update/bootonly both put the active root back
+// into the boot command line, on a device that runs from root slot 3.
+// PREVENTS: a boot image, which names slot 2, selecting the other root slot
+// with no switch and no complete verified update.
+func TestSignedUpdateBootKeepsTheActiveRoot(t *testing.T) {
+	issued := time.Date(2026, 12, 2, 18, 0, 0, 0, time.UTC)
+	bootBytes := []byte("boot-image-naming-slot-2")
+	for _, tc := range []struct {
+		path     string
+		bootOnly bool
+	}{
+		{"/update/boot", false},
+		{"/update/bootonly", true},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			fx := newSignedTestFixture(t)
+			fx.verifier.activeRootFn = func() int { return 3 }
+			_, envelope := buildSignedImageEnvelope(t, fx.priv, updatesig.NamespaceImage, "edge1", runtime.GOARCH, issued, []byte("r"), bootBytes, []byte("m"))
+			if rec := doSignedRequest(fx.verifier.handleStatement, http.MethodPut, "/update/ze-statement", envelope, ""); rec.Code != http.StatusOK {
+				t.Fatalf("PUT /update/ze-statement = %d: %s", rec.Code, rec.Body.String())
+			}
+			if rec := doSignedRequest(fx.verifier.handleBoot(fx.bootPath, tc.bootOnly), http.MethodPut, tc.path, bootBytes, ""); rec.Code != http.StatusOK {
+				t.Fatalf("PUT %s = %d: %s", tc.path, rec.Code, rec.Body.String())
+			}
+			if len(fx.switchedTo) != 1 || fx.switchedTo[0] != 3 {
+				t.Fatalf("PUT %s selected root slots %v, want [3], the active one", tc.path, fx.switchedTo)
+			}
+		})
+	}
+}
+
+// VALIDATES: a device that runs from the root slot updates write, or cannot
+// tell, refuses a newer signed statement and every request after it, and keeps
+// the bytes of the root slot, the boot partition and the MBR. The next boot
+// takes the same statement.
+// PREVENTS: a push after a testboot overwriting the running root filesystem.
+func TestSignedUpdateRefusesUpdateWhileTestbooted(t *testing.T) {
+	issued := time.Date(2026, 12, 2, 18, 0, 0, 0, time.UTC)
+	rootBytes, bootBytes, mbrBytes := []byte("next-root"), []byte("next-boot"), []byte("next-mbr")
+	for _, tc := range []struct {
+		name    string
+		refusal string
+		want    string
+	}{
+		{"runs from the target slot", targetSlotRefusal(true, nil), "it runs a test boot"},
+		{"running slot unknown", targetSlotRefusal(false, os.ErrNotExist), "cannot tell which root slot it runs from"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newSignedTestFixture(t)
+			fx.verifier.slotRefusal = tc.refusal
+			held := fx.targetBytes(t)
+			_, envelope := buildSignedImageEnvelope(t, fx.priv, updatesig.NamespaceImage, "edge1", runtime.GOARCH, issued, rootBytes, bootBytes, mbrBytes)
+
+			rec := doSignedRequest(fx.verifier.handleStatement, http.MethodPut, "/update/ze-statement", envelope, "")
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("PUT /update/ze-statement = %d, want 403: %s", rec.Code, rec.Body.String())
+			}
+			for _, want := range []string{tc.want, "request reboot"} {
+				if !strings.Contains(rec.Body.String(), want) {
+					t.Errorf("statement refusal lacks %q: %q", want, rec.Body.String())
+				}
+			}
+			for _, step := range []struct {
+				method  string
+				path    string
+				handler http.HandlerFunc
+				body    []byte
+			}{
+				{http.MethodPut, "/update/root", fx.verifier.handleRoot(fx.rootPath), rootBytes},
+				{http.MethodPut, "/update/boot", fx.verifier.handleBoot(fx.bootPath, false), bootBytes},
+				{http.MethodPut, "/update/bootonly", fx.verifier.handleBoot(fx.bootPath, true), bootBytes},
+				{http.MethodPut, "/update/mbr", fx.verifier.handleMBR(fx.mbrPath), mbrBytes},
+				{http.MethodPost, "/update/switch", fx.verifier.handleSwitch(3), nil},
+				{http.MethodPost, "/update/testboot", fx.verifier.handleTestboot(3), nil},
+			} {
+				if rec := doSignedRequest(step.handler, step.method, step.path, step.body, ""); rec.Code != http.StatusForbidden {
+					t.Errorf("%s %s = %d, want 403: %s", step.method, step.path, rec.Code, rec.Body.String())
+				}
+			}
+			for name, now := range fx.targetBytes(t) {
+				if now != held[name] {
+					t.Errorf("refused update changed %s from %q to %q", name, held[name], now)
+				}
+			}
+			if len(fx.switchedTo) != 0 {
+				t.Errorf("refused update selected a root slot: %v", fx.switchedTo)
+			}
+			if fx.testbootCalls != 0 {
+				t.Errorf("refused update marked a testboot %d time(s)", fx.testbootCalls)
+			}
+
+			fx.reboot()
+			if rec := doSignedRequest(fx.verifier.handleStatement, http.MethodPut, "/update/ze-statement", envelope, ""); rec.Code != http.StatusOK {
+				t.Errorf("the same statement after the reboot = %d: %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+// VALIDATES: a device that does not run from the target slot takes updates, and
+// a target that is absent or no block device is an error, not "not running".
+// The match itself needs a mounted partition: ./le test qemu appliance-ota.
+// PREVENTS: a probe that could not look allowing the write it guards.
+func TestTargetSlotProbeRefusesWhatItCannotRead(t *testing.T) {
+	if refusal := targetSlotRefusal(false, nil); refusal != "" {
+		t.Errorf("idle target slot is refused: %q", refusal)
+	}
+	regular := filepath.Join(t.TempDir(), "root.part")
+	if err := os.WriteFile(regular, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{regular, regular + "-absent"} {
+		if _, err := runsFromPartition(path); err == nil {
+			t.Errorf("runsFromPartition(%s) answered without a block device", path)
+		}
+	}
+}
+
 // VALIDATES: AC-17, AC-18 -- missing/empty trusted keys, wrong namespace,
 // untrusted signer, wrong arch, wrong appliance, unknown envelope field, and
 // corrupt floor all fail closed.

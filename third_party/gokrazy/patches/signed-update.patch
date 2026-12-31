@@ -13,6 +13,10 @@ and refuses /update/switch and /update/testboot until every listed payload has
 matched. On commit it atomically persists /perm/ze/image-statement.json.
 Once a switch or testboot starts, it refuses every further update until the
 device reboots: the next boot can already start the root slot an update writes.
+After a testboot the device runs from the root slot an update writes, and the
+kernel command line still names the other one, so it accepts no image statement
+until it reboots. /update/boot keeps the active root in the boot command line,
+as /update/bootonly does: only a switch or a testboot changes the next boot.
 
 Unsigned code execution endpoints (/divert and /uploadtemp/) are disabled and
 refused with HTTP 403 on Ze images.
@@ -53,7 +57,7 @@ index 9fae2b10b0..2593745eb0 100644
  	if err := initUpdate(); err != nil {
  		return err
 diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
-index 8300bddb47..616ac694b0 100644
+index 8300bddb47..2a9d9d502b 100644
 --- a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
 +++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
 @@ -21,7 +21,6 @@ import (
@@ -64,7 +68,7 @@ index 8300bddb47..616ac694b0 100644
  	"github.com/gokrazy/internal/fat"
  	"github.com/gokrazy/internal/rootdev"
  	"github.com/google/renameio/v2"
-@@ -254,34 +253,6 @@ func nonConcurrentTestbootHandler(newRootPartition int) func(http.ResponseWriter
+@@ -254,34 +253,24 @@ func nonConcurrentTestbootHandler(newRootPartition int) func(http.ResponseWriter
  	}
  }
 
@@ -96,10 +100,28 @@ index 8300bddb47..616ac694b0 100644
 -	}
 -}
 -
++// runsFromPartition reports whether the device's root filesystem is mounted from
++// partition. The kernel command line cannot tell: after a testboot it still
++// names the root slot the kernel started, not the one switchToInactiveRoot
++// moved to.
++func runsFromPartition(partition string) (bool, error) {
++	var root, slot syscall.Stat_t
++	if err := syscall.Stat("/", &root); err != nil {
++		return false, fmt.Errorf("stat /: %w", err)
++	}
++	if err := syscall.Stat(partition, &slot); err != nil {
++		return false, fmt.Errorf("stat %s: %w", partition, err)
++	}
++	if slot.Mode&syscall.S_IFMT != syscall.S_IFBLK {
++		return false, fmt.Errorf("%s is not a block device", partition)
++	}
++	return root.Dev == slot.Rdev, nil
++}
++
  // Allow for slow VM shutdown of 90 seconds, and then some
  const defaultSignalDelay = 100 * time.Second
 
-@@ -293,7 +264,7 @@ func initUpdate() error {
+@@ -293,7 +282,7 @@ func initUpdate() error {
  	if strings.Contains(rootdev.PARTUUID(), "-") {
  		gpt = ",gpt"
  	}
@@ -108,7 +130,7 @@ index 8300bddb47..616ac694b0 100644
  	http.HandleFunc("/update/features", func(w http.ResponseWriter, r *http.Request) {
  		if !jsonRequested(r) {
  			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-@@ -320,39 +291,29 @@ func initUpdate() error {
+@@ -320,39 +309,27 @@ func initUpdate() error {
  	})
  	inactiveRootPartition := rootdev.InactiveRootPartition()
  	log.Printf("update handler will be called with inactiveRootPartition = %v", inactiveRootPartition)
@@ -116,7 +138,7 @@ index 8300bddb47..616ac694b0 100644
 -	http.HandleFunc("/update/root", nonConcurrentUpdateHandler(rootdev.Partition(inactiveRootPartition)))
 -	http.HandleFunc("/update/switch", nonConcurrentSwitchHandler(inactiveRootPartition))
 -	http.HandleFunc("/update/testboot", nonConcurrentTestbootHandler(inactiveRootPartition))
-+	verifier := newSignedUpdateVerifier()
++	verifier := newSignedUpdateVerifier(targetSlotRefusal(runsFromPartition(rootdev.Partition(inactiveRootPartition))))
 +	http.HandleFunc("/update/ze-statement", verifier.handleStatement)
 +	http.HandleFunc("/update/mbr", verifier.handleMBR(rootdev.BlockDevice()))
 +	http.HandleFunc("/update/root", verifier.handleRoot(rootdev.Partition(inactiveRootPartition)))
@@ -127,8 +149,8 @@ index 8300bddb47..616ac694b0 100644
 -		http.HandleFunc(fmt.Sprintf("/update/device-specific/%s", extraUpdateHandler.name), nonConcurrentLimitedUpdateHandler(extraUpdateHandler.device, extraUpdateHandler.offset, extraUpdateHandler.maxLength))
 -	}
 -
- 	// bakery updates only the boot partition, which would reset the active root
- 	// partition to 2.
+-	// bakery updates only the boot partition, which would reset the active root
+-	// partition to 2.
 -	updateHandler := nonConcurrentUpdateHandler(rootdev.Partition(rootdev.Boot))
 -	http.HandleFunc("/update/boot", updateHandler)
 -	http.HandleFunc("/update/bootonly", func(w http.ResponseWriter, r *http.Request) {
@@ -160,10 +182,10 @@ index 8300bddb47..616ac694b0 100644
  }
 diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go
 new file mode 100644
-index 0000000000..80b577b43b
+index 0000000000..676979e27a
 --- /dev/null
 +++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go
-@@ -0,0 +1,656 @@
+@@ -0,0 +1,687 @@
 +package gokrazy
 +
 +import (
@@ -230,7 +252,8 @@ index 0000000000..80b577b43b
 +// Safe for concurrent use.
 +type signedUpdateVerifier struct {
 +	mu               sync.Mutex
-+	commitStarted    bool // guarded by mu; set before a commit writes, cleared only by a reboot
++	commitStarted    bool   // guarded by mu; set before a commit writes, cleared only by a reboot
++	slotRefusal      string // why this boot takes no update, "" when it takes one; never changes
 +	keysPath         string
 +	floorPath        string
 +	buildManifest    string
@@ -241,8 +264,11 @@ index 0000000000..80b577b43b
 +	pending          *signedUpdateSession
 +}
 +
-+func newSignedUpdateVerifier() *signedUpdateVerifier {
++// newSignedUpdateVerifier takes what targetSlotRefusal answered for the root
++// slot that updates write.
++func newSignedUpdateVerifier(slotRefusal string) *signedUpdateVerifier {
 +	return &signedUpdateVerifier{
++		slotRefusal:      slotRefusal,
 +		keysPath:         imageSigningKeysPath,
 +		floorPath:        imageStatementFloorPath,
 +		buildManifest:    buildManifestPath,
@@ -269,6 +295,25 @@ index 0000000000..80b577b43b
 +	return "The device refused " + part + ": an earlier update already reached the step that selects the next boot, and the device has not rebooted since\n" +
 +		"Another update writes to the root slot that boot can start before its bytes are verified, so push it after the reboot\n" +
 +		"ssh -p <ssh-port> <username>@<device-address> \"request reboot\""
++}
++
++// targetSlotRefusal answers why the device takes no update during this boot,
++// from what runsFromPartition found for the root slot that updates write, and
++// "" when it takes one. After a testboot the device runs from that slot, and
++// the other slot is the one the next boot starts, so neither can be written.
++func targetSlotRefusal(running bool, err error) string {
++	const next = "ssh -p <ssh-port> <username>@<device-address> \"request reboot\""
++	if err != nil {
++		return "The device refused the image statement: it cannot tell which root slot it runs from: " + err.Error() + "\n" +
++			"An update could overwrite the running system, so push it after a reboot\n" +
++			next
++	}
++	if running {
++		return "The device refused the image statement: it runs a test boot, from the root slot this update would overwrite\n" +
++			"The next boot starts the previous root, and an update can then replace the tested one, so push it after the reboot\n" +
++			next
++	}
++	return ""
 +}
 +
 +func digestMismatchRefusal(part string) string {
@@ -363,6 +408,13 @@ index 0000000000..80b577b43b
 +
 +	if err := v.checkIssuedFloor(verified.Statement.Issued); err != nil {
 +		http.Error(w, err.Error(), http.StatusForbidden)
++		return
++	}
++
++	// Without an accepted statement every write, switch and testboot is
++	// refused, so this one check covers them all.
++	if v.slotRefusal != "" {
++		http.Error(w, v.slotRefusal, http.StatusForbidden)
 +		return
 +	}
 +
@@ -560,6 +612,9 @@ index 0000000000..80b577b43b
 +	return respHash.Sum(nil), true, nil
 +}
 +
++// handleBoot serves /update/boot and /update/bootonly alike; bootOnly only names
++// the endpoint in a refusal. The boot image names root slot 2, so both put the
++// active root back: only a switch or a testboot changes what the device boots.
 +func (v *signedUpdateVerifier) handleBoot(dest string, bootOnly bool) http.HandlerFunc {
 +	partName := "boot"
 +	if bootOnly {
@@ -616,13 +671,11 @@ index 0000000000..80b577b43b
 +			http.Error(w, err.Error(), http.StatusInternalServerError)
 +			return
 +		}
-+		if bootOnly {
-+			activeRoot := v.activeRootFn()
-+			if err := v.switchRootFn(activeRoot); err != nil {
-+				slog.Error("switching root partition failed", "partition", activeRoot, "error", err)
-+				http.Error(w, err.Error(), http.StatusInternalServerError)
-+				return
-+			}
++		activeRoot := v.activeRootFn()
++		if err := v.switchRootFn(activeRoot); err != nil {
++			slog.Error("switching root partition failed", "partition", activeRoot, "error", err)
++			http.Error(w, err.Error(), http.StatusInternalServerError)
++			return
 +		}
 +
 +		v.pending.bootMatched = true
@@ -822,10 +875,10 @@ index 0000000000..80b577b43b
 +}
 diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update_test.go b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update_test.go
 new file mode 100644
-index 0000000000..89eac09b4d
+index 0000000000..f052cbe7bb
 --- /dev/null
 +++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update_test.go
-@@ -0,0 +1,703 @@
+@@ -0,0 +1,821 @@
 +package gokrazy
 +
 +import (
@@ -1422,6 +1475,124 @@ index 0000000000..89eac09b4d
 +
 +	fx.reboot()
 +	uploadSignedUpdate(t, fx, issued.Add(time.Hour))
++}
++
++// VALIDATES: /update/boot and /update/bootonly both put the active root back
++// into the boot command line, on a device that runs from root slot 3.
++// PREVENTS: a boot image, which names slot 2, selecting the other root slot
++// with no switch and no complete verified update.
++func TestSignedUpdateBootKeepsTheActiveRoot(t *testing.T) {
++	issued := time.Date(2026, 12, 2, 18, 0, 0, 0, time.UTC)
++	bootBytes := []byte("boot-image-naming-slot-2")
++	for _, tc := range []struct {
++		path     string
++		bootOnly bool
++	}{
++		{"/update/boot", false},
++		{"/update/bootonly", true},
++	} {
++		t.Run(tc.path, func(t *testing.T) {
++			fx := newSignedTestFixture(t)
++			fx.verifier.activeRootFn = func() int { return 3 }
++			_, envelope := buildSignedImageEnvelope(t, fx.priv, updatesig.NamespaceImage, "edge1", runtime.GOARCH, issued, []byte("r"), bootBytes, []byte("m"))
++			if rec := doSignedRequest(fx.verifier.handleStatement, http.MethodPut, "/update/ze-statement", envelope, ""); rec.Code != http.StatusOK {
++				t.Fatalf("PUT /update/ze-statement = %d: %s", rec.Code, rec.Body.String())
++			}
++			if rec := doSignedRequest(fx.verifier.handleBoot(fx.bootPath, tc.bootOnly), http.MethodPut, tc.path, bootBytes, ""); rec.Code != http.StatusOK {
++				t.Fatalf("PUT %s = %d: %s", tc.path, rec.Code, rec.Body.String())
++			}
++			if len(fx.switchedTo) != 1 || fx.switchedTo[0] != 3 {
++				t.Fatalf("PUT %s selected root slots %v, want [3], the active one", tc.path, fx.switchedTo)
++			}
++		})
++	}
++}
++
++// VALIDATES: a device that runs from the root slot updates write, or cannot
++// tell, refuses a newer signed statement and every request after it, and keeps
++// the bytes of the root slot, the boot partition and the MBR. The next boot
++// takes the same statement.
++// PREVENTS: a push after a testboot overwriting the running root filesystem.
++func TestSignedUpdateRefusesUpdateWhileTestbooted(t *testing.T) {
++	issued := time.Date(2026, 12, 2, 18, 0, 0, 0, time.UTC)
++	rootBytes, bootBytes, mbrBytes := []byte("next-root"), []byte("next-boot"), []byte("next-mbr")
++	for _, tc := range []struct {
++		name    string
++		refusal string
++		want    string
++	}{
++		{"runs from the target slot", targetSlotRefusal(true, nil), "it runs a test boot"},
++		{"running slot unknown", targetSlotRefusal(false, os.ErrNotExist), "cannot tell which root slot it runs from"},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			fx := newSignedTestFixture(t)
++			fx.verifier.slotRefusal = tc.refusal
++			held := fx.targetBytes(t)
++			_, envelope := buildSignedImageEnvelope(t, fx.priv, updatesig.NamespaceImage, "edge1", runtime.GOARCH, issued, rootBytes, bootBytes, mbrBytes)
++
++			rec := doSignedRequest(fx.verifier.handleStatement, http.MethodPut, "/update/ze-statement", envelope, "")
++			if rec.Code != http.StatusForbidden {
++				t.Errorf("PUT /update/ze-statement = %d, want 403: %s", rec.Code, rec.Body.String())
++			}
++			for _, want := range []string{tc.want, "request reboot"} {
++				if !strings.Contains(rec.Body.String(), want) {
++					t.Errorf("statement refusal lacks %q: %q", want, rec.Body.String())
++				}
++			}
++			for _, step := range []struct {
++				method  string
++				path    string
++				handler http.HandlerFunc
++				body    []byte
++			}{
++				{http.MethodPut, "/update/root", fx.verifier.handleRoot(fx.rootPath), rootBytes},
++				{http.MethodPut, "/update/boot", fx.verifier.handleBoot(fx.bootPath, false), bootBytes},
++				{http.MethodPut, "/update/bootonly", fx.verifier.handleBoot(fx.bootPath, true), bootBytes},
++				{http.MethodPut, "/update/mbr", fx.verifier.handleMBR(fx.mbrPath), mbrBytes},
++				{http.MethodPost, "/update/switch", fx.verifier.handleSwitch(3), nil},
++				{http.MethodPost, "/update/testboot", fx.verifier.handleTestboot(3), nil},
++			} {
++				if rec := doSignedRequest(step.handler, step.method, step.path, step.body, ""); rec.Code != http.StatusForbidden {
++					t.Errorf("%s %s = %d, want 403: %s", step.method, step.path, rec.Code, rec.Body.String())
++				}
++			}
++			for name, now := range fx.targetBytes(t) {
++				if now != held[name] {
++					t.Errorf("refused update changed %s from %q to %q", name, held[name], now)
++				}
++			}
++			if len(fx.switchedTo) != 0 {
++				t.Errorf("refused update selected a root slot: %v", fx.switchedTo)
++			}
++			if fx.testbootCalls != 0 {
++				t.Errorf("refused update marked a testboot %d time(s)", fx.testbootCalls)
++			}
++
++			fx.reboot()
++			if rec := doSignedRequest(fx.verifier.handleStatement, http.MethodPut, "/update/ze-statement", envelope, ""); rec.Code != http.StatusOK {
++				t.Errorf("the same statement after the reboot = %d: %s", rec.Code, rec.Body.String())
++			}
++		})
++	}
++}
++
++// VALIDATES: a device that does not run from the target slot takes updates, and
++// a target that is absent or no block device is an error, not "not running".
++// The match itself needs a mounted partition: ./le test qemu appliance-ota.
++// PREVENTS: a probe that could not look allowing the write it guards.
++func TestTargetSlotProbeRefusesWhatItCannotRead(t *testing.T) {
++	if refusal := targetSlotRefusal(false, nil); refusal != "" {
++		t.Errorf("idle target slot is refused: %q", refusal)
++	}
++	regular := filepath.Join(t.TempDir(), "root.part")
++	if err := os.WriteFile(regular, nil, 0o600); err != nil {
++		t.Fatal(err)
++	}
++	for _, path := range []string{regular, regular + "-absent"} {
++		if _, err := runsFromPartition(path); err == nil {
++			t.Errorf("runsFromPartition(%s) answered without a block device", path)
++		}
++	}
 +}
 +
 +// VALIDATES: AC-17, AC-18 -- missing/empty trusted keys, wrong namespace,
