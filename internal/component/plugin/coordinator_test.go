@@ -13,13 +13,9 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 )
 
-// Bootstrap round-trip fakes: satisfy the callback/storage interfaces without
+// Bootstrap round-trip fake: satisfies the storage interface without
 // implementing behavior (methods are never called in the test).
 type fakeStore struct{ storage.Storage }
-type fakePeerCB struct{}
-
-func (fakePeerCB) OnPeerEstablished(any)    {}
-func (fakePeerCB) OnPeerClosed(any, string) {}
 
 // TestBootstrapRoundTrip proves the coordinator stores and returns the typed
 // BGPBootstrap struct that replaced the string-keyed extra bag, preserving all
@@ -32,14 +28,12 @@ func (fakePeerCB) OnPeerClosed(any, string) {}
 func TestBootstrapRoundTrip(t *testing.T) {
 	var _ registry.CoordinatorAccessor = (*Coordinator)(nil)
 
-	peerCB := fakePeerCB{}
 	want := registry.BGPBootstrap{
-		ConfigPath:         "/etc/ze.conf",
-		CLIPlugins:         []string{"bgp-rs", "bgp-gr"},
-		Store:              fakeStore{},
-		ChaosSeed:          42,
-		ChaosRate:          0.25,
-		HealthPeerCallback: peerCB,
+		ConfigPath: "/etc/ze.conf",
+		CLIPlugins: []string{"bgp-rs", "bgp-gr"},
+		Store:      fakeStore{},
+		ChaosSeed:  42,
+		ChaosRate:  0.25,
 		// MRTMessageCallback / MRTPeerCallback were removed from BGPBootstrap:
 		// MRT now self-registers those bridges into the registry seam, verified by
 		// registry.TestMRTCallbackSeam. This struct no longer carries them.

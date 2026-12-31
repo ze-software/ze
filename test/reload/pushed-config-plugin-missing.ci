@@ -1,0 +1,101 @@
+# Test: a pushed file that needs an external plugin whose program is not there
+#
+# QUESTION: does the start stop with exit 1 and name `ze start`, does the next start
+# run the stored configuration and keep the file, and is a third start silent?
+# WHY NOT A UNIT TEST: the plugin fails in a real start, and the outcome is seen by
+# the two processes that follow it.
+# VALIDATES: AC-12 (a program that does not exist).
+# PREVENTS: a second try of a file that stops Ze, which would stop it at each start.
+# MUTATION: in settleEarlierTry (cmd/ze/pushed_inbox.go) answer true before the read.
+# Step 7 then never says that Ze did not keep the file.
+
+option=storage:value=disk
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log:value=info
+option=env:var=ze.test.config.pushed.path:value=config-pushed.conf
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+router
+EOF_INIT
+
+tmpfs=good.conf:terminator=EOF_GOOD
+system {
+	host good-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_GOOD
+
+tmpfs=pushed.conf:refused=config-parse:terminator=EOF_PUSHED
+bus {
+	endpoint acme {
+		external {
+			run "./no-such-program";
+		}
+		encoding json;
+	}
+}
+system {
+	host pushed-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+acme-monitor {
+	interval 30;
+}
+EOF_PUSHED
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=ze config import --yes --name router.conf good.conf:exit=0
+cmd=background:seq=3:name=first:exec=ze start:ready=SSH server listening
+cmd=stop:seq=4:name=first:signal=term
+
+cmd=foreground:seq=5:exec=cp pushed.conf config-pushed.conf:exit=0
+cmd=foreground:seq=6:exec=le test fixture runner/run-to-file stdout refused-start.stdout stderr refused-start run ze start:exit=1
+expect=file:path=refused-start:contains=Ze did not start with the configuration in config-pushed.conf
+expect=file:path=refused-start:contains=fix: ze start
+
+cmd=background:seq=7:name=stored:exec=ze start:ready=SSH server listening
+expect=stderr:contains=Ze did not keep the configuration in config-pushed.conf
+expect=stderr:contains=ze config validate config-pushed.conf.refused
+cmd=foreground:seq=8:exec=ze cli -c "show config running":exit=0
+expect=stdout:contains=good-router
+reject=stdout:contains=pushed-router
+cmd=foreground:seq=9:exec=cmp pushed.conf config-pushed.conf.refused:exit=0
+cmd=foreground:seq=10:exec=test ! -e config-pushed.conf.taken:exit=0
+cmd=stop:seq=11:name=stored:signal=term
+
+cmd=background:seq=12:name=third:exec=ze start:ready=SSH server listening
+reject=stderr:contains=config-pushed.conf
+cmd=stop:seq=13:name=third:signal=term

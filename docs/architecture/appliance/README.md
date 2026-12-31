@@ -23,7 +23,7 @@ How a Ze appliance image is built, installed, and updated. Code lives in
 | [self-update.md](self-update.md) | a device pulling its own binary |
 | [remote-operations.md](remote-operations.md) | fleet push, config preview, parallel operations |
 | [disaster-recovery.md](disaster-recovery.md) | encrypted export and import of a bastion |
-| [device-config.md](device-config.md) | Canonical configuration source and legacy boot inbox |
+| [device-config.md](device-config.md) | Canonical configuration source, and the boot inbox with its one try |
 
 Start with [builder.md](builder.md) for the build host and [installer-initrd.md](installer-initrd.md) for the
 install path.

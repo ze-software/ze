@@ -630,10 +630,6 @@ func createReactorFromCoordinator(coord registry.CoordinatorAccessor, selected m
 	r.SetRouteTables(locrib.DefaultTables())
 	runningReactor.Store(r)
 
-	if cb := bs.HealthPeerCallback; cb != nil {
-		r.AddPeerLifecycleCallback(cb)
-	}
-
 	// MRT bridges come from the registry seam (MRT self-registers them from its
 	// init()), not from BGPBootstrap -- that is what keeps cmd/ze/hub free of an
 	// internal/plugins/mrt import so //go:build ze_bgp can drop MRT. nil when MRT

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | in-progress |
 | Scope | config |
 | Priority | P1 |
 | Subsystem | appliance |
@@ -129,11 +129,11 @@ A valid file stays in the inbox, so each start reports it again.
 | `docs/architecture/hub-architecture.md` | Starting from an earlier accepted configuration | primary page of `cmd/ze` | "The launcher executes the running" | departs | For a pushed text the launcher executes the binary without the mark, and the new process runs the stored configuration as an ordinary start. With a stored text nothing changes |
 | `docs/architecture/storage-backends.md` | Version pointers and recovery | the publication used | "A durable version precedes its pointer." | agrees | The boot record stages and promotes with the existing functions, and writes no pointer of its own |
 | `docs/architecture/storage-backends.md` | The boot record | the mechanism this spec extends | "A crash between serving and the record loses nothing" | departs | For a pushed file, such a crash costs the try: the next start sets the file aside and runs the stored configuration. The file is kept. For the stored configuration and an explicit file the sentence stays true |
-| `docs/architecture/hub-architecture.md` | What the daemon does at start | primary page of `cmd/ze` | "edge fetches on first boot are judged by boot, and a refusal there undoes" | departs | A pushed text is not applied before Ze serves, so a refusal has nothing to undo. The sentence stays true for the managed first start |
-| `docs/architecture/appliance/device-config.md` | Legacy boot inbox | page of `cmd/ze/pushed_config.go` | "Invalid input is logged and the inbox file is deleted." | departs | The file is kept as `.refused`. This is the design's choice, not a word of the ruling |
-| `docs/architecture/appliance/device-config.md` | Decisions | page of `cmd/ze/pushed_config.go` | "The startup hash is stored at" | departs | Nothing reads the hash. The key goes |
-| `docs/architecture/appliance/device-config.md` | Decisions | page of `cmd/ze/health_revert.go` | "The monitor writes the previous legacy entry, then the seed fallback" | departs | The ruling removes the monitor |
-| `docs/architecture/appliance/device-config.md` | Decisions | page of `cmd/ze/health_revert.go` | "The boot monitor lasts 30 seconds" | departs | The ruling removes the monitor |
+| `docs/architecture/hub-architecture.md` | What the daemon does at start | primary page of `cmd/ze` | "A pushed text is not stored before Ze serves" | agrees | The boot record is the only step of the start that publishes a pushed text, so a refusal has nothing to undo. R-8 names the one accepted exception, an operator's `commit confirmed` during the try. This work replaced the old sentence, which had a refusal undo a pushed file. The managed first start still undoes its cached text |
+| `docs/architecture/appliance/device-config.md` | Decisions | page of `cmd/ze/pushed_config.go` | "Ze keeps a refused file as" | agrees | The file is kept as `.refused`. This work replaced the old statement, which had the file deleted. Keeping it is the design's choice, not a word of the ruling |
+| `docs/architecture/appliance/device-config.md` | Decisions | page of `cmd/ze/pushed_config.go` | "The name of the file says that it had its try" | agrees | The `.taken` name is the whole memory of the try, and no key in the store repeats it. The startup hash, which the page listed here before this work, goes with its key, because nothing reads it |
+| `docs/architecture/appliance/device-config.md` | When the try fails | page of `cmd/ze/pushed_config.go` | "a later end of Ze is no failed try and the text stays" | agrees | Once Ze serves with the text, nothing puts the previous one back. This work replaced the two old statements on the 30 second monitor and on what it wrote. The ruling removes the monitor |
+| `docs/architecture/appliance/device-config.md` | Design decisions | decision of 2026-12-31 | "A valid pushed file runs once and is removed" | agrees | Once the file's text is the active version, the file is removed. No file gets a second try unless the operator puts it back, so a later commit stays. The design has no monitor and no automatic undo. The row does not name two cases in which a valid file can end as `.refused` and not as the active version: its start is cut before Ze serves (R-1), or the store refuses the boot record (AC-15). Both are the design's choice, not a word of the ruling |
 | `docs/architecture/appliance/device-config.md` | Decisions | page of `cmd/ze/pushed_config.go` | "The inbox lives at" | agrees | Same path |
 | `docs/architecture/appliance/device-config.md` | Decisions | page of `cmd/ze/pushed_config.go` | "Validation goes through the normal config load" | agrees | `judgeConfigBeforeBoot` and the boot, as today |
 | `docs/architecture/appliance/device-config.md` | Decisions | page of `cmd/ze/pushed_config.go` | "The pushed-config check runs on every boot, not only on an appliance" | agrees | A rename and a read that find no file are the fast path |
@@ -498,7 +498,7 @@ months of commits.
 | During the try, before the record is armed | No command is served |
 | From there until the record ends | `show config running` answers the pushed text, because that is what runs. The history gains the version when the record ends |
 | After a try that succeeded | The pushed text is the active version, and the version before it is the rollback |
-| After a refusal | The stored configuration, with no trace of the file in the history. `ze doctor` says nothing about the file. The message and the log line name it, and AC-29 of `spec-doctor-coverage-11-hub-engine.md` owns the doctor row for a past push |
+| After a refusal | The stored configuration, with no trace of the file in the history. `ze show doctor` reports `doctor-config-push-not-applied` in the start that set the file aside, as a recent event. The event is in the memory of that Ze, so it ends when Ze restarts, or when 256 newer error events push it out. The local `ze doctor` does not read events. AC-29 of `spec-doctor-coverage-11-hub-engine.md` owns a lasting row for a push of an earlier start |
 
 ### Messages
 
@@ -579,7 +579,7 @@ reads none of the four.
 | A-1 | An image holds no active pointer before its first start | `internal/appliance/cmd_assemble.go` writes the template and no pointer | The record finds a pointer, and the version it names becomes the rollback, so the design holds | `TestPushedConfigFirstStart` | unvalidated |
 | A-2 | Nothing between the start of `run` and the try builds a value that keeps the module set | The recoveries read and write store keys only | A pushed external plugin could not publish its module | `pushed-config-external-plugin.ci` | unvalidated |
 | A-3 | The user Ze runs as can rename a file in `/perm/ze` on an appliance | The live store needs write access to its folder, and the store of an appliance is there | The file is reported and not tried | `TestPushedConfigNotTaken` | unvalidated |
-| A-5 | Nothing but `applyEvolutions` and `recoverBootConfig` writes the configuration between the taking of the file and the boot record | The callers of `initializeConfigSource`, `publishRecoveredConfig` and `StageMachineCandidate`, read on 2026-12-31. Any other write takes the config lock, which waits for the record | A failed try would leave its text in the store | `TestPushedConfigLeavesTheStoreUntilItServes` | unvalidated |
+| A-5 | Nothing but `applyEvolutions` and `recoverBootConfig` writes the configuration between the taking of the file and the boot record | The callers of `initializeConfigSource`, `publishRecoveredConfig` and `StageMachineCandidate`, read on 2026-12-31. Every other version writer takes the config lock, which waits for the record. The record that `commit confirmed` saves first does not wait: R-8 | A failed try would leave its text in the store | `TestPushedConfigLeavesTheStoreUntilItServes` | unvalidated |
 | A-4 | gokrazy and the systemd unit of Ze start Ze again after exit 1 | "Who starts Ze again" | A device whose pushed file cannot boot stays without Ze until someone starts it | Both sources read on 2026-12-31, and `TestUnitFileIntentionalRestartPolicy` for the unit. Nothing was run | confirmed |
 
 ### Risks
@@ -589,7 +589,8 @@ reads none of the four.
 | R-2 | Ze serves with the pushed text and fails later. The text is the active version by then, so it stays | The last-stop record, and `ze doctor` | Accepted: the ruling wants a pushed file to stay as a normal commit does. `ze config rollback` goes back |
 | R-3 | The removal of `.taken` fails after the text became the active version, and a commit follows. The next start says that Ze did not keep the file, although it ran | The code `doctor-config-push-not-cleared` before it | The message names both causes, so it is true here too. Nothing runs again, and the commit stays |
 | R-5 | A try that fails leaves runtime state, such as a certificate authority that Ze made for an external plugin | The key `meta/ca/cert` | Accepted: it is no configuration. The next start with the default authority uses the same pair |
-| R-7 | After a refusal, `ze doctor` says nothing about the refused file | The message of the start, on the console and in the log | Accepted here: the row of `ze doctor` for a past push is AC-29 of `spec-doctor-coverage-11-hub-engine.md` |
+| R-7 | After the next restart, or after 256 newer error events, `ze show doctor` says nothing about a file that an earlier start refused | The event in `ze show doctor` until then, and the message and the log line of the start | Accepted here: a lasting row is AC-29 of `spec-doctor-coverage-11-hub-engine.md` |
+| R-8 | An operator types `commit confirmed` during a try, before Ze serves, and Ze is killed before it serves. The saved record names the pushed text as the one to go back to, so the next start makes it the active version | None | Accepted: it needs a login, that command and a kill inside the few seconds of one start. A text that cannot boot can then fail at every start until `ze config rollback`. `ze config rollback` goes back |
 | R-4 | Another session has uncommitted edits in `cmd/ze/hub/main.go` and `cmd/ze/hub/doctor_codes.go` | `git status` | Commit whole files that compile, as `ai/rules/git-safety.md` says |
 
 ## Blast Radius
@@ -632,9 +633,9 @@ shipped code the path stays one unexported value with no setter.
 | AC-2 | A valid file on a first start, with no active pointer | Ze runs the pushed text, and the configuration made from the template is a version in the history | That version, as rollback |
 | AC-3 | After AC-1, an operator commits a change and restarts Ze | Ze runs the operator's change | The pushed version in the history |
 | AC-4 | Ze stops at each row of "A stop between two steps" | The next start does what the row says. In each case one of two texts runs and is the active version: the pushed text, or the text that was stored. After that start neither the inbox file nor the `.taken` file is there | The `.refused` file in the second row. One more history entry with the pushed text after a stop inside the record: no pointer names it |
-| AC-5 | A file with a syntax, schema or validation error, or with no setting in it | Ze runs the stored configuration in the same start. The file is at `.refused` with its bytes unchanged, and stderr and the log give the reason, that path and the fix of "Messages" | The `.refused` file, because it can be the only copy |
+| AC-5 | A file with a syntax, schema or validation error, or with no setting in it | Ze runs the stored configuration in the same start. The file is at `.refused` with its bytes unchanged, and stderr and the log give the reason, that path and the fix of "Messages". `ze show doctor` reports `doctor-config-push-not-applied` in that start | The `.refused` file, because it can be the only copy |
 | AC-6 | Each of the first four rows of "When a file operation or the store fails", and a file that Ze cannot read | Ze runs what the row says, and stderr and the log name the path and the cause. After a commit and a restart, Ze runs the commit | The file, under the name the row says. When a rename to `.taken` works again, Ze tries the file, because it never ran |
-| AC-7 | A file that declares an external plugin and holds a value the boot refuses, on a device where a configuration has run | The same command goes on to run the stored configuration. Stderr and the log give the line and the setting that Ze refused. `ze show doctor` does not report `doctor-config-rescue`, and a commit is accepted | The file at `.refused`, for the operator to correct |
+| AC-7 | A file that declares an external plugin and holds a value the boot refuses, on a device where a configuration has run | The same command goes on to run the stored configuration. Stderr and the log give the line and the setting that Ze refused. `ze show doctor` reports `doctor-config-push-not-applied` and not `doctor-config-rescue`, and a commit is accepted | The file at `.refused`, for the operator to correct |
 | AC-8 | The file of AC-7 on a new device, where no configuration has run | The same command goes on to run the configuration of the image. `NoRescueError` is not printed | The file at `.refused` |
 | AC-9 | After AC-7, the operator corrects the file, puts it in the inbox and restarts Ze | Ze runs the corrected file, and it is the active version | The version it replaced, as the rollback |
 | AC-10 | A confirmed commit was still open when Ze stopped, and the inbox holds a valid file | Ze reverts the open commit, then runs the pushed file | The reverted text in the history |
@@ -644,6 +645,7 @@ shipped code the path stays one unexported value with no setter.
 | AC-14 | A refused file that sets `environment` or `system log` values | The stored configuration runs with its own values for those settings | The refused text, at `.refused` |
 | AC-15 | The store refuses the boot record of a pushed text | Ze goes on with the pushed text, and refuses each commit. The error has the code `doctor-store-integrity` and says that the next start runs the stored configuration. When the active pointer had moved, the next start runs the pushed text and removes the file | The `.taken` file, until the next start |
 | AC-16 | A pushed text that Ze served with, and a later end of Ze with a non-zero status | The next start runs the pushed text | The previous version, as the rollback. It is not made active, because the ruling wants no undo |
+| AC-17 | A start with a good file, with a refused file, and with no file | No start writes `meta/config/active-hash`, `meta/config/last-known-good-pushed` or `meta/config/health-revert-previous` | A key that an earlier Ze wrote stays in the store, and nothing reads it |
 
 ## 🧪 TDD Test Plan
 
@@ -664,6 +666,7 @@ All are in `cmd/ze`, on a temporary inbox folder and store, unless the row says 
 | `TestPushedConfigRecordFails`, in `cmd/ze/hub`, one case before the active pointer moved and one after | AC-15 | |
 | `TestPushedConfigNotReadByOtherStarts` | AC-11 | |
 | `TestPushedConfigTakenAfterTheConfirmWindow`, in `cmd/ze/hub` | AC-10 | |
+| `TestStartWritesNoRemovedKey`, one case each for a good file, a refused file and no file. It names the three keys by their text | AC-17 | |
 
 ### Functional Tests
 Each needs `option=storage:value=disk`.
@@ -687,12 +690,12 @@ An independent agent on `ze-test-judge` approves each row.
 | Test | Change | Reason |
 |------|--------|--------|
 | `TestAutoRevertOnRuntimeFailure`, `TestHealthCheckPassesWithoutFlap`, `TestRevertFallsBackToSeedConfig`, `TestHealthMonitorEndsWithTheHub` (`cmd/ze/health_revert_test.go`) | Deleted with the file | They test the monitor the ruling removes |
-| `TestConfigActiveHashWritten` (`cmd/ze/pushed_config_test.go`) | Deleted | The key goes. Nothing read it |
+| `TestConfigActiveHashWritten` (`cmd/ze/pushed_config_test.go`) | Replaced by `TestStartWritesNoRemovedKey` | The key goes. Nothing read it |
 | `TestBootWithValidPushedConfig` | Replaced by `TestPushedConfigBecomesTheActiveVersion` | It asserts the entry that no start reads when a pointer exists |
 | `TestBootWithInvalidPushedConfigFallsBack` | Replaced by `TestPushedConfigRefusedKeepsTheFile` | It asserts that the refused file is deleted |
 | `TestCheckPushedConfigRemoveError` | Replaced by `TestPushedConfigNotTaken` | The failing call is now the rename. The stored configuration still boots |
 | `TestBootWithSeedConfigOnly` | Calls the new function, same assertion | The function it calls goes |
-| `TestRescueLeavesStoreUnchanged` (`cmd/ze/hub/rescue_store_test.go`) | Loses the write of `KeyConfigLastGoodPushed` | The key goes. The comparison of the whole store stays |
+| `TestRescueLeavesStoreUnchanged` (`cmd/ze/hub/rescue_store_test.go`) | Writes `zefs.KeyConfigLastKnownGood.Pattern` in place of the removed `KeyConfigLastGoodPushed` | The key goes. The comparison of the whole store stays |
 | `TestBootstrapRoundTrip` (`internal/component/plugin/coordinator_test.go`) | Loses the `HealthPeerCallback` field and its fake | The field goes. Every other field is still compared |
 
 These keep their assertions. The comments of the second one name `config.LoadConfig` and
@@ -719,7 +722,7 @@ plain key name.
 | Env var registration | Yes | One private key, in the `zetest` build only |
 | Functional test | Yes | The five `.ci` files above |
 | Doctor check for runtime dependencies | No | The inbox is optional. A start without it is normal |
-| Doctor code per problem class | Yes | Two event codes of `cmd/ze/hub`. `doctor-config-push-not-applied`: Ze did not keep the file. `doctor-config-push-not-cleared`: the `.taken` file could not be removed or renamed. A boot record that fails keeps `doctor-store-integrity`. The `ze doctor` row of a past push is AC-29 of `spec-doctor-coverage-11-hub-engine.md` |
+| Doctor code per problem class | Yes | Two event codes of `cmd/ze/hub`, registered with `diagnostic.RegisterEventCode` and raised on the report bus, so the recent-events check shows them in `ze show doctor` until Ze restarts or 256 newer error events push them out. The event text is fixed and holds no value of the file. `doctor-config-push-not-applied`: Ze did not keep the file. `doctor-config-push-not-cleared`: the `.taken` file could not be removed or renamed. A boot record that fails keeps `doctor-store-integrity`. A lasting row for a push of an earlier start is AC-29 of `spec-doctor-coverage-11-hub-engine.md` |
 | Prometheus | N-A | It happens once, before Ze serves |
 
 ### Documentation Update Checklist
@@ -738,7 +741,7 @@ plain key name.
 | Feature declaration (`features/`) | none: `grep -rn "config-pushed" features` | |
 | User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/appliance.md` | The inbox paragraph and "Boot-time pushed-file monitor" |
 | Website-only | none: `grep -rn "config-pushed\|last-known-good-pushed" website` finds one published change note, which stays as written | |
-| Comparison | none: the same search | |
+| Comparison | `website/compare/nos.md`, from `website/data/comparisons/nos.json` | The "Rollback/revert" row said that Ze has a health revert and linked `cmd/ze/health_revert.go`. The first search missed it, because the row names neither the path nor a key |
 | Wiki, updated by the wiki sync | `../wiki/appliance.md` | The paragraph on stored startup |
 
 ## Design presentation
@@ -821,7 +824,7 @@ image in the same command, and no report says that it ran before.
 ## Checklist
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-16 all demonstrated
+- [ ] AC-1..AC-17 all demonstrated
 - [ ] Wiring Test table complete
 - [ ] The scoped tests pass in the main checkout: `./le test unit pkg path cmd/ze/`, `./le test unit pkg path cmd/ze/hub/`, `./le test unit pkg path internal/component/plugin/`, `./le test unit pkg path internal/component/bgp/config/`, `./le test unit pkg path internal/component/config/storage/`, `./le test unit pkg path pkg/zefs/`, `./le test unit pkg path internal/le/arch/fspersistence/`, `./le test functional reload`
 - [ ] Each changed test has the approval of an independent judge

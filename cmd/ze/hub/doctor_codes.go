@@ -25,6 +25,12 @@ const (
 	// codeDoctorConfigRescue reports that Ze refused the startup configuration
 	// text and runs an earlier configuration instead (rescue_report.go).
 	codeDoctorConfigRescue = "doctor-config-rescue"
+	// CodeDoctorConfigPushNotApplied reports that Ze did not keep a pushed
+	// configuration file. cmd/ze, which owns the file, reports it.
+	CodeDoctorConfigPushNotApplied = "doctor-config-push-not-applied"
+	// CodeDoctorConfigPushNotCleared reports that Ze could not remove or
+	// rename a pushed file it took. cmd/ze reports it.
+	CodeDoctorConfigPushNotCleared = "doctor-config-push-not-cleared"
 	// codeDoctorLogSyslogPending reports remote syslog collectors awaiting DNS
 	// resolution or connection while entries buffer in LogRing (log_syslog_pending.go).
 	codeDoctorLogSyslogPending = "doctor-log-syslog-pending"
@@ -88,6 +94,22 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"The refused text stays untouched, no change made after that earlier version is in force, and configuration commits are refused until a corrected configuration is accepted. " +
 			"For an explicit file, correct the file and run ze signal reload. For a stored configuration, inspect it with ze config cat file/active/<name>, correct a copy, and run ze config import --name <name> <file>, or roll back when the earlier version runs whole.",
 		Examples: []string{zeDoctorCommand, showDoctorCommand, "ze show diagnostic doctor-config-rescue"},
+	},
+	{
+		Code:  CodeDoctorConfigPushNotApplied,
+		Title: "Ze did not keep a pushed configuration file",
+		Description: "Ze gives a file in the boot inbox, /perm/ze/config-pushed.conf, one try. It refused this file, could not use it, or ended before it served with it. " +
+			"Ze runs the configuration that it already had. When Ze took the file, it kept it as /perm/ze/config-pushed.conf.refused. " +
+			"Validate and correct the file, move it to the inbox again, and restart Ze.",
+		Examples: []string{"ze config validate /perm/ze/config-pushed.conf.refused", "ze show log recent | limit level err | limit component config"},
+	},
+	{
+		Code:  CodeDoctorConfigPushNotCleared,
+		Title: "Ze could not clear a pushed configuration file that it took",
+		Description: "Ze renames a file of the boot inbox to /perm/ze/config-pushed.conf.taken before it uses it, and removes or renames that file afterwards. That failed. " +
+			"The file never runs again, but Ze takes no new file from the inbox while it is there. Read the error for the cause, then remove the file.",
+		Examples:     []string{"ls -l /perm/ze", "rm /perm/ze/config-pushed.conf.taken"},
+		RelatedCodes: []string{CodeDoctorConfigPushNotApplied},
 	},
 	{
 		Code:  codeDoctorLogSyslogPending,

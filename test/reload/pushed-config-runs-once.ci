@@ -1,0 +1,116 @@
+# Test: a pushed file runs, becomes the active configuration once, and leaves the inbox
+#
+# QUESTION: on a device that has an active version, does `ze start` run the file in
+# the boot inbox, remove it, keep its text after a kill, and keep a later commit?
+# WHY NOT A UNIT TEST: the unit tests drive the step and the record alone. This
+# proves the start: cmdStart hands the step to the hub, the hub runs the text, and
+# the boot record publishes it while real processes come and go.
+# VALIDATES: AC-1, AC-3, AC-16.
+# PREVENTS: a file reported as used and not run, and one that runs at each start.
+# MUTATION: in takePushedConfig (cmd/ze/hub/pushed_try.go) answer stored in place of
+# try.Text. Step 7 then shows good-router.
+
+option=storage:value=disk
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log:value=info
+option=env:var=ze.test.config.pushed.path:value=config-pushed.conf
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+router
+EOF_INIT
+
+tmpfs=good.conf:terminator=EOF_GOOD
+system {
+	host good-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_GOOD
+
+tmpfs=pushed.conf:terminator=EOF_PUSHED
+system {
+	host pushed-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_PUSHED
+
+tmpfs=committed.conf:terminator=EOF_COMMITTED
+system {
+	host committed-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_COMMITTED
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=ze config import --yes --name router.conf good.conf:exit=0
+cmd=background:seq=3:name=first:exec=ze start:ready=SSH server listening
+cmd=stop:seq=4:name=first:signal=term
+
+cmd=foreground:seq=5:exec=cp pushed.conf config-pushed.conf:exit=0
+cmd=background:seq=6:name=pushed:exec=ze start:ready=is now the active configuration
+cmd=foreground:seq=7:exec=ze cli -c "show config running":exit=0
+expect=stdout:contains=pushed-router
+reject=stdout:contains=good-router
+cmd=foreground:seq=8:exec=test ! -e config-pushed.conf:exit=0
+cmd=foreground:seq=9:exec=test ! -e config-pushed.conf.taken:exit=0
+cmd=foreground:seq=10:exec=test ! -e config-pushed.conf.refused:exit=0
+cmd=stop:seq=11:name=pushed:signal=kill
+
+# Ze served with the text, so its later end is no failed try.
+cmd=background:seq=12:name=again:exec=ze start:ready=SSH server listening
+reject=stderr:contains=config-pushed.conf
+cmd=foreground:seq=13:exec=ze cli -c "show config running":exit=0
+expect=stdout:contains=pushed-router
+cmd=foreground:seq=14:exec=ze config import --yes --name router.conf committed.conf:exit=0
+cmd=stop:seq=15:name=again:signal=term
+
+cmd=background:seq=16:name=last:exec=ze start:ready=SSH server listening
+cmd=foreground:seq=17:exec=ze cli -c "show config running":exit=0
+expect=stdout:contains=committed-router
+reject=stdout:contains=pushed-router
+cmd=stop:seq=18:name=last:signal=term

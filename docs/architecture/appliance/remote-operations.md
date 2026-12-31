@@ -73,9 +73,9 @@ The host bounds agent operations to ten seconds and the SSH exchange to sixty
 seconds. Raw channel request and diagnostic readers are joined before returning.
 Losing a receipt after delivery starts reports an uncertain outcome and prints a
 command to inspect the running configuration. A live upload has no automatic
-health-window rollback. The pushed-file boot monitor is a separate operation.
+health-window rollback. The boot inbox is a separate operation
+(`device-config.md`).
 <!-- source: internal/appliance/cmd_config_push.go -- sshExecReal, sshUploadReceipt, uncertainConfigUpload -->
-<!-- source: cmd/ze/health_revert.go -- HealthRevert.Start -->
 
 ## Constraint the code does not state
 

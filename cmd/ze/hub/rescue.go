@@ -90,6 +90,10 @@ type RescueRequest struct {
 	Reason      RescueReason
 	Cause       error
 	RefusedData []byte
+	// Pushed says that the refused text is the one of a pushed file
+	// (PushedTry). The stored configuration was not refused, so the launcher
+	// starts Ze again without the mark, as an ordinary start.
+	Pushed bool
 }
 
 // RescueMark carries only safe refusal metadata across the single self-exec.
@@ -279,8 +283,8 @@ var ConfigRescue func(req RescueRequest)
 
 // newRescueRequest builds a RescueRequest when cause is a configuration text
 // refusal eligible for starting an earlier configuration. It returns nil for
-// stdin, nil causes, host verdicts, and starts owned by ConfigRefused (pushed
-// or fetched configurations).
+// stdin, nil causes, host verdicts, and starts owned by ConfigRefused (the
+// first configuration a managed device fetched).
 func newRescueRequest(configPath string, reason RescueReason, cause error) *RescueRequest {
 	if cause == nil {
 		return nil
@@ -291,8 +295,8 @@ func newRescueRequest(configPath string, reason RescueReason, cause error) *Resc
 	if diagnostic.IsHostVerdict(cause) {
 		return nil
 	}
-	// A pushed or fetched configuration on trial owns its own refusal handling
-	// in place of starting an earlier configuration.
+	// The first configuration a managed device fetched owns its refusal
+	// handling in place of starting an earlier configuration.
 	if ConfigRefused != nil {
 		return nil
 	}
@@ -300,6 +304,7 @@ func newRescueRequest(configPath string, reason RescueReason, cause error) *Resc
 		ConfigPath: configPath,
 		Reason:     reason,
 		Cause:      cause,
+		Pushed:     activePushedTry.Load() != nil,
 	}
 }
 

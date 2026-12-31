@@ -1,0 +1,157 @@
+# Test: a pushed file that only the boot can refuse, then the corrected one
+#
+# QUESTION: when the pushed file declares an external plugin and holds a value that
+# the boot refuses, does the same `ze start` command go on to serve the stored
+# configuration as an ordinary start, and does the corrected file run afterwards?
+# WHY NOT A UNIT TEST: it crosses a plugin fork, a teardown and a self-execution.
+# VALIDATES: AC-7, AC-9.
+# PREVENTS: an exit 1 while a stored configuration works, and a new process that
+# refuses commits because it carries the mark of an earlier configuration.
+# MUTATION: in runDaemonStore (cmd/ze/ze_core_start_recovery.go) drop the branch on
+# pendingRescue.Pushed. `ze show doctor` then reports doctor-config-rescue.
+
+option=storage:value=disk
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log:value=info
+option=env:var=ze.test.config.pushed.path:value=config-pushed.conf
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+router
+EOF_INIT
+
+tmpfs=good.conf:terminator=EOF_GOOD
+system {
+	host good-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_GOOD
+
+tmpfs=bad.conf:refused=config-parse:terminator=EOF_BAD
+bus {
+	endpoint record-plugin {
+		external {
+			run "le mock record-plugin";
+		}
+		encoding json;
+	}
+}
+system {
+	host bad-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+policy {
+	route bad-route {
+		rule first {
+			then { table ten; accept; }
+		}
+	}
+}
+EOF_BAD
+
+tmpfs=corrected.conf:terminator=EOF_CORRECTED
+bus {
+	endpoint record-plugin {
+		external {
+			run "le mock record-plugin";
+		}
+		encoding json;
+	}
+}
+system {
+	host corrected-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_CORRECTED
+
+tmpfs=committed.conf:terminator=EOF_COMMITTED
+system {
+	host committed-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_COMMITTED
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=ze config import --yes --name router.conf good.conf:exit=0
+cmd=background:seq=3:name=first:exec=ze start:ready=SSH server listening
+cmd=stop:seq=4:name=first:signal=term
+
+cmd=foreground:seq=5:exec=cp bad.conf config-pushed.conf:exit=0
+cmd=background:seq=6:name=stored:exec=ze start:ready=SSH server listening
+expect=stderr:contains=Ze refused the configuration in config-pushed.conf at line
+expect=stderr:contains=(table)
+expect=stderr:contains=Ze did not keep the configuration in config-pushed.conf
+cmd=foreground:seq=7:exec=ze cli -c "show config running":exit=0
+expect=stdout:contains=good-router
+reject=stdout:contains=bad-router
+cmd=foreground:seq=8:exec=ze show doctor:exit=0
+reject=stdout:contains=doctor-config-rescue
+cmd=foreground:seq=9:exec=cmp bad.conf config-pushed.conf.refused:exit=0
+cmd=foreground:seq=10:exec=ze config import --yes --name router.conf committed.conf:exit=0
+cmd=foreground:seq=11:exec=ze cli -c "show config running":exit=0
+expect=stdout:contains=committed-router
+cmd=stop:seq=12:name=stored:signal=term
+
+cmd=foreground:seq=13:exec=cp corrected.conf config-pushed.conf:exit=0
+cmd=background:seq=14:name=corrected:exec=ze start:ready=is now the active configuration
+cmd=foreground:seq=15:exec=ze cli -c "show config running":exit=0
+expect=stdout:contains=corrected-router
+cmd=stop:seq=16:name=corrected:signal=term

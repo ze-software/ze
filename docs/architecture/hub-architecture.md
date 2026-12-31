@@ -1114,9 +1114,13 @@ Everything that keeps the module set for the life of the process (the plugin
 server, a gNMI server, a parsed interface name) is built after step 4. The
 start path in `cmd/ze` therefore gives no full verdict on a config before boot
 when an external plugin is declared: a pushed config and the config a managed
-edge fetches on first boot are judged by boot, and a refusal there undoes
-their application through `hub.ConfigRefused` and ends the process, because
-the plugins a config declares change only when `ze` restarts.
+edge fetches on first boot are judged by boot. The managed edge cached its config
+before the boot, so a refusal there undoes that through `hub.ConfigRefused` and
+ends the process, because the plugins a config declares change only when `ze`
+restarts. A pushed text is not stored before Ze serves, so there is nothing to
+undo: Ze executes itself once and runs the stored configuration
+(`appliance/device-config.md`, "Boot inbox").
+<!-- source: cmd/ze/hub/pushed_try.go -- PushedTry -->
 
 External plugin declarations and the `pki local-ca` selection are fixed for
 the running daemon. To change the issuer, validate a startup configuration
@@ -1998,9 +2002,16 @@ private `ze.internal.config.rescue` mark carrying only safe refusal metadata
 
 The second process clears the mark before starting any plugin, reads the
 `recovery` pointer (`storage.ReadRecoveryConfig`), skips store-writing startup
-steps (`checkPushedConfig`, active hash write, `HealthRevert`, downgrade
-recovery, and `BootRecord`), and installs a two-answer view on the bound store
+steps (`TakePushedConfig`, downgrade recovery, and `BootRecord`), and installs a two-answer view on the bound store
 handle (`storage.SetRescueRunning`). The refused text remains untouched.
+
+That is the way back from the stored configuration and from an explicit file.
+When the boot refuses the text of a pushed file, `RescueRequest.Pushed` is set and
+the launcher executes the binary without the mark (`execAfterRefusedTry`). The new
+process is an ordinary start: it keeps the file as `config-pushed.conf.refused`,
+runs the stored configuration and accepts commits. When Ze refuses that one too,
+this section applies to it.
+<!-- source: cmd/ze/ze_core_start_recovery.go -- execAfterRefusedTry -->
 
 During this state:
 

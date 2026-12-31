@@ -22,8 +22,9 @@ import (
 // for a caller that handed boot a config it could not judge itself: a config
 // that declares an external plugin can only be judged once that plugin has
 // run and declared its schema, which happens inside boot. The caller undoes
-// what it did on the strength of that config (a pushed config it applied, a
-// fetched config it cached).
+// what it did on the strength of that config: the first config a managed
+// device fetched is cached before the boot. A pushed file needs no undo,
+// because nothing is stored before Ze serves (PushedTry).
 //
 // MUST be set before Run or RunWithManagedClient is called, and never after.
 var ConfigRefused func(err error)

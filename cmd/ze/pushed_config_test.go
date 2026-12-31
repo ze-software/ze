@@ -5,12 +5,9 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"net"
-	"os"
 	"strings"
 	"testing"
 
@@ -37,97 +34,6 @@ func setupPushedConfigTest(t *testing.T) storage.Storage {
 	return store
 }
 
-func TestBootWithSeedConfigOnly(t *testing.T) {
-	store := setupPushedConfigTest(t)
-	seedData, _ := store.ReadFile(zefs.KeyFileActive.Key("ze.conf"))
-
-	readPushedConfig = func() ([]byte, error) {
-		return nil, os.ErrNotExist
-	}
-	t.Cleanup(func() { readPushedConfig = defaultReadPushedConfig })
-
-	checkPushedConfig(store, "ze.conf", nil)
-
-	got, err := store.ReadFile(zefs.KeyFileActive.Key("ze.conf"))
-	if err != nil {
-		t.Fatalf("read active config: %v", err)
-	}
-	if !bytes.Equal(got, seedData) {
-		t.Errorf("active config changed: got %q, want %q", got, seedData)
-	}
-}
-
-func TestBootWithValidPushedConfig(t *testing.T) {
-	store := setupPushedConfigTest(t)
-
-	pushedData := []byte("set system log level debug\n")
-	readPushedConfig = func() ([]byte, error) {
-		return pushedData, nil
-	}
-	t.Cleanup(func() { readPushedConfig = defaultReadPushedConfig })
-
-	checkPushedConfig(store, "ze.conf", nil)
-
-	got, err := store.ReadFile(zefs.KeyFileActive.Key("ze.conf"))
-	if err != nil {
-		t.Fatalf("read active config: %v", err)
-	}
-	if !bytes.Equal(got, pushedData) {
-		t.Errorf("active config = %q, want pushed %q", got, pushedData)
-	}
-}
-
-func TestBootWithInvalidPushedConfigFallsBack(t *testing.T) {
-	store := setupPushedConfigTest(t)
-	seedData, _ := store.ReadFile(zefs.KeyFileActive.Key("ze.conf"))
-
-	readPushedConfig = func() ([]byte, error) {
-		return []byte("this is { not { valid config syntax !!!"), nil
-	}
-	removed := false
-	removePushedConfig = func() error {
-		removed = true
-		return nil
-	}
-	t.Cleanup(func() {
-		readPushedConfig = defaultReadPushedConfig
-		removePushedConfig = defaultRemovePushedConfig
-	})
-
-	checkPushedConfig(store, "ze.conf", nil)
-
-	got, err := store.ReadFile(zefs.KeyFileActive.Key("ze.conf"))
-	if err != nil {
-		t.Fatalf("read active config: %v", err)
-	}
-	if !bytes.Equal(got, seedData) {
-		t.Errorf("active config should be seed: got %q, want %q", got, seedData)
-	}
-	if !removed {
-		t.Error("invalid pushed config should have been removed")
-	}
-}
-
-func TestConfigActiveHashWritten(t *testing.T) {
-	store := setupPushedConfigTest(t)
-
-	writeConfigActiveHash(store, "ze.conf")
-
-	// The active-config hash is ze's own output state, persisted in the shared
-	// zefs store under KeyConfigActiveHash (not a loose file).
-	got, err := store.ReadFile(zefs.KeyConfigActiveHash.Pattern)
-	if err != nil {
-		t.Fatalf("config-active-hash not written to store: %v", err)
-	}
-
-	activeData, _ := store.ReadFile(zefs.KeyFileActive.Key("ze.conf"))
-	h := sha256.Sum256(activeData)
-	want := fmt.Sprintf("sha256:%x", h)
-	if string(got) != want {
-		t.Errorf("hash = %q, want %q", got, want)
-	}
-}
-
 func TestLastKnownGoodHashVerification(t *testing.T) {
 	store := setupPushedConfigTest(t)
 
@@ -152,29 +58,6 @@ func TestLastKnownGoodHashVerification(t *testing.T) {
 	}
 }
 
-func TestCheckPushedConfigRemoveError(t *testing.T) {
-	store := setupPushedConfigTest(t)
-	seedData, _ := store.ReadFile(zefs.KeyFileActive.Key("ze.conf"))
-
-	readPushedConfig = func() ([]byte, error) {
-		return []byte("this is { not { valid config syntax !!!"), nil
-	}
-	removePushedConfig = func() error {
-		return errors.New("permission denied")
-	}
-	t.Cleanup(func() {
-		readPushedConfig = defaultReadPushedConfig
-		removePushedConfig = defaultRemovePushedConfig
-	})
-
-	checkPushedConfig(store, "ze.conf", nil)
-
-	got, _ := store.ReadFile(zefs.KeyFileActive.Key("ze.conf"))
-	if !bytes.Equal(got, seedData) {
-		t.Errorf("active config should be seed even when remove fails")
-	}
-}
-
 const pushedOptionalYANG = `module ze-pushed-optional-conf {
     namespace "urn:ze:pushed-optional:conf";
     prefix pushed-optional;
@@ -186,15 +69,15 @@ const pushedOptionalYANG = `module ze-pushed-optional-conf {
 }`
 
 // TestJudgeConfigBeforeBootHandsLoadConfigThePlugins proves judgeConfigBeforeBoot
-// forwards its command-line plugins parameter to config.LoadConfig instead of
+// forwards its command-line plugins parameter to config.ReadConfig instead of
 // passing nil.
 //
 // VALIDATES: AC-18: (1) a candidate using a generated plugin's YANG root parses
 // before boot, with and without a command-line selection; (2) a
 // candidate whose command-line plugin has an unresolvable hard dependency is
-// refused before boot by LoadConfig's dependency expansion (which FirstPass
+// refused before boot by ReadConfig's dependency expansion (which FirstPass
 // does not run), and accepted when plugins is nil.
-// PREVENTS: judgeConfigBeforeBoot passing nil to LoadConfig, which dropped
+// PREVENTS: judgeConfigBeforeBoot passing nil to ReadConfig, which dropped
 // command-line plugins from pre-boot dependency expansion.
 func TestJudgeConfigBeforeBootHandsLoadConfigThePlugins(t *testing.T) {
 	savedPlugins := config.CommandLinePlugins()

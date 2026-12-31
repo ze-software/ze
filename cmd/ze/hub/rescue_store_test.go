@@ -17,7 +17,7 @@ import (
 
 // VALIDATES: starting in rescue mode, refusing writes, and stopping leaves
 // the explicit file, every stored version, and every pointer unchanged,
-// including when a pushed-file key is present.
+// including when the hash of a validated configuration is present.
 // PREVENTS: a rescue start or refused commit modifying the operator's refused
 // configuration text or any version pointer.
 func TestRescueLeavesStoreUnchanged(t *testing.T) {
@@ -35,7 +35,7 @@ func TestRescueLeavesStoreUnchanged(t *testing.T) {
 
 	running := []byte("system { host-name earlier; }\n")
 	refused := []byte("policy { route bad { rule first { then { table ten; accept; } } } }\n")
-	pushed := []byte("system { host-name pushed; }\n")
+	knownGood := []byte("sha256:0000000000000000000000000000000000000000000000000000000000000000")
 
 	if _, err := storage.WriteCandidateVersion(bound, path, running, time.Now().Add(-time.Hour)); err != nil {
 		t.Fatalf("stage running: %v", err)
@@ -49,8 +49,8 @@ func TestRescueLeavesStoreUnchanged(t *testing.T) {
 	if err := os.WriteFile(path, refused, 0o600); err != nil {
 		t.Fatalf("write explicit file: %v", err)
 	}
-	if err := bound.WriteKey(zefs.KeyConfigLastGoodPushed.Pattern, pushed); err != nil {
-		t.Fatalf("write pushed key: %v", err)
+	if err := bound.WriteKey(zefs.KeyConfigLastKnownGood.Pattern, knownGood); err != nil {
+		t.Fatalf("write known-good key: %v", err)
 	}
 
 	beforeKeys := snapshotStoreKeys(t, bound)

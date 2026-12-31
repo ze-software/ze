@@ -1,4 +1,4 @@
-# Device-side configuration: canonical source and legacy boot inbox
+# Device-side configuration: canonical source and boot inbox
 
 Stored startup reads the canonical active version through `ReadConfigSource`.
 `ReadActiveConfig` follows the active pointer and uses the legacy active entry
@@ -8,14 +8,99 @@ use the source-aware commit transaction described in `remote-operations.md`.
 <!-- source: internal/component/config/storage/pointer.go -- ReadActiveConfig -->
 <!-- source: cmd/ze/hub/config_upload.go -- configMutationOwner.Upload -->
 
-## Legacy boot inbox
+## Boot inbox
 
-Before stored startup enters the hub, `checkPushedConfig` reads the external
-inbox `/perm/ze/config-pushed.conf`. A valid file replaces the legacy active
-entry. Invalid input is logged and the inbox file is deleted. This path does
-not publish a canonical version or provide live SSH upload.
+An operator or a provisioning system puts a configuration in
+`/perm/ze/config-pushed.conf` and starts Ze. Ze gives that file one try. It
+starts with the text and does not change the stored configuration until it
+serves. Then the text becomes the active version, the version before it becomes
+the rollback, and the file is removed. A commit made afterwards stays.
+
+When that start ends earlier, for any reason, the next start keeps the file
+aside and runs the stored configuration. A valid file whose first start is cut,
+for example by a power failure, is set aside too. Only the operator gives a file
+a second try.
+
+| Name | Meaning |
+|------|---------|
+| `config-pushed.conf` | The inbox: a new file, not tried yet |
+| `config-pushed.conf.taken` | Ze took this file for one try |
+| `config-pushed.conf.refused` | Ze did not keep this file. It holds the last one only, and Ze never reads it |
+
+A managed start, a start with an explicit file and a start that runs an earlier
+configuration do not read the inbox.
 <!-- source: cmd/ze/ze_core_start.go -- cmdStart -->
-<!-- source: cmd/ze/pushed_config.go -- checkPushedConfig -->
+<!-- source: cmd/ze/pushed_inbox.go -- pushedInbox.take -->
+<!-- test: cmd/ze/pushed_inbox_test.go TestPushedConfigNotReadByOtherStarts -->
+
+### The steps of a start
+
+`cmdStart` hands the step that takes the file to the hub (`TakePushedConfig`).
+`run` calls it after it finished what the last daemon left (a filter restore, a
+file commit, a confirmed commit), read the stored configuration and cleared a
+stale candidate.
+
+1. A `.taken` file is from an earlier try. When it holds the stored
+   configuration, the try succeeded and only the removal is missing: Ze removes
+   it. Otherwise Ze renames it to `.refused` and says so.
+2. Ze renames the inbox file to `.taken` and syncs the folder.
+3. Ze reads and judges the text. A refused text, or a file that sets nothing,
+   becomes `.refused`. A text equal to the stored configuration needs no try, so
+   the file is removed.
+4. The hub runs the text from memory. `applyEvolutions` and `recoverBootConfig`
+   write nothing for it: an evolution changes the text in memory, and the text
+   of a newer Ze is refused.
+5. Once Ze serves, `PushedTry.Record` makes the pushed bytes the active version,
+   removes the `.taken` file, publishes the evolved text when there is one, and
+   moves the recovery pointer. Every commit waits for it.
+
+One case stores the text earlier. An operator can type `commit confirmed` during the
+try, and that saves the running text as the one to go back to. If Ze is killed
+before it serves, the next start makes that text the active version, and
+`ze config rollback` goes back.
+
+One rule holds for every failure: Ze runs only a file that this start renamed
+itself. When a rename, a removal or a sync of steps 1 to 3 fails, Ze reports it,
+takes no file and runs the stored configuration.
+<!-- source: cmd/ze/pushed_inbox.go -- pushedInbox.settleEarlierTry, pushedInbox.readTaken, pushedInbox.setAside -->
+<!-- source: cmd/ze/hub/pushed_try.go -- PushedTry.Record, TakePushedConfig -->
+<!-- source: cmd/ze/hub/main_evolve.go -- evolvePushedTry -->
+<!-- source: cmd/ze/hub/main.go -- run, runYANGConfig -->
+<!-- source: cmd/ze/hub/config_source.go -- publishBootText -->
+<!-- test: cmd/ze/pushed_inbox_test.go TestPushedConfigInterrupted, TestPushedConfigNotTaken -->
+
+### When the try fails
+
+| What ends the try | What happens |
+|-------------------|--------------|
+| The check before the boot refuses the text | The same start runs the stored configuration |
+| The boot refuses the text. Only the boot can judge a file that declares an external plugin | Ze stops its services, closes the store and executes itself once, with no mark. The new process is an ordinary start, which keeps the file as `.refused` |
+| Another failure before Ze serves, such as a plugin that does not start | Ze exits 1. The next start keeps the file as `.refused` |
+| A crash, a kill or a power failure | The next start does the same |
+
+gokrazy and the systemd unit of Ze start Ze again after exit 1. After a start by
+hand, the message ends with `ze start`. Once Ze served with the text
+(`PushedTry.Served`), a later end of Ze is no failed try and the text stays.
+<!-- source: cmd/ze/ze_core_start_recovery.go -- execAfterRefusedTry, runOwnedDaemonStore -->
+<!-- source: cmd/ze/hub/rescue.go -- RescueRequest.Pushed -->
+<!-- source: cmd/ze/hub/declared_plugins.go -- ConfigRefused, which a pushed file does not use -->
+<!-- source: internal/component/config/infra/authz.go -- a profile that the check before the boot refuses -->
+
+### What Ze says
+
+A file that Ze used gives one information line on stderr and in the log. Every other
+outcome is an operator error on stderr and one log line with its code, because the
+console of an appliance shows the log. The log codes are
+`doctor-config-push-not-applied`, `doctor-config-push-not-cleared` when a taken
+file could not be removed or renamed, and `doctor-store-integrity` when the store
+did not record the text. No message prints a value from the file.
+
+The first two codes are events too, so `ze show doctor` reports them until Ze
+restarts, or until newer error events push them out. The local `ze doctor` reads
+no events.
+<!-- source: cmd/ze/hub/register_pushed_config.go -- init -->
+<!-- source: cmd/ze/hub/doctor_codes.go -- CodeDoctorConfigPushNotApplied, CodeDoctorConfigPushNotCleared -->
+<!-- source: cmd/ze/pushed_inbox_report.go -- reportPushed, pushedReason -->
 
 ## Decisions
 
@@ -24,49 +109,30 @@ not publish a canonical version or provide live SSH upload.
 | The inbox lives at `/perm/ze/config-pushed.conf` | An external operator or provisioning system supplies the file |
 | Validation goes through the normal config load | the same parse and the same YANG validation as any other config. There is no weaker path for a pushed file |
 | The pushed-config check runs on every boot, not only on an appliance | the `ENOENT` fast path costs less than a guard that asks whether this is an appliance |
-| The startup hash is stored at `meta/config/active-hash` | It hashes the legacy active entry, rather than following the canonical pointer |
-| The monitor writes the previous legacy entry, then the seed fallback | It supplies legacy recovery bytes without publishing a canonical version |
-| The boot monitor lasts 30 seconds | A BGP peer-close callback during that interval triggers its recovery write |
+| Ze keeps a refused file as `/perm/ze/config-pushed.conf.refused` | The operator can have no other copy, and a later Ze could accept a file left in the inbox and undo months of commits |
+| The name of the file says that it had its try | A rename does both in one step. A key in the store could disagree with the file after a power failure |
 
-<!-- source: cmd/ze/pushed_config.go -- checkPushedConfig, writeConfigActiveHash -->
-<!-- source: cmd/ze/health_revert.go -- HealthRevert.Start, HealthRevert.OnPeerClosed, HealthRevert.revert -->
+<!-- source: cmd/ze/pushed_inbox.go -- pushedInbox -->
+<!-- source: cmd/ze/pushed_config.go -- judgeConfigBeforeBoot -->
 
-## Constraint the code does not state
+## Design decisions
 
-`HealthRevert` writes through the shared store. Its recovery write changes only
-the legacy active entry and does not reload the running daemon, so it changes
-neither what runs nor what the next start runs. The pushed file has the same
-limit:
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| A valid pushed file runs once and is removed, so a later commit on the device stays. | A health monitor or an automatic undo of a boot push. A pushed file that runs at every start. | plan/records/ruling-pushed-config-runs-once.md | 2026-12-31 |
 
-| State at the start | The daemon runs | The next start runs, after a recovery write |
-|--------------------|-----------------|---------------------------------------------|
-| No active pointer (the first start from an image) | The pushed file | The pushed file, which the boot record made the active version |
-| An active pointer (every later start) | The active version, not the pushed file | The active version |
+No start watches BGP sessions to judge a pushed file, and no store key records such
+a verdict. The bootstrap of the BGP engine carries no observer for one.
+<!-- source: internal/component/plugin/registry/interfaces.go -- BGPBootstrap -->
+<!-- source: internal/component/bgp/config/register.go -- createReactorFromCoordinator -->
+<!-- source: pkg/zefs/keys.go -- the meta/config keys -->
 
-A valid inbox file is not removed, so each start writes the legacy entry and
-starts the monitor again.
-`plan/release/fixes/spec-pushed-config-boots-and-reverts.md` owns the repair.
-<!-- source: cmd/ze/health_revert.go -- HealthRevert.revert -->
-<!-- source: cmd/ze/hub/config_source.go -- recordBootConfig, initializeConfigSource -->
-<!-- source: internal/component/config/storage/pointer.go -- ReadActiveConfig, EnsureActiveVersion -->
-
-The revert timer is `time.AfterFunc` under a mutex. `OnPeerClosed` stops the
-timer and writes recovery bytes. Timer expiry records the legacy entry's hash
-at `meta/config/last-known-good-pushed`. A live SSH upload starts no such timer.
-<!-- source: cmd/ze/health_revert.go -- HealthRevert.OnPeerClosed, HealthRevert.onHealthy -->
-
-The launcher joins the health monitor before releasing its store, including on
-an early stop. When the hub returns, the launcher calls `HealthRevert.Cancel()`,
-which stops the 30-second timer and ends the monitor without waiting and without
-writing `meta/config/last-known-good-pushed`. Accepted full-store recovery and
-single-exec earlier-configuration restarts therefore run immediately after this
-last borrower and the daemon's own deferred cleanup have finished.
-<!-- source: cmd/ze/ze_core_start.go -- cmdStart -->
-<!-- source: cmd/ze/ze_core_start_recovery.go -- execRescueOrReport -->
-<!-- source: cmd/ze/health_revert.go -- HealthRevert.Start, HealthRevert.Cancel, HealthRevert.Wait -->
-<!-- source: cmd/ze/hub/config_upload.go -- configMutationOwner.Upload -->
+A functional test names another inbox, in a build that is never shipped.
+<!-- source: cmd/ze/register_pushed_path_zetest.go -- testPushedPathKey -->
 
 ## Related
 
 - `remote-operations.md` for the bastion side of a config push
 - `../core-design.md` section 21 for configuration source selection
+- `../hub-architecture.md`, "Starting from an earlier accepted configuration", for the start after a refused text
+- `../storage-backends.md`, "The boot record", for the publication

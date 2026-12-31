@@ -1,0 +1,94 @@
+# Test: a refused pushed file is kept, and the same start runs the stored configuration
+#
+# QUESTION: when the file in the boot inbox has an error, does `ze start` run the
+# stored configuration, keep the file with its bytes, and say why and what to do?
+# WHY NOT A UNIT TEST: it proves that the real start goes on to serve after the
+# refusal, in the same process, and that the operator reads it on the terminal.
+# VALIDATES: AC-5.
+# PREVENTS: the deletion of the operator's only copy.
+# MUTATION: in setAside (cmd/ze/pushed_inbox.go) remove the taken file in place of
+# the rename. Step 8 then finds no file.
+
+option=storage:value=disk
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log:value=info
+option=env:var=ze.test.config.pushed.path:value=config-pushed.conf
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+router
+EOF_INIT
+
+tmpfs=good.conf:terminator=EOF_GOOD
+system {
+	host good-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_GOOD
+
+tmpfs=bad.conf:refused=config-parse:terminator=EOF_BAD
+system {
+	host bad-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+policy {
+	route bad-route {
+		rule first {
+			then { table ten; accept; }
+		}
+	}
+}
+EOF_BAD
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=ze config import --yes --name router.conf good.conf:exit=0
+cmd=background:seq=3:name=first:exec=ze start:ready=SSH server listening
+cmd=stop:seq=4:name=first:signal=term
+
+cmd=foreground:seq=5:exec=cp bad.conf config-pushed.conf:exit=0
+cmd=background:seq=6:name=stored:exec=ze start:ready=SSH server listening
+expect=stderr:contains=the configuration in config-pushed.conf was not used
+expect=stderr:contains=The file is now config-pushed.conf.refused
+expect=stderr:contains=mv config-pushed.conf.refused config-pushed.conf
+expect=stderr:contains=doctor-config-push-not-applied
+cmd=foreground:seq=7:exec=ze cli -c "show config running":exit=0
+expect=stdout:contains=good-router
+reject=stdout:contains=bad-router
+cmd=foreground:seq=8:exec=ze cli -c "show doctor"
+expect=stdout:contains=doctor-config-push-not-applied
+cmd=foreground:seq=9:exec=cmp bad.conf config-pushed.conf.refused:exit=0
+cmd=foreground:seq=10:exec=test ! -e config-pushed.conf:exit=0
+cmd=foreground:seq=11:exec=test ! -e config-pushed.conf.taken:exit=0
+cmd=stop:seq=12:name=stored:signal=term

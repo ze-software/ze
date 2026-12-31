@@ -5509,13 +5509,15 @@ automatic BGP health-window rollback.
 <!-- source: cmd/ze/hub/config_upload.go -- configMutationOwner.Upload, configMutationRuntime.commit -->
 <!-- source: cmd/ze/hub/config_source.go -- commitRuntimeConfig, writeRuntimeConfig -->
 
-The separate boot inbox `/perm/ze/config-pushed.conf` validates input and writes
-the legacy active entry. Its 30-second BGP peer-close monitor writes a previous
-configuration or seed fallback to that entry. These writes neither promote the
-canonical active pointer nor reload the daemon. They do not provide live-upload
-rollback. See [Device-side configuration](appliance/device-config.md) for this path's limits.
-<!-- source: cmd/ze/pushed_config.go -- checkPushedConfig -->
-<!-- source: cmd/ze/health_revert.go -- HealthRevert.Start, HealthRevert.revert -->
+The separate boot inbox `/perm/ze/config-pushed.conf` gives a file one try at the
+next unmanaged stored start. Ze runs its text from memory, and makes it the active
+version and removes the file once it serves. When the start ends earlier, the next
+one keeps the file as `config-pushed.conf.refused` and runs the stored
+configuration. Nothing undoes a pushed configuration that Ze served with: the
+operator uses `ze config rollback`. See
+[Device-side configuration](appliance/device-config.md).
+<!-- source: cmd/ze/pushed_inbox.go -- pushedInbox.take -->
+<!-- source: cmd/ze/hub/pushed_try.go -- PushedTry.Record -->
 
 ---
 

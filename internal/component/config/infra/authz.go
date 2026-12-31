@@ -129,8 +129,8 @@ func leafListValues(raw any) []string {
 // validateAuthorizationProfile refuses a profile that holds an entry no command
 // can be compared with (authz.Entry.Validate), or two entries with one number in a
 // section. register.go gives it to config, so validation, a commit and a reload refuse the
-// profile, and a start keeps it and reports it. A pushed configuration is refused
-// too, unless an external plugin is declared: the start then judges it
+// profile, and a start keeps it and reports it. A pushed file is refused before the
+// boot too, unless an external plugin is declared: the start then judges it
 // (judgeConfigBeforeBoot, cmd/ze/pushed_config.go).
 func validateAuthorizationProfile(profile *config.Tree, name string) error {
 	for _, section := range []string{"run", "edit"} {

@@ -120,7 +120,8 @@ func WriteCandidateVersionWithGuard(store Storage, guard WriteGuard, configPath 
 //     running daemon (cmd/ze/hub confirmRevert)
 //   - publishRecoveredConfig: the same revert at boot (restoreConfirmOnStart)
 //     and the schema recovery of a configuration an older Ze wrote
-//   - initializeConfigSource: the boot record of an explicit file
+//   - publishBootText: the boot record of an explicit file, and the one of a
+//     pushed file that Ze serves with
 //
 // StageSourceCandidate is the entry of the signal reload and skips the freeze
 // the same way. An operator route (an editor commit, an import, a restore, a

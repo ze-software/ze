@@ -101,14 +101,57 @@ func printNoRescue(mark hub.RescueMark, why string) {
 	tb.StdErr() //nolint:errcheck // stderr of a process that is exiting
 }
 
-// runOwnedDaemonStore owns the bound store until run and every borrower defer
+// execAfterRefusedTry replaces this process with itself after the boot refused
+// the text of a pushed file. The new process is an ordinary start: it carries
+// no mark, finds the taken file, keeps it as the refused one and runs the
+// stored configuration, which nobody refused. It returns only when Ze could not
+// execute itself, after saying why.
+func execAfterRefusedTry(req hub.RescueRequest) {
+	const next = "the next start runs the configuration that Ze already had"
+	exe, err := rescueExecutableFn()
+	if err != nil {
+		printStartAgainFailure(opererr.Wrap(err, "Ze could not find its own program to start again", next, "ze start"))
+		return
+	}
+	reportPushed(pushedRefusedAtBoot(pushedConfigPath, hub.BuildRescueMark(req)), hub.CodeDoctorConfigPushNotApplied)
+	if err := rescueExecFn(exe, rescueArgsFn(), env.StartupEnviron()); err != nil {
+		printStartAgainFailure(opererr.Wrap(err, "Ze could not execute itself to start again", next, "ze start"))
+	}
+}
+
+func printStartAgainFailure(failure *opererr.Error) {
+	var tb textbuf.Buffer
+	tb.Str("error: ").Err(failure).Byte('\n').StdErr() //nolint:errcheck // stderr of a process that is exiting
+}
+
+// runOwnedDaemonStore runs the daemon on source (runDaemonStore), then reports
+// a pushed file whose try this start did not finish. hub.PushedTry.Served is
+// what tells: once Ze served with the text, a later end of Ze is no failed try,
+// and the text stays the stored configuration.
+func runOwnedDaemonStore(source storage.Storage, run func(storage.Storage) int) int {
+	previousTake := hub.TakePushedConfig
+	defer func() {
+		hub.TakePushedConfig = previousTake
+		hub.SetActivePushedTry(nil)
+	}()
+	code := runDaemonStore(source, run)
+	if try := hub.ActivePushedTry(); try != nil {
+		if !try.Served() {
+			reportPushed(pushedTryEnded(pushedConfigPath), hub.CodeDoctorConfigPushNotApplied)
+		}
+	}
+	return code
+}
+
+// runDaemonStore owns the bound store until run and every borrower defer
 // finish. run MUST finish all store users before returning and MUST NOT close
 // its borrowed handle. Only a clean restart may apply an accepted recovery.
 // When run reports a startup text refusal with no cleanup error and no waiting
 // stop signal, the earlier recovery version is read before closing the store
-// and exec happens only after the store closes cleanly.
+// and exec happens only after the store closes cleanly. A refused text of a
+// pushed file needs no earlier version: the new process runs the stored one.
 // Not safe for concurrent use of the same source lifetime.
-func runOwnedDaemonStore(source storage.Storage, run func(storage.Storage) int) int {
+func runDaemonStore(source storage.Storage, run func(storage.Storage) int) int {
 	if source == nil {
 		return daemonStoreFailure(opererr.New("the daemon has no store owner",
 			"a recovery lifetime requires the bound store opened by ze start", "ze doctor"))
@@ -128,7 +171,7 @@ func runOwnedDaemonStore(source storage.Storage, run func(storage.Storage) int) 
 	code := run(owner.Borrow())
 
 	var candidate rescueCandidate
-	if pendingRescue != nil {
+	if pendingRescue != nil && !pendingRescue.Pushed {
 		if hub.ActiveRescue() == nil {
 			candidate = loadRescueCandidate(owner.Borrow(), pendingRescue.ConfigPath)
 		}
@@ -146,9 +189,14 @@ func runOwnedDaemonStore(source storage.Storage, run func(storage.Storage) int) 
 	if err != nil {
 		return daemonStoreFailure(err)
 	}
-	if pendingRescue != nil {
-		execRescueOrReport(*pendingRescue, candidate)
+	if pendingRescue == nil {
+		return code
 	}
+	if pendingRescue.Pushed {
+		execAfterRefusedTry(*pendingRescue)
+		return code
+	}
+	execRescueOrReport(*pendingRescue, candidate)
 	return code
 }
 

@@ -1142,6 +1142,15 @@ A crash between serving and the record loses nothing: the source is unchanged,
 and the next start reads it and runs the record again. A crash inside the record
 leaves at most a candidate, which the next start's stale-candidate cleanup
 clears before it records.
+
+A start with a pushed file (`appliance/device-config.md`, "Boot inbox") records
+its text the way an explicit file is recorded, although its source is the store:
+`PushedTry.Record` stages the pushed bytes and promotes them, removes the taken
+file, then does the same with the text a schema evolution made of them. For such a
+file a crash before the record costs the try: the next start sets the file aside
+and runs the stored configuration, and the operator puts it in the inbox again.
+<!-- source: cmd/ze/hub/pushed_try.go -- PushedTry.Record -->
+<!-- source: cmd/ze/hub/config_source.go -- publishBootText -->
 <!-- source: internal/component/config/storage/boot_record.go -- BootRecord, DeferBootRecord, await, covers, pendingBootConfig -->
 <!-- source: internal/component/config/cli/config_data.go -- withRuntimeStore -->
 <!-- source: internal/component/config/storage/source.go -- configStore.AcquireLock, configStore.ReadFile, configStore.Exists -->

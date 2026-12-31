@@ -413,18 +413,10 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 		}
 
 		if !inRescue {
-			applied, preChange := checkPushedConfig(store, configName, plugins)
-			writeConfigActiveHash(store, configName)
-
-			if applied {
-				hr := newHealthRevert(store, configName)
-				hr.Start(preChange)
-				defer func() {
-					hr.Cancel()
-					hr.Wait()
-				}()
-				hub.PeerLifecycleCallback = hr
-			}
+			// The hub takes the file of the boot inbox once it has finished
+			// what the last daemon left. runOwnedDaemonStore withdraws the
+			// step when the hub returned.
+			hub.TakePushedConfig = newPushedInbox(pushedConfigPath, configName, plugins).take
 		}
 
 		// No config-type gate on --web. Every config the YANG schema accepts runs on

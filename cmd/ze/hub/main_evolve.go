@@ -54,14 +54,11 @@ func applyEvolutions(logger *slog.Logger, store storage.Storage, configPath stri
 		return evolveOutcome{tree: tree, data: data}, backupErr
 	}
 
-	schema, schemaErr := zeconfig.YANGSchema()
-	if schemaErr != nil {
-		return evolveOutcome{tree: result.Tree, data: data, applied: result.Applied}, schemaErr
+	stamped, stampErr := stampedText(result.Tree)
+	if stampErr != nil {
+		return evolveOutcome{tree: result.Tree, data: data, applied: result.Applied}, stampErr
 	}
-
-	stamped := zeconfig.FormatSchemaStamp() +
-		zeconfig.SerializeSetWithMeta(result.Tree, zeconfig.NewMetaTree(), schema)
-	if _, writeErr := storage.WriteCandidateVersion(store, configPath, []byte(stamped), time.Now()); writeErr != nil {
+	if _, writeErr := storage.WriteCandidateVersion(store, configPath, stamped, time.Now()); writeErr != nil {
 		return evolveOutcome{tree: tree, data: data}, writeErr
 	}
 	if writeErr := promoteConfigCandidate(store, configPath); writeErr != nil {
@@ -69,7 +66,41 @@ func applyEvolutions(logger *slog.Logger, store storage.Storage, configPath stri
 	}
 	warnEvolutionNotices(logger, configPath, "saved: the file now states the change, re-stamped with this release", result.Notices)
 
-	return evolveOutcome{tree: result.Tree, data: []byte(stamped), applied: result.Applied}, nil
+	return evolveOutcome{tree: result.Tree, data: stamped, applied: result.Applied}, nil
+}
+
+// stampedText serializes tree as a stored configuration of this release.
+func stampedText(tree *zeconfig.Tree) ([]byte, error) {
+	schema, err := zeconfig.YANGSchema()
+	if err != nil {
+		return nil, err
+	}
+	return []byte(zeconfig.FormatSchemaStamp() +
+		zeconfig.SerializeSetWithMeta(tree, zeconfig.NewMetaTree(), schema)), nil
+}
+
+// evolvePushedTry runs the schema evolutions on the tree of a pushed text and
+// writes nothing: the store holds neither the text nor its evolved form until
+// Ze serves, and PushedTry.Record then publishes both. It answers the evolved
+// tree and the text that states it, or the originals when none applied or one
+// failed.
+func evolvePushedTry(logger *slog.Logger, configPath string, data []byte, tree *zeconfig.Tree, stampRelease string) (evolveOutcome, error) {
+	unchanged := evolveOutcome{tree: tree, data: data}
+	result, err := migration.Evolve(tree, stampRelease)
+	if err != nil {
+		return unchanged, err
+	}
+	if result == nil {
+		return unchanged, nil
+	}
+	stamped, err := stampedText(result.Tree)
+	if err != nil {
+		return unchanged, err
+	}
+	logger.Info("applied schema evolutions",
+		"count", len(result.Applied), "evolutions", result.Applied)
+	warnEvolutionNotices(logger, configPath, "saved once Ze serves: the stored configuration then states the change, re-stamped with this release", result.Notices)
+	return evolveOutcome{tree: result.Tree, data: stamped, applied: result.Applied}, nil
 }
 
 // unsavedEvolution answers the evolved tree of a config that came on stdin,

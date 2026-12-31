@@ -103,6 +103,7 @@ var fileAllowlist = map[string]string{
 	"cmd/ze/hub/pidfile.go":     "runtime pidfile",
 	"cmd/ze/hub/service_ssh.go": "ephemeral ssh listen-address handoff file",
 	"cmd/ze/hub/main.go":        "test-readiness signal file (path from env)",
+	"cmd/ze/pushed_inbox.go":    "renames or removes the configuration file an operator puts in the boot inbox; it writes no bytes, and the text itself goes to the store",
 	// --- artifacts produced for external consumers (not our state) ---
 	"internal/plugins/systemd/main.go":                       "systemd unit file consumed by systemd",
 	"internal/plugins/skills/agent_hook.go":                  "local agent-skill setup edits external Claude/Codex settings owned by the operator; the daemon route returns a placement plan without writing",

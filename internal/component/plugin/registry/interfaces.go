@@ -56,7 +56,7 @@ type ConfigJournal interface {
 }
 
 // PeerLifecycleCallback receives peer state change notifications.
-// Used by external observers (e.g., HealthRevert) that cannot import bgp/reactor.
+// Used by external observers (e.g., the MRT plugin) that cannot import bgp/reactor.
 // peer is *plugin.PeerInfo, a copy the receiver may keep.
 type PeerLifecycleCallback interface {
 	OnPeerEstablished(peer any)
@@ -265,7 +265,6 @@ type BGPBootstrap struct {
 	ChaosSeed  int64           // le chaos run fault-injection seed (0 = off)
 	ChaosRate  float64         // le chaos run fault rate
 
-	HealthPeerCallback PeerLifecycleCallback // health-revert peer observer
 	// MRT message/peer bridges are NOT fields here: MRT self-registers them via
 	// registry.SetMRTMessageCallback / SetMRTPeerCallback from its own init(), and
 	// bgp/config reads them via the getters. Keeping them off BGPBootstrap is what

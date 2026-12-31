@@ -101,10 +101,6 @@ var (
 // runYANGConfig without rebooting the machine it runs on; nothing else replaces it.
 var rebootHost = reboot.Reboot
 
-// PeerLifecycleCallback is set by cmdStart when a pushed config was applied at boot.
-// The reactor factory wires it as a peer lifecycle observer for health-based auto-revert.
-var PeerLifecycleCallback registry.PeerLifecycleCallback
-
 // defaultWebListen is the address the web server binds when none is configured.
 // It is NOT loopback, so it must be resolved before the management-listener
 // guard runs -- see resolveWebListeners.
@@ -339,6 +335,9 @@ func run(store storage.Storage, configPath string, plugins []string, chaosSeed i
 			fmt.Fprintf(os.Stderr, "error: clear stale candidate: %v\n", clearErr)
 			return 1
 		}
+		// After every recovery above, so the revert of an open confirmed
+		// commit cannot come after the choice of the pushed text.
+		data = takePushedConfig(data)
 	}
 
 	// One config, one parser, one runtime. Every config the YANG schema accepts
@@ -521,6 +520,9 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	var stopFailure *opererr.Error
 	var pendingRescue *RescueRequest
 	var stdinRefusal *RescueMark
+	// pushed is the try of this start, nil when it runs the text of its
+	// configuration source. It publishes nothing before Ze serves.
+	pushed := activePushedTry.Load()
 	// stopCh is declared here so the outermost defer can check whether a stop
 	// signal already waits before invoking ConfigRescue.
 	stopCh := make(chan os.Signal, 1)
@@ -749,7 +751,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	var recovered *recoveredBootConfig
 	loadResult, err := zeconfig.ReadConfigForStart(string(data), configPath, plugins)
 	if err != nil {
-		if recoverableLoadError(err) && store != nil && activeRescue.Load() == nil && newerConfig(data) {
+		if recoverableLoadError(err) && store != nil && activeRescue.Load() == nil && pushed == nil && newerConfig(data) {
 			var recoveryErr error
 			recovered, recoveryErr = recoverBootConfig(store, configPath, data, plugins, caRoot)
 			if recoveryErr != nil {
@@ -892,12 +894,20 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// and scanning it would skip every evolution the rollback is owed.
 	evolveLogger := slogutil.Logger("daemon.startup")
 	saveToStore := activeRescue.Load() == nil && len(loadResult.ExcludedBlocks) == 0 && len(loadResult.ExcludedDataPlane) == 0
-	outcome, evolveErr := applyEvolutions(evolveLogger, store, configPath, data, loadResult.Tree, loadResult.StampRelease, saveToStore)
+	var outcome evolveOutcome
+	var evolveErr error
+	evolvedPath := configPath
+	if pushed != nil && saveToStore {
+		evolvedPath = pushed.KeptPath
+		outcome, evolveErr = evolvePushedTry(evolveLogger, configPath, data, loadResult.Tree, loadResult.StampRelease)
+	} else {
+		outcome, evolveErr = applyEvolutions(evolveLogger, store, configPath, data, loadResult.Tree, loadResult.StampRelease, saveToStore)
+	}
 	if evolveErr != nil {
 		var b textbuf.Buffer
 		b.Str("error: ").Str(opererr.Wrap(evolveErr, "the config could not be brought to this release's schema",
 			"an older config is rewritten at start before it is applied, and that rewrite failed",
-			"run ze config migrate --dry-run "+configPath+" to see the failing transformation").Error()).Byte('\n')
+			"run ze config migrate --dry-run "+evolvedPath+" to see the failing transformation").Error()).Byte('\n')
 		b.StdErr() //nolint:errcheck // terminal output, advisory
 		pendingRescue = captureRescue(RescueReasonSchemaEvolution, evolveErr)
 		return 1
@@ -968,7 +978,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// so neither a listener nor the plugin handshake waits for it. Until it lands, reads of the
 	// configuration answer these bytes and every config write waits for it
 	// (storage.BootRecord). A crash before it lands loses nothing: the next
-	// start reads the same source and records it then.
+	// start reads the same source and records it then. Only a pushed text
+	// loses its one try by it (PushedTry).
 	var bootRecord *storage.BootRecord
 	if store != nil && configPath != "" && configPath != "-" && activeRescue.Load() == nil {
 		var deferErr error
@@ -1177,12 +1188,11 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// (bgp/config createReactorFromCoordinator). Callback fields may be nil;
 	// the reader guards each.
 	coordinator.SetBootstrap(registry.BGPBootstrap{
-		ConfigPath:         configPath,
-		CLIPlugins:         plugins,
-		Store:              store,
-		ChaosSeed:          chaosSeed,
-		ChaosRate:          chaosRate,
-		HealthPeerCallback: PeerLifecycleCallback,
+		ConfigPath: configPath,
+		CLIPlugins: plugins,
+		Store:      store,
+		ChaosSeed:  chaosSeed,
+		ChaosRate:  chaosRate,
 		// MRT bridges are self-registered by the MRT plugin's init() into the
 		// registry seam (registry.SetMRTMessageCallback / SetMRTPeerCallback) and
 		// read by bgp/config; the hub no longer imports internal/plugins/mrt, so
@@ -2099,8 +2109,14 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// until the startup barrier, which allows only a few seconds with no plugin
 	// progress, failed the start. A config write of the bound name
 	// that arrives earlier (a SIGHUP during startup) waits for the record here.
+	if pushed != nil {
+		pushed.MarkServed()
+	}
 	if bootRecord != nil {
 		bootRecord.Start(func(view storage.Storage) error {
+			if pushed != nil {
+				return pushed.Record(view, configPath, data)
+			}
 			return recordBootConfig(view, configPath, data)
 		})
 	}

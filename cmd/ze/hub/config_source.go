@@ -34,6 +34,15 @@ func initializeConfigSource(store storage.Storage, path string, content []byte) 
 		_, _, err := storage.EnsureActiveVersion(store, path, content, time.Now())
 		return err
 	}
+	return publishBootText(store, path, content)
+}
+
+// publishBootText makes content, which this start runs, the active version of
+// path, and the version it replaces the rollback. It does nothing when content
+// is the active version already. It is the publication of a text the stored
+// configuration does not hold: the one of an explicit file, and the one of a
+// pushed file (PushedTry.Record).
+func publishBootText(store storage.Storage, path string, content []byte) error {
 	active, err := storage.ReadActiveConfig(store, path)
 	if err == nil {
 		if bytes.Equal(active, content) {
@@ -79,10 +88,17 @@ func recordBootConfig(store storage.Storage, path string, content []byte) error 
 		slogutil.Logger("config").Error("boot configuration not recorded in the store; configuration changes are refused until ze restarts", "code", diagnostic.CodeDoctorStoreIntegrity, "source", path, "error", err, "fix", "run `ze data check`, then restart ze")
 		return err
 	}
-	if recErr := recordRecoveryIfSettled(store, path, daemonConfirmWindow.Load()); recErr != nil {
-		slogutil.Logger("config").Warn("could not record recovery config pointer after boot", "source", path, "error", recErr, "code", diagnostic.CodeDoctorInternalDefect)
-	}
+	recordBootRecovery(store, path)
 	return nil
+}
+
+// recordBootRecovery is the last step of a boot record: the version that runs
+// becomes the recovery version. A failure is logged and does not fail the
+// record, because the configuration itself is recorded.
+func recordBootRecovery(store storage.Storage, path string) {
+	if err := recordRecoveryIfSettled(store, path, daemonConfirmWindow.Load()); err != nil {
+		slogutil.Logger("config").Warn("could not record recovery config pointer after boot", "source", path, "error", err, "code", diagnostic.CodeDoctorInternalDefect)
+	}
 }
 
 // awaitBootRecordAtStop holds a stop until the boot record has returned.

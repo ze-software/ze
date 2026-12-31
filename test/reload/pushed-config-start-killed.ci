@@ -1,0 +1,100 @@
+# Test: a start with a pushed file is killed before Ze serves
+#
+# QUESTION: when Ze is killed while it waits for the external plugin of a pushed
+# file, does the next start run the stored configuration, keep the file and say so,
+# and is a third start silent?
+# WHY NOT A UNIT TEST: only a real kill leaves what a crash or a power failure
+# leaves: a taken file, a store without the text, and no message.
+# VALIDATES: AC-12 (a start that is killed), AC-4 second row.
+# PREVENTS: a file that hangs or crashes Ze again at each start.
+# MUTATION: in settleEarlierTry (cmd/ze/pushed_inbox.go) answer true before the read.
+# Step 7 then never says that Ze did not keep the file.
+#
+# The plugin is `sleep`: it never connects, so Ze waits for its declaration.
+
+option=storage:value=disk
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log:value=info
+option=env:var=ze.test.config.pushed.path:value=config-pushed.conf
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+router
+EOF_INIT
+
+tmpfs=good.conf:terminator=EOF_GOOD
+system {
+	host good-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_GOOD
+
+tmpfs=pushed.conf:terminator=EOF_PUSHED
+bus {
+	endpoint silent {
+		external {
+			run "sleep 300";
+		}
+		encoding json;
+	}
+}
+system {
+	host pushed-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_PUSHED
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=ze config import --yes --name router.conf good.conf:exit=0
+cmd=background:seq=3:name=first:exec=ze start:ready=SSH server listening
+cmd=stop:seq=4:name=first:signal=term
+
+cmd=foreground:seq=5:exec=cp pushed.conf config-pushed.conf:exit=0
+cmd=background:seq=6:name=cut:exec=ze start
+cmd=stop:seq=6:name=cut:signal=kill:await=Ze starts with the pushed configuration
+
+cmd=background:seq=7:name=stored:exec=ze start:ready=SSH server listening
+expect=stderr:contains=Ze did not keep the configuration in config-pushed.conf
+expect=stderr:contains=ze config validate config-pushed.conf.refused
+cmd=foreground:seq=8:exec=ze cli -c "show config running":exit=0
+expect=stdout:contains=good-router
+reject=stdout:contains=pushed-router
+cmd=foreground:seq=9:exec=cmp pushed.conf config-pushed.conf.refused:exit=0
+cmd=foreground:seq=10:exec=test ! -e config-pushed.conf.taken:exit=0
+cmd=stop:seq=11:name=stored:signal=term
+
+cmd=background:seq=12:name=third:exec=ze start:ready=SSH server listening
+reject=stderr:contains=config-pushed.conf
+cmd=stop:seq=13:name=third:signal=term

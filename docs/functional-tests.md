@@ -506,6 +506,12 @@ start never waits behind another writer on the disk. A store the test seeded
 before the DUT (`ze init`, a fixture) exists on disk, so it is opened, never
 replaced. A shipped build has no such path: the key is read only under `zetest`.
 
+`ze.test.config.pushed.path` names the boot inbox of such a DUT build, in place of
+`/perm/ze/config-pushed.conf`, which a test cannot write. The `.taken` and
+`.refused` names follow from it. Only `cmd/ze/register_pushed_path_zetest.go`
+registers the key, so a shipped build neither reads it nor lists it.
+<!-- source: cmd/ze/register_pushed_path_zetest.go -- testPushedPathKey -->
+
 The key is read only where `ze start <file>` finds no store
 (`createAbsentStore`, `cmd/ze/ze_core_start.go`); the runner turns
 `ze -:stdin=<block>` into `ze start <path>`, so that form counts. A test

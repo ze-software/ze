@@ -27,7 +27,7 @@ Owns the main `ze` binary entry point, build-tag flavor wiring (`ze_core`, `ze_s
 
 | Package | Responsibility |
 |---------|----------------|
-| `.` | Main `ze` entry point, build-tag flavor wiring, top-level verb dispatch, health revert, and help formatting |
+| `.` | Main `ze` entry point, build-tag flavor wiring, top-level verb dispatch, the boot inbox of a pushed configuration, and help formatting |
 | `hub` | Daemon hub coordinator wiring config storage, AAA, API surfaces (REST, gRPC, gNMI, MCP, SSH, web), plugin manager, and live reload |
 | `install` | Action-first dispatcher for `ze install` (host state, systemd service, and remote provisioning; it places no binary) |
 | `cmd/ze/internal/cmdutil` | Shared CLI verb tree-walking, local handler lookup, validation, flag extraction, and help utilities |
