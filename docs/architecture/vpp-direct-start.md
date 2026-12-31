@@ -4,8 +4,9 @@ Ze carries VPP inside its own binary. This page says how VPP can start from thos
 bytes with nothing written to a drive, nothing mounted and no root, why it works,
 and what was proven.
 
-**Status, 2026-12-31: proven by a side test. The library is in the tree ("The
-library", below), and Ze does not use it yet.** Today
+**Status, 2026-12-31: proven by a side test. The library ("The library", below) and
+the code that fills the memory files ("The code that prepares the start") are in the
+tree, and Ze does not use them yet.** Today
 `ze vpp bundle exec` starts VPP from a folder it unpacked
 (`docs/research/vpp-deployment-reference.md`). "What the code does today" below
 names the functions this replaces. When the code lands, this section goes and the
@@ -160,6 +161,46 @@ makes one which is not on the list.
 <!-- source: internal/core/programbundle/memlib/memlib.c -- load, look_up, mapped_file, dlopen, dladdr -->
 <!-- source: internal/le/build/memorylibrary/imports.go -- CheckBundleImports, answered, passedOn -->
 
+### The code that prepares the start
+
+`internal/core/programbundle` holds it, and names no program. A component calls it in
+this order:
+
+| Step | Call | What it does |
+|------|------|--------------|
+| 1 | `CheckMemoryStart` | Asks the kernel for one small executable memory file, and gives it back. It costs a few system calls, so it can run before a commit is accepted |
+| 2 | `LoadMemory`, with a `MemoryRequest` | Reads the archive once. It keeps the program, the loader, the wanted modules and the libraries they need, compares every file of the archive with the manifest, and puts the table at number 1000 |
+| 3 | `MemoryProgram.Size` | The number of files and their bytes, for the log |
+| 4 | `MemoryProgram.Become` | Replaces the process with the program. `Close` gives the memory back when the start is given up |
+
+- Each file is compared with the manifest twice: while it is written, and again when it
+  is sealed. The second time reads the memory file back.
+- A library is found by its `DT_SONAME`, as the loader does it, and not by its file
+  name. With a file of the right name and another `DT_SONAME`, the loader would go on to
+  the host's folders, so Ze refuses it.
+- Every memory file is close-on-exec until `Become`, so no other child of Ze gets one.
+  `Become` clears the flags while no other child can be started.
+- `Become` takes `LD_PRELOAD`, `LD_LIBRARY_PATH` and `LD_AUDIT` out of the environment.
+  Each of them makes the loader take a library from the host.
+- The library itself is in the table as `libze-memory.so`, in the folder of the
+  libraries.
+- A program without a loader is one memory file. It gets no library and no table.
+
+A component tells the refusals apart with `errors.Is`:
+
+| Error | Cause |
+|-------|-------|
+| `ErrMemoryForbidden` | `vm.memfd_noexec` is 2. The setting is read, because a security policy answers the same `EACCES` |
+| `ErrMemoryPolicy` | A security policy refused the memory file, the mapping of its code, or the start |
+| `ErrMemoryUnsupported` | The kernel does not know `MFD_EXEC`, or it is not Linux |
+| `ErrMemoryShort` | `ENOMEM` or `ENOSPC`. `MemoryRequest.NeedBytes` answers how much memory the load holds at most |
+| `ErrBundleAltered` | The archive is damaged or differs from its manifest. The text names the file |
+| `ErrBundleLacksFile` | The bundle has no such module, or lacks a library that a chosen file needs |
+
+<!-- source: internal/core/programbundle/memory.go -- MemoryRequest, MemoryProgram, memoryTable -->
+<!-- source: internal/core/programbundle/memory_load.go -- LoadMemory, store, neededLibraries -->
+<!-- source: internal/core/programbundle/memory_linux.go -- CheckMemoryStart, Become, memoryRefusal, placeMemoryTable -->
+
 ## Rules for the code
 
 - **Copy, then seal.** After a memory file is written, add the seals
@@ -244,6 +285,22 @@ capability and with no file mapped from a drive:
 | Files in memory | 56.2 MB | 50.0 MB |
 | Crypto engines | openssl, native, ipsecmb | openssl, native, which are all that the arm64 bundle holds |
 | Plugins | the five asked for | the five asked for |
+
+### With the code of the tree
+
+The same evening `LoadMemory` and `Become` started real VPP from the published arm64
+bundle `v26.06-arm64-71fc334917daac11`, in a container on the Mac, with the acl, nat,
+tap and wireguard plugins and no DPDK. The time includes the decompression, which the
+runs above left out:
+
+| Measure | Value |
+|---------|-------|
+| Time to read, check and seal the files, from the compressed bundle | 142 ms |
+| Files in memory | 24, 50.0 MB |
+| Files of a drive mapped by the process | none, apart from VPP's own shared memory in `/dev/shm` |
+| Crypto engines | openssl, native |
+| Device drivers | atlantic, iavf, ige, each shown with its own file name |
+| Stop on `SIGINT` | exit status 0 |
 
 ### Under systemd, with a stand-in for VPP
 
