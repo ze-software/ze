@@ -1,9 +1,5 @@
 {
-  "code": {
-    "internal/plugins/ldp/session.go::handleInit": "64151d8ee0d2c346",
-    "internal/plugins/ldp/session.go::processMessages": "eb2cd7f7ba482f6a"
-  },
-  "note": "Re-judged 2026-11-15 after 22be149a08 changed processMessages: the only change is in the received-Notification branch with the fatal bit set, which now logs at INFO instead of WARN and returns errPeerFatalNotification wrapped with the status and the referred message type. The Initialization case's KeepAlive Time zero check (initMsg.KeepaliveTime == 0 -> rejectInit(statusSessionRejectedBadKeepaliveTime, msgHdr.MessageID, errBadKeepaliveTime)), handleInit and both tagged units are byte-identical, so the judgement stands. RFC 5036 Section 3.5.3, KeepAlive Time: \"Two octet unsigned non zero integer that indicates the number of seconds that the sending LSR proposes for the value of the KeepAlive Time.\" Negative: KeepAlive Time 0 yields Session Rejected/Bad KeepAlive Time referring to message id 7 of type Initialization, errBadKeepaliveTime (isolates this check), non-operational state, non-zero hold and keepalive. Positive: a 30s proposal plus the peer's KeepAlive reaches operational with negotiated and armed KeepAlive 30s and no Notification within 200ms.",
+  "note": "Independent audit 2026-12-31 (RFC 5036 Sections 3.5.3, 3.5.1.2.5, 2.5.3, 3.9): KeepAlive Time is a two-octet unsigned non-zero integer proposed by the sending LSR (1..65535) and enforced on receipt (0 triggers fatal Session Rejected/Bad KeepAlive Time 0x80000018 and close). Neither tagged test exercises Ze's sending LSR path (NewSession/SendInit/EncodeInit): breaking NewSession's non-zero clamp so Ze transmits KeepAlive Time 0 would leave TestRFC5036InitNonZeroKeepaliveTimeAccepted and TestRFC5036InitZeroKeepaliveTimeRejected green (TestSessionKeepaliveBoundaries in keepalive_test.go tests sender bounds 1s..65535s but is untagged for RFC5036-3.5.3-1). Negative TestRFC5036InitZeroKeepaliveTimeRejected isolates peer 0 -> 0x80000018 + errBadKeepaliveTime + non-operational in processMessages; positive TestRFC5036InitNonZeroKeepaliveTimeAccepted tests 30s (not boundary 1s) and treats any read error on remote.Read(probe[:]) as no Notification. Recent processMessages edits (8ce87cb00b, c1c3706702) left initMsg.KeepaliveTime == 0 and handleInit unchanged; code map omitted per ze-rfc-audit rules for non-partial/non-unimplemented verdicts.",
   "requirement_sha": "d546589c03be24a5",
   "tests": {
     "internal/plugins/ldp/rfc5036_test.go::TestRFC5036InitNonZeroKeepaliveTimeAccepted": "6b1335298e98fffb",
@@ -13,5 +9,5 @@
     "internal/plugins/ldp/rfc5036_test.go::TestRFC5036InitNonZeroKeepaliveTimeAccepted": "795671ddd36fb5dd",
     "internal/plugins/ldp/rfc5036_test.go::TestRFC5036InitZeroKeepaliveTimeRejected": "61b026202e9244b1"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }
