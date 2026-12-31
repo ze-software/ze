@@ -248,3 +248,44 @@ func TestSetCapabilityRestartLifecycleReplacesStaleActionsAtomically(t *testing.
 		})
 	}
 }
+
+// Goal: only a stop that Ze means to come back from prepares graceful restart, so the
+// next start finds no retained routes after any other one.
+// Method: dispatch each command that stops the daemon, and count the preparations up to
+// the end of its stop. `request restart` is the counterpart that owes one.
+//
+// VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-5: `request shutdown` writes no
+// retained-routes record. SIGTERM reaches no command: the test over the shipped daemon is
+// gr-stop-for-good-keeps-no-record.
+// PREVENTS: a router stopped for good whose next start holds routes of that run.
+// MUTATION: drop `kind != stopShutdown` from acceptStop. The two stops then prepare.
+func TestOnlyRestartPreparesGracefulRestart(t *testing.T) {
+	for _, tc := range []struct {
+		command      string
+		preparations int
+	}{
+		{command: "request shutdown"},
+		{command: "request halt"},
+		{command: "request restart", preparations: 1},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			server, err := NewServer(&ServerConfig{}, &mockReactor{})
+			require.NoError(t, err)
+			t.Cleanup(server.Stop)
+			stops, preparations := 0, 0
+			server.SetShutdownFunc(func() { stops++ })
+			server.SetRestartFunc(func() { stops++ })
+			server.SetRestartPreparation(func(context.Context, string) error {
+				preparations++
+				return nil
+			})
+
+			resp, err := restartLineDispatcher(t).Dispatch(&plugindispatch.CommandContext{Server: server}, tc.command)
+			require.NoError(t, err)
+			require.Equal(t, plugin.StatusDone, resp.Status)
+			resp.TransportComplete()
+			require.Equal(t, 1, stops, "the command stops the daemon")
+			require.Equal(t, tc.preparations, preparations)
+		})
+	}
+}
