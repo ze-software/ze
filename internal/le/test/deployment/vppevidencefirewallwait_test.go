@@ -143,6 +143,16 @@ func TestVPPFirewallWaitConfigsAndProbes(t *testing.T) {
 	}
 
 	v := newVPP(t.TempDir())
+	defaultSteps, err := v.selectedScenarioRuns()
+	if err != nil {
+		t.Fatalf("select default scenarios: %v", err)
+	}
+	if !slices.ContainsFunc(defaultSteps, func(step vppEvidenceRunStep) bool {
+		return step.name == VPPScenarioFirewallLinksWaitPPPoE
+	}) {
+		t.Fatalf("default selectedScenarioRuns() did not include %q", VPPScenarioFirewallLinksWaitPPPoE)
+	}
+
 	v.Scenarios = []string{VPPScenarioFirewallLinksWait}
 	steps, err := v.selectedScenarioRuns()
 	if err != nil {

@@ -842,10 +842,7 @@ func (v *VPP) runFirewallLinksWait(container, work string) (VPPScenarioReport, e
 }
 
 // runFirewallLinksWaitPPPoE runs Row 10 (AC-15 & R-7: 1 and 100 concurrent
-// PPPoE subscribers on real VPP). It is selectable opt-in as
-// `firewall-links-wait-pppoe` until spec-vpp-embedded-runtime Phase 1 ports
-// Ze's PPPoE patches from VPP v25.10 to VPP v26.06 (homed in
-// plan/release/features/spec-pppoe-vpp-dataplane.md).
+// PPPoE subscribers on real VPP) as part of the default VPP evidence suite.
 func (v *VPP) runFirewallLinksWaitPPPoE(container, work string) (VPPScenarioReport, error) {
 	topo, err := v.setupFWWaitTopology(container, work)
 	if err != nil {

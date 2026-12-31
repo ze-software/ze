@@ -32,7 +32,7 @@ exit 0
 // scoping, and pre-flight refusal on a stub Docker host lacking IPsec kernel
 // capabilities.
 //
-// VALIDATES: scenarioRuns stays 16 pure-VPP scenarios with
+// VALIDATES: scenarioRuns stays 17 pure-VPP scenarios with
 // KernelCapabilitiesNone; optInScenarioRuns registers ipsec-vpp-tunnel;
 // selecting ipsec-vpp-tunnel requests KernelCapabilitiesRequired("ipsec",
 // "ipsec-esp-*", "ipsec-transform-*") and needsNetns (CAP_SYS_ADMIN, never
@@ -44,8 +44,8 @@ exit 0
 func TestVPPIPsecTunnelScenarioWiringAndCapabilities(t *testing.T) {
 	v := newVPP(t.TempDir())
 	defaultSteps := v.scenarioRuns()
-	if len(defaultSteps) != 16 {
-		t.Fatalf("scenarioRuns() count = %d, want 16", len(defaultSteps))
+	if len(defaultSteps) != 17 {
+		t.Fatalf("scenarioRuns() count = %d, want 17", len(defaultSteps))
 	}
 	for _, step := range defaultSteps {
 		if step.name == VPPScenarioIPsecVPPTunnel {

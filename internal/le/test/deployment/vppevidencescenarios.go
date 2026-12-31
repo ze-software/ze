@@ -1,4 +1,4 @@
-// Design: docs/architecture/testing/interop.md -- the sixteen real VPP proof scenarios
+// Design: docs/architecture/testing/interop.md -- the seventeen real VPP proof scenarios
 // Overview: vppevidence.go -- the run that drives these configurations
 //
 // The constants and configurations are data shared by the native scenarios.
@@ -7,8 +7,8 @@ package testdeployment
 
 import "github.com/ze-software/ze/internal/core/textbuf"
 
-// The first fifteen producer scenarios, in execution order (telemetry-stat-groups
-// is declared in vppevidencetelemetry.go as the sixteenth).
+// The first sixteen producer scenarios, in execution order (telemetry-stat-groups
+// is declared in vppevidencetelemetry.go as the seventeenth).
 const (
 	VPPScenarioIPsec                  = "ipsec"
 	VPPScenarioIPv4FIB                = "ipv4-fib"

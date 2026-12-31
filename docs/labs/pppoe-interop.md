@@ -987,7 +987,11 @@ must rise. After pppd's graceful close, the session, its host route and the
 
 On `2026-12-31` under QEMU KVM on `Rex Claude`, `pppoe-vpp-ze-ac-radius-framed-route`
 passed (`1m24s`) against managed VPP v26.06 (`ze-vpp-pppoe-lab`) and FreeRADIUS
-3.2.10; the standalone non-peer-gateway counterfactual cut remains owed.
+3.2.10. In the standalone forced-RED counterfactual cut on the same lab,
+commenting out the non-subscriber gateway normalization in
+`newFramedRouteReceipt` (`internal/component/l2tp/ppp/framed_route.go`) caused
+VPP to install `attached-nexthop 203.0.113.77` and failed (`2m13s`) with
+`native entry 203.0.113.128/25 names the RADIUS gateway 203.0.113.77, where a device route through the session belongs`.
 
 ### VPP policers and CoA (`product-rate`)
 
@@ -1003,7 +1007,12 @@ via `radclient` without restarting VPP:
 `pppoe-vpp-ze-ac-radius-policer-coa` passed (`1m0s`) on `2026-12-31` against
 managed VPP v26.06 (`ze-vpp-pppoe-lab`), confirming per-session RX/TX VPP
 policer installation, CoA update dispatch through `request pppoe rate`, and
-policer teardown on disconnect.
+policer teardown on disconnect. In the standalone forced-RED counterfactual
+cut on the same lab, short-circuiting `updatePolicer` in
+`internal/component/l2tp/pppoe/dataplane/vpp/policer_api.go` tripped
+`verifyPolicer` (`pppoe-vpp: policer configuration differs from the requested rate`),
+returned `CoA-NAK` with `Error-Cause = Resources-Unavailable`, and failed (`1m1s`)
+with `Expected CoA-ACK got CoA-NAK`.
 
 ### VPP restart and session drain (`product-restart`)
 
