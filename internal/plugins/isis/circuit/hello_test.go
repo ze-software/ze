@@ -393,3 +393,29 @@ func TestLANHelloAdvertisesUpdatedPerLevelLANID(t *testing.T) {
 		t.Errorf("L2 LAN IIH LANID = %s (saw=%v), want %s", gotL2, sawL2, l2ID)
 	}
 }
+
+// VALIDATES: padMTU caps jumbo interface MTUs (e.g. 9000 on VPP host-interface)
+// at transport.MaxEthernetPayload (1500) so the padded IIH fits inside IEEE
+// 802.3's length field (< EthertypeThreshold 0x0600) instead of failing
+// BuildFrame with ErrPDUTooLarge.
+func TestISISHelloCapsJumboMTUAt8023Payload(t *testing.T) {
+	s := &fakeSender{mtu: 9000}
+	c := lanCircuit(t, s)
+	if err := c.SendHello(adjacency.Level1); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.sent) == 0 {
+		t.Fatal("SendHello sent no PDU")
+	}
+	last := s.sent[len(s.sent)-1]
+	wantPDU := transport.MaxEthernetPayload - transport.LLCHeaderLen
+	if len(last.pdu) != wantPDU {
+		t.Fatalf("padded PDU length = %d, want %d (capped at MaxEthernetPayload %d - LLC %d)",
+			len(last.pdu), wantPDU, transport.MaxEthernetPayload, transport.LLCHeaderLen)
+	}
+	buf := make([]byte, transport.FrameHeaderLen+len(last.pdu))
+	srcMAC := [transport.MACLen]byte{0x02, 0, 0, 0, 0, 1}
+	if _, err := transport.BuildFrame(buf, transport.AllL1ISs, srcMAC, last.pdu); err != nil {
+		t.Fatalf("BuildFrame failed on jumbo-capped Hello: %v", err)
+	}
+}

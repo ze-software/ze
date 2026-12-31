@@ -1139,11 +1139,23 @@ func (e *engine) minCircuitMTU() int {
 	defer e.circuitsMu.RUnlock()
 	min := 0
 	for name := range e.circuitByName {
-		if mtu, ok := e.transport.InterfaceMTU(name); ok && mtu > transport.LLCHeaderLen {
-			mtu -= transport.LLCHeaderLen
-			if min == 0 || mtu < min {
-				min = mtu
-			}
+		mtu, ok := e.transport.InterfaceMTU(name)
+		if !ok {
+			continue
+		}
+		if mtu <= transport.LLCHeaderLen {
+			continue
+		}
+		if mtu > transport.MaxEthernetPayload {
+			mtu = transport.MaxEthernetPayload
+		}
+		mtu -= transport.LLCHeaderLen
+		if min == 0 {
+			min = mtu
+			continue
+		}
+		if mtu < min {
+			min = mtu
 		}
 	}
 	if authSize := e.lspAuthenticationSize(); authSize > 0 {

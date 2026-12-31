@@ -354,6 +354,9 @@ func padMTU(ifMTU int) int {
 	if ifMTU <= transport.LLCHeaderLen {
 		return 0
 	}
+	if ifMTU > transport.MaxEthernetPayload {
+		ifMTU = transport.MaxEthernetPayload
+	}
 	return ifMTU - transport.LLCHeaderLen
 }
 

@@ -49,6 +49,13 @@ const (
 	// MaxLLCAndPDU is the largest LLC+PDU length expressible as a valid 802.3
 	// length field (one below the ethertype threshold).
 	MaxLLCAndPDU = EthertypeThreshold - 1
+	// MaxEthernetPayload is the standard IEEE 802.3 Ethernet payload ceiling
+	// (1500 octets: LLCHeaderLen + 1497-octet IS-IS PDU). Jumbo interfaces
+	// (such as MTU 9000 on VPP or DPDK/Linux) cannot carry an 802.3 length
+	// field at or above EthertypeThreshold (0x0600), and standard Ethernet
+	// IS-IS peers (ISO/IEC 10589 / RFC 1195 / FRR) cap Hello padding and LSPs
+	// at 1500 (1497 PDU octets).
+	MaxEthernetPayload = 1500
 )
 
 // Frame codec errors.
