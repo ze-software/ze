@@ -101,6 +101,30 @@ func startupCLIExecutionError(path string, cause error) error {
 		"ze doctor")
 }
 
+func (m *VPPManager) runManagedStartupSteps(ctx context.Context, owned managedConnection) error {
+	if m.settings.StartupCLIFile == "" {
+		if !m.settings.LCP.Enabled {
+			return nil
+		}
+	}
+	if owned.connector != m.connector.Identity() {
+		return startupCLIExecutionError(m.settings.StartupCLIFile, errors.New("startup CLI belongs to another supervised connector"))
+	}
+	bounded, cancel := context.WithTimeout(ctx, startupReadyTimeout)
+	defer cancel()
+	if m.settings.StartupCLIFile != "" {
+		if err := ExecuteStartupCLI(bounded, m.connector, owned.generation, m.settings.StartupCLIFile); err != nil {
+			return err
+		}
+	}
+	if m.settings.LCP.Enabled {
+		if err := EnableLCPOSIProtocols(bounded, m.connector, owned.generation); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // activateManagedRuntime is the post-bind startup barrier. Its caller MUST
 // pass only the child receipt returned by this connector's bindManagedProcess.
 // Failure follows runOnce's original kill, Wait and retirement branch. An
@@ -110,14 +134,11 @@ func startupCLIExecutionError(path string, cause error) error {
 func (m *VPPManager) activateManagedRuntime(ctx context.Context, owned managedConnection,
 	connect func(string) (runtimeStatsClient, error)) (*runtimeStats, error) {
 	if m.settings.StartupCLIFile == "" {
-		return m.activateRuntimeStats(ctx, connect)
+		if !m.settings.LCP.Enabled {
+			return m.activateRuntimeStats(ctx, connect)
+		}
 	}
-	if owned.connector != m.connector.Identity() {
-		return nil, startupCLIExecutionError(m.settings.StartupCLIFile, errors.New("startup CLI belongs to another supervised connector"))
-	}
-	bounded, cancel := context.WithTimeout(ctx, startupReadyTimeout)
-	defer cancel()
-	if err := ExecuteStartupCLI(bounded, m.connector, owned.generation, m.settings.StartupCLIFile); err != nil {
+	if err := m.runManagedStartupSteps(ctx, owned); err != nil {
 		return nil, err
 	}
 	return m.activateRuntimeStatsGeneration(ctx, owned.generation, connect)

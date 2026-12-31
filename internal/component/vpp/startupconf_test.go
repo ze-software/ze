@@ -243,7 +243,7 @@ func TestStartupConfLCPEnabled(t *testing.T) {
 	s.LCP.Enabled = true
 	out := generateToString(t, s)
 
-	for _, want := range []string{"linux-cp {", "linux-nl {", "tap_plugin.so", "linux_cp_plugin.so", "linux_nl_plugin.so"} {
+	for _, want := range []string{"linux-cp {", "linux-nl {", "tap_plugin.so", "linux_cp_plugin.so", "linux_nl_plugin.so", "ppp_plugin.so", "osi_plugin.so"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("LCP enabled but missing %q", want)
 		}
@@ -256,7 +256,7 @@ func TestStartupConfLCPDisabled(t *testing.T) {
 	s.LCP.Enabled = false
 	out := generateToString(t, s)
 
-	for _, absent := range []string{"linux-cp {", "linux-nl {", "tap_plugin.so", "linux_cp_plugin.so", "linux_nl_plugin.so"} {
+	for _, absent := range []string{"linux-cp {", "linux-nl {", "tap_plugin.so", "linux_cp_plugin.so", "linux_nl_plugin.so", "ppp_plugin.so", "osi_plugin.so"} {
 		if strings.Contains(out, absent) {
 			t.Errorf("LCP disabled but found %q", absent)
 		}

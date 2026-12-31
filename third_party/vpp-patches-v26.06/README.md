@@ -258,18 +258,19 @@ host the run also needs `ZE_VPP_DOCKER_PLATFORM=linux/arm64` and
 
 `Dockerfile.bundle` builds the self-contained, portable VPP v26.06 + DPDK 26.03
 archive cached by `./le build vpp bundle` and declared in
-[`bundle-plugins.txt`](bundle-plugins.txt) (all 16 plugins Ze configures:
+[`bundle-plugins.txt`](bundle-plugins.txt) (all 18 plugins Ze configures:
 `acl`, `af_packet`, `dpdk`, `gre`, `lacp`, `linux_cp`, `linux_nl`, `nat`,
-`policer`, `pppoe`, `sflow`, `tap`, `urpf`, `vrrp`, `vxlan`, `wireguard`).
+`osi`, `policer`, `ppp`, `pppoe`, `sflow`, `tap`, `urpf`, `vrrp`, `vxlan`,
+`wireguard`).
 Unlike `Dockerfile` (which compiles natively for the build host and skips DPDK),
 `Dockerfile.bundle` builds external DPDK 26.03 with `DPDK_MACHINE=generic` and
 VPP with `-DVPP_BUILD_NATIVE_ONLY=OFF` (so `dpdk_plugin.so` compiles patch
 `0107` and runs on any 64-bit CPU of that architecture). It bundles `bin/vpp`,
 transitive system libraries resolved via `ldd`, the GNU dynamic loader
-(`lib/ld-linux-x86-64.so.2 --argv0`, or the host-arch equivalent), the 16
+(`lib/ld-linux-x86-64.so.2 --argv0`, or the host-arch equivalent), the 18
 plugins, `vpp_crypto_engines/`, `vpp_drivers/`, licence texts under `licences/`,
-and `manifest.json`, packed deterministically into `vpp-bundle.tar.zst` (`17.73 MB` /
-`17,730,609` B packed, `87,361,397` B unpacked on `linux/amd64`; `without-0107`
+and `manifest.json`, packed deterministically into `vpp-bundle.tar.zst` (`17.74 MB` /
+`17,735,138` B packed, `87,383,989` B unpacked on `linux/amd64`; `without-0107`
 counterfactual builds via `ARG VPP_PROOF_VARIANT=without-0107` into a separate
 cache archive `vpp-bundle-without-0107.tar.zst`, without a
 leading `./` root tar entry so gokrazy's `extractArchive` merges cleanly, no

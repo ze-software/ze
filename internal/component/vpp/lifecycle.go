@@ -723,15 +723,7 @@ func (m *VPPManager) startSystemdVPPInstance(ctx context.Context, readyEvent str
 
 func (m *VPPManager) activateManagedWithMode(ctx context.Context, owned managedConnection,
 	connect func(string) (runtimeStatsClient, error), readyEvent string) (*runtimeStats, error) {
-	if m.settings.StartupCLIFile == "" {
-		return m.activateRuntimeStatsWithMode(ctx, owned.generation, connect, readyEvent)
-	}
-	if owned.connector != m.connector.Identity() {
-		return nil, startupCLIExecutionError(m.settings.StartupCLIFile, errors.New("startup CLI belongs to another supervised connector"))
-	}
-	bounded, cancel := context.WithTimeout(ctx, startupReadyTimeout)
-	defer cancel()
-	if err := ExecuteStartupCLI(bounded, m.connector, owned.generation, m.settings.StartupCLIFile); err != nil {
+	if err := m.runManagedStartupSteps(ctx, owned); err != nil {
 		return nil, err
 	}
 	return m.activateRuntimeStatsWithMode(ctx, owned.generation, connect, readyEvent)

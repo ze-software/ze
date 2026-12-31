@@ -37,6 +37,8 @@ const (
 	pluginTap       = "tap_plugin.so"
 	pluginLinuxCP   = "linux_cp_plugin.so"
 	pluginLinuxNL   = "linux_nl_plugin.so"
+	pluginOSI       = "osi_plugin.so"
+	pluginPPP       = "ppp_plugin.so"
 	pluginWireguard = "wireguard_plugin.so"
 	pluginLACP      = "lacp_plugin.so"
 )
@@ -50,6 +52,8 @@ func BuiltinPlugins() []string {
 		pluginLACP,
 		pluginLinuxCP,
 		pluginLinuxNL,
+		pluginOSI,
+		pluginPPP,
 		pluginTap,
 		pluginURPF,
 		pluginWireguard,
@@ -172,6 +176,12 @@ func GenerateStartupConf(w io.Writer, s *VPPSettings, inv CPUInventory) error {
 			b.plugin(pluginTap)
 			b.plugin(pluginLinuxCP)
 			b.plugin(pluginLinuxNL)
+			// Enables linux-cp OSI protocol punting (`lcp_osi_proto_enable` in
+			// third_party/vpp-linux-cp/src/lcp.c) so IS-IS/ES-IS over IEEE 802.3
+			// LLC frames reach LCP TAPs in Linux; VPP v26.06 osi_input_init
+			// (`src/plugins/osi/node.c:255`) requires ppp_plugin.so loaded.
+			b.plugin(pluginPPP)
+			b.plugin(pluginOSI)
 		}
 		if s.Plugins.Wireguard {
 			b.plugin(pluginWireguard)

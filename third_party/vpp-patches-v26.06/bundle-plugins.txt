@@ -9,7 +9,9 @@ lacp_plugin.so
 linux_cp_plugin.so
 linux_nl_plugin.so
 nat_plugin.so
+osi_plugin.so
 policer_plugin.so
+ppp_plugin.so
 pppoe_plugin.so
 sflow_plugin.so
 tap_plugin.so
