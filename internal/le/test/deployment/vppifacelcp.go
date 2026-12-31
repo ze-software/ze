@@ -56,7 +56,7 @@ func (v *vppIface) proveLCPPair(container string, one *vppScenario) (ScenarioRes
 	}
 	defer v.stopVPPProcess(daemon, seen)
 
-	if !await(seen, vppDaemonReadyLine, daemon, v.ScenarioWait) {
+	if !await(seen, vppDaemonReadyLine, daemon, v.vppReadyWait()) {
 		result.LogTail = seen.tailLines()
 		return result, nil
 	}

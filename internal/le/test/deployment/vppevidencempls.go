@@ -26,6 +26,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/pcap"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -208,27 +210,21 @@ func vppShowLoginConfig(passwordHash string) string {
 		String()
 }
 
-// vppShowLogin hashes vppShowCredential with the container's ze binary and
-// returns the system block that authorizes it.
-func (v *VPP) vppShowLogin(container string) (string, error) {
-	var stdout, stderr textbuf.Buffer
-	_, err := v.Docker.ExecAttached(v.ctx, interoplab.ContainerExec{
-		Container:   container,
-		Command:     []string{v.daemonBinary(), "passwd"},
-		Interactive: true,
-		Stdin:       strings.NewReader(vppShowCredential + "\n"),
-		Stdout:      &stdout,
-		Stderr:      &stderr,
-		Timeout:     vppctlTimeout,
-	})
+// vppShowLogin hashes vppShowCredential with bcrypt (matching `ze passwd`) and
+// caches the system block that authorizes it over the daemon's ephemeral SSH listener.
+func (v *VPP) vppShowLogin(_ string) (string, error) {
+	if v.vppIface != nil && v.showLogin != "" {
+		return v.showLogin, nil
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(vppShowCredential), bcrypt.DefaultCost)
 	if err != nil {
-		return "", fmt.Errorf("ze passwd inside container: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return "", fmt.Errorf("hash ze login credential: %w", err)
 	}
-	hash := strings.TrimSpace(stdout.String())
-	if hash == "" {
-		return "", errors.New("ze passwd inside container produced an empty hash")
+	block := vppShowLoginConfig(string(hash))
+	if v.vppIface != nil {
+		v.showLogin = block
 	}
-	return vppShowLoginConfig(hash), nil
+	return block, nil
 }
 
 // awaitContainerAddress polls path inside container until it holds a host:port

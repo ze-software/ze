@@ -359,7 +359,7 @@ func (l *standaloneLab) startZeWithEnv(configFile, config string, extra ...inter
 	if err != nil {
 		return err
 	}
-	if !await(seen, vppDaemonReadyLine, daemon, l.ScenarioWait) {
+	if !await(seen, vppDaemonReadyLine, daemon, l.vppReadyWait()) {
 		l.stopVPPProcess(daemon, seen)
 		l.logTail = seen.tailLines()
 		return &standaloneUnmet{step: "Ze starts", pending: "daemon did not reach ready line"}

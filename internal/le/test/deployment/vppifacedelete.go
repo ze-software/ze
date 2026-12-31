@@ -152,7 +152,7 @@ func (v *vppIface) proveInterfaceDelete(container string, one *vppScenario) (Sce
 		return result, err
 	}
 	defer v.stopVPPProcess(daemon, seen)
-	if !await(seen, vppDaemonReadyLine, daemon, v.ScenarioWait) {
+	if !await(seen, vppDaemonReadyLine, daemon, v.vppReadyWait()) {
 		result.LogTail = seen.tailLines()
 		return result, errors.New("the daemon did not start in time for its deletion proof")
 	}

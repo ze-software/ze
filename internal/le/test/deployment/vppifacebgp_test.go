@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/ze-software/ze/internal/le/interoplab"
 )
 
@@ -385,5 +387,40 @@ func TestBGPLabContainers(t *testing.T) {
 				t.Errorf("%s: %s has no TUN device", one.feature, peer.Name)
 			}
 		}
+	}
+}
+
+// TestVPPShowLoginGeneratesValidBcryptBlock validates that vppShowLogin builds
+// a bcrypt-hashed SSH admin block without invoking a container binary and caches
+// the generated configuration across calls.
+func TestVPPShowLoginGeneratesValidBcryptBlock(t *testing.T) {
+	v := &VPP{vppIface: &vppIface{}}
+	first, err := v.vppShowLogin("")
+	if err != nil {
+		t.Fatalf("vppShowLogin: %v", err)
+	}
+	for _, needle := range []string{"user " + vppShowUser, "profile [ admin ]"} {
+		if !strings.Contains(first, needle) {
+			t.Fatalf("vppShowLogin missing %q:\n%s", needle, first)
+		}
+	}
+	const prefix = "password \""
+	_, rest, ok := strings.Cut(first, prefix)
+	if !ok {
+		t.Fatalf("vppShowLogin missing password field:\n%s", first)
+	}
+	hash, _, ok := strings.Cut(rest, "\"")
+	if !ok {
+		t.Fatalf("vppShowLogin password field unterminated:\n%s", first)
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(vppShowCredential)); err != nil {
+		t.Fatalf("generated hash does not verify vppShowCredential: %v", err)
+	}
+	second, err := v.vppShowLogin("")
+	if err != nil {
+		t.Fatalf("cached vppShowLogin: %v", err)
+	}
+	if second != first {
+		t.Fatalf("cached vppShowLogin differed from first call")
 	}
 }

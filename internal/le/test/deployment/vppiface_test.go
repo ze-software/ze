@@ -424,3 +424,18 @@ func TestVPPIfaceSelectionIncludesStandaloneProofs(t *testing.T) {
 		}
 	}
 }
+
+// TestVPPReadyWaitExpandsDefaultAndPreservesOverride validates that default or
+// zero ScenarioWait expands to vppManagedReadyWait while custom test overrides
+// remain intact.
+func TestVPPReadyWaitExpandsDefaultAndPreservesOverride(t *testing.T) {
+	if got := (&vppIface{}).vppReadyWait(); got != vppManagedReadyWait {
+		t.Fatalf("zero ScenarioWait: vppReadyWait() = %v, want %v", got, vppManagedReadyWait)
+	}
+	if got := (&vppIface{ScenarioWait: VPPScenarioWait}).vppReadyWait(); got != vppManagedReadyWait {
+		t.Fatalf("default ScenarioWait: vppReadyWait() = %v, want %v", got, vppManagedReadyWait)
+	}
+	if got := (&vppIface{ScenarioWait: 3 * time.Second}).vppReadyWait(); got != 3*time.Second {
+		t.Fatalf("custom ScenarioWait: vppReadyWait() = %v, want 3s", got)
+	}
+}

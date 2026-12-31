@@ -142,7 +142,10 @@ const (
 // VPPScenarioWait bounds one scenario: how long ze gets to program the feature
 // and VPP to show it. A feature that has not appeared 25 seconds after the
 // daemon started has failed rather than stalled, and it is the Python's bound.
-const VPPScenarioWait = 25 * time.Second
+const (
+	VPPScenarioWait     = 25 * time.Second
+	vppManagedReadyWait = 60 * time.Second
+)
 
 // The two poll intervals. Socket appearance is a filesystem event, so the run
 // checks it often. A scenario probe costs a container exec. Thus, the run checks
@@ -188,6 +191,8 @@ type vppIface struct {
 	// version records VPP's `show version` string captured from the first
 	// running managed VPP instance during a proof run.
 	version string
+	// showLogin caches the generated SSH login config block across scenarios.
+	showLogin string
 }
 
 // newVPPIface answers the run the command performs over tree, with every
@@ -300,6 +305,17 @@ func (v *vppIface) effectiveCLISock() string {
 		return v.cliSock
 	}
 	return vppCLISock
+}
+
+// vppReadyWait bounds waiting for a managed Ze + VPP daemon to print
+// vppDaemonReadyLine. Custom short ScenarioWait values in unit tests are
+// preserved; the default 25s ScenarioWait expands to 60s so managed VPP
+// bundle verification, startup, and plugin apply finish under docker-lab load.
+func (v *vppIface) vppReadyWait() time.Duration {
+	if v.ScenarioWait > 0 && v.ScenarioWait != VPPScenarioWait {
+		return v.ScenarioWait
+	}
+	return vppManagedReadyWait
 }
 
 // cleanManagedVPPSockets removes stale managed VPP runtime sockets and start
@@ -578,7 +594,7 @@ func (v *vppIface) proveOne(container string, one *vppScenario, loaded map[strin
 	}
 	defer v.stopVPPProcess(daemon, seen)
 
-	if !await(seen, vppDaemonReadyLine, daemon, v.ScenarioWait) {
+	if !await(seen, vppDaemonReadyLine, daemon, v.vppReadyWait()) {
 		result.Outcome = OutcomeFail
 		result.Detail = one.missingDetail
 		result.LogTail = seen.tailLines()

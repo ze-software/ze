@@ -667,7 +667,7 @@ func (v *VPP) startEvidenceDaemonWithEnv(container, configFile string, port int,
 		return err
 	}
 	// Existing VPP state cannot prove that a replacement Ze process started.
-	if !await(seen, vppDaemonReadyLine, daemon, v.vppApplyWait()) {
+	if !await(seen, vppDaemonReadyLine, daemon, v.vppReadyWait()) {
 		v.stopVPPProcess(daemon, seen)
 		return nil, nil, errors.New("VPP evidence daemon did not become ready: " + strings.Join(seen.tailLines(), "\n"))
 	}

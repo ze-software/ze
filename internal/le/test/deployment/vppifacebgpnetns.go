@@ -72,13 +72,10 @@ func (l *bgpLab) inOwnNetns(state bgpState) bgpState {
 // device and forwards, and a dummy keeps its own.
 func (l *bgpLab) proveSettingRefused() error {
 	config := func(lcp string, entries ...string) string {
-		return joined(bgpVPPBlock(lcp), bgpInterfaces(bgpEthernet(bgpPort, bgpPortVPP, bgpPortUnit), bgpSideEntry,
+		return joined(bgpManagedVPPBlock(lcp), bgpInterfaces(bgpEthernet(bgpPort, bgpPortVPP, bgpPortUnit), bgpSideEntry,
 			bgpDummyEntry, joined(entries...)))
 	}
-	if err := l.startLab(); err != nil {
-		return err
-	}
-	if err := l.startZe(config("")); err != nil {
+	if err := l.startManagedLab(config("")); err != nil {
 		return err
 	}
 	refused := []bgpState{
@@ -90,18 +87,13 @@ func (l *bgpLab) proveSettingRefused() error {
 		bgpStep{name: "ports whose settings the kernel refuses have no Linux side, and a dummy keeps its own", states: refused},
 		bgpStep{name: "a commit succeeds there too", act: func() error { return l.commit(config("", bgpExtraEntry)) },
 			states: append(slices.Clone(refused), l.linuxHolds(bgpExtra, bgpExtra4))},
-		// VPP starts again, because the pairs it holds stay in the namespace they
-		// were made in.
 		bgpStep{name: "the same holds with the Linux devices in a named namespace", act: func() error {
 			l.stopZe()
 			if err := l.makeNetns(); err != nil {
 				return err
 			}
-			if err := l.restartVPP(true); err != nil {
-				return err
-			}
 			l.netns = bgpNetns
-			return l.startZe(config(bgpNetnsSetting))
+			return l.startManagedLab(config(bgpNetnsSetting))
 		}, states: append(slices.Clone(refused), l.inOwnNetns(l.linuxLacks(bgpPort, bgpSide, bgpDummy)))},
 	)
 }
@@ -119,7 +111,8 @@ func (l *bgpLab) proveNamedNetns() error {
 	}
 	return l.prove(
 		bgpStep{name: "the port forwards with no Linux side before the namespace exists", states: []bgpState{
-			l.forwards(bgpNeighbor4), l.paired(bgpPortVPP, false), l.reports(pairFinding, bgpPort, bgpNetns),
+			l.forwards(bgpNeighbor4), l.paired(bgpPortVPP, false),
+			l.reports(zeDiagnostic{Code: codePair, Severity: severityWarning, Fix: "ip netns add " + bgpNetns}, bgpPort, bgpNetns),
 		}},
 		bgpStep{name: "the next commit after the namespace exists makes the Linux side in it", act: func() error {
 			if err := l.makeNetns(); err != nil {
