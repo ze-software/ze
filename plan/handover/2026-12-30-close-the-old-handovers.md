@@ -6,28 +6,35 @@ not ordered a push, and said not to start Docker.
 
 ## RESUME HERE
 
-State on 2026-12-31. All nine packages of this work are committed. What is left is
-"In hand", then "Pages". Remove this page when both are empty and the questions are
-answered or recorded in the spec they belong to.
+State on 2026-12-31. Everything an agent could do without an answer or a condition
+is committed. Eleven of the 14 pages are gone, both CI pages among them. What is
+left is "Questions for Thomas" and "Pages". Remove this page when the questions are
+answered or recorded in the spec they belong to, and each page below has its own
+owner or is gone.
 
-- Commit namespace: `session 3e4c0971`. The approve command of a judge writes to the
-  main thread's namespace, which is the one of the last `./le commit create`.
-- Board name: `hand14-claude` (`./le coord report`).
-- D is `tmp/session/2026-12-30-191225/scratch`. The triage reports of the pages are
-  `tmp/session/2026-12-30-140846/scratch/reports/<id>-1.md`, with the ids
-  a0ba68574672e4be1 (2026-12-09), a00892945019fc6c0 (both CI pages),
-  ad6c00eb1f9455d4b (39, bgp-bmp) and a4081ba9724745838 (website).
-- A judge wants staged disclosure: the units and their sources first, the diff
-  second, the code and the reasons last (`ai/skills/ze-test-judge.md`).
-- The server tests committed `main` plus a patch. `~/tmp/hand14-l2.sh` and
-  `~/tmp/hand14-dyn.sh` are the working scripts, started through
-  `./le coord host run host claude agent hand14-claude purpose "<text>" command bash <script>`.
+## Questions for Thomas
 
-## In hand
-
-| Work | State |
-|---|---|
-| Firewall finding for a held table: it names the source owner's commands (`PartialSource.Fix`) when the registries of a country group are not written, and the report-bus warning names `show doctor` when they do not fit | Code, unit tests, lint and the judge's row for `country-start-without-files` done. `~/tmp/hand14-fin.sh`, log `D/server-fin.log`, runs the three packages and both country tests on Linux. When green, commit the uncommitted files of `policygroup`, `addressgroup` and the firewall component, the address-group owner page and the `.ci` together. Do not edit the `.ci`: its approval is for the text as it stands |
+1. Does a pushed config file win over a later commit on the device? Should a
+   pushed config be undone automatically? Which dropped sessions count?
+   (spec-pushed-config-boots-and-reverts; recommended: no, yes, only sessions the
+   previous config also had and no operator closed.)
+2. When may the `bgp-protocol` feature run have a quiet hour, or is it dropped?
+3. May the plugin startup-stall spec be removed? Its behaviour landed in d12b6159a4,
+   and its functional test (AC-7) was never written.
+4. `plan/records/host-leftovers-2026-12-30.md`: two folders are left on the server, a
+   380 KB backup of 14 November and `tmp/access-close/`. May an agent compare the
+   backup with main and remove both?
+5. Rename `show system kernel-log` to `show system kernel log`? The grammar check
+   refuses the hyphen beside `show system kernel`. Recommended: yes.
+6. An appliance has accepted an update and switched slots, and has not rebooted.
+   Should it refuse another update until the reboot, or undo the switch when the
+   next one starts? Today the next one writes into the slot already chosen for the
+   boot before its digest is checked, so unsigned bytes can stay there. It takes
+   the update token of the device and a second, newer signed statement. This was
+   read in `handleRoot` and `handleCommit` of the patched gokrazy updater and not
+   run, and no spec owns it.
+   Recommended: refuse. It is the smaller change, and it costs a second
+   `--no-reboot` push before the reboot.
 
 ## Pages
 
@@ -44,35 +51,7 @@ answered or recorded in the spec they belong to.
   journal page `unwired-feature` waits with the first.
 - The one-owner-per-domain-fact umbrella can be removed once it has an independent
   review record.
-- Security, no owner yet: after a switch and before the reboot, a holder of a second
-  signed statement can overwrite the chosen root slot of an appliance with unsigned
-  bytes, because `/update/root` writes before it checks.
 - `TestNoPythonLeRemains` names one file, the `vppcard.sh` helper of the VPP work
   (fc0890d4cc). That work owns the answer.
 - `./le lab pin check` lists newer releases than the lab images hold. Raising them
   needs Docker.
-
-## Committed
-
-| Commit | What |
-|---|---|
-| a0776cc0e4, fa97611580, 6c7be39f3f, 580e42e7fd, 3505f8e9ce | The listener on `::`, the signed appliance update, the planning edits, the RFC review owner, package 3 |
-| 216ba48243 | Packages 5 and 6: the open looking glass is refused, a failed start names its cause. The drain passed 50 runs on Linux |
-| cc3fbc3029, 8ce87cb00b | Package 8: dead code, and bad LDP labels are refused |
-| 0f40dba6ca | Package 7: one reader of the data plane |
-| ee2228c26b | Package 9: six defects found while CI was red |
-
-## Questions for Thomas
-
-1. Does a pushed config file win over a later commit on the device? Should a
-   pushed config be undone automatically? Which dropped sessions count?
-   (spec-pushed-config-boots-and-reverts; recommended: no, yes, only sessions the
-   previous config also had and no operator closed.)
-2. When may the `bgp-protocol` feature run have a quiet hour, or is it dropped?
-3. May the plugin startup-stall spec be removed? Its behaviour landed in d12b6159a4,
-   and its functional test (AC-7) was never written.
-4. `plan/records/host-leftovers-2026-12-30.md`: two folders are left on the server, a
-   380 KB backup of 14 November and `tmp/access-close/`. May an agent compare the
-   backup with main and remove both?
-5. Rename `show system kernel-log` to `show system kernel log`? The grammar check
-   refuses the hyphen beside `show system kernel`. Recommended: yes.
