@@ -103,17 +103,6 @@ type webStreamPolicy struct{ allowed bool }
 
 func (p webStreamPolicy) Authorize(_, _, _ string, _ bool) bool { return p.allowed }
 
-type webStreamAccounting struct{ starts, stops []string }
-
-func (a *webStreamAccounting) CommandStart(username, remote, input string) string {
-	a.starts = append(a.starts, username+"|"+remote+"|"+input)
-	return "web-stream-task"
-}
-
-func (a *webStreamAccounting) CommandStop(_, username, remote, input string) {
-	a.stops = append(a.stops, username+"|"+remote+"|"+input)
-}
-
 type webStreamCancelWriter struct {
 	bytes.Buffer
 	cancel context.CancelFunc
