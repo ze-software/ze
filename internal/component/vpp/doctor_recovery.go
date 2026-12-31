@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
@@ -22,6 +23,7 @@ const (
 	vppRecoveryReportSource = "vpp-recovery"
 	vppZEUnitName           = "ze.service"
 	vppMinLockedMemBytes    = uint64(256 * 1024 * 1024)
+	vppRecoveryCheckFix     = "ze show vpp && ze show warnings"
 )
 
 // AbsentPortStatus describes a configured Ethernet port that is not yet
@@ -52,6 +54,7 @@ var (
 	checkExecVPPCapsFn    = checkExecVPPCapabilities
 	checkExecVPPMemlockFn = defaultCheckExecVPPMemlock
 	probeLiveVPPSignalFn  = defaultProbeLiveVPPSignal
+	vppRuntimeActiveFn    = defaultVPPRuntimeActive
 	absentPortMu          sync.Mutex
 	absentPortsByName     = make(map[string]AbsentPortStatus)
 	activeVPPLeaseMu      sync.Mutex
@@ -190,7 +193,7 @@ func formatRecoveryDoctorDiagnostic(st recoveryDoctorStatus, now time.Time) (dia
 			Code:     doctorVPPRecoveryCode,
 			Severity: diagnostic.SeverityError,
 			Message:  tb.String(),
-			Fix:      "ze show vpp && ze show warnings",
+			Fix:      vppRecoveryCheckFix,
 		}, detail, true
 	}
 
@@ -219,7 +222,7 @@ func formatRecoveryDoctorDiagnostic(st recoveryDoctorStatus, now time.Time) (dia
 		Code:     doctorVPPRecoveryCode,
 		Severity: diagnostic.SeverityWarning,
 		Message:  tb.String(),
-		Fix:      "ze show vpp && ze show warnings",
+		Fix:      vppRecoveryCheckFix,
 	}, detail, true
 }
 
@@ -305,6 +308,44 @@ func lifecycleDoctorNextStep(st LifecycleState) string {
 	}
 }
 
+func defaultVPPRuntimeActive() bool {
+	if GetActiveConnector() != nil {
+		return true
+	}
+	activeVPPLeaseMu.Lock()
+	hasLease := activeVPPLeaseRef != nil
+	activeVPPLeaseMu.Unlock()
+	if hasLease {
+		return true
+	}
+	_, hasMethod := GetActiveVPPStartMethod()
+	return hasMethod
+}
+
+func vppBackendRequiresRunningVPP(ctx diagnostic.DoctorCheckContext) (requiresVPP, vppEnabled bool) {
+	tree, ok := ctx.Tree.(*config.Tree)
+	if !ok {
+		return false, false
+	}
+	if tree == nil {
+		return false, false
+	}
+	ifaceBlock := tree.GetContainer("interface")
+	if ifaceBlock == nil {
+		return false, false
+	}
+	backend, _ := ifaceBlock.Get("backend")
+	if backend != componentVPP {
+		return false, false
+	}
+	vppBlock := tree.GetContainer(componentVPP)
+	if vppBlock == nil {
+		return true, false
+	}
+	enabled, _ := vppBlock.Get("enabled")
+	return true, enabled == yangTrue
+}
+
 func vppRecoveryDoctorCheck() diagnostic.DoctorCheck {
 	return diagnostic.DoctorCheck{
 		Name:         "vpp-recovery",
@@ -314,7 +355,7 @@ func vppRecoveryDoctorCheck() diagnostic.DoctorCheck {
 		Dependencies: []string{doctorDepConfigTree},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{doctorVPPRecoveryCode},
-		Check: func(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+		Check: func(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 			st := snapshotRecoveryDoctorStatus()
 			if st.state != 0 {
 				if diag, _, ok := formatRecoveryDoctorDiagnostic(st, recoveryDoctorNowFn()); ok {
@@ -343,7 +384,26 @@ func vppRecoveryDoctorCheck() diagnostic.DoctorCheck {
 					Fix:      w.Fix,
 				})
 			}
-			return findings
+			if len(findings) > 0 {
+				return findings
+			}
+			requiresVPP, vppEnabled := vppBackendRequiresRunningVPP(ctx)
+			if !requiresVPP {
+				return nil
+			}
+			if vppRuntimeActiveFn() {
+				return nil
+			}
+			fix := vppRecoveryCheckFix
+			if !vppEnabled {
+				fix = "set vpp enabled true"
+			}
+			return []diagnostic.Diagnostic{{
+				Code:     doctorVPPRecoveryCode,
+				Severity: diagnostic.SeverityError,
+				Message:  "interface backend vpp is configured, but the vpp component is not running",
+				Fix:      fix,
+			}}
 		},
 	}
 }

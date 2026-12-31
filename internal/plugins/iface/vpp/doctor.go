@@ -162,6 +162,26 @@ var vppDoctorChecks = []diagnostic.DoctorCheck{
 		Codes:        []string{codeDoctorVPPHostRoutes},
 		Check:        checkVPPHostRoutes,
 	},
+	{
+		Name:         "iface-vpp-name-map",
+		Phase:        diagnostic.DoctorPhaseRuntime,
+		Order:        747,
+		Component:    backendVPP,
+		Dependencies: []string{depVPPAPISocket},
+		Platforms:    []string{diagnostic.DoctorPlatformAny},
+		Codes:        []string{codeDoctorIfaceVPPNameMapEmpty},
+		Check:        checkIfaceVPPNameMap,
+	},
+	{
+		Name:         "iface-vpp-dad",
+		Phase:        diagnostic.DoctorPhaseRuntime,
+		Order:        748,
+		Component:    backendVPP,
+		Dependencies: []string{depVPPAPISocket},
+		Platforms:    []string{diagnostic.DoctorPlatformAny},
+		Codes:        []string{codeDoctorIfaceVPPDADInactive},
+		Check:        checkIfaceVPPDAD,
+	},
 }
 
 // lcpDependency is what the lcp checks depend on, as the registry names it.

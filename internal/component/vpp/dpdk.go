@@ -232,7 +232,11 @@ func readDPDKOriginalState(pci string, ops dpdkBindOps) (dpdkDriverRestore, erro
 // currentDriver reads the current driver for a PCI device from sysfs.
 // Returns empty string if no driver is bound.
 func currentDriver(pci string) (string, error) {
-	link := filepath.Join(sysfsDevDir, pci, "driver")
+	return currentDriverAt(filepath.Join(sysfsDevDir, pci))
+}
+
+func currentDriverAt(deviceDir string) (string, error) {
+	link := filepath.Join(deviceDir, "driver")
 	target, err := os.Readlink(link)
 	if os.IsNotExist(err) {
 		return "", nil

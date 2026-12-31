@@ -61,6 +61,7 @@ const (
 	vppShowVersionReplySize     = 4 + vppShowVersionProgramSize + vppShowVersionStringSize + vppShowVersionBuildDateSize + vppShowVersionBuildDirSize
 
 	fixVPPVersionCheck = "ze show diagnostic " + codeVPPVersion
+	fixVPPUnreachable  = "ze show vpp"
 )
 
 // vppShowVersionRequest is the narrow hand-maintained VPP core request
@@ -246,6 +247,7 @@ func checkVPPAPISocket(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 	if err != nil {
 		return []diagnostic.Diagnostic{{
 			Code:     codeVPPUnreachable,
+			Fix:      fixVPPUnreachable,
 			Severity: diagnostic.SeverityError,
 			Message:  tb.Str("VPP API socket unreachable: ").Str(sockPath).Str(": ").Err(err).String(),
 			Path:     sockPath,
@@ -254,6 +256,7 @@ func checkVPPAPISocket(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 	if closeErr := conn.Close(); closeErr != nil {
 		return []diagnostic.Diagnostic{{
 			Code:     codeVPPUnreachable,
+			Fix:      fixVPPUnreachable,
 			Severity: diagnostic.SeverityWarning,
 			Message:  tb.Str("VPP API socket close: ").Str(sockPath).Str(": ").Err(closeErr).String(),
 			Path:     sockPath,

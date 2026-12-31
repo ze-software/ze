@@ -15,26 +15,85 @@
 package vpp
 
 import (
+	"context"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// These read-only boundaries let tests supply the module list, PCI presence
-// and original state of one host. No binding or restoration runs here.
+// These read-only boundaries let tests supply the module list, PCI presence,
+// VPP running state, and original state of one host. No binding or restoration
+// runs here.
 var (
 	dpdkLoadedModules = kernelcap.LoadedModules
 	dpdkStatPath      = os.Stat
-	dpdkOriginalState = func(pci string) (dpdkDriverRestore, error) {
-		return readDPDKOriginalState(pci, nativeDPDKBindOps())
-	}
+	dpdkOriginalState = defaultDPDKOriginalState
+	dpdkVPPRunning    = defaultDPDKVPPRunning
 )
+
+func dpdkDeviceDir(pci string) string {
+	return filepath.Join(vppHostRoot(), "sys", "bus", "pci", "devices", pci)
+}
+
+func defaultDPDKOriginalState(pci string) (dpdkDriverRestore, error) {
+	deviceDir := dpdkDeviceDir(pci)
+	ops := nativeDPDKBindOps()
+	ops.currentDriver = func(string) (string, error) {
+		return currentDriverAt(deviceDir)
+	}
+	ops.readDriverOverride = func(string) (string, error) {
+		return readDriverOverrideAt(deviceDir)
+	}
+	return readDPDKOriginalState(pci, ops)
+}
+
+func defaultDPDKVPPRunning(tree *config.Tree) (bool, error) {
+	if conn := GetActiveConnector(); conn != nil && conn.IsConnected() {
+		return true, nil
+	}
+	sockPath := ""
+	if tree != nil {
+		if vppBlock := tree.GetContainer(componentVPP); vppBlock != nil {
+			sockPath, _ = vppBlock.Get("api-socket")
+		}
+	}
+	if sockPath == "" {
+		sockPath = defaultVPPAPISocket
+		if root := strings.TrimSpace(env.Get(hostRootEnv)); root != "" {
+			sockPath = filepath.Join(root, sockPath)
+		}
+	}
+	if _, err := os.Stat(sockPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	dialer := net.Dialer{Timeout: 200 * time.Millisecond}
+	conn, err := dialer.DialContext(context.Background(), "unix", sockPath)
+	if err != nil {
+		if errors.Is(err, syscall.ECONNREFUSED) {
+			return false, nil
+		}
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	_ = conn.Close()
+	return true, nil
+}
 
 const dependencySysfs = "sysfs"
 
@@ -52,7 +111,7 @@ func vppDPDKDoctorCheck() diagnostic.DoctorCheck {
 		Component:    componentVPP,
 		Dependencies: []string{dependencyKernel, dependencySysfs},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{doctorVPPDPDKCode},
+		Codes:        []string{doctorVPPDPDKCode, doctorVPPDPDKLeftBoundCode},
 		Check:        checkVPPDPDK,
 	}
 }
@@ -99,23 +158,59 @@ func checkVPPDPDK(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 				Code:     doctorVPPDPDKCode,
 				Severity: diagnostic.SeverityError,
 				Message:  tb.Reset().Str("VPP DPDK: VFIO kernel module not loaded: ").Str(mod).String(),
+				Fix:      "sudo modprobe " + mod,
 			})
 		}
 	}
+	vppRunning, vppRunningErr := dpdkVPPRunning(tree)
 	for _, iface := range interfaces {
 		pci := iface.Key
-		sysfsPath := filepath.Join(sysfsDevDir, pci)
+		if err := validatePCIAddress(pci); err != nil {
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     doctorVPPDPDKCode,
+				Severity: diagnostic.SeverityError,
+				Message:  tb.Reset().Str("VPP DPDK: ").Err(err).String(),
+				Fix:      "delete vpp dpdk interface " + pci,
+			})
+			continue
+		}
+		sysfsPath := dpdkDeviceDir(pci)
 		if _, err := dpdkStatPath(sysfsPath); err != nil {
 			diags = append(diags, diagnostic.Diagnostic{
 				Code:     doctorVPPDPDKCode,
 				Severity: diagnostic.SeverityError,
 				Message:  tb.Reset().Str("VPP DPDK: PCI device not found: ").Str(pci).String(),
 				Path:     sysfsPath,
+				Fix:      "delete vpp dpdk interface " + pci,
 			})
 			continue
 		}
-		if _, err := dpdkOriginalState(pci); err != nil {
+		orig, err := dpdkOriginalState(pci)
+		if err != nil {
 			diags = append(diags, dpdkOriginalStateDiagnostic(pci, err))
+			continue
+		}
+		if orig.driver != dpdkVFIODriver {
+			continue
+		}
+		if vppRunningErr != nil {
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     doctorVPPDPDKLeftBoundCode,
+				Severity: diagnostic.SeverityWarning,
+				Message:  tb.Reset().Str("VPP DPDK: PCI device ").Str(pci).Str(" is bound to ").Str(dpdkVFIODriver).Str(" and VPP socket status could not be checked: ").Err(vppRunningErr).String(),
+				Path:     sysfsPath,
+				Fix:      tb.Reset().Str("echo ").Str(pci).Str(" | sudo tee /sys/bus/pci/drivers/vfio-pci/unbind").String(),
+			})
+			continue
+		}
+		if !vppRunning {
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     doctorVPPDPDKLeftBoundCode,
+				Severity: diagnostic.SeverityWarning,
+				Message:  tb.Reset().Str("VPP DPDK: PCI device ").Str(pci).Str(" is still bound to ").Str(dpdkVFIODriver).Str(" while VPP is stopped").String(),
+				Path:     sysfsPath,
+				Fix:      tb.Reset().Str("echo ").Str(pci).Str(" | sudo tee /sys/bus/pci/drivers/vfio-pci/unbind").String(),
+			})
 		}
 	}
 	return diags

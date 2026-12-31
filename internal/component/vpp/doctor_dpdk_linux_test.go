@@ -32,16 +32,18 @@ func dpdkTree(pci string) *config.Tree {
 // original state. Individual capture tests replace only the last reader.
 func withDPDKHost(t *testing.T, loaded map[string]bool, deviceErr error) {
 	t.Helper()
-	previousModules, previousStat, previousOriginalState := dpdkLoadedModules, dpdkStatPath, dpdkOriginalState
+	previousModules, previousStat, previousOriginalState, previousRunning := dpdkLoadedModules, dpdkStatPath, dpdkOriginalState, dpdkVPPRunning
 	dpdkLoadedModules = func() map[string]bool { return loaded }
 	dpdkStatPath = func(string) (os.FileInfo, error) { return nil, deviceErr }
 	dpdkOriginalState = func(string) (dpdkDriverRestore, error) {
 		return dpdkDriverRestore{driver: "ixgbe", override: "original-policy"}, nil
 	}
+	dpdkVPPRunning = func(*config.Tree) (bool, error) { return true, nil }
 	t.Cleanup(func() {
 		dpdkLoadedModules = previousModules
 		dpdkStatPath = previousStat
 		dpdkOriginalState = previousOriginalState
+		dpdkVPPRunning = previousRunning
 	})
 }
 
@@ -157,5 +159,68 @@ func TestVPPLinuxDoctorChecksRegistered(t *testing.T) {
 				t.Errorf("check %q declares code %q, which the code registry does not hold", want.Name, code)
 			}
 		}
+	}
+}
+
+// TestDoctorVPPDPDKLeftBound verifies AC-6: a configured DPDK NIC left bound to
+// vfio-pci while VPP is stopped triggers doctor-vpp-dpdk-left-bound with an
+// unbind Fix, stays silent while VPP is running or bound to a kernel driver,
+// and missing-module/PCI findings include non-empty Fix values.
+func TestDoctorVPPDPDKLeftBound(t *testing.T) {
+	loaded := make(map[string]bool, len(vfioModules))
+	for _, mod := range vfioModules {
+		loaded[mod] = true
+	}
+	withDPDKHost(t, loaded, nil)
+
+	dpdkOriginalState = func(string) (dpdkDriverRestore, error) {
+		return dpdkDriverRestore{driver: dpdkVFIODriver}, nil
+	}
+	dpdkVPPRunning = func(*config.Tree) (bool, error) { return false, nil }
+
+	diags := checkVPPDPDK(diagnostic.DoctorCheckContext{Tree: dpdkTree("0000:03:00.0")})
+	if len(diags) != 1 {
+		t.Fatalf("diagnostics = %+v, want 1", diags)
+	}
+	if diags[0].Code != doctorVPPDPDKLeftBoundCode {
+		t.Fatalf("Code = %q, want %q", diags[0].Code, doctorVPPDPDKLeftBoundCode)
+	}
+	if diags[0].Severity != diagnostic.SeverityWarning {
+		t.Fatalf("Severity = %v, want warning", diags[0].Severity)
+	}
+	if !strings.Contains(diags[0].Message, "0000:03:00.0") || !strings.Contains(diags[0].Message, dpdkVFIODriver) {
+		t.Fatalf("Message = %q, want PCI and driver", diags[0].Message)
+	}
+	if !strings.Contains(diags[0].Fix, "0000:03:00.0") || !strings.Contains(diags[0].Fix, "unbind") {
+		t.Fatalf("Fix = %q, want unbind command for PCI", diags[0].Fix)
+	}
+
+	// Silent while VPP is running.
+	dpdkVPPRunning = func(*config.Tree) (bool, error) { return true, nil }
+	if diags := checkVPPDPDK(diagnostic.DoctorCheckContext{Tree: dpdkTree("0000:03:00.0")}); len(diags) != 0 {
+		t.Fatalf("while running: diagnostics = %+v, want 0", diags)
+	}
+
+	// Silent when bound to kernel driver while stopped.
+	dpdkVPPRunning = func(*config.Tree) (bool, error) { return false, nil }
+	dpdkOriginalState = func(string) (dpdkDriverRestore, error) {
+		return dpdkDriverRestore{driver: "ixgbe"}, nil
+	}
+	if diags := checkVPPDPDK(diagnostic.DoctorCheckContext{Tree: dpdkTree("0000:03:00.0")}); len(diags) != 0 {
+		t.Fatalf("kernel driver: diagnostics = %+v, want 0", diags)
+	}
+
+	// Traversal PCI address is rejected safely before any sysfs stat/read.
+	statCalled := false
+	dpdkStatPath = func(string) (os.FileInfo, error) {
+		statCalled = true
+		return nil, os.ErrNotExist
+	}
+	badDiags := checkVPPDPDK(diagnostic.DoctorCheckContext{Tree: dpdkTree("../../etc/passwd")})
+	if statCalled {
+		t.Fatal("dpdkStatPath was called for invalid traversal PCI address")
+	}
+	if len(badDiags) != 1 || badDiags[0].Code != doctorVPPDPDKCode || strings.TrimSpace(badDiags[0].Fix) == "" {
+		t.Fatalf("invalid PCI diagnostics = %+v, want single %s with Fix", badDiags, doctorVPPDPDKCode)
 	}
 }

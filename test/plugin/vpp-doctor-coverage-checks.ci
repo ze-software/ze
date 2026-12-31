@@ -1,0 +1,56 @@
+# Test: ze doctor reports VPP DPDK left-bound, unreachable API, hugepages, and CPU isolation findings with Fix fields
+# Spec: spec-doctor-coverage-10-forwarding-vpp AC-6, AC-16
+#
+# One question: when `ze.test.vpp.host.root` and `ze.test.vpp.cpu.root` supply
+# a stopped-VPP sysfs/PCI fixture whose configured DPDK PCI device `0000:05:00.0`
+# is still linked to `vfio-pci`, unisolated worker cores `6-7`, and no
+# hugepages, does `ze doctor config <file> | json` surface
+# `doctor-vpp-dpdk-left-bound`, `doctor-vpp-unreachable`, `doctor-vpp-hugepages`,
+# and `doctor-vpp-cpu-isolation`, each with a concrete `fix` string? A unit
+# test drives each check individually; this proves the real `ze doctor` runner
+# executes them together and renders non-empty `fix` entries over JSON.
+# Linux-only: `vpp-dpdk` and host-tuning checks register under `//go:build linux`.
+
+option=needs-linux
+option=env:var=ze.test.vpp.host.root:value=hostfix
+option=env:var=ze.test.vpp.cpu.root:value=hostfix/sys/devices/system/cpu
+option=env:var=ze.folder:value=hostfix/empty-folder
+
+tmpfs=hostfix/sys/devices/system/cpu/online:terminator=EOF_ONLINE
+0-7
+EOF_ONLINE
+
+tmpfs=hostfix/sys/devices/system/cpu/isolated:terminator=EOF_ISOLATED
+2-4
+EOF_ISOLATED
+
+tmpfs=dpdk-left-bound.conf:terminator=EOF_CONF
+interface {
+	backend vpp;
+}
+vpp {
+	enabled true;
+	api-socket hostfix/missing-api.sock;
+	cpu {
+		main-core 0;
+		worker-cores 6-7;
+	}
+	dpdk {
+		interface 0000:05:00.0 {
+			name xe0;
+		}
+	}
+}
+EOF_CONF
+
+# Create the PCI device dir and driver symlink (PCI addresses contain colons so mkdir runs in a step).
+cmd=foreground:seq=1:exec=mkdir -p hostfix/empty-folder hostfix/sys/bus/pci/devices/0000:05:00.0 hostfix/sys/bus/pci/drivers/vfio-pci:exit=0
+cmd=foreground:seq=2:exec=ln -sf ../../../../bus/pci/drivers/vfio-pci hostfix/sys/bus/pci/devices/0000:05:00.0/driver:exit=0
+
+cmd=foreground:seq=3:exec=ze doctor config dpdk-left-bound.conf | json:exit=1
+expect=exit:code=1
+expect=stdout:contains=doctor-vpp-dpdk-left-bound
+expect=stdout:pattern="code": "doctor-vpp-dpdk-left-bound"[^}]*"fix": "echo 0000:05:00\.0 \| sudo tee /sys/bus/pci/drivers/vfio-pci/unbind"[^}]*"severity": "warning"
+expect=stdout:pattern="code": "doctor-vpp-unreachable"[^}]*"fix": "ze show vpp"
+expect=stdout:pattern="code": "doctor-vpp-hugepages"[^}]*"fix": "image\.hugepages or hugepages=<count> on boot cmdline"
+expect=stdout:pattern="code": "doctor-vpp-cpu-isolation"[^}]*"fix": "isolcpus=6-7 on boot cmdline or image\.isolated-cpus"

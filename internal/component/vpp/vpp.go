@@ -336,7 +336,7 @@ func (m *VPPManager) runWithOps(ctx context.Context, ops managerRunOps) (failure
 			childFailure = failure
 		}
 		if err := ops.unbindAll(); err != nil {
-			lg.Error("vpp: dpdk unbind failed", "error", err)
+			lg.Error("vpp: dpdk unbind failed", "code", doctorVPPDPDKLeftBoundCode, "error", err)
 			failure = m.retainNativeCleanup(errors.Join(failure, fmt.Errorf("vpp: dpdk unbind: %w", err)), childFailure, ops.unbindAll)
 		} else if childFailure != nil {
 			failure = m.retainNativeCleanup(failure, childFailure, ops.unbindAll)
@@ -362,10 +362,13 @@ func (m *VPPManager) runWithOps(ctx context.Context, ops managerRunOps) (failure
 	}
 
 	backoff := time.Second
+	var firstExit time.Time
+	var restarts int
 	for {
 		err := ops.runOnce(ctx, confPath)
 		m.notifyStartup(err)
 		if ctx.Err() != nil {
+			clearRecoveryDoctorStatus()
 			lg.Info("vpp: shutdown requested")
 			m.connector.Close()
 			if err == ctx.Err() { //nolint:errorlint // Only exact ctx.Err identity is a clean shutdown; a joined cleanup cause must survive.
@@ -378,12 +381,30 @@ func (m *VPPManager) runWithOps(ctx context.Context, ops managerRunOps) (failure
 			return err
 		}
 
-		lg.Error(vppProcessExitedMsg, "error", err, "backoff", backoff)
+		now := recoveryDoctorNowFn()
+		if firstExit.IsZero() {
+			firstExit = now
+		}
+		restarts++
+		cause := vppevents.LossCauseProcessExit
+		if err != nil {
+			cause = vppevents.LossCauseProcessExit + ": " + err.Error()
+		}
+		setRecoveryDoctorStatus(recoveryDoctorStatus{
+			state:            LifecycleBackoff,
+			lossCause:        cause,
+			since:            firstExit,
+			nextStep:         lifecycleDoctorNextStep(LifecycleBackoff),
+			restartsInWindow: restarts,
+			nextAttempt:      now.Add(backoff),
+		})
+		lg.Error(vppProcessExitedMsg, "code", doctorVPPRecoveryCode, "error", err, "backoff", backoff)
 
 		select {
 		case <-time.After(backoff):
 			backoff = min(backoff*2, maxRestartBackoff)
 		case <-ctx.Done():
+			clearRecoveryDoctorStatus()
 			return nil
 		}
 	}
@@ -946,6 +967,6 @@ func (m *VPPManager) emitEventPayload(eventType string, payload any) {
 	// Signal events must pass "{}" so both legacy events.AsString listeners
 	// and JSON-enveloped bus endpoints (rpc.EventEnvelope) accept the payload.
 	if _, err := eb.Emit(vppevents.Namespace, eventType, encoded); err != nil {
-		logger().Error("vpp: emit event failed", "event", eventType, "error", err)
+		logger().Error("vpp: emit event failed", "code", codeDoctorVPPProcess, "event", eventType, "error", err)
 	}
 }

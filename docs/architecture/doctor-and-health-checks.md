@@ -350,9 +350,12 @@ plugin's process:
 | `fib-vpp-srv6` | `fib-vpp` | an SRv6 ownership reconciliation failure blocking mutations, or an SRv6 service route refused because durable daemon state is unavailable, no active `segment-routing srv6 locator` can be resolved or the locator is exhausted (with the `set segment-routing srv6 locator` or `set fib vpp srv6 locator` fix), VPP does not hold its table, or VPP steering failed; a former main table that could not be cleaned; steering left in a former main table once the replay window is over, with the `vppctl` command that removes it (warning); confirmed live policies whose BSID lies outside the active configured locator prefix after a live locator change (warning); silent otherwise | `doctor-fib-vpp-srv6-refused`, `doctor-fib-vpp-srv6-former-table`, `doctor-fib-vpp-srv6-former-locator` |
 | `fib-vpp-table-id` | `fib-vpp` | a committed `fib vpp table-id` the current VPP writer does not use yet, with both tables and a restart of Ze as fix (warning); or a non-zero writer table absent from VPP `ip_table_dump`, pausing stale-route sweep (error) | `doctor-fib-vpp-table-id-pending`, `doctor-fib-vpp-table-missing` |
 | `fib-vpp-refused-routes` | `fib-vpp` | a route refused because its table, or the table its next hop is looked up in, is one no route can name, or because it names no table, with the publishing protocol and whether VPP keeps an earlier version of the route | `doctor-fib-vpp-route-refused` |
-| `fib-vpp-route-failures` | `fib-vpp` | a route, or its withdrawal, that VPP refused or did not answer for, or that `fib-vpp` could not carry out, with the reason and a restart of Ze as fix, until a later change of the route succeeds; a route `fib-vpp-srv6` reports is left out (error) | `doctor-fib-vpp-route-failed` |
+| `fib-vpp-route-failures` | `fib-vpp` | a route, or its withdrawal, that VPP refused or did not answer for, or that `fib-vpp` could not carry out, with its failure age (`firstFailed`), the reason, and a restart of Ze as fix, until a later change of the route succeeds; a route `fib-vpp-srv6` reports is left out (error) | `doctor-fib-vpp-route-failed` |
+| `fib-vpp-no-writer` | `fib-vpp` | a running `fib-vpp` plugin with no open VPP FIB writer for non-socket, non-FIB-source causes (such as `vpp` not running or missing event bus), silent when `fib-vpp-stale-routes` or `doctor-vpp-unreachable` owns the fault (error) | `doctor-fib-vpp-no-writer` |
 | `fib-vpp-source-priority` | `fib-vpp` | VPP holds the source of Ze's routes at the priority an older Ze registered, so every Linux route hides Ze's, with a restart of VPP as fix (warning) | `doctor-fib-vpp-source-priority` |
 | `fib-vpp-linux-routes` | `fib-vpp` | a route typed by hand in Linux that VPP prefers to Ze's, with the prefix, the VPP table, whether VPP forwards by it or drops the traffic, and `ip route del <prefix>` as fix; or VPP did not list its routes, so Ze cannot tell; read from VPP at each answer (warning) | `doctor-fib-vpp-linux-route` |
+| `firewall-vpp-orphan-nat` | `firewall-vpp` | surviving Ze-tagged (`ze/` or `ze-nat/`) NAT44 static mappings left in VPP after failed orphan cleanup while VPP is connected, ignoring untagged mappings (warning) | `doctor-firewall-vpp-orphan-nat` |
+| `traffic-vpp-orphan` | `traffic-vpp` | surviving Ze-owned policers (`ze/<iface>/<class>`) or classify tables (`steerSessionTag` `0x5a655443`) left in VPP after failed cleanup or deleted-interface retention while VPP is connected, ignoring untagged objects (warning) | `doctor-traffic-vpp-orphan` |
 | `fib-p4-refused-routes` | `fib-p4` | a route outside the main table, refused because the P4 switch has one forwarding table, or a route that names no table | `doctor-fib-p4-route-refused` |
 | `ipsec-state-scope` | `ike` | a missing, partial or unreadable complete state-scope receipt with configured IPsec peers, before a Child SA attempt; the finding retains the shared installation validator's cause and native kernel-build repair commands | `doctor-ipsec-state-scope` |
 | `ipsec-spd-install` | `ike` | a WAN policy-interface bind (`vpn ipsec interface`) that was unset, unresolvable, or conflicted with another SPD on the dataplane at start; the SPD catch-all (`vpn ipsec unmatched`) the dataplane refused at start, or a bound XFRM interface's own final entry it refused at start or on an address event, so that default discard is not in force (on Linux XFRM until Ze's retry, every 10 seconds, installs it); an if_id 0 exemption of a bound XFRM interface the dataplane refused on the last full install pass, so the traffic routed into that interface is dropped; an operator SPD entry the dataplane refused at start (on Linux XFRM until Ze's retry, every 10 seconds while the catch-all is in, installs it); a selector where a failed undo or removal left the dataplane disagreeing with the running configuration, with its direction, selector, priority and the dataplane's answer | `doctor-ipsec-spd-interface-unresolvable`, `doctor-ipsec-spd-interface-conflict`, `doctor-ipsec-spd-catch-all-missing`, `doctor-ipsec-spd-exemption-missing`, `doctor-ipsec-spd-install-refused`, `doctor-ipsec-spd-undo-incomplete` |
@@ -382,6 +385,8 @@ Linux devices of VPP interfaces with `diagnostic.RegisterDoctorCheck()`:
 | `vpp-host-routes` | `post-config` | the BGP neighbors outside every configured prefix, with no `fib kernel` block (warning) | `doctor-vpp-host-routes` |
 | `vpp-lcp-netns-observed` | `runtime` | the namespace VPP uses, when Ze does not run there or cannot tell (warning) | `doctor-vpp-lcp-netns` |
 | `vpp-lcp-pair` | `runtime` | each interface the last apply left without its Linux device, with the reason and its VLANs (warning) | `doctor-vpp-lcp-pair` |
+| `iface-vpp-name-map` | `runtime` | a connected VPP whose interface name map failed to populate or stayed empty while interfaces are configured, silent while VPP is stopped or unreachable (error) | `doctor-iface-vpp-name-map-empty` |
+| `iface-vpp-dad` | `runtime` | a connected VPP interface monitor whose `ip6_dad` setup failed or is inactive, silent when active or while VPP is stopped or unreachable (warning) | `doctor-iface-vpp-dad-inactive` |
 
 Two checks share `doctor-vpp-lcp-pair`, and no fault is reported twice: the backend
 sends no request for a refused name and records nothing for it, because the
@@ -389,7 +394,9 @@ configuration alone shows that fault.
 <!-- source: internal/plugins/iface/vpp/doctor.go -- vppDoctorChecks -->
 <!-- source: internal/plugins/iface/vpp/doctor_lcp_config.go -- checkVPPLCPNames, checkVPPHostRoutes -->
 <!-- source: internal/plugins/iface/vpp/doctor_lcp_pair.go -- checkVPPLCPPairs -->
+<!-- source: internal/plugins/iface/vpp/doctor_runtime.go -- checkIfaceVPPNameMap, checkIfaceVPPDAD -->
 <!-- test: internal/plugins/iface/vpp/register_test.go TestLCPNameLimit, TestDoctorVPPHostRoutes -->
+<!-- test: internal/plugins/iface/vpp/doctor_runtime_test.go TestDoctorIfaceVPPNameMapEmpty, TestDoctorIfaceVPPDADInactive -->
 
 The VPP component registers one more kind of check for the packages that use a
 VPP plugin. Each `vpp-startup-<name>` check runs when the config needs the
@@ -427,14 +434,20 @@ host-tuning and DPDK readiness checks in `post-config`, and its
 | `vpp-bundle` | missing VPP runtime bundle in Ze folder, identity mismatch, altered/unlisted/missing file checksums, or unpack disk-space / read-only write errors | `doctor-vpp-bundle-missing`, `doctor-vpp-bundle-mismatch`, `doctor-vpp-bundle-damaged`, `doctor-vpp-files-write` |
 | `vpp-unit` | missing `ze-vpp@.service` template unit, missing polkit rule or polkit `< 0.106` unit control, Ze VPP running outside `ze-vpp@<release>.service` (with PID, cgroup/unit, start-record/manifest match, and restart fix), or foreign VPP on Ze API socket (with PID, socket path, cgroup/unit, start-record/digest status, D-5 refusal to program/signal, and fix; never reads `/proc/<pid>/exe`) | `doctor-vpp-unit-missing`, `doctor-vpp-unit-control`, `doctor-vpp-outside-unit`, `doctor-vpp-not-ours` |
 | `vpp-start-method` | detected start-method prerequisites (`CAP_NET_ADMIN`/`CAP_NET_RAW` or `RLIMIT_MEMLOCK < 256 MiB` without `CAP_IPC_LOCK` under `exec`; `ze-vpp@<release>.service` `User=` mismatch or signal-0 pidfd failure, `RestartUSec > vpp.recovery.deadline`, or `ze.service` `Requires=`/`BindsTo=`/`PartOf=` coupling under `systemd`), deferring unit/polkit faults to `vpp-unit` | `doctor-vpp-start-method` |
-| `vpp-recovery` | active failure recovery (loss cause, since when, D-4 state, next step), withdrawal (`recovery-deadline` or `crash-loop`, restarts inside window, next attempt), or remaining crash-loop stability wait on return (`runtime`) | `doctor-vpp-recovery` |
+| `vpp-recovery` | active failure recovery (loss cause, since when, D-4 state, next step, including `ops.runOnce` crash-loop backoff), withdrawal (`recovery-deadline` or `crash-loop`, restarts inside window, next attempt), remaining crash-loop stability wait on return, or `interface backend vpp` configured while `vpp` is not running (`runtime`) | `doctor-vpp-recovery` |
+| `vpp-runtime-stats` | VPP statistics socket/connection failure, degraded `vpp-stats` health probe, telemetry poll failure (`statsUp == 0`), or all stat groups disabled, staying silent before first poll or while VPP is stopped or unreachable (`runtime`) | `doctor-vpp-stats` |
 | `vpp-port-absent` | configured Ethernet port (identified by `os-name` or `match mac`) absent in VPP and since when; Ze binds and brings it up when it appears (`runtime`) | `doctor-vpp-port-absent` |
 | `vpp-hugepages` | missing, clamped, or insufficient boot-time hugepage reservations (per-node on multi-socket systems, global on single-node systems) | `doctor-vpp-hugepages` |
 | `vpp-cpu-isolation` | VPP workers pinned to unisolated CPUs, unknown isolation, or zero CPUs left for Linux | `doctor-vpp-cpu-isolation` |
 | `vpp-numa-alignment` | DPDK PCI NICs and VPP workers spanning different NUMA nodes, or active `kernel.numa_balancing` on multi-node hosts | `doctor-vpp-numa-alignment` |
 | `vpp-smt-siblings` | VPP worker cores sharing an SMT physical core with an unisolated, non-worker sibling | `doctor-vpp-smt-siblings` |
-| `vpp-dpdk` | missing VFIO kernel modules, absent PCI devices, or unreadable original driver/override state | `doctor-vpp-dpdk` |
+| `vpp-dpdk` | missing VFIO kernel modules, absent PCI devices, unreadable original driver/override state (`doctor-vpp-dpdk`), or a configured DPDK PCI device left bound to `vfio-pci` while VPP is stopped (`doctor-vpp-dpdk-left-bound`) | `doctor-vpp-dpdk`, `doctor-vpp-dpdk-left-bound` |
 | `vpp-dpdk-queues` | configured non-zero DPDK `rx-queues`/`tx-queues` whose `ETHTOOL_GCHANNELS` bounds are unreadable on a kernel-bound or unbound NIC (silent on `vfio-pci` and readable over-max NICs, which `config-semantics` reports once under `config-host-backend`) | `doctor-vpp-dpdk-queues-unreadable` |
+
+The VPP packages register two live health rows whose manual doctor mappings are:
+
+- `vpp-stats` (`internal/component/vpp/runtime_stats_doctor.go`) maps to `vpp-runtime-stats` (`doctor-vpp-stats`).
+- `vpp` (`internal/plugins/iface/vpp/health.go`) maps to `vpp-api-socket` (`doctor-vpp-unreachable`) and `vpp-recovery` (`doctor-vpp-recovery`).
 
 The VPP component also registers `doctor-vpp-dpdk-queues-skipped` for startup
 warnings emitted when `writeStartupConf` omits an over-maximum queue directive
@@ -443,13 +456,18 @@ verifier refusals to `config-host-backend` so `ze doctor` agrees with
 `ze config validate`.
 <!-- source: internal/component/vpp/register_linux.go -- vppLinuxDoctorChecks -->
 <!-- source: internal/component/vpp/register_doctor_codes.go -- doctorDiagnosticCodes -->
+<!-- source: internal/component/vpp/doctor_dpdk_linux.go -- vppDPDKDoctorCheck, checkVPPDPDK -->
 <!-- source: internal/component/vpp/doctor_numa_linux.go -- vppNUMAAlignmentDoctorCheck -->
 <!-- source: internal/component/vpp/doctor_smt_linux.go -- vppSMTSiblingsDoctorCheck -->
 <!-- source: internal/component/vpp/doctor_queue_linux.go -- vppDPDKQueuesDoctorCheck -->
 <!-- source: internal/component/vpp/doctor_recovery.go -- vppRecoveryDoctorCheck, vppStartMethodDoctorCheck, vppPortAbsentDoctorCheck -->
+<!-- source: internal/component/vpp/runtime_stats_doctor.go -- checkRuntimeStats, telemetryStatsDoctorFinding -->
 <!-- source: internal/component/vpp/process_identity.go -- formatOutsideUnitDiagnostic, formatNotOursDiagnostic -->
 <!-- test: internal/component/vpp/doctor_codes_test.go TestEveryNewCodeIsDeclared -->
-<!-- test: internal/component/vpp/doctor_recovery_test.go TestRecoveryDoctorReportsEachState, TestOutsideUnitDoctorNamesProcessUnitAndFix, TestNotOursDoctorNamesStartRecordAndFix, TestPortAbsentDoctorNamesPort, TestStartMethodDoctorChecks -->
+<!-- test: internal/component/vpp/doctor_dpdk_linux_test.go TestDoctorVPPDPDKLeftBound -->
+<!-- test: internal/component/vpp/doctor_linux_test.go TestDoctorVPPFindingsHaveFix -->
+<!-- test: internal/component/vpp/runtime_stats_doctor_test.go TestDoctorVPPStatsPollingFailure -->
+<!-- test: internal/component/vpp/doctor_recovery_test.go TestRecoveryDoctorReportsEachState, TestOutsideUnitDoctorNamesProcessUnitAndFix, TestNotOursDoctorNamesStartRecordAndFix, TestPortAbsentDoctorNamesPort, TestStartMethodDoctorChecks, TestDoctorVPPRecoveryRunOnceAndStopped -->
 
 What each finding means, and the stale-label sweep behind the
 `doctor-fib-vpp-mpls-stale-label` code, are in
@@ -471,6 +489,10 @@ warning behind `doctor-fib-vpp-srv6-former-locator` are in
 <!-- source: internal/plugins/fib/vpp/doctor_srv6.go -- srv6CheckDecl, srv6DoctorFindings -->
 <!-- source: internal/plugins/fib/vpp/doctor_refused.go -- refusedRoutesCheckDecl, refusedRouteDoctorFindings -->
 <!-- source: internal/plugins/fib/vpp/doctor_reply_timeout.go -- routeFailuresCheckDecl, routeFailureDoctorFindings -->
+<!-- source: internal/plugins/fib/vpp/route_failure.go -- routeFailure -->
+<!-- source: internal/plugins/fib/vpp/doctor_no_writer.go -- noWriterCheckDecl, noWriterDoctorFindings -->
+<!-- source: internal/plugins/firewall/vpp/nat_doctor_linux.go -- firewallVPPOrphanNATDoctorCheck, checkFirewallVPPOrphanNAT -->
+<!-- source: internal/plugins/traffic/vpp/doctor_linux.go -- trafficVPPOrphanDoctorCheck, checkTrafficVPPOrphan -->
 <!-- source: internal/plugins/fib/p4/doctor_refused.go -- refusedRoutesCheckDecl, refusedRoutes.findings -->
 <!-- source: internal/component/ike/engine/doctor_state_scope.go -- stateScopeCheckDecl, answerStateScope -->
 <!-- source: internal/component/ike/engine/doctor_spd_install.go -- spdInstallCheckDecl -->

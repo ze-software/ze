@@ -54,6 +54,7 @@ func checkVPPCPUIsolation(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagno
 			Code:     doctorVPPCPUIsolationCode,
 			Severity: diagnostic.SeverityError,
 			Message:  "VPP CPU isolation: cannot read the host CPU inventory: " + err.Error(),
+			Fix:      "ze show diagnostic " + doctorVPPCPUIsolationCode,
 		}}
 	}
 	return evaluateVPPCPUIsolation(&cpu, inv)
@@ -140,6 +141,7 @@ func evaluateVPPCPUIsolation(cpu *CPUSettings, inv CPUInventory) []diagnostic.Di
 			Severity: diagnostic.SeverityWarning,
 			Message: "VPP CPU isolation: this host does not report which CPUs are isolated, so Ze cannot tell whether " +
 				"the VPP workers share their CPUs with the Linux scheduler",
+			Fix: "image.isolated-cpus or isolcpus=<cores> on boot cmdline",
 		}}
 	}
 
@@ -159,13 +161,14 @@ func evaluateVPPCPUIsolation(cpu *CPUSettings, inv CPUInventory) []diagnostic.Di
 		}
 	}
 	if len(shared) > 0 {
+		coreList := cpulist.Format(cores)
 		diags = append(diags, diagnostic.Diagnostic{
 			Code:     doctorVPPCPUIsolationCode,
 			Severity: diagnostic.SeverityWarning,
 			Message: tb.Reset().Str("VPP CPU isolation: worker core ").Str(cpulist.Format(shared)).
-				Str(" is not isolated, so the Linux scheduler still places work on it; add isolcpus=").
-				Str(cpulist.Format(cores)).Str(" to the boot cmdline, or set image.isolated-cpus on the appliance").
-				String(),
+				Str(" is not isolated, so the Linux scheduler still places work on it").String(),
+			Fix: tb.Reset().Str("isolcpus=").Str(coreList).
+				Str(" on boot cmdline or image.isolated-cpus").String(),
 		})
 	}
 
@@ -175,6 +178,7 @@ func evaluateVPPCPUIsolation(cpu *CPUSettings, inv CPUInventory) []diagnostic.Di
 			Severity: diagnostic.SeverityWarning,
 			Message: tb.Reset().Str("VPP CPU isolation: every online CPU is isolated (").
 				Str(cpulist.Format(inv.Online)).Str("), so the Linux control plane has no CPU of its own").String(),
+			Fix: "image.isolated-cpus or isolcpus=<worker-cores> on boot cmdline",
 		})
 	}
 

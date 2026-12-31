@@ -144,6 +144,8 @@ func hugepageParamsFromTree(tree *config.Tree) (hugepageParams, bool) {
 	return p, true
 }
 
+const hugepageSize2MFix = "set vpp memory hugepage-size 2M"
+
 // evaluateVPPHugepages performs the host reads and returns diagnostics for
 // AC-9..AC-12 and multi-node per-NUMA hugepage reservations. It short-circuits
 // to a single error when no pages are reserved.
@@ -153,7 +155,7 @@ func evaluateVPPHugepages(p hugepageParams) []diagnostic.Diagnostic {
 	} // explicit base pages request no hugepage reservation
 	sizeKB, sizeBytes, ok := hugepageSizeKB(p.pageSize)
 	if !ok {
-		return []diagnostic.Diagnostic{{Code: doctorVPPHugepagesCode, Severity: diagnostic.SeverityError, Message: "VPP memory page mode " + strconv.Quote(p.pageSize) + " is unsupported", Fix: "set vpp memory hugepage-size 2M"}}
+		return []diagnostic.Diagnostic{{Code: doctorVPPHugepagesCode, Severity: diagnostic.SeverityError, Message: "VPP memory page mode " + strconv.Quote(p.pageSize) + " is unsupported", Fix: hugepageSize2MFix}}
 	}
 
 	if nodes, multiNode := readPerNodeHugepages(p.roots.nodeSysfs, sizeKB); multiNode {
@@ -163,13 +165,16 @@ func evaluateVPPHugepages(p hugepageParams) []diagnostic.Diagnostic {
 	var diags []diagnostic.Diagnostic
 	var tb textbuf.Buffer
 
+	const singleNodeHugepagesFix = "image.hugepages or hugepages=<count> on boot cmdline"
+
 	nr, present := readNrHugepages(p.roots.sysfs, sizeKB)
 	if !present || nr == 0 {
 		return []diagnostic.Diagnostic{{
 			Code:     doctorVPPHugepagesCode,
 			Severity: diagnostic.SeverityError,
 			Message: tb.Reset().Str("VPP hugepages: no ").Str(p.pageSize).
-				Str(" hugepages reserved on this host; reserve them via image.hugepages or the boot cmdline").String(),
+				Str(" hugepages reserved on this host").String(),
+			Fix: singleNodeHugepagesFix,
 		}}
 	}
 	reservedBytes := nr * sizeBytes
@@ -182,6 +187,7 @@ func evaluateVPPHugepages(p hugepageParams) []diagnostic.Diagnostic {
 				Severity: diagnostic.SeverityWarning,
 				Message: tb.Reset().Str("VPP hugepages: boot cmdline requested ").Int(requested).
 					Str(" pages but only ").Int(total).Str(" are reserved (kernel clamped)").String(),
+				Fix: singleNodeHugepagesFix,
 			})
 		}
 	}
@@ -195,6 +201,7 @@ func evaluateVPPHugepages(p hugepageParams) []diagnostic.Diagnostic {
 			Message: tb.Reset().Str("VPP hugepages: reserved ").Int(reservedBytes).
 				Str(" bytes is below the estimated VPP need of ").Int(need).
 				Str(" bytes (main-heap + buffers*2048 + statseg)").String(),
+			Fix: singleNodeHugepagesFix,
 		})
 	}
 
@@ -205,6 +212,7 @@ func evaluateVPPHugepages(p hugepageParams) []diagnostic.Diagnostic {
 				Code:     doctorVPPHugepagesCode,
 				Severity: diagnostic.SeverityWarning,
 				Message:  "VPP hugepages: 1G pages configured but this CPU lacks the pdpe1gb flag; 1G pages will not be reserved",
+				Fix:      hugepageSize2MFix,
 			})
 		}
 	}
@@ -280,7 +288,7 @@ func evaluateMultiNodeHugepages(p hugepageParams, nodes []nodeHugepages, sizeByt
 			Code:     doctorVPPHugepagesCode,
 			Severity: diagnostic.SeverityError,
 			Message: tb.Reset().Str("VPP hugepages: no ").Str(p.pageSize).
-				Str(" hugepages reserved on this host; reserve them via image.hugepages.nodes or the boot cmdline").String(),
+				Str(" hugepages reserved on this host").String(),
 			Fix: multiNodeHugepagesFix,
 		}}
 	}
@@ -356,7 +364,7 @@ func evaluateMultiNodeHugepages(p hugepageParams, nodes []nodeHugepages, sizeByt
 				Code:     doctorVPPHugepagesCode,
 				Severity: diagnostic.SeverityWarning,
 				Message:  "VPP hugepages: 1G pages configured but this CPU lacks the pdpe1gb flag; 1G pages will not be reserved",
-				Fix:      "set vpp memory hugepage-size 2M",
+				Fix:      hugepageSize2MFix,
 			})
 		}
 	}

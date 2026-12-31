@@ -197,7 +197,7 @@ func runVPPEngineWithOptions(conn net.Conn, runner vppRun, checkLiveStartMethod 
 		// The remaining allowance covers their cancellation and joined stops.
 		ApplyBudget: 120,
 	}); err != nil {
-		lg.Error("vpp plugin failed", "error", err)
+		lg.Error("vpp plugin failed", "code", diagnostic.CodeDoctorPluginStopped, "error", err)
 		rc = 1
 	}
 

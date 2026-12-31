@@ -5,15 +5,19 @@ package ifacevpp
 import "github.com/ze-software/ze/internal/core/diagnostic"
 
 const (
-	codeDoctorVPPLCPNetns    = "doctor-vpp-lcp-netns"
-	codeDoctorVPPLCPPlugin   = "doctor-vpp-lcp-plugin"
-	codeDoctorVPPWireguard   = "doctor-vpp-wireguard" //nolint:gosec // G101: a doctor code name; the credential pattern matched "PW" in VPPWireguard
-	codeDoctorVPPLACP        = "doctor-vpp-lacp"
-	codeDoctorVPPMonitorEmit = "doctor-vpp-monitor-emit"
-	codeDoctorVPPIdentity    = "doctor-vpp-process-unidentified"
-	codeDoctorVPPLCPPair     = "doctor-vpp-lcp-pair"
-	codeDoctorVPPHostRoutes  = "doctor-vpp-host-routes"
-	exampleDoctorJSON        = "ze doctor '|' json"
+	codeDoctorVPPLCPNetns          = "doctor-vpp-lcp-netns"
+	codeDoctorVPPLCPPlugin         = "doctor-vpp-lcp-plugin"
+	codeDoctorVPPWireguard         = "doctor-vpp-wireguard" //nolint:gosec // G101: a doctor code name; the credential pattern matched "PW" in VPPWireguard
+	codeDoctorVPPLACP              = "doctor-vpp-lacp"
+	codeDoctorVPPMonitorEmit       = "doctor-vpp-monitor-emit"
+	codeDoctorVPPIdentity          = "doctor-vpp-process-unidentified"
+	codeDoctorVPPLCPPair           = "doctor-vpp-lcp-pair"
+	codeDoctorVPPHostRoutes        = "doctor-vpp-host-routes"
+	codeDoctorIfaceVPPNameMapEmpty = "doctor-iface-vpp-name-map-empty"
+	codeDoctorIfaceVPPDADInactive  = "doctor-iface-vpp-dad-inactive"
+	exampleShowDoctor              = fixVPPDAD
+	exampleShowInterface           = "ze show interface"
+	exampleDoctorJSON              = "ze doctor '|' json"
 
 	// fixShowLCPNetns is the command that prints the long explanation of
 	// codeDoctorVPPLCPNetns: every lcp-netns finding names it as its fix.
@@ -90,13 +94,25 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeDoctorVPPMonitorEmit,
 		Title:       "VPP interface monitor could not publish an EventBus notification",
 		Description: "The VPP interface monitor failed to marshal or emit a link or address notification on the EventBus. Downstream subscribers (such as connected routes, OSPF, or BGP link tracking) may have missed the VPP interface state change. Inspect interface state with `ze show interface` and VPP readiness with `ze show doctor`.",
-		Examples:    []string{"ze show doctor", "ze show errors", "ze show interface", "ze show diagnostic " + codeDoctorVPPMonitorEmit},
+		Examples:    []string{exampleShowDoctor, "ze show errors", exampleShowInterface, "ze show diagnostic " + codeDoctorVPPMonitorEmit},
 	},
 	{
 		Code:        codeDoctorVPPIdentity,
 		Title:       "Ze cannot tell which VPP process it is connected to",
 		Description: "Ze connected to VPP and could not identify the process at the other end, so after the next reconnect it cannot tell whether VPP restarted. It then applies the whole interface config again, as after a restart. No interface is lost by it, and the interfaces work now. The event holds the reason. Look at the state of VPP with `ze show doctor`.",
-		Examples:    []string{"ze show doctor", "ze show errors", "ze show diagnostic " + codeDoctorVPPIdentity},
+		Examples:    []string{exampleShowDoctor, "ze show errors", "ze show diagnostic " + codeDoctorVPPIdentity},
+	},
+	{
+		Code:        codeDoctorIfaceVPPNameMapEmpty,
+		Title:       "VPP interface name map is empty or failed to populate",
+		Description: "The VPP interface backend connected to VPP, but reading VPP's interface table (sw_interface_dump) failed or returned no mapped interfaces. Subsequent interface lookups and reconciliations cannot resolve VPP interface indices until the name map populates. Inspect VPP interface state with `ze show interface` or restart the interface plugin.",
+		Examples:    []string{exampleShowDoctor, exampleShowInterface, "ze show diagnostic " + codeDoctorIfaceVPPNameMapEmpty},
+	},
+	{
+		Code:        codeDoctorIfaceVPPDADInactive,
+		Title:       "VPP IPv6 Duplicate Address Detection monitoring is inactive",
+		Description: "The VPP interface backend is connected and monitoring VPP, but VPP core ip6_dad event setup failed or IPv6 DAD monitoring is inactive. Duplicate IPv6 address conflicts (RFC 4862 Section 5.4) cannot be observed or removed automatically while DAD monitoring is inactive. Inspect VPP interfaces or restart the interface plugin.",
+		Examples:    []string{exampleShowDoctor, exampleShowInterface, "ze show diagnostic " + codeDoctorIfaceVPPDADInactive},
 	},
 }
 

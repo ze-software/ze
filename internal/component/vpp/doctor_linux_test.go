@@ -272,3 +272,61 @@ func TestVPPHugepagesPerNodeDoctor(t *testing.T) {
 		}
 	})
 }
+
+// TestDoctorVPPFindingsHaveFix verifies AC-16 across doctor_linux.go,
+// doctor_cpu_linux.go, and doctor_dpdk_linux.go: every emitted finding sets a
+// non-empty Fix and keeps inline fix prose out of Message.
+func TestDoctorVPPFindingsHaveFix(t *testing.T) {
+	hpRoots := hugepageDoctorRoots{
+		sysfs:   filepath.Join(t.TempDir(), "sysfs"),
+		cmdline: filepath.Join(t.TempDir(), "cmdline"),
+		meminfo: filepath.Join(t.TempDir(), "meminfo"),
+		cpuinfo: filepath.Join(t.TempDir(), "cpuinfo"),
+	}
+	if err := os.MkdirAll(filepath.Join(hpRoots.sysfs, "hugepages-2048kB"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hpRoots.sysfs, "hugepages-2048kB", "nr_hugepages"), []byte("10\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hpRoots.cmdline, []byte("hugepages=2000\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hpRoots.meminfo, []byte("HugePages_Total: 10\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var all []diagnostic.Diagnostic
+	all = append(all, evaluateVPPHugepages(hugepageParams{
+		pageSize: "2M", mainHeap: "1G", buffers: 128000, statseg: "512M", goarch: "amd64",
+		roots: hugepageDoctorRoots{sysfs: filepath.Join(t.TempDir(), "absent")},
+	})...)
+	all = append(all, evaluateVPPHugepages(hugepageParams{
+		pageSize: "2M", mainHeap: "1G", buffers: 128000, statseg: "512M", goarch: "amd64",
+		roots: hpRoots,
+	})...)
+	all = append(all, evaluateVPPHugepages(hugepageParams{
+		pageSize: "1G", mainHeap: "1G", buffers: 128000, statseg: "512M", goarch: "amd64",
+		roots: hpRoots,
+	})...)
+
+	cpu := CPUSettings{MainCore: new(uint8(0)), Workers: new(uint8(1))}
+	all = append(all, evaluateVPPCPUIsolation(&cpu, CPUInventory{Online: []uint8{0, 1}})...)
+	all = append(all, evaluateVPPCPUIsolation(&cpu, CPUInventory{Online: []uint8{0, 1}, IsolationKnown: true})...)
+	all = append(all, evaluateVPPCPUIsolation(&cpu, CPUInventory{Online: []uint8{0, 1}, Isolated: []uint8{0, 1}, IsolationKnown: true})...)
+
+	withDPDKHost(t, map[string]bool{}, os.ErrNotExist)
+	all = append(all, checkVPPDPDK(diagnostic.DoctorCheckContext{Tree: dpdkTree("0000:03:00.0")})...)
+
+	if len(all) < 9 {
+		t.Fatalf("got only %d diagnostics, want all finding variants", len(all))
+	}
+	for i, d := range all {
+		if strings.TrimSpace(d.Fix) == "" {
+			t.Errorf("diag[%d] (%s) has empty Fix: %+v", i, d.Code, d)
+		}
+		if strings.Contains(d.Message, "add isolcpus=") || strings.Contains(d.Message, "reserve them via") {
+			t.Errorf("diag[%d] (%s) still carries inline fix prose in Message: %q", i, d.Code, d.Message)
+		}
+	}
+}

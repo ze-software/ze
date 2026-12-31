@@ -9,7 +9,7 @@
 | Release reason | VPP is a data plane of the first release beside the Linux kernel (Thomas, 2026-12-31), so ze doctor reports its problems as it does for the kernel |
 | RFC gaps | - |
 | Depends | **Landed prerequisites (on `HEAD` `c4ed95ce6d`):** `spec-doctor-coverage-1-audit-and-gate` (commits `ce58dddf53`, `fc96556110`, plus `149497ce12` Stage 1 plugin `DoctorChecks` / `OnDoctorCheck`), `spec-doctor-coverage-12-plugin-infra` (closed in `2aad3e85eb`; landed `CodeDoctorPluginStopped` in `internal/core/diagnostic/codes_plugin_infra.go` and `internal/component/plugin/issuequeue`), and `spec-dhcpv6-dad-on-vpp` (landed `b4da1cec22`, `93dc1db48f`, `458c4b9cd1`). **Active first-release coordination:** `plan/release/fixes/spec-vpp-failure-lifecycle.md` (in-progress; D-10 `vpp-recovery` / `doctor-vpp-recovery` is already landed in `internal/component/vpp/doctor_recovery.go`). **Historical provenance only (decoupled from post-release per Thomas decision C-1, 2026-12-31):** `plan/post-release/features/spec-doctor-coverage-10-forwarding.md` |
-| Phase | P9 + iface/dhcp |
+| Phase | P8 + P9 + P10 (code/CI/arch-doc; docs/guide/vpp.md pending) |
 | Handoff | - |
 | Updated | 2026-12-31 |
 

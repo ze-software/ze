@@ -9,6 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/health"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
@@ -69,7 +70,85 @@ func checkRuntimeStats(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 		return []diagnostic.Diagnostic{{Code: codeDoctorVPPStats,
 			Severity: diagnostic.SeverityWarning, Message: reason, Fix: runtimeStatsFix}}
 	}
+	if finding, ok := telemetryStatsDoctorFinding(); ok {
+		return []diagnostic.Diagnostic{finding}
+	}
 	return findings
+}
+
+func telemetryStatsDoctorFinding() (diagnostic.Diagnostic, bool) {
+	if conn := GetActiveConnector(); conn != nil && !conn.IsConnected() {
+		return diagnostic.Diagnostic{}, false
+	}
+	snap, ok := getActiveTelemetrySnapshot()
+	if !ok {
+		return diagnostic.Diagnostic{}, false
+	}
+	var enabledCount, pendingCount int
+	var failedGroups []string
+	var firstErr string
+	for i := range snap.Groups {
+		g := &snap.Groups[i]
+		if !g.Enabled {
+			continue
+		}
+		enabledCount++
+		switch g.State {
+		case statGroupStatePending:
+			pendingCount++
+		case statGroupStateError:
+			failedGroups = append(failedGroups, g.Name)
+			if firstErr == "" && g.LastError != "" {
+				firstErr = g.LastError
+			}
+		}
+	}
+	if pendingCount > 0 {
+		if pendingCount == enabledCount {
+			if snap.Connected {
+				return diagnostic.Diagnostic{}, false
+			}
+		}
+	}
+	if !snap.Connected {
+		return telemetryStatsFailureDiag(failedGroups, firstErr), true
+	}
+	if len(failedGroups) > 0 {
+		return telemetryStatsFailureDiag(failedGroups, firstErr), true
+	}
+	if len(snap.Groups) > 0 && enabledCount == 0 {
+		return diagnostic.Diagnostic{
+			Code:     codeDoctorVPPStats,
+			Severity: diagnostic.SeverityWarning,
+			Message:  "VPP stats telemetry has all stat groups disabled",
+			Fix:      "set vpp stats groups interfaces",
+		}, true
+	}
+	return diagnostic.Diagnostic{}, false
+}
+
+func telemetryStatsFailureDiag(failedGroups []string, firstErr string) diagnostic.Diagnostic {
+	var tb textbuf.Buffer
+	tb.Str("VPP stats telemetry polling failed")
+	if len(failedGroups) > 0 {
+		tb.Str(" (groups: ")
+		for i, name := range failedGroups {
+			if i > 0 {
+				tb.Str(", ")
+			}
+			tb.Str(name)
+		}
+		tb.Byte(')')
+	}
+	if firstErr != "" {
+		tb.Str(": ").Str(firstErr)
+	}
+	return diagnostic.Diagnostic{
+		Code:     codeDoctorVPPStats,
+		Severity: diagnostic.SeverityWarning,
+		Message:  tb.String(),
+		Fix:      runtimeStatsFix,
+	}
 }
 
 func checkStatsPerNodeCounters(input diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {

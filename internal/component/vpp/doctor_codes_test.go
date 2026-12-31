@@ -22,6 +22,7 @@ func TestEveryNewCodeIsDeclared(t *testing.T) {
 		{code: doctorVPPSMTSiblingsCode, hostVerdict: false},
 		{code: doctorVPPDPDKQueuesUnreadableCode, hostVerdict: true},
 		{code: doctorVPPDPDKQueuesSkippedCode, hostVerdict: true},
+		{code: doctorVPPDPDKLeftBoundCode, hostVerdict: false},
 		{code: doctorVPPStartMethodCode, hostVerdict: false},
 		{code: doctorVPPRecoveryCode, hostVerdict: false},
 		{code: doctorVPPPortAbsentCode, hostVerdict: false},

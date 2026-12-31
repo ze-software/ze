@@ -17,6 +17,8 @@ const (
 	// `ze show diagnostic doctor-vpp-dpdk` answers.
 	doctorVPPDPDKCode = "doctor-vpp-dpdk"
 
+	doctorVPPDPDKLeftBoundCode = "doctor-vpp-dpdk-left-bound"
+
 	doctorVPPCPUIsolationCode = "doctor-vpp-cpu-isolation"
 
 	doctorVPPHugepagesCode = "doctor-vpp-hugepages"
@@ -81,6 +83,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "VPP DPDK readiness failure",
 		Description: "VPP DPDK is configured but a required VFIO module or PCI device is missing, or the device's original driver and override cannot be captured for restoration. An ambiguous legacy override requires a kernel providing driver_override_raw before binding.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-vpp-dpdk"},
+	},
+	{
+		Code:        doctorVPPDPDKLeftBoundCode,
+		Title:       "VPP DPDK NIC still bound to vfio-pci while VPP is stopped",
+		Description: "A configured VPP DPDK PCI interface remains bound to vfio-pci while VPP is not running (for example after an unclean VPP stop or a failed DPDK unbind). The NIC cannot carry Linux traffic until VPP starts and adopts it or vfio-pci is unbound.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPDPDKLeftBoundCode},
 	},
 	{
 		Code:        doctorVPPHugepagesCode,

@@ -40,7 +40,7 @@ func execCLI(command string) (string, error) {
 	}
 	defer func() {
 		if cerr := conn.Close(); cerr != nil {
-			slog.Warn("vpp cli: close failed", "sock", sock, "error", cerr)
+			slog.Warn("vpp cli: close failed", "code", codeDoctorVPPProcess, "sock", sock, "error", cerr)
 		}
 	}()
 

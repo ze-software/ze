@@ -4,10 +4,12 @@ package vpp
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/report"
 )
 
 // TestDoctorPerNodeCountersWarning proves AC-3 on the post-config doctor path:
@@ -127,5 +129,94 @@ func TestDoctorPerNodeCountersWarning(t *testing.T) {
 				t.Errorf("checkStatsPerNodeCounters(%s) = %#v, want none", tc.name, findings)
 			}
 		})
+	}
+}
+
+// TestDoctorVPPStatsPollingFailure verifies AC-5 (Decision C-5): failed
+// statsPoller snapshots (statsUp == 0 or failed group poll) and disabled
+// telemetry groups surface under vpp-runtime-stats / doctor-vpp-stats with Fix,
+// while initial pre-first-poll pending state and disconnected VPP stay silent.
+func TestDoctorVPPStatsPollingFailure(t *testing.T) {
+	runtimeStatsTestState(t)
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+
+	// No snapshot -> silent.
+	if diags := checkRuntimeStats(diagnostic.DoctorCheckContext{}); len(diags) != 0 {
+		t.Fatalf("no snapshot: diags = %+v, want none", diags)
+	}
+
+	// Connected VPP pre-first-poll pending state stays silent (avoid boot noise).
+	setActiveTelemetrySnapshotFn(func() (VPPTelemetryStatus, bool) {
+		return VPPTelemetryStatus{
+			Connected: true,
+			Groups: []VPPStatGroupStatus{
+				{Name: StatGroupInterfaces, Enabled: true, State: statGroupStatePending},
+			},
+		}, true
+	})
+	if diags := checkRuntimeStats(diagnostic.DoctorCheckContext{}); len(diags) != 0 {
+		t.Fatalf("initial pending state: diags = %+v, want none", diags)
+	}
+
+	// statsUp == 0 (all enabled groups failing) emits doctor-vpp-stats with Fix.
+	setActiveTelemetrySnapshotFn(func() (VPPTelemetryStatus, bool) {
+		return VPPTelemetryStatus{
+			Connected: false,
+			Groups: []VPPStatGroupStatus{
+				{Name: StatGroupInterfaces, Enabled: true, State: statGroupStateError, LastError: "statseg read timeout"},
+			},
+		}, true
+	})
+	diags := checkRuntimeStats(diagnostic.DoctorCheckContext{})
+	if len(diags) != 1 || diags[0].Code != codeDoctorVPPStats || diags[0].Fix != runtimeStatsFix {
+		t.Fatalf("statsUp==0: diags = %+v, want single %s with Fix %q", diags, codeDoctorVPPStats, runtimeStatsFix)
+	}
+	if !strings.Contains(diags[0].Message, "statseg read timeout") {
+		t.Fatalf("statsUp==0 message = %q, want poll error", diags[0].Message)
+	}
+
+	// Healthy poll clears finding.
+	setActiveTelemetrySnapshotFn(func() (VPPTelemetryStatus, bool) {
+		return VPPTelemetryStatus{
+			Connected: true,
+			Groups: []VPPStatGroupStatus{
+				{Name: StatGroupInterfaces, Enabled: true, State: statGroupStateOK},
+			},
+		}, true
+	})
+	if diags := checkRuntimeStats(diagnostic.DoctorCheckContext{}); len(diags) != 0 {
+		t.Fatalf("healthy poll: diags = %+v, want none", diags)
+	}
+
+	// Disconnected non-nil Connector stays silent even with failing snapshot.
+	oldConn := GetActiveConnector()
+	setActiveConnector(NewConnector("/run/ze-vpp/test-api.sock"))
+	t.Cleanup(func() { setActiveConnector(oldConn) })
+	setActiveTelemetrySnapshotFn(func() (VPPTelemetryStatus, bool) {
+		return VPPTelemetryStatus{
+			Connected: false,
+			Groups: []VPPStatGroupStatus{
+				{Name: StatGroupInterfaces, Enabled: true, State: statGroupStateError, LastError: "statseg read timeout"},
+			},
+		}, true
+	})
+	if diags := checkRuntimeStats(diagnostic.DoctorCheckContext{}); len(diags) != 0 {
+		t.Fatalf("disconnected connector: diags = %+v, want none", diags)
+	}
+	setActiveConnector(oldConn)
+
+	// Telemetry with all groups disabled warns with set command Fix.
+	setActiveTelemetrySnapshotFn(func() (VPPTelemetryStatus, bool) {
+		return VPPTelemetryStatus{
+			Connected: true,
+			Groups: []VPPStatGroupStatus{
+				{Name: StatGroupInterfaces, Enabled: false, State: statGroupStateDisabled},
+			},
+		}, true
+	})
+	diags = checkRuntimeStats(diagnostic.DoctorCheckContext{})
+	if len(diags) != 1 || diags[0].Code != codeDoctorVPPStats || !strings.Contains(diags[0].Fix, "set vpp stats groups") {
+		t.Fatalf("all disabled: diags = %+v, want %s with set vpp stats groups fix", diags, codeDoctorVPPStats)
 	}
 }

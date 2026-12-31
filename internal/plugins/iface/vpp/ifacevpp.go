@@ -131,12 +131,15 @@ type backendState struct {
 	firstGeneration uint64
 
 	// populate is done once VPP answered the read of the names it holds. namesMu
-	// guards it with namesErr, the outcome of the last read. nameReads counts
-	// the reads, so a caller that waited for one takes its outcome.
-	namesMu   sync.Mutex
-	populate  sync.Once
-	namesErr  error
-	nameReads atomic.Uint64
+	// guards it with namesErr, the outcome of the last read, plus retained
+	// namesPopulated and namesLastErr for runtime doctor diagnostics. nameReads
+	// counts the reads, so a caller that waited for one takes its outcome.
+	namesMu        sync.Mutex
+	populate       sync.Once
+	namesErr       error
+	namesPopulated bool
+	namesLastErr   error
+	nameReads      atomic.Uint64
 
 	// hold is the LinkHold coordinating whether links wait before going admin
 	// up. Nil means vppcomp.ActiveLinkHold(). Tests inject an isolated hold.
@@ -438,6 +441,8 @@ func (b *vppBackendImpl) readNames() error {
 	}
 	b.populate.Do(func() {
 		b.namesErr = b.populateNameMap()
+		b.namesPopulated = true
+		b.namesLastErr = b.namesErr
 		b.nameReads.Add(1)
 	})
 	err := b.namesErr
@@ -451,6 +456,24 @@ func (b *vppBackendImpl) readNames() error {
 	b.namesErr = nil
 	logger().Warn("ifacevpp: populate name map", "err", err, "code", iface.CodeDoctorIfaceStateUnread)
 	return nil
+}
+
+func (b *vppBackendImpl) nameMapDoctorState() (attempted bool, count int, lastErr error) {
+	b.namesMu.Lock()
+	attempted = b.namesPopulated
+	lastErr = b.namesLastErr
+	b.namesMu.Unlock()
+	if b.names != nil {
+		count = b.names.Len()
+	}
+	return attempted, count, lastErr
+}
+
+func (b *vppBackendImpl) monitorRunning() bool {
+	b.monMu.Lock()
+	running := b.mon != nil
+	b.monMu.Unlock()
+	return running
 }
 
 // errNotSupported returns a descriptive error for operations not available on VPP.

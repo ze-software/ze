@@ -65,9 +65,12 @@ type dadKey struct {
 // Safe for concurrent use. mu is strictly a leaf lock (innermost in
 // backendState lock order) and MUST NEVER acquire any other lock.
 type dadTracker struct {
-	mu         sync.Mutex
-	activeFlag atomic.Bool
-	entries    map[dadKey]dadState
+	mu             sync.Mutex
+	activeFlag     atomic.Bool
+	setupAttempted bool
+	setupStep      string
+	setupErr       error
+	entries        map[dadKey]dadState
 }
 
 // shouldTrackDAD reports whether RFC 4862 DAD applies to addr on VPP. VPP's
@@ -96,6 +99,32 @@ func (t *dadTracker) active() bool {
 
 func (t *dadTracker) setActive(on bool) {
 	t.activeFlag.Store(on)
+}
+
+func (t *dadTracker) recordSetupSuccess() {
+	t.mu.Lock()
+	t.setupAttempted = true
+	t.setupStep = ""
+	t.setupErr = nil
+	t.mu.Unlock()
+}
+
+func (t *dadTracker) recordSetupFailure(step string, err error) {
+	t.mu.Lock()
+	t.setupAttempted = true
+	t.setupStep = step
+	t.setupErr = err
+	t.mu.Unlock()
+}
+
+func (t *dadTracker) doctorStatus() (attempted, active bool, step string, err error) {
+	active = t.activeFlag.Load()
+	t.mu.Lock()
+	attempted = t.setupAttempted
+	step = t.setupStep
+	err = t.setupErr
+	t.mu.Unlock()
+	return attempted, active, step, err
 }
 
 func (t *dadTracker) markTentative(idx interface_types.InterfaceIndex, addr netip.Addr) {
@@ -166,6 +195,9 @@ func (t *dadTracker) clearIndex(idx interface_types.InterfaceIndex) {
 func (t *dadTracker) reset() {
 	t.activeFlag.Store(false)
 	t.mu.Lock()
+	t.setupAttempted = false
+	t.setupStep = ""
+	t.setupErr = nil
 	clear(t.entries)
 	t.mu.Unlock()
 }
@@ -216,11 +248,13 @@ func (m *monitor) startDAD() {
 	m.dadSub = dadSub
 	m.dupCh = make(chan dadKey, vppDADQueueDepth)
 	m.dupDone = make(chan struct{})
+	m.b.dad.recordSetupSuccess()
 	m.b.dad.setActive(true)
 	go m.runDuplicateRemoval()
 }
 
 func (m *monitor) logDADSetupDegraded(step string, err error) {
+	m.b.dad.recordSetupFailure(step, err)
 	logger().Warn("ifacevpp monitor: could not enable VPP IPv6 Duplicate Address Detection; IPv6 DAD outcomes will remain unreported while link monitoring continues",
 		"step", step, "err", err, "code", codeDoctorVPPMonitorEmit, "fix", fixVPPDAD)
 }

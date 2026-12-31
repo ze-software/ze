@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -446,5 +447,104 @@ func TestLifecycleMetricsRecorded(t *testing.T) {
 	}
 	if got := reg.counterVecs["ze_vpp_restarts_total"].get(string(StartMethodSystemd), vppStarterSystemd); got != 2 {
 		t.Fatalf("ze_vpp_restarts_total{method=systemd,starter=systemd} = %v, want 2", got)
+	}
+}
+
+// VALIDATES: AC-4 (Decision C-4) -- ops.runOnce exit updates vpp-recovery status
+// and emits doctor-vpp-recovery (clearing on shutdown), and interface backend
+// vpp with non-running vpp emits doctor-vpp-recovery with Fix while silent when
+// running or kernel backend.
+func TestDoctorVPPRecoveryRunOnceAndStopped(t *testing.T) {
+	t.Cleanup(clearRecoveryDoctorStatus)
+	clearRecoveryDoctorStatus()
+
+	prevRuntimeActive := vppRuntimeActiveFn
+	t.Cleanup(func() { vppRuntimeActiveFn = prevRuntimeActive })
+
+	chk := vppRecoveryDoctorCheck()
+
+	// Part 1: interface backend vpp with non-running vpp component.
+	vppRuntimeActiveFn = func() bool { return false }
+
+	vppDisabledTree := config.NewTree()
+	vppDisabledTree.GetOrCreateContainer("interface").Set("backend", componentVPP)
+	diags := chk.Check(diagnostic.DoctorCheckContext{Tree: vppDisabledTree})
+	if len(diags) != 1 || diags[0].Code != doctorVPPRecoveryCode || diags[0].Severity != diagnostic.SeverityError {
+		t.Fatalf("disabled vpp under backend vpp: diags = %+v, want single error %s", diags, doctorVPPRecoveryCode)
+	}
+	if diags[0].Fix != "set vpp enabled true" {
+		t.Fatalf("disabled vpp Fix = %q, want %q", diags[0].Fix, "set vpp enabled true")
+	}
+
+	vppEnabledStoppedTree := config.NewTree()
+	vppEnabledStoppedTree.GetOrCreateContainer("interface").Set("backend", componentVPP)
+	vppEnabledStoppedTree.GetOrCreateContainer(componentVPP).Set("enabled", yangTrue)
+	diags = chk.Check(diagnostic.DoctorCheckContext{Tree: vppEnabledStoppedTree})
+	if len(diags) != 1 || diags[0].Code != doctorVPPRecoveryCode || diags[0].Severity != diagnostic.SeverityError {
+		t.Fatalf("enabled stopped vpp: diags = %+v, want single error %s", diags, doctorVPPRecoveryCode)
+	}
+	if strings.TrimSpace(diags[0].Fix) == "" || diags[0].Fix == "set vpp enabled true" {
+		t.Fatalf("enabled stopped vpp Fix = %q, want diagnostic remediation command", diags[0].Fix)
+	}
+
+	// Silent when kernel backend or when vpp runtime is active.
+	kernelTree := config.NewTree()
+	kernelTree.GetOrCreateContainer("interface").Set("backend", "kernel")
+	if diags := chk.Check(diagnostic.DoctorCheckContext{Tree: kernelTree}); len(diags) != 0 {
+		t.Fatalf("kernel backend: diags = %+v, want nil", diags)
+	}
+	vppRuntimeActiveFn = func() bool { return true }
+	if diags := chk.Check(diagnostic.DoctorCheckContext{Tree: vppEnabledStoppedTree}); len(diags) != 0 {
+		t.Fatalf("active vpp runtime: diags = %+v, want nil", diags)
+	}
+
+	// Part 2: ops.runOnce unexpected exit updates vpp-recovery status and clears on cancel.
+	s := &VPPSettings{
+		Enabled:   true,
+		APISocket: "/run/ze-vpp/test-api.sock",
+		Memory:    MemorySettings{MainHeap: "1G", HugepageSize: "2M", Buffers: 128000},
+		Stats:     StatsSettings{SegmentSize: "512M", SocketPath: "/run/ze-vpp/test-stats.sock", PollInterval: 30},
+	}
+	mgr := NewVPPManager(s, t.TempDir(), "/bin/false")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	exited := make(chan struct{}, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- mgr.runWithOps(ctx, managerRunOps{
+			bindAll:   func([]DPDKInterface) error { return nil },
+			unbindAll: func() error { return nil },
+			runOnce: func(runCtx context.Context, _ string) error {
+				select {
+				case exited <- struct{}{}:
+				default:
+				}
+				if runCtx.Err() != nil {
+					return runCtx.Err()
+				}
+				return errors.New("vpp crashed")
+			},
+		})
+	}()
+
+	select {
+	case <-exited:
+	case err := <-done:
+		t.Fatalf("runWithOps returned before runOnce: %v", err)
+	}
+	waitUntilCondition(t, func() bool {
+		diags := chk.Check(diagnostic.DoctorCheckContext{})
+		return len(diags) == 1 &&
+			diags[0].Code == doctorVPPRecoveryCode &&
+			strings.Contains(diags[0].Message, "vpp crashed")
+	})
+
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("runWithOps on cancel = %v, want nil", err)
+	}
+	if diags := chk.Check(diagnostic.DoctorCheckContext{}); len(diags) != 0 {
+		t.Fatalf("after shutdown: diags = %+v, want nil", diags)
 	}
 }
