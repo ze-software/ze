@@ -222,6 +222,26 @@ func TestVPPSelectedScenariosFilterAndOrder(t *testing.T) {
 	if needsNAT44Probe(fibSteps) {
 		t.Fatal("FIB selection requested the NAT44 probe without firewall-nat44 selected")
 	}
+	if !needsExternalVPP(fibSteps) {
+		t.Fatal("FIB selection containing fib-stale-sweep did not request external VPP")
+	}
+
+	v.Scenarios = []string{
+		VPPScenarioIPv4FIB,
+		VPPScenarioMPLSFIB,
+		VPPScenarioMPLSLabelPop,
+		VPPScenarioFIBECMP,
+		VPPScenarioFIBVRFTable,
+		VPPScenarioFirewallLimitRate,
+		VPPScenarioTelemetryStatGroups,
+	}
+	managedSteps, err := v.selectedScenarioRuns()
+	if err != nil {
+		t.Fatalf("managed evidence selection failed: %v", err)
+	}
+	if needsExternalVPP(managedSteps) {
+		t.Fatal("managed evidence selection unexpectedly requested external VPP")
+	}
 
 	v.Scenarios = []string{VPPScenarioFirewall, VPPScenarioIPsec}
 	withIPsec, err := v.selectedScenarioRuns()

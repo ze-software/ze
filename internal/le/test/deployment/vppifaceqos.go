@@ -58,7 +58,7 @@ var (
 // control pair (v101 with ingress 5->5 and v201 with egress 5->3).
 func vlanQoSControlConfig() string {
 	var text textbuf.Buffer
-	return text.Str(vppBase).Str(`interface {
+	return text.Str(vppManagedBlock(standalonePortsCLI, false, true, true)).Str(`interface {
     backend vpp;
     ethernet in {
         os-name host-`).Str(qosVethInDev).Str(`;
@@ -91,7 +91,7 @@ func vlanQoSStageConfig(withMaps bool) string {
 		outMap = "            egress-qos-map 5 { pcp 3; }\n"
 	}
 	var text textbuf.Buffer
-	return text.Str(vppBase).Str(`interface {
+	return text.Str(vppManagedBlock(standalonePortsCLI, false, true, true)).Str(`interface {
     backend vpp;
     ethernet in {
         os-name host-`).Str(qosVethInDev).Str(`;
@@ -215,22 +215,13 @@ func (l *standaloneLab) proveVLANQoSReload() error {
 	if err := l.createVethToPeer(qosVethOutDev, qosPeerOutDev, l.peerB); err != nil {
 		return err
 	}
-	if err := l.startVPP(l.vpp, l.work); err != nil {
+	if err := l.writePortsCLI(
+		joined("create host-interface name ", qosVethInDev, " hw-addr ", qosVPPInMAC),
+		joined("set interface state host-", qosVethInDev, " up"),
+		joined("create host-interface name ", qosVethOutDev, " hw-addr ", qosVPPOutMAC),
+		joined("set interface state host-", qosVethOutDev, " up"),
+	); err != nil {
 		return err
-	}
-	if _, err := l.createHostInterface(qosVethInDev, qosVPPInMAC); err != nil {
-		return err
-	}
-	if _, err := l.createHostInterface(qosVethOutDev, qosVPPOutMAC); err != nil {
-		return err
-	}
-
-	maps, ok := l.vppctl(l.vpp, "show qos egress map")
-	if !ok {
-		return errors.New("VPP QoS map preflight query failed")
-	}
-	if strings.TrimSpace(maps) != "" {
-		return errors.New("VPP QoS proof requires a fresh empty map pool")
 	}
 
 	// Sub-phase A: control pair created directly with QoS maps.

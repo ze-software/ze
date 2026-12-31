@@ -95,6 +95,8 @@ func TestVPPTelemetryConfigRendering(t *testing.T) {
 	defaultCfg := vppTelemetryConfig(telConfigSpec{withWorker: true})
 	for _, want := range []string{
 		"enabled true;",
+		"api-socket " + vppManagedAPISock + ";",
+		"socket-path " + vppManagedStatsSock + ";",
 		"workers 1;",
 		"poll-sleep 1ms;",
 		"main-core 0;",
@@ -110,6 +112,9 @@ func TestVPPTelemetryConfigRendering(t *testing.T) {
 		if !strings.Contains(defaultCfg, want) {
 			t.Fatalf("default config missing %q:\n%s", want, defaultCfg)
 		}
+	}
+	if telStartupConf != "/run/ze-vpp/startup.conf" {
+		t.Fatalf("telStartupConf = %q, want /run/ze-vpp/startup.conf", telStartupConf)
 	}
 	if strings.Contains(defaultCfg, "groups [") || strings.Contains(defaultCfg, "per-node-counters") {
 		t.Fatalf("default config unexpectedly set groups or per-node-counters:\n%s", defaultCfg)

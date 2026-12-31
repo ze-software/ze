@@ -82,17 +82,28 @@ func bgpStartupConfig(linuxCP bool) string {
 	return strings.Replace(base, "unix {\n", "unix {\n  startup-config /run/vpp/ports.cli\n", 1)
 }
 
+const bgpPortsCLIPath = vppMount + "/ports.cli"
+
 // bgpVPPBlock is the vpp block of the shared proof. lcp is empty unless the
 // scenario is about a setting of the Linux control plane.
 func bgpVPPBlock(lcp string) string { return bgpVPPBlockWith(lcp, "vpp { }") }
 
 // bgpVPPBlockWith also names the places Ze writes its routes to.
 func bgpVPPBlockWith(lcp, fib string) string {
+	return bgpVPPBlockWithPorts(bgpPortsCLIPath, lcp, fib)
+}
+
+// bgpVPPBlockWithPorts renders a managed VPP block using portsCLI plus fib
+// configuration, omitting lcp when lcp is empty.
+func bgpVPPBlockWithPorts(portsCLI, lcp, fib string) string {
 	return joined(`vpp {
     enabled true;
-    api-socket /run/vpp/api.sock;
-    stats { socket-path /run/vpp/stats.sock; }
-    plugins { wireguard true; }
+    api-socket `, vppManagedAPISock, `;
+    stats { segment-size 16M; socket-path `, vppManagedStatsSock, `; }
+    cpu { poll-sleep 1ms; }
+    memory { main-heap 128M; buffers 8192; hugepage-size default; }
+    plugins { dpdk false; wireguard true; }
+    startup-cli-file `, portsCLI, `;
 `, lcp, "}\nfib {\n    ", fib, "\n}\n")
 }
 

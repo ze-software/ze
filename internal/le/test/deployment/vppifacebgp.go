@@ -291,8 +291,12 @@ func (v *vppIface) proveBGPScenario(one *bgpScenario, work string) (ScenarioResu
 	return result, nil
 }
 
-// writeInputs makes the scratch directory that VPP sees as /run/vpp.
+// writeInputs makes the scratch directory that VPP sees as /run/vpp and unpacks
+// the cached VPP runtime bundle into work/folder/vpp/runtime.
 func (l *bgpLab) writeInputs() error {
+	if _, err := l.prepareManagedVPPBundle(l.work); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(l.work, 0o750); err != nil {
 		return err
 	}

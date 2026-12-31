@@ -104,6 +104,8 @@ func newVPP(tree string) *VPP {
 // still removed.
 func (v *VPP) Run(ctx context.Context) (report VPPReport, err error) {
 	v.ctx = ctx
+	v.cliSock = ""
+	v.version = ""
 	report = VPPReport{Image: v.Image}
 	steps, err := v.selectedScenarioRuns()
 	if err != nil {
@@ -145,28 +147,44 @@ func (v *VPP) Run(ctx context.Context) (report VPPReport, err error) {
 	if err != nil {
 		return report, fmt.Errorf("failed to start the VPP evidence container: %w", err)
 	}
+	if _, err := v.prepareManagedVPPBundle(work); err != nil {
+		return report, err
+	}
 
-	if err := v.startVPP(report.Container, work); err != nil {
-		return report, err
-	}
-	version, err := v.query(report.Container, "show version")
-	if err != nil {
-		return report, err
-	}
-	report.Version = strings.TrimSpace(version)
-	v.note(report.Version)
+	externalVPP := needsExternalVPP(steps)
+	if externalVPP {
+		if err := v.startVPP(report.Container, work); err != nil {
+			return report, err
+		}
+		version, err := v.query(report.Container, "show version")
+		if err != nil {
+			return report, err
+		}
+		report.Version = strings.TrimSpace(version)
+		v.note(report.Version)
 
-	iface, err := v.createLoopback(report.Container)
-	if err != nil {
-		return report, err
+		iface, err := v.createLoopback(report.Container)
+		if err != nil {
+			return report, err
+		}
+		report.Interface = iface
+		v.iface = iface
+	} else {
+		report.Interface = lcpLoopbackHostName
+		v.iface = lcpLoopbackHostName
 	}
-	report.Interface = iface
-	v.iface = iface
 
 	for _, step := range steps {
+		if !externalVPP {
+			v.cleanManagedVPPSockets(report.Container)
+		}
 		scenario, runErr := step.run(report.Container, work)
 		if runErr != nil {
 			return report, runErr
+		}
+		if report.Version == "" && v.version != "" {
+			report.Version = v.version
+			v.note(report.Version)
 		}
 		if scenario.Scenario != step.name {
 			var tb textbuf.Buffer
@@ -252,6 +270,26 @@ func (v *VPP) selectedScenarioRuns() ([]vppEvidenceRunStep, error) {
 func needsIPsecProbe(steps []vppEvidenceRunStep) bool {
 	for _, step := range steps {
 		if step.name == VPPScenarioIPsec {
+			return true
+		}
+	}
+	return false
+}
+
+// needsExternalVPP reports whether any selected evidence step still relies on
+// an externally started /run/vpp daemon rather than Ze's managed VPP bundle.
+func needsExternalVPP(steps []vppEvidenceRunStep) bool {
+	for _, step := range steps {
+		switch step.name {
+		case VPPScenarioIPsec,
+			VPPScenarioFIBStaleSweep,
+			VPPScenarioTrafficInterface,
+			VPPScenarioTrafficProtocol,
+			VPPScenarioTrafficDSCP,
+			VPPScenarioTrafficMultiClass,
+			VPPScenarioFirewall,
+			VPPScenarioFirewallNAT44,
+			VPPScenarioIPsecVPPTunnel:
 			return true
 		}
 	}
@@ -622,6 +660,11 @@ func (v *VPP) startEvidenceDaemonWithEnv(container, configFile string, port int,
 		v.stopVPPProcess(daemon, seen)
 		return nil, nil, errors.New("VPP evidence daemon did not become ready: " + strings.Join(seen.tailLines(), "\n"))
 	}
+	if v.version == "" {
+		if ver, ok := v.vppctl(container, "show version"); ok {
+			v.version = strings.TrimSpace(ver)
+		}
+	}
 	return daemon, seen, nil
 }
 
@@ -646,6 +689,8 @@ func (v *VPP) evidenceDaemonExec(container, configFile string, port int) interop
 		{Name: "ZE_LOG_FIREWALL_VPP", Value: zeLogDebug},
 		{Name: "ZE_LOG_BGP", Value: zeLogInfo},
 		{Name: zeConfigDirVariable, Value: filepath.Dir(config)},
+		{Name: "ZE_BACKUP_DIRECTORY", Value: vppManagedBackupDir},
+		{Name: "ZE_FOLDER", Value: vppManagedLocalFolder},
 	}
 	if port != 0 {
 		environ = append(environ, interoplab.EnvironmentVariable{Name: "ZE_TEST_BGP_PORT", Value: strconv.Itoa(port)})

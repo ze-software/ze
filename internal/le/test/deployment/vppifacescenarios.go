@@ -75,27 +75,58 @@ const (
 	GRERemote = "10.10.10.2"
 )
 
-// The ze VPP block, with LCP off and with it on. The daemon talks to the VPP
-// already running in the container, so the backend is external and every socket
-// is the one VPPStartupConfig created.
+// The ze VPP block, with LCP off and with it on. Ze supervises its own
+// bundled VPP inside the container using container-safe memory/plugin defaults.
 const (
 	vppBase = `vpp {
     enabled true;
-    api-socket /run/vpp/api.sock;
-    stats { socket-path /run/vpp/stats.sock; }
+    api-socket /run/ze-vpp/api.sock;
+    stats { segment-size 16M; socket-path /run/ze-vpp/stats.sock; }
     lcp { enabled false; }
-    plugins { wireguard true; }
+    cpu { poll-sleep 1ms; }
+    memory { main-heap 64M; buffers 1024; hugepage-size default; }
+    plugins { dpdk false; wireguard true; }
 }
 `
 	vppBaseLCP = `vpp {
     enabled true;
-    api-socket /run/vpp/api.sock;
-    stats { socket-path /run/vpp/stats.sock; }
+    api-socket /run/ze-vpp/api.sock;
+    stats { segment-size 16M; socket-path /run/ze-vpp/stats.sock; }
     lcp { enabled true; }
-    plugins { wireguard true; }
+    cpu { poll-sleep 1ms; }
+    memory { main-heap 64M; buffers 1024; hugepage-size default; }
+    plugins { dpdk false; wireguard true; }
 }
 `
 )
+
+// vppManagedBlock renders a managed VPP configuration block for container labs.
+func vppManagedBlock(startupCLI string, lcp, afPacket, largeMem bool) string {
+	var tb textbuf.Buffer
+	tb.Str("vpp {\n    enabled true;\n").
+		Str("    api-socket ").Str(vppManagedAPISock).Str(";\n").
+		Str("    stats { segment-size 16M; socket-path ").Str(vppManagedStatsSock).Str("; }\n")
+	if lcp {
+		tb.Str("    lcp { enabled true; }\n")
+	} else {
+		tb.Str("    lcp { enabled false; }\n")
+	}
+	tb.Str("    cpu { poll-sleep 1ms; }\n")
+	if largeMem {
+		tb.Str("    memory { main-heap 128M; buffers 8192; hugepage-size default; }\n")
+	} else {
+		tb.Str("    memory { main-heap 64M; buffers 1024; hugepage-size default; }\n")
+	}
+	tb.Str("    plugins { dpdk false;")
+	if afPacket {
+		tb.Str(" af-packet true;")
+	}
+	tb.Str(" }\n")
+	if startupCLI != "" {
+		tb.Str("    startup-cli-file ").Str(startupCLI).Str(";\n")
+	}
+	return tb.Str("}\n").String()
+}
 
 // The interface block each scenario adds under the VPP block above.
 const (
@@ -292,7 +323,7 @@ var vppScenarios = []vppScenario{
 			" LCP pair creation is unit-tested and doctor-vpp-lcp-netns covers the",
 			" netns constraint. Image limit recorded."),
 		probe:         "show lcp",
-		needles:       []string{"loop0", "tap"},
+		needles:       []string{lcpLoopbackHostName, "tap"},
 		provenDetail:  "real VPP created an LCP pair shadowing loop0 with its derived locally-administered unicast MAC on both the VPP loopback and Linux TAP",
 		missingDetail: "LCP pair not observed on real VPP",
 		prove:         (*vppIface).proveLCPPair,

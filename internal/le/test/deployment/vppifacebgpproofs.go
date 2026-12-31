@@ -63,10 +63,7 @@ func (l *bgpLab) vlanHolds() bgpState {
 // that Ze steers a prefix.
 func (l *bgpLab) proveRouteWins() error {
 	config := joined(bgpVPPBlock(""), bgpInterfaces(bgpFullPort, bgpSideEntry), bgpStaticBlock, bgpBlock(bgpPeers[0]))
-	if err := l.startLab(); err != nil {
-		return err
-	}
-	if err := l.startZe(config); err != nil {
+	if err := l.startManagedLab(config); err != nil {
 		return err
 	}
 	other := joined(" via ", bgpNeighV4, " dev ", bgpVLAN)
@@ -459,19 +456,22 @@ func (l *bgpLab) provePortWithoutPair() error {
 }
 
 // provePairLate gives VPP an address before the pair exists, in both orders in
-// which that happens: by hand before Ze starts, and inside one commit.
+// which that happens: by startup CLI before LCP creation, and inside one commit.
 func (l *bgpLab) provePairLate() error {
-	config := func(entries ...string) string {
-		return joined(bgpVPPBlock(""), bgpInterfaces(bgpEthernet(bgpPort, bgpPortVPP, bgpPortUnit), bgpSideEntry, joined(entries...)))
-	}
-	if err := l.startLab(); err != nil {
-		return err
-	}
+	const pairLatePorts = "ports-pair-late.cli"
 	address := joined("set interface ip address ", bgpPortVPP, " ")
-	if err := l.configure(joined(address, bgpPort4, "/24"), joined(address, bgpPort6, "/64")); err != nil {
+	if err := l.writeInput(pairLatePorts, joined(
+		bgpPortsCLI,
+		address, bgpPort4, "/24\n",
+		address, bgpPort6, "/64\n",
+	)); err != nil {
 		return err
 	}
-	if err := l.startZe(config()); err != nil {
+	config := func(entries ...string) string {
+		return joined(bgpVPPBlockWithPorts(vppMount+"/"+pairLatePorts, "", "vpp { }"),
+			bgpInterfaces(bgpEthernet(bgpPort, bgpPortVPP, bgpPortUnit), bgpSideEntry, joined(entries...)))
+	}
+	if err := l.startManagedLab(config()); err != nil {
 		return err
 	}
 	late := bgpEntry("dummy", "late0", bgpUnit("", "198.18.90.1/24", "2001:db8:90::1/64"))

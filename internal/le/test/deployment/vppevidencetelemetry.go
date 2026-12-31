@@ -49,7 +49,7 @@ const VPPScenarioTelemetryStatGroups = "telemetry-stat-groups"
 const (
 	telConfigFile            = "telemetry-stat-groups.conf"
 	telSSHAddrFile           = "/run/ze/telemetry-stat-groups.conf/ssh.addr"
-	telStartupConf           = "/etc/vpp/startup.conf"
+	telStartupConf           = "/run/ze-vpp/startup.conf"
 	telPromHost              = "127.0.0.1"
 	telPromPort              = "9100"
 	telPGInterface           = "pg0"
@@ -236,7 +236,7 @@ func (s promSnapshot) firstIncreasedError(baseline map[string]float64, minDelta 
 
 func vppTelemetryConfig(spec telConfigSpec) string {
 	var tb textbuf.Buffer
-	tb.Str("vpp {\n    enabled true;\n    api-socket /run/vpp/api.sock;\n")
+	tb.Str("vpp {\n    enabled true;\n    api-socket ").Str(vppManagedAPISock).Str(";\n")
 	tb.Str("    lcp { enabled false; }\n")
 	tb.Str("    cpu {\n        poll-sleep 1ms;\n")
 	if spec.withWorker {
@@ -245,7 +245,7 @@ func vppTelemetryConfig(spec telConfigSpec) string {
 	tb.Str("    }\n")
 	tb.Str("    memory { main-heap 64M; buffers 1024; hugepage-size default; }\n")
 	tb.Str("    plugins { dpdk false; }\n")
-	tb.Str("    stats {\n        segment-size 16M;\n        socket-path /run/vpp/stats.sock;\n        poll-interval 1;\n")
+	tb.Str("    stats {\n        segment-size 16M;\n        socket-path ").Str(vppManagedStatsSock).Str(";\n        poll-interval 1;\n")
 	if len(spec.groups) > 0 {
 		tb.Str("        groups [ ").Join(spec.groups, " ").Str(" ];\n")
 	}

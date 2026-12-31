@@ -184,6 +184,8 @@ func TestTheVPPContainerMountsTheTreeAndTheScratch(t *testing.T) {
 // bare `ze <config>` launch form. Thus, a positional path now fails with
 // "unknown command". This looks like a broken image instead of a wrong
 // invocation.
+// TestTheDaemonIsStartedWithTheStartKeyword validates that ze is started
+// with `start` and the managed VPP environment variables.
 func TestTheDaemonIsStartedWithTheStartKeyword(t *testing.T) {
 	run := fixtureVPPIface(t)
 	argv := execArgv(t, run.daemonExec("ze-vpp-iface-1", daemonRel(run.Goarch), "tunnel.conf"))
@@ -195,8 +197,17 @@ func TestTheDaemonIsStartedWithTheStartKeyword(t *testing.T) {
 	if !strings.Contains(line, "/src/tmp/evidence/bin/ze-linux-amd64") {
 		t.Errorf("the daemon argv does not name the cross-compiled binary inside the mount:\n%s", line)
 	}
-	if !strings.Contains(line, "ZE_CONFIG_DIR=/run/ze/tunnel.conf") {
-		t.Errorf("the daemon argv does not select its private config directory:\n%s", line)
+	for _, wantEnv := range []string{
+		"ZE_CONFIG_DIR=/run/ze/tunnel.conf",
+		"ZE_BACKUP_DIRECTORY=/run/ze/backups",
+		"ZE_FOLDER=/var/lib/ze-vpp-folder",
+	} {
+		if !strings.Contains(line, wantEnv) {
+			t.Errorf("the daemon argv does not select %q:\n%s", wantEnv, line)
+		}
+	}
+	if strings.Contains(line, "ZE_TEST_VPP_SYSTEMD") {
+		t.Errorf("the daemon argv unexpectedly contains removed test-only env ZE_TEST_VPP_SYSTEMD:\n%s", line)
 	}
 }
 
@@ -235,6 +246,9 @@ func TestTheScratchDirectoryHoldsEveryConfiguration(t *testing.T) {
 	}
 	if !strings.Contains(string(body), "cli-listen /run/vpp/cli.sock") {
 		t.Errorf("the startup file does not create the CLI socket the queries use:\n%s", body)
+	}
+	if vppCLISock != vppManagedCLISock {
+		t.Errorf("vppCLISock = %q, want %q", vppCLISock, vppManagedCLISock)
 	}
 
 	for i := range vppScenarios {

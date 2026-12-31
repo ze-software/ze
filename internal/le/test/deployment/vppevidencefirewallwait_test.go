@@ -69,6 +69,11 @@ func TestVPPFirewallWaitConfigsAndProbes(t *testing.T) {
 
 	lrCfg := vppLimitRateConfig()
 	for _, want := range []string{
+		"api-socket " + vppManagedAPISock + ";",
+		"socket-path " + vppManagedStatsSock + ";",
+		"hugepage-size default;",
+		"dpdk false;",
+		"startup-cli-file " + lrPortsCLIPath + ";",
 		"rate 500kbytes/second;",
 		"burst 80000;",
 		"destination-port 41001;",
@@ -78,6 +83,14 @@ func TestVPPFirewallWaitConfigsAndProbes(t *testing.T) {
 		if !strings.Contains(lrCfg, want) {
 			t.Fatalf("limit-rate config missing %q:\n%s", want, lrCfg)
 		}
+	}
+
+	if !strings.Contains(snatCfg, "api-socket "+vppManagedAPISock+";") {
+		t.Fatalf("managed firewall-links-wait config missing %s:\n%s", vppManagedAPISock, snatCfg)
+	}
+	extCfg := vppFWWaitConfig(fwWaitConfigSpec{externalVPP: true, withLCP: true})
+	if !strings.Contains(extCfg, "api-socket /run/vpp/api.sock;") {
+		t.Fatalf("external firewall-links-wait config missing /run/vpp/api.sock:\n%s", extCfg)
 	}
 
 	v := newVPP(t.TempDir())

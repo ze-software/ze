@@ -333,26 +333,33 @@ func vppFWWaitConfig(spec fwWaitConfigSpec) string {
 	var tb textbuf.Buffer
 	if !spec.omitVPP {
 		tb.Str("vpp {\n    enabled true;\n")
-		if !spec.externalVPP {
+		apiSock := vppManagedAPISock
+		statsSock := vppManagedStatsSock
+		if spec.externalVPP {
+			apiSock = "/run/vpp/api.sock"
+			statsSock = "/run/vpp/stats.sock"
+		} else {
 			if spec.startupCLI != "" {
 				tb.Str("    startup-cli-file ").Str(spec.startupCLI).Str(";\n")
 			}
-			tb.Str("    cpu { poll-sleep 1ms; }\n    memory { main-heap 128M; buffers 8192; hugepage-size default; }\n")
+			tb.Str("    cpu { poll-sleep 1ms; }\n    memory { main-heap 256M; buffers 16384; hugepage-size default; }\n")
 		}
-		tb.Str("    api-socket /run/vpp/api.sock;\n    stats { segment-size 16M; socket-path /run/vpp/stats.sock; }\n")
+		tb.Str("    api-socket ").Str(apiSock).Str(";\n    stats { segment-size 16M; socket-path ").Str(statsSock).Str("; }\n")
 		if spec.withLCP {
 			tb.Str("    lcp { enabled true; }\n")
 		} else {
 			tb.Str("    lcp { enabled false; }\n")
 		}
-		if !spec.externalVPP {
+		if spec.externalVPP {
+			if spec.withWireguard {
+				tb.Str("    plugins { wireguard true; }\n")
+			}
+		} else {
 			tb.Str("    plugins { dpdk false; af-packet true;")
 			if spec.withWireguard {
 				tb.Str(" wireguard true;")
 			}
 			tb.Str(" }\n")
-		} else if spec.withWireguard {
-			tb.Str("    plugins { wireguard true; }\n")
 		}
 		tb.Str("}\n\n")
 	}
@@ -865,7 +872,7 @@ func (v *VPP) setupFWWaitTopology(container, work string) (*fwWaitTopology, erro
 	if err := os.WriteFile(filepath.Join(work, "fwwait-ports.cli"), []byte(vppFWWaitPortsCLI()), 0o644); err != nil { //nolint:gosec // scratch VPP startup CLI
 		return nil, err
 	}
-	if out, ok := v.containerText(container, "mkdir", "-p", fwWaitStepDir, "/etc/vpp", "/var/log/vpp"); !ok {
+	if out, ok := v.containerText(container, "mkdir", "-p", fwWaitStepDir, vppManagedRunDir, vppManagedLogDir, "/etc/vpp", "/var/log/vpp"); !ok {
 		return nil, errors.New(tbDetail("prepare firewall-links-wait dirs: ", out))
 	}
 	for _, ns := range []string{fwWaitNSIn, fwWaitNSIn3, fwWaitNSOut, fwWaitNSPPPoE} {
@@ -978,6 +985,7 @@ func (v *VPP) teardownFWWaitTopology(container string, topo *fwWaitTopology) {
 }
 
 func (v *VPP) stopAnyVPP(container, work string) {
+	v.cliSock = ""
 	_, _ = v.containerText(container, pkillProgram, "-TERM", "-f", "vpp -c")
 	deadline := time.Now().Add(nat44VPPStopWait)
 	for {
@@ -990,6 +998,7 @@ func (v *VPP) stopAnyVPP(container, work string) {
 		}
 		time.Sleep(socketPoll)
 	}
+	v.cleanManagedVPPSockets(container)
 	for _, sock := range []string{"api.sock", "api.early", "cli.sock", "stats.sock"} {
 		_ = os.Remove(filepath.Join(work, sock))
 	}

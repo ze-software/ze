@@ -187,10 +187,22 @@ func TestFindingLacks(t *testing.T) {
 }
 
 // VALIDATES: the vpp block of the BGP scenarios leaves the Linux control plane
-// at its defaults, and the ports exist when VPP is up.
+// at its defaults, binds managed VPP sockets, and loads ports.cli.
 func TestBGPScenariosUseTheDefaults(t *testing.T) {
-	if strings.Contains(bgpVPPBlock(""), "lcp") {
+	vppBlk := bgpVPPBlock("")
+	if strings.Contains(vppBlk, "lcp") {
 		t.Fatal("the vpp block of the BGP scenarios has an lcp setting")
+	}
+	for _, want := range []string{
+		"api-socket " + vppManagedAPISock + ";",
+		"socket-path " + vppManagedStatsSock + ";",
+		"hugepage-size default;",
+		"dpdk false;",
+		"startup-cli-file " + bgpPortsCLIPath + ";",
+	} {
+		if !strings.Contains(vppBlk, want) {
+			t.Errorf("bgpVPPBlock(\"\") missing %q:\n%s", want, vppBlk)
+		}
 	}
 	for _, linuxCP := range []bool{true, false} {
 		startup := bgpStartupConfig(linuxCP)

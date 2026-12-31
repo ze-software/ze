@@ -142,7 +142,7 @@ func vrfUnderlaySeparationConfig(routerWG, neighborWG bgpKeys) string {
 		vrfNetworkInstanceBlock(vrfRedName, vrfRedTable, []string{"gretun0", bgpOverWireguard}, ""),
 		"}\n",
 	)
-	return joined(bgpVPPBlockWith("", fibBlock.String()), ifaces, nets)
+	return joined(bgpVPPBlockWithPorts(vppMount+"/ports-vrf-p4.cli", "", fibBlock.String()), ifaces, nets)
 }
 
 // vrfQuoted wraps s in double quotes for generated Ze config blocks.
@@ -346,10 +346,7 @@ func (l *bgpLab) proveVPPVRF() error {
 	if err != nil {
 		return err
 	}
-	if err := l.startLab(); err != nil {
-		return err
-	}
-	if err := l.startZe(vrfSplitPortsConfig(true)); err != nil {
+	if err := l.startManagedLab(vrfSplitPortsConfig(true)); err != nil {
 		return err
 	}
 
@@ -425,16 +422,16 @@ func (l *bgpLab) proveVPPVRF() error {
 			name: "Phase 4: GRE and WireGuard overlay in red (1001) reach FRR across underlay MainTableID (7)",
 			act: func() error {
 				l.stopZe()
-				if _, ok := l.vppctl(l.vpp, "ip table add 7"); !ok {
-					return errors.New("vppctl ip table add 7 failed")
-				}
-				if _, ok := l.vppctl(l.vpp, "ip6 table add 7"); !ok {
-					return errors.New("vppctl ip6 table add 7 failed")
+				if err := l.writeInput("ports-vrf-p4.cli", joined(
+					bgpPortsCLI,
+					"ip table add 7\nip6 table add 7\n",
+				)); err != nil {
+					return err
 				}
 				if err := l.setupUnderlayNeighbor(routerWG, neighborWG); err != nil {
 					return err
 				}
-				return l.startZe(vrfUnderlaySeparationConfig(routerWG, neighborWG))
+				return l.startManagedLab(vrfUnderlaySeparationConfig(routerWG, neighborWG))
 			},
 			states: []bgpState{
 				l.vppTableHoldsPrefix(vrfUnderlayTable, bgpPortNet),

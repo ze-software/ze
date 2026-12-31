@@ -156,7 +156,7 @@ func verifyReusedTAPIndex(indexes map[string]uint32, newIface string, oldGoneTap
 
 func mplsTapReuseConfig(goneAddr string, withNew bool) string {
 	var text textbuf.Buffer
-	text.Str(vppBaseLCP).Str(`interface {
+	text.Str(vppManagedBlock(standalonePortsCLI, true, true, true)).Str(`interface {
     backend vpp;
     ethernet keep0 {
         os-name host-`).Str(mplsVethKeepDev).Str(`;
@@ -203,11 +203,11 @@ func (l *standaloneLab) proveMPLSTAPReuse() error {
 	if err := l.createVethToPeer(mplsVethNewDev, mplsPeerNewDev, l.peerB); err != nil {
 		return err
 	}
-	if err := l.startVPP(l.vpp, l.work); err != nil {
-		return err
-	}
-	keepVPP, err := l.createHostInterface(mplsVethKeepDev, mplsVPPKeepMAC)
-	if err != nil {
+	keepVPP := "host-" + mplsVethKeepDev
+	if err := l.writePortsCLI(
+		joined("create host-interface name ", mplsVethKeepDev, " hw-addr ", mplsVPPKeepMAC),
+		joined("set interface state ", keepVPP, " up"),
+	); err != nil {
 		return err
 	}
 

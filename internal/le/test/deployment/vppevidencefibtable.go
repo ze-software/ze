@@ -21,6 +21,7 @@ package testdeployment
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -58,6 +59,10 @@ const (
 // VPPTablesMain and whose routes come from the fixture plugin. le is the path of
 // the linux le inside the container, which runs that plugin.
 func vppFIBTableConfig(le string) string {
+	return vppFIBTableConfigWithPorts(le, "")
+}
+
+func vppFIBTableConfigWithPorts(le, portsCLI string) string {
 	var tb textbuf.Buffer
 	tb.Str("bus {\n    endpoint rib { internal rib; }\n    endpoint route-table {\n        external { run \"cd ").
 		Str(vppFIBTableStepDir).Str(" && exec ").Str(le).Str(" test fixture ").Str(vppFIBTableFixture).
@@ -68,7 +73,7 @@ func vppFIBTableConfig(le string) string {
 	} {
 		tb.Byte(' ').Str(argument)
 	}
-	return tb.Str("\"; }\n        encoding json;\n    }\n}\n").Str(vppExternalConfig).
+	return tb.Str("\"; }\n        encoding json;\n    }\n}\n").Str(vppManagedEvidenceConfig(portsCLI)).
 		Str("interface {\n    backend vpp;\n}\nfib {\n    vpp { table-id ").Int(VPPTablesMain).Str("; }\n}\n").String()
 }
 
@@ -132,37 +137,6 @@ func vppFIBTableLacks(output string, table int, prefix string) bool {
 	return true
 }
 
-// createTableLoopback creates one VPP table and an addressed loopback in it, so
-// a next hop of that network resolves in that table alone. It answers the FIB
-// index of the table. The loopback moves to the table before it has an address:
-// the address then belongs to that table.
-func (v *VPP) createTableLoopback(container string, table int, cidr string) (string, error) {
-	number := strconv.Itoa(table)
-	if _, err := v.query(container, vppCommand("ip table add", number)); err != nil {
-		return "", err
-	}
-	iface, err := v.createLoopback(container)
-	if err != nil {
-		return "", err
-	}
-	if _, err := v.query(container, vppCommand("set interface ip table", iface, number)); err != nil {
-		return "", err
-	}
-	if _, err := v.query(container, vppCommand("set interface ip address", iface, cidr)); err != nil {
-		return "", err
-	}
-	// vppctl can exit zero on a refused command, so the table is read back.
-	text, err := v.query(container, vppFIBTableQuery(table, VPPTablesPrefix))
-	if err != nil {
-		return "", err
-	}
-	index, ok := vppFIBTableIndex(text, table)
-	if !ok {
-		return "", errors.New(tbDetail("VPP does not show table ", number, " after `ip table add`: ", text))
-	}
-	return index, nil
-}
-
 // startTableStep creates the file the fixture plugin waits for.
 func (v *VPP) startTableStep(container, file string) error {
 	if output, ok := v.containerText(container, "touch", file); !ok {
@@ -172,20 +146,31 @@ func (v *VPP) startTableStep(container, file string) error {
 }
 
 func (v *VPP) runFIBVRFTable(container, work string) (VPPScenarioReport, error) {
+	v.cleanManagedVPPSockets(container)
 	checks := make([]VPPCheck, 0, 6)
-	mainIndex, err := v.createTableLoopback(container, VPPTablesMain, VPPTablesMainLoopAddress)
-	if err != nil {
-		return VPPScenarioReport{}, err
-	}
-	instanceIndex, err := v.createTableLoopback(container, VPPTablesInstance, VPPTablesInstanceLoopAddress)
-	if err != nil {
+	const portsFile = "fib-vrf-ports.cli"
+	portsCLI := vppMount + "/" + portsFile
+	if err := os.WriteFile(filepath.Join(work, portsFile), []byte(
+		"ip table add "+strconv.Itoa(VPPTablesMain)+"\n"+
+			"ip6 table add "+strconv.Itoa(VPPTablesMain)+"\n"+
+			"create loopback interface\n"+
+			"set interface ip table loop0 "+strconv.Itoa(VPPTablesMain)+"\n"+
+			"set interface state loop0 up\n"+
+			"set interface ip address loop0 "+VPPTablesMainLoopAddress+"\n"+
+			"ip table add "+strconv.Itoa(VPPTablesInstance)+"\n"+
+			"ip6 table add "+strconv.Itoa(VPPTablesInstance)+"\n"+
+			"create loopback interface\n"+
+			"set interface ip table loop1 "+strconv.Itoa(VPPTablesInstance)+"\n"+
+			"set interface state loop1 up\n"+
+			"set interface ip address loop1 "+VPPTablesInstanceLoopAddress+"\n",
+	), 0o600); err != nil {
 		return VPPScenarioReport{}, err
 	}
 	if output, ok := v.containerText(container, "mkdir", "-p", vppFIBTableStepDir); !ok {
 		return VPPScenarioReport{}, errors.New(tbDetail("create ", vppFIBTableStepDir, ": ", output))
 	}
 	le := tbDetail("/src/", filepath.ToSlash(vppLeRel(v.Goarch)))
-	if err := v.writeConfig(work, vppFIBTableConfigFile, vppFIBTableConfig(le)); err != nil {
+	if err := v.writeConfig(work, vppFIBTableConfigFile, vppFIBTableConfigWithPorts(le, portsCLI)); err != nil {
 		return VPPScenarioReport{}, err
 	}
 	daemon, seen, err := v.startEvidenceDaemon(container, vppFIBTableConfigFile, 0)
@@ -195,10 +180,26 @@ func (v *VPP) runFIBVRFTable(container, work string) (VPPScenarioReport, error) 
 	defer v.stopVPPProcess(daemon, seen)
 
 	mainQuery := vppFIBTableQuery(VPPTablesMain, VPPTablesPrefix)
+	mainText, err := v.query(container, mainQuery)
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+	mainIndex, ok := vppFIBTableIndex(mainText, VPPTablesMain)
+	if !ok {
+		return VPPScenarioReport{}, errors.New(tbDetail("VPP does not show table ", strconv.Itoa(VPPTablesMain), ": ", mainText))
+	}
+	instanceQuery := vppFIBTableQuery(VPPTablesInstance, VPPTablesPrefix)
+	instText, err := v.query(container, instanceQuery)
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+	instanceIndex, ok := vppFIBTableIndex(instText, VPPTablesInstance)
+	if !ok {
+		return VPPScenarioReport{}, errors.New(tbDetail("VPP does not show table ", strconv.Itoa(VPPTablesInstance), ": ", instText))
+	}
 	mainHolds := func(out string) bool {
 		return vppFIBTableHolds(out, VPPTablesMain, VPPTablesPrefix, VPPTablesMainNextHop, mainIndex)
 	}
-	instanceQuery := vppFIBTableQuery(VPPTablesInstance, VPPTablesPrefix)
 	crossedQuery := vppFIBTableQuery(VPPTablesInstance, VPPTablesCrossedPrefix)
 	crossedHolds := func(out string) bool {
 		return vppFIBTableHolds(out, VPPTablesInstance, VPPTablesCrossedPrefix, VPPTablesMainNextHop, mainIndex)
@@ -252,7 +253,7 @@ func (v *VPP) runFIBVRFTable(container, work string) (VPPScenarioReport, error) 
 	if err := v.startTableStep(container, vppFIBTableWithdrawFile); err != nil {
 		return VPPScenarioReport{}, err
 	}
-	ok, text, err := v.awaitQuery(container, instanceQuery, true, vppWithdrawWait, func(out string) bool {
+	ok, text, err = v.awaitQuery(container, instanceQuery, true, vppWithdrawWait, func(out string) bool {
 		return vppFIBTableLacks(out, VPPTablesInstance, VPPTablesPrefix)
 	})
 	if err != nil {

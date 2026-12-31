@@ -128,7 +128,7 @@ type decodedRSVPWire struct {
 
 func rsvpteTransitSwapConfig(login string) string {
 	var text textbuf.Buffer
-	return text.Str(vppBaseLCP).Str(`interface {
+	return text.Str(vppManagedBlock(standalonePortsCLI, true, true, true)).Str(`interface {
     backend vpp;
     ethernet `).Str(rsvpteUpIface).Str(` {
         os-name host-`).Str(rsvpteVethUp).Str(`;
@@ -229,14 +229,12 @@ func (l *standaloneLab) setupRSVPTELabTopology() error {
 	if err := l.configurePeerLink(l.peerB, rsvptePeerDnDev, rsvptePeerDnMAC, rsvptePeerDnAddr, rsvpteDnLocalIP, rsvpteVPPDnMAC); err != nil {
 		return err
 	}
-	if err := l.startVPP(l.vpp, l.work); err != nil {
-		return err
-	}
-	if _, err := l.createHostInterface(rsvpteVethUp, rsvpteVPPUpMAC); err != nil {
-		return err
-	}
-	_, err := l.createHostInterface(rsvpteVethDn, rsvpteVPPDnMAC)
-	return err
+	return l.writePortsCLI(
+		joined("create host-interface name ", rsvpteVethUp, " hw-addr ", rsvpteVPPUpMAC),
+		joined("set interface state host-", rsvpteVethUp, " up"),
+		joined("create host-interface name ", rsvpteVethDn, " hw-addr ", rsvpteVPPDnMAC),
+		joined("set interface state host-", rsvpteVethDn, " up"),
+	)
 }
 
 func (l *standaloneLab) configurePeerLink(container, dev, localMAC, localAddr, peerIP, peerMAC string) error {

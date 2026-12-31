@@ -71,12 +71,20 @@ const (
 
 const vppExternalConfig = `vpp {
     enabled true;
-    api-socket /run/vpp/api.sock;
-    stats { socket-path /run/vpp/stats.sock; }
+    api-socket /run/ze-vpp/api.sock;
+    stats { segment-size 16M; socket-path /run/ze-vpp/stats.sock; }
+    lcp { enabled false; }
+    cpu { poll-sleep 1ms; }
+    memory { main-heap 64M; buffers 1024; hugepage-size default; }
+    plugins { dpdk false; }
 }
 `
 
-func vppFIBConfig(mpls bool) string {
+func vppManagedEvidenceConfig(startupCLI string) string {
+	return vppManagedBlock(startupCLI, false, false, false)
+}
+
+func vppFIBConfigWithPorts(mpls bool, portsCLI string) string {
 	var tb textbuf.Buffer
 	if mpls {
 		tb.Str(`bgp {
@@ -118,7 +126,7 @@ func vppFIBConfig(mpls bool) string {
 
 `)
 	}
-	tb.Str(vppExternalConfig).Str(`interface {
+	tb.Str(vppManagedEvidenceConfig(portsCLI)).Str(`interface {
     backend vpp;
 }
 fib {
@@ -135,12 +143,16 @@ type vppStaticRoute struct {
 	nextHops []string
 }
 
-// vppStaticFIBConfig answers a Ze configuration with external VPP, fib-vpp
+// vppStaticFIBConfig answers a Ze configuration with managed VPP, fib-vpp
 // enabled, and the given main-table static routes. An empty routes slice omits
 // the static block so a reload withdraws every previously programmed route.
 func vppStaticFIBConfig(routes []vppStaticRoute) string {
+	return vppStaticFIBConfigWithPorts(routes, "")
+}
+
+func vppStaticFIBConfigWithPorts(routes []vppStaticRoute, portsCLI string) string {
 	var tb textbuf.Buffer
-	tb.Str(vppExternalConfig).Str("interface {\n    backend vpp;\n}\nfib {\n    vpp { }\n}\n")
+	tb.Str(vppManagedEvidenceConfig(portsCLI)).Str("interface {\n    backend vpp;\n}\nfib {\n    vpp { }\n}\n")
 	if len(routes) == 0 {
 		return tb.String()
 	}
@@ -176,8 +188,12 @@ const (
 // engine, not the config, chooses fib-vpp as the label writer. withLDP false
 // is the reload that removes LDP and must remove its label entries.
 func vppMPLSLabelPopConfig(withLDP bool) string {
+	return vppMPLSLabelPopConfigWithPorts(withLDP, "")
+}
+
+func vppMPLSLabelPopConfigWithPorts(withLDP bool, portsCLI string) string {
 	var tb textbuf.Buffer
-	tb.Str(vppBase).Byte('\n').Str("interface {\n    backend vpp;\n    ethernet ").Str(VPPMPLSPopInterface).
+	tb.Str(vppManagedEvidenceConfig(portsCLI)).Byte('\n').Str("interface {\n    backend vpp;\n    ethernet ").Str(VPPMPLSPopInterface).
 		Str(" {\n        unit default { mpls { enabled true; } }\n    }\n}\n")
 	if withLDP {
 		tb.Byte('\n').Str("ldp {\n    lsr-id ").Str(VPPMPLSPopLSRID).Str(";\n    transport-address ").

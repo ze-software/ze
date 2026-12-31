@@ -264,15 +264,12 @@ func (l *bgpLab) proveSLAACTap() error {
 	prefixA3 := netip.MustParsePrefix(bgpSLAACPrefixCtl)
 	prefixA4 := netip.MustParsePrefix(bgpSLAACPrefixCtlVLAN)
 
-	if err := l.startLab(); err != nil {
-		return err
-	}
 	if err := l.setupSLAACControlPeer(); err != nil {
 		return err
 	}
 
 	config := joined(bgpVPPBlock(""), bgpInterfaces(bgpFullPort, bgpSideEntry))
-	if err := l.startZe(config); err != nil {
+	if err := l.startManagedLab(config); err != nil {
 		return err
 	}
 	if err := l.await("the port and its VLAN have LCP taps with static addresses", l.portHolds(), l.vlanHolds()); err != nil {

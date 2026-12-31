@@ -549,13 +549,10 @@ func (l *bgpLab) proveFarNeighbor() error {
 		return joined(bgpVPPBlockWith("", fib), bgpInterfaces(bgpEthernet(bgpPort, bgpPortVPP, bgpPortUnit), bgpSideEntry),
 			bgpStaticRoute("198.18.99.0/24", bgpNeighbor4), bgpBlock(bgpFarPeer))
 	}
-	if err := l.startLab(); err != nil {
-		return err
-	}
 	if err := l.ip(l.neighbor, joined("addr replace ", bgpFarPeer.remote, "/32 dev lo")); err != nil {
 		return err
 	}
-	if err := l.startZe(config("vpp { }")); err != nil {
+	if err := l.startManagedLab(config("vpp { }")); err != nil {
 		return err
 	}
 	return l.prove(

@@ -152,6 +152,10 @@ func (v *vppIface) proveInterfaceDelete(container string, one *vppScenario) (Sce
 		return result, err
 	}
 	defer v.stopVPPProcess(daemon, seen)
+	if !await(seen, vppDaemonReadyLine, daemon, v.ScenarioWait) {
+		result.LogTail = seen.tailLines()
+		return result, errors.New("the daemon did not start in time for its deletion proof")
+	}
 
 	proof := &deleteProof{v: v, container: container, daemon: daemon}
 	stages := []struct {

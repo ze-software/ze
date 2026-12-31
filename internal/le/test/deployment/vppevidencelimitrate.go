@@ -19,6 +19,8 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +31,7 @@ import (
 
 const (
 	lrConfigFile    = "firewall-limit-rate.conf"
+	lrPortsCLIPath  = vppMount + "/lr-ports.cli"
 	lrNSIn          = "fw-lr-in"
 	lrNSOut         = "fw-lr-out"
 	lrVethIn        = "veth-lrin"
@@ -69,9 +72,13 @@ func vppLimitRateConfig() string {
 	var tb textbuf.Buffer
 	return tb.Str(`vpp {
     enabled true;
-    api-socket /run/vpp/api.sock;
-    stats { socket-path /run/vpp/stats.sock; }
+    api-socket /run/ze-vpp/api.sock;
+    stats { segment-size 16M; socket-path /run/ze-vpp/stats.sock; }
     lcp { enabled false; }
+    cpu { poll-sleep 1ms; }
+    memory { main-heap 128M; buffers 8192; hugepage-size default; }
+    plugins { dpdk false; af-packet true; }
+    startup-cli-file `).Str(lrPortsCLIPath).Str(`;
 }
 
 interface {
@@ -370,34 +377,21 @@ func (v *VPP) setupLimitRateTopology(container, work string) error {
 		}
 	}
 
-	// Start external VPP with ONLY the two AF_PACKET interfaces (zero loopbacks,
-	// zero tunnels) so limit-rate applies cleanly. Create the host-interfaces
-	// synchronously via vppctl so they are guaranteed present before Ze connects.
-	if err := v.writeVPPStartupConf(work, vppFWWaitExtStartupConf("")); err != nil {
-		return err
-	}
-	if err := v.startVPP(container, work); err != nil {
-		return err
-	}
-	if err := v.createVPPHostInterfaces(container, [][2]string{
-		{lrVethIn, lrMACIn},
-		{lrVethOut, lrMACOut},
-	}); err != nil {
-		return err
-	}
-	// Seed VPP's static ARP entry for peer-lrout so forwarded packets never stall
-	// on ARP resolution during short trace/rate measurements.
-	outMAC, ok := v.containerText(container, "cat", "/sys/class/net/"+lrVethOut+"/address")
-	if ok {
-		_ = outMAC
-	}
+	// Write startup CLI commands to create ONLY the two AF_PACKET interfaces and
+	// seed the static ARP entry synchronously inside Ze's managed VPP before
+	// Ze plugins reconcile (zero loopbacks, zero tunnels so limit-rate applies cleanly).
+	var ports strings.Builder
+	ports.WriteString("create host-interface name " + lrVethIn + " hw-addr " + lrMACIn + "\n")
+	ports.WriteString("set interface state " + lrVPPIn + " up\n")
+	ports.WriteString("create host-interface name " + lrVethOut + " hw-addr " + lrMACOut + "\n")
+	ports.WriteString("set interface state " + lrVPPOut + " up\n")
 	peerOutMAC, ok := v.containerText(container, "ip", "-n", lrNSOut, "-o", "link", "show", lrPeerOut)
 	if ok {
 		if mac := extractLinkEtherMAC(peerOutMAC); mac != "" {
-			_, _ = v.vppctl(container, vppCommand("set ip neighbor", lrVPPOut, lrOutHostIP, mac, "static"))
+			ports.WriteString("set ip neighbor " + lrVPPOut + " " + lrOutHostIP + " " + mac + " static\n")
 		}
 	}
-	return nil
+	return os.WriteFile(filepath.Join(work, "lr-ports.cli"), []byte(ports.String()), 0o644) //nolint:gosec // scratch startup CLI VPP reads inside the container
 }
 
 func extractLinkEtherMAC(ipLinkLine string) string {

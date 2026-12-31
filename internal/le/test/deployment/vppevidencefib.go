@@ -15,6 +15,8 @@ package testdeployment
 
 import (
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -38,17 +40,24 @@ func (v *VPP) createAddressedLoopback(container, cidr string) error {
 }
 
 func (v *VPP) runFIBECMP(container, work string) (VPPScenarioReport, error) {
+	v.cleanManagedVPPSockets(container)
 	checks := make([]VPPCheck, 0, 3)
-	if err := v.createAddressedLoopback(container, VPPECMPLoopAddressA); err != nil {
-		return VPPScenarioReport{}, err
-	}
-	if err := v.createAddressedLoopback(container, VPPECMPLoopAddressB); err != nil {
+	const portsFile = "fib-ecmp-ports.cli"
+	portsCLI := vppMount + "/" + portsFile
+	if err := os.WriteFile(filepath.Join(work, portsFile), []byte(
+		"create loopback interface\n"+
+			"set interface state loop0 up\n"+
+			"set interface ip address loop0 "+VPPECMPLoopAddressA+"\n"+
+			"create loopback interface\n"+
+			"set interface state loop1 up\n"+
+			"set interface ip address loop1 "+VPPECMPLoopAddressB+"\n",
+	), 0o600); err != nil {
 		return VPPScenarioReport{}, err
 	}
 
-	twoPath := vppStaticFIBConfig([]vppStaticRoute{
+	twoPath := vppStaticFIBConfigWithPorts([]vppStaticRoute{
 		{prefix: VPPECMPPrefix, nextHops: []string{VPPECMPNextHopA, VPPECMPNextHopB}},
-	})
+	}, portsCLI)
 	if err := v.writeConfig(work, vppFIBECMPConfigFile, twoPath); err != nil {
 		return VPPScenarioReport{}, err
 	}
@@ -76,9 +85,9 @@ func (v *VPP) runFIBECMP(container, work string) (VPPScenarioReport, error) {
 		tbDetail("real VPP FIB holds ", VPPECMPPrefix, " under ", VPPFIBSourceName,
 			" with ECMP paths ", VPPECMPNextHopA, " and ", VPPECMPNextHopB), tailLines(text)...))
 
-	singlePath := vppStaticFIBConfig([]vppStaticRoute{
+	singlePath := vppStaticFIBConfigWithPorts([]vppStaticRoute{
 		{prefix: VPPECMPPrefix, nextHops: []string{VPPECMPNextHopA}},
-	})
+	}, portsCLI)
 	if err := v.reloadEvidenceConfig(container, vppFIBECMPConfigFile, singlePath, daemon); err != nil {
 		return VPPScenarioReport{}, err
 	}
@@ -99,7 +108,7 @@ func (v *VPP) runFIBECMP(container, work string) (VPPScenarioReport, error) {
 		tbDetail("real VPP FIB updated ", VPPECMPPrefix, " under ", VPPFIBSourceName,
 			" to retain surviving path ", VPPECMPNextHopA, " after removing ", VPPECMPNextHopB), tailLines(text)...))
 
-	if err := v.reloadEvidenceConfig(container, vppFIBECMPConfigFile, vppStaticFIBConfig(nil), daemon); err != nil {
+	if err := v.reloadEvidenceConfig(container, vppFIBECMPConfigFile, vppStaticFIBConfigWithPorts(nil, portsCLI), daemon); err != nil {
 		return VPPScenarioReport{}, err
 	}
 	ok, text, err = v.awaitQuery(container, query, false, vppWithdrawWait, func(out string) bool {

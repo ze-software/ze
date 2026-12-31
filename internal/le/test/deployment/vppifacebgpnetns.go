@@ -114,10 +114,7 @@ func (l *bgpLab) proveNamedNetns() error {
 		return joined(bgpVPPBlock(bgpNetnsSetting),
 			bgpInterfaces(bgpEthernet(bgpPort, bgpPortVPP, bgpPortUnit), bgpSideEntry, joined(entries...)))
 	}
-	if err := l.startLab(); err != nil {
-		return err
-	}
-	if err := l.startZe(config()); err != nil {
+	if err := l.startManagedLab(config()); err != nil {
 		return err
 	}
 	return l.prove(

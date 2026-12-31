@@ -37,7 +37,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/appliance"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/programbundle"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	buildvpp "github.com/ze-software/ze/internal/le/build/vpp"
 	"github.com/ze-software/ze/internal/le/interoplab"
@@ -99,8 +101,18 @@ func VPPReportedPlugins() []string {
 // creates in it. The checkout is mounted separately at /src, because the daemon
 // is executed out of it.
 const (
-	vppMount   = "/run/vpp"
-	vppCLISock = "/run/vpp/cli.sock"
+	vppMount               = "/run/vpp"
+	vppManagedRunDir       = "/run/ze-vpp"
+	vppManagedLogDir       = "/var/log/ze-vpp"
+	vppManagedAPISock      = vppManagedRunDir + "/api.sock"
+	vppManagedCLISock      = vppManagedRunDir + "/cli.sock"
+	vppManagedStatsSock    = vppManagedRunDir + "/stats.sock"
+	vppManagedStartRecord  = vppManagedRunDir + "/start-record"
+	vppManagedFolderTarget = vppMount + "/folder"
+	vppManagedLocalFolder  = "/var/lib/ze-vpp-folder"
+	vppManagedBackupDir    = zeRunDir + "/backups"
+	vppLegacyCLISock       = "/run/vpp/cli.sock"
+	vppCLISock             = vppManagedCLISock
 	// zeRunDir is the container-private root under which each daemon's config
 	// directory is staged, so the root daemon owns every ancestor of its store.
 	zeRunDir = "/run/ze"
@@ -171,6 +183,12 @@ type vppIface struct {
 	// a daemon that may still own its config store must not be followed by a
 	// replacement on the same store, and the run fails with this error.
 	stopFailure error
+	// cliSock overrides the default managed CLI socket while a legacy
+	// external-VPP helper (startVPP) is active.
+	cliSock string
+	// version records VPP's `show version` string captured from the first
+	// running managed VPP instance during a proof run.
+	version string
 }
 
 // newVPPIface answers the run the command performs over tree, with every
@@ -240,20 +258,25 @@ func (v *vppIface) daemonExec(name, binaryRel, configFile string) interoplab.Con
 			{Name: "ZE_LOG_INTERFACE", Value: zeLogDebug},
 			{Name: "ZE_LOG_BGP", Value: zeLogInfo},
 			{Name: zeConfigDirVariable, Value: filepath.Dir(config)},
+			{Name: "ZE_BACKUP_DIRECTORY", Value: vppManagedBackupDir},
+			{Name: "ZE_FOLDER", Value: vppManagedLocalFolder},
 		},
 		Interactive: true,
 	}
 }
 
-// stageConfig copies the explicit input out of the host-owned scratch mount.
-// The container's root daemon must own every ancestor of its database folder.
+// stageConfig copies the explicit input and, once per container, the unpacked
+// VPP bundle onto container-local storage so virtio-9p latency in docker-lab
+// does not miss VPP's connect window and the root daemon owns every ancestor
+// of its database folder.
 func (v *vppIface) stageConfig(container, configFile string) error {
 	directory := filepath.Join(zeRunDir, configFile)
-	if output, ok := v.containerText(container, "mkdir", "-p", directory); !ok {
-		return errors.New("create private ze config directory: " + output)
-	}
 	source := filepath.Join(vppMount, "ze", configFile, "ze.conf")
-	if output, ok := v.containerText(container, "cp", source, filepath.Join(directory, "ze.conf")); !ok {
+	stageCmd := "mkdir -p " + directory + " " + vppManagedRunDir + " " + vppManagedLogDir + " " + vppManagedLocalFolder + " " + vppManagedBackupDir +
+		" && if [ ! -f " + vppManagedLocalFolder + "/vpp/runtime/manifest.json ] && [ -d " + vppManagedFolderTarget + "/vpp/runtime ]; then" +
+		" cp -a " + vppManagedFolderTarget + "/. " + vppManagedLocalFolder + "/; fi" +
+		" && cp " + source + " " + filepath.Join(directory, "ze.conf")
+	if output, ok := v.containerText(container, "sh", runScript, stageCmd); !ok {
 		return errors.New("stage explicit ze configuration: " + output)
 	}
 	return nil
@@ -263,10 +286,71 @@ func (v *vppIface) stageConfig(container, configFile string) error {
 // docker is given. The query's words are separate arguments because vppctl
 // takes a command as argv rather than as one string.
 func vppctlArgs(query string) []string {
+	return vppctlArgsForSocket(vppCLISock, query)
+}
+
+func vppctlArgsForSocket(sock, query string) []string {
 	words := strings.Fields(query)
 	argv := make([]string, 0, len(words)+3)
-	argv = append(argv, "vppctl", "-s", vppCLISock)
+	argv = append(argv, "vppctl", "-s", sock)
 	return append(argv, words...)
+}
+
+func (v *vppIface) effectiveCLISock() string {
+	if v.cliSock != "" {
+		return v.cliSock
+	}
+	return vppCLISock
+}
+
+// cleanManagedVPPSockets removes stale managed VPP runtime sockets and start
+// records before launching the next Ze + managed VPP instance in the container.
+func (v *vppIface) cleanManagedVPPSockets(container string) {
+	v.cliSock = ""
+	_, _ = v.containerText(container, "rm", "-f",
+		vppManagedAPISock, vppManagedCLISock, vppManagedStatsSock, vppManagedStartRecord)
+}
+
+// prepareManagedVPPBundle validates the cached VPP runtime bundle for v.Goarch
+// and unpacks it into work/folder/vpp/runtime so ZE_FOLDER=/run/vpp/folder
+// resolves it without adding mounts to containerSpec.
+func (v *vppIface) prepareManagedVPPBundle(work string) (*programbundle.Manifest, error) {
+	if err := os.MkdirAll(work, 0o750); err != nil {
+		return nil, err
+	}
+	entry, err := appliance.CachedVPPBundle(v.Tree, v.Goarch, appliance.VPPBundlePlatformDefault)
+	if err != nil {
+		return nil, opererr.Wrap(err,
+			"cached VPP bundle for "+v.Goarch+" is absent",
+			"Build and cache the self-contained VPP bundle before running managed VPP deployment proofs.",
+			appliance.VPPBundleBuildCommand(v.Goarch, appliance.VPPBundlePlatformDefault))
+	}
+	manifest, err := programbundle.ValidateArchive(entry.ArchivePath)
+	if err != nil {
+		return nil, err
+	}
+	if err := unpackVPPBundleArchive(entry.ArchivePath, filepath.Join(work, "folder", "vpp", "runtime")); err != nil {
+		return nil, err
+	}
+	return manifest, nil
+}
+
+// bundleHasPlugin reports whether plugin is listed in the unpacked VPP bundle
+// manifest under its plugin directory.
+func bundleHasPlugin(manifest *programbundle.Manifest, plugin string) bool {
+	if manifest == nil {
+		return false
+	}
+	target := plugin
+	if manifest.PluginDir != "" {
+		target = filepath.ToSlash(filepath.Join(manifest.PluginDir, plugin))
+	}
+	for i := range manifest.Files {
+		if manifest.Files[i].Path == target {
+			return true
+		}
+	}
+	return false
 }
 
 // writeScratch creates VPP's startup file and the inputs stageConfig copies
@@ -390,10 +474,13 @@ func (v *vppIface) Run(ctx context.Context) (report VPPIfaceReport, err error) {
 	return report, err
 }
 
-// proveShared runs the selected scenarios of the shared table on one VPP, in a
-// container it removes before the scenarios with a VPP of their own start.
+// proveShared runs the selected scenarios of the shared table using Ze's
+// managed VPP bundle in one container, removing the container before standalone
+// or BGP labs start.
 func (v *vppIface) proveShared(started VPPIfaceReport, selected []*vppScenario, work string) (report VPPIfaceReport, err error) {
 	report = started
+	v.cliSock = ""
+	v.version = ""
 	if err := v.writeScratch(work); err != nil {
 		return report, err
 	}
@@ -406,33 +493,21 @@ func (v *vppIface) proveShared(started VPPIfaceReport, selected []*vppScenario, 
 	if err != nil {
 		return report, err
 	}
-
-	if err := v.startVPP(report.Container, work); err != nil {
+	manifest, err := v.prepareManagedVPPBundle(work)
+	if err != nil {
 		return report, err
 	}
 
-	version, ok := v.vppctl(report.Container, "show version")
-	if !ok {
-		return report, errors.New("vppctl `show version` failed, so VPP is not answering its own command line")
-	}
-	report.Version = strings.TrimSpace(version)
-	v.note(report.Version)
-
-	return v.proveScenarios(report, selected)
+	return v.proveScenarios(report, selected, manifest)
 }
 
-// proveScenarios probes the plugins, then runs each scenario until one fails.
-//
-// It stops at the first failure, as the Python did. The scenarios share one VPP
-// daemon. A feature that the run was unable to program leaves that daemon in a state
-// that the next scenario would use for its verdict.
-func (v *vppIface) proveScenarios(report VPPIfaceReport, selected []*vppScenario) (VPPIfaceReport, error) {
+// proveScenarios checks bundle plugins and runs each scenario until one fails.
+// Each scenario starts Ze supervising its own managed VPP child and cleanly
+// stops Ze (and VPP) before the next scenario begins.
+func (v *vppIface) proveScenarios(report VPPIfaceReport, selected []*vppScenario, manifest *programbundle.Manifest) (VPPIfaceReport, error) {
 	loaded := make(map[string]bool, len(vppReportedPlugins))
 	for _, plugin := range vppReportedPlugins {
-		state, err := v.pluginLoaded(report.Container, plugin)
-		if err != nil {
-			return report, err
-		}
+		state := bundleHasPlugin(manifest, plugin)
 		loaded[plugin] = state
 		report.Plugins = append(report.Plugins, PluginState{Name: plugin, Loaded: state})
 	}
@@ -441,6 +516,7 @@ func (v *vppIface) proveScenarios(report VPPIfaceReport, selected []*vppScenario
 		if err := v.checkDaemonsStopped(); err != nil {
 			return report, err
 		}
+		v.cleanManagedVPPSockets(report.Container)
 		result, err := v.proveOne(report.Container, one, loaded)
 		if err != nil {
 			return report, err
@@ -449,6 +525,10 @@ func (v *vppIface) proveScenarios(report VPPIfaceReport, selected []*vppScenario
 		if result.Outcome == OutcomeFail {
 			return report, v.checkDaemonsStopped()
 		}
+	}
+	if v.version != "" {
+		report.Version = v.version
+		v.note(report.Version)
 	}
 	if err := v.checkDaemonsStopped(); err != nil {
 		return report, err
@@ -480,20 +560,28 @@ func (v *vppIface) proveOne(container string, one *vppScenario, loaded map[strin
 	}
 
 	// The collector does not watch for a verdict. The verdict comes from VPP's
-	// own command line, not from what ze logged. The collector forwards the
-	// daemon's output to the operator, drains its pipe and retains the last lines
-	// that the daemon wrote for a failure report.
-	seen := newCollector()
-	ze, err := startWatchedExec(v.ctx, v.Docker, v.daemonExec(container, daemonRel(v.Goarch), one.file), "ze> ", seen, v.Progress)
+	// own command line, not from what ze logged.
+	daemon, seen, err := v.startReloadable(container, one.file)
 	if err != nil {
 		return result, err
 	}
-	defer seen.wait()
-	defer ze.stop()
+	defer v.stopVPPProcess(daemon, seen)
+
+	if !await(seen, vppDaemonReadyLine, daemon, v.ScenarioWait) {
+		result.Outcome = OutcomeFail
+		result.Detail = one.missingDetail
+		result.LogTail = seen.tailLines()
+		return result, nil
+	}
 
 	text, matched, err := v.awaitFeature(container, one)
 	if err != nil {
 		return result, fmt.Errorf("the run stopped while VPP was asked for %s: %w", one.feature, err)
+	}
+	if v.version == "" {
+		if ver, ok := v.vppctl(container, "show version"); ok {
+			v.version = strings.TrimSpace(ver)
+		}
 	}
 	if !matched {
 		result.Outcome = OutcomeFail
@@ -560,28 +648,10 @@ func (v *vppIface) awaitFeature(container string, one *vppScenario) (string, boo
 	return text, containsAny(text, one.fallbackNeedles), nil
 }
 
-// pluginLoaded reports whether VPP has loaded the named plugin.
-//
-// A query that FAILED is an error, not an absent plugin. If code reads those two
-// results as one value, a container whose CLI socket has gone away answers
-// "not loaded" for every plugin. The run then skips both gated scenarios and
-// reports a pass. `plugin_loaded` (internal/le/test/deployment/vppiface.go) has
-// this defect because it ignores the exit status and tests the error text for
-// the plugin's name.
-func (v *vppIface) pluginLoaded(container, plugin string) (bool, error) {
-	text, ok := v.vppctl(container, "show plugins")
-	if !ok {
-		var tb textbuf.Buffer
-		return false, errors.New(tb.Str("vppctl `show plugins` failed, so no plugin can be reported present or absent: ").
-			Str(strings.TrimSpace(text)).String())
-	}
-	return strings.Contains(text, plugin), nil
-}
-
 // vppctl puts one query to VPP's own command line and answers its output and
 // whether it succeeded.
 func (v *vppIface) vppctl(container, query string) (string, bool) {
-	return v.containerText(container, vppctlArgs(query)...)
+	return v.containerText(container, vppctlArgsForSocket(v.effectiveCLISock(), query)...)
 }
 
 // containerText runs one command inside the container and answers its combined
@@ -629,6 +699,7 @@ func (v *vppIface) startContainer(name, work string) (func() string, error) {
 // If VPP never creates its API socket, the container's own log is the only
 // evidence of the cause. Thus, the error includes the log.
 func (v *vppIface) startVPP(name, work string) error {
+	v.cliSock = vppLegacyCLISock
 	if err := v.Docker.ExecDetached(v.ctx, name, vppDaemonCommand, nil); err != nil {
 		return errors.New("failed to start VPP inside the evidence container: " + err.Error())
 	}

@@ -68,15 +68,21 @@ type vppMPLSFIBEntry struct {
 }
 
 func (v *VPP) runMPLSLabelPop(container, work string) (VPPScenarioReport, error) {
+	v.cleanManagedVPPSockets(container)
 	checks := make([]VPPCheck, 0, 7)
-	if err := v.createMPLSPopInterface(container); err != nil {
+	const portsFile = "mpls-pop-ports.cli"
+	portsCLI := vppMount + "/" + portsFile
+	if err := os.WriteFile(filepath.Join(work, portsFile), []byte(
+		"create packet-generator interface "+VPPMPLSPopInterface+" hw-addr "+VPPMPLSPopInterfaceMAC+"\n"+
+			"set interface state "+VPPMPLSPopInterface+" up\n",
+	), 0o600); err != nil {
 		return VPPScenarioReport{}, err
 	}
 	login, err := v.vppShowLogin(container)
 	if err != nil {
 		return VPPScenarioReport{}, err
 	}
-	if err := v.writeConfig(work, vppMPLSPopConfigFile, vppMPLSLabelPopConfig(true)+login); err != nil {
+	if err := v.writeConfig(work, vppMPLSPopConfigFile, vppMPLSLabelPopConfigWithPorts(true, portsCLI)+login); err != nil {
 		return VPPScenarioReport{}, err
 	}
 	configDir := filepath.Join(zeRunDir, vppMPLSPopConfigFile)
@@ -155,7 +161,7 @@ func (v *VPP) runMPLSLabelPop(container, work string) (VPPScenarioReport, error)
 		return finishVPPScenario(VPPScenarioMPLSLabelPop, checks), nil
 	}
 
-	if err := v.reloadEvidenceConfig(container, vppMPLSPopConfigFile, vppMPLSLabelPopConfig(false)+login, daemon); err != nil {
+	if err := v.reloadEvidenceConfig(container, vppMPLSPopConfigFile, vppMPLSLabelPopConfigWithPorts(false, portsCLI)+login, daemon); err != nil {
 		return VPPScenarioReport{}, err
 	}
 	ok, text, err = v.awaitQuery(container, vppMPLSFIBQuery, false, vppWithdrawWait, func(text string) bool {
@@ -317,21 +323,6 @@ func mplsForwardingListsLabel(entries []mplsfib.ForwardingEntry, label uint32) b
 		}
 	}
 	return false
-}
-
-// createMPLSPopInterface adds the packet-generator interface ze enables MPLS
-// input on. It exists before ze starts, so the VPP backend's interface dump
-// names it.
-func (v *VPP) createMPLSPopInterface(container string) error {
-	for _, command := range []string{
-		vppCommand("create packet-generator interface", VPPMPLSPopInterface, "hw-addr", VPPMPLSPopInterfaceMAC),
-		vppCommand("set interface state", VPPMPLSPopInterface, "up"),
-	} {
-		if _, err := v.query(container, command); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // reloadEvidenceConfig replaces the staged configuration of a running daemon

@@ -42,6 +42,7 @@ const (
 	// AF_PACKET locks ~76 MiB per host-interface RX/TX ring; 512 MiB covers
 	// multiple AF_PACKET interfaces without granting IPC_LOCK or --privileged.
 	vppStandaloneMemlockLimit = "memlock=536870912:536870912"
+	standalonePortsCLI        = vppMount + "/ports.cli"
 )
 
 // standaloneUnmet is a claim a standalone proof disproved (verdict FAIL, not a
@@ -150,6 +151,10 @@ func (v *vppIface) proveStandaloneScenarios(selected []*standaloneScenario, work
 // so every container and network is deterministically removed on exit.
 func (v *vppIface) proveStandaloneScenario(one *standaloneScenario, work string) (ScenarioResult, error) {
 	result := ScenarioResult{Feature: one.feature, Outcome: OutcomeFail, Detail: one.missing}
+	v.cliSock = ""
+	if _, err := v.prepareManagedVPPBundle(work); err != nil {
+		return result, err
+	}
 	lab := newStandaloneLab(v, one, work)
 	if err := lab.writeStartup(); err != nil {
 		return result, err
@@ -212,6 +217,21 @@ func (l *standaloneLab) writeStartup() error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(l.work, "startup.conf"), []byte(standaloneStartupConfig(l.one.linuxCP)), 0o644) //nolint:gosec // scratch file VPP reads inside the container
+}
+
+// writePortsCLI writes VPP startup CLI commands into work/ports.cli.
+func (l *standaloneLab) writePortsCLI(lines ...string) error {
+	if err := os.MkdirAll(l.work, 0o750); err != nil {
+		return err
+	}
+	body := strings.Join(lines, "\n")
+	if body != "" {
+		body += "\n"
+	}
+	if err := os.WriteFile(filepath.Join(l.work, "ports.cli"), []byte(body), 0o644); err != nil { //nolint:gosec // scratch startup CLI VPP reads inside the container
+		return err
+	}
+	return nil
 }
 
 // plan builds the VPP container and two peer containers connected by moved

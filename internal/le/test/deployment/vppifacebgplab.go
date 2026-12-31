@@ -219,6 +219,16 @@ func (l *bgpLab) output(container string, environ []interoplab.EnvironmentVariab
 	return stdout.String(), nil
 }
 
+// startManagedLab starts Ze supervising its bundled VPP (which runs
+// ports.cli via startup-cli-file) and moves VPP's cables to FRR and host.
+func (l *bgpLab) startManagedLab(config string) error {
+	l.cleanManagedVPPSockets(l.vpp)
+	if err := l.startZe(config); err != nil {
+		return err
+	}
+	return l.connect()
+}
+
 // startLab starts VPP and connects its cables.
 func (l *bgpLab) startLab() error {
 	if err := l.openSocketLate(); err != nil {
@@ -231,6 +241,7 @@ func (l *bgpLab) startLab() error {
 }
 
 func (l *bgpLab) startVPPWithLog() error {
+	l.cliSock = vppLegacyCLISock
 	cmd := []string{"sh", "-c", "exec vpp -c /run/vpp/startup.conf > /run/vpp/vpp.stderr 2>&1"}
 	if err := l.Docker.ExecDetached(l.ctx, l.vpp, cmd, nil); err != nil {
 		return errors.New("failed to start VPP inside the evidence container: " + err.Error())
@@ -249,7 +260,7 @@ func (l *bgpLab) startVPPWithLog() error {
 func (l *bgpLab) appendVPPFailureLogs(msg string) string {
 	var tb textbuf.Buffer
 	tb.Str(msg)
-	for _, p := range []string{"/run/vpp/vpp.stderr", "/run/vpp/vpp.log"} {
+	for _, p := range []string{vppManagedLogDir + "/vpp.log", "/run/vpp/vpp.stderr", "/run/vpp/vpp.log"} {
 		if out, ok := l.containerText(l.vpp, "tail", "-n", "80", p); ok && strings.TrimSpace(out) != "" {
 			tb.Str("\n--- ").Str(p).Str(" ---\n").Str(strings.TrimSpace(out))
 		}
