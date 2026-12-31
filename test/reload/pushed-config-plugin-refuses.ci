@@ -1,14 +1,14 @@
 # Test: a pushed file whose built-in plugin refuses its configuration
 #
 # QUESTION: an sFlow collector needs an agent address, which the flow-export plugin alone
-# checks. A start leaves that plugin out and serves, and a commit refuses the same text.
+# checks, and a commit refuses the same text. On macOS the interface plugin refuses first.
 # Does Ze refuse the pushed file and run the stored configuration?
 # WHY NOT A UNIT TEST: the plugin gives its verdict in its handshake with a running engine.
 # VALIDATES: AC-7.
 # PREVENTS: an active version that makes Ze refuse every later commit.
 
 option=storage:value=disk
-option=timeout:value=120s
+option=timeout:value=60s
 option=env:var=ZE_CONFIG_DIR:value=.
 option=env:var=XDG_DATA_HOME:value=.
 option=env:var=ze.ssh.password:value=testpass
@@ -54,10 +54,10 @@ system {
 }
 environment {
 	ssh {
-		enabled true;
+		enabled false;
 		server main {
 			ip 127.0.0.1;
-			port $PORT3;
+			port $PORT2;
 		}
 	}
 }
@@ -76,9 +76,9 @@ cmd=background:seq=3:name=first:exec=ze start:ready=SSH server listening
 cmd=stop:seq=4:name=first:signal=term
 
 cmd=foreground:seq=5:exec=cp bad.conf config-pushed.conf:exit=0
-# On Linux, SSH opens before flow-export gives its verdict, so the try answers on its own
-# port for a moment. Only the stored configuration listens on this one.
-cmd=background:seq=6:name=stored:exec=ze start:ready=address=127.0.0.1:$PORT2
+# On Linux, SSH opens before flow-export gives its verdict, so a try with SSH answers for a
+# moment. The pushed file has none: only the stored configuration prints this line.
+cmd=background:seq=6:name=stored:exec=ze start:ready=SSH server listening
 expect=stderr:contains=Ze refused the configuration in config-pushed.conf
 expect=stderr:contains=Ze did not keep the configuration in config-pushed.conf
 cmd=foreground:seq=7:exec=ze cli -c "show config running":exit=0
