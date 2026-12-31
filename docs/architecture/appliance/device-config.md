@@ -95,6 +95,10 @@ when it reads it: on a pushed file each such refusal ends the start
 (`ServerConfig.RefusedConfigEndsStart`), also from a plugin that Ze otherwise runs
 without. A plugin that dies or does not answer gives no verdict on the text.
 
+A plugin that refuses late does so after the interfaces took the pushed text. The start
+with the stored configuration corrects the interfaces that it names. What the pushed file
+changed on another interface, such as an address, can stay until the machine restarts.
+
 A listener that cannot open its address, or a listen variable that Ze cannot read, is no
 fault of the text: the service stays down and is reported, and the pushed file stays.
 <!-- source: internal/component/plugin/server/startup.go -- deliverConfigRPC -->
