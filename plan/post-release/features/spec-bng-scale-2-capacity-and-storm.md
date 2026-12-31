@@ -31,7 +31,7 @@ These are places to measure, not confirmed limits.
 
 | Place | Seen on 2026-12-31 | Why it can matter |
 |-------|--------------------|-------------------|
-| Session limits | `max-sessions` defaults to 1024 for each tunnel; the protocol permits 65,535 | One tunnel with 50,000 lines needs a changed setting |
+| Session limits | `max-sessions` defaults to 8192 for each tunnel (1024 until 2026-12-31); the protocol permits 65,535 | One tunnel with 50,000 lines needs a changed setting |
 | PPPoE discovery limit | `NewPADILimiter` permits 100 requests a second by default: for each line when the access network adds a line tag, and for the whole interface when it does not | With no line tag, 50,000 homes on one interface need more than 8 minutes only to be heard |
 | Goroutines | PPP starts a goroutine for each session and more for its readers; RADIUS accounting starts one for each session | Several hundred thousand goroutines at 50,000 lines |
 | RADIUS identifiers | `Client.NextID` cycles through 256 values for all servers and sockets | A storm needs thousands of requests in flight. Identifiers must not repeat among pending requests on one socket |

@@ -41,7 +41,7 @@ l2tp {
     hello-retries 2;             # unanswered HELLO intervals before dead-peer teardown (0 disables)
     max-retransmit 5;            # retransmissions of an unacknowledged message before the tunnel is cleared
     max-tunnels 1024;            # 0 explicitly means unbounded
-    max-sessions 1024;           # per-tunnel, 0 explicitly means unbounded
+    max-sessions 8192;           # per-tunnel, 0 explicitly means unbounded
 }
 
 environment {

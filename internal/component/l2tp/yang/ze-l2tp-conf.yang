@@ -49,7 +49,7 @@ module ze-l2tp-conf {
 
         leaf max-sessions {
             type uint16;
-            default 1024;
+            default 8192;
             description "Maximum concurrent sessions per tunnel. The default is a finite deployment safety cap. A value of 0
                 explicitly requests unbounded admission on each tunnel. A new ICRQ or OCRQ beyond a positive limit
                 is rejected with CDN Result Code 4 (no resources).";

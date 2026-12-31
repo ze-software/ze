@@ -6674,7 +6674,7 @@ Protocol settings (root `l2tp {}`):
 | `authentication/allow` | ordered enum set | method-dependent | Permitted methods, including `auth-method`, never `none`. Defaults: CHAP-MD5 only, MS-CHAPv2 only, CHAP-MD5 then PAP for `pap`, empty for `none`. Cannot accompany `auth-method none`. Hot-applies to new sessions. |
 | `hello-interval` | uint16 | (unset) | Seconds of peer silence before sending HELLO (1-3600). RFC 2661 recommends 60. |
 | `max-tunnels` | uint16 | 1024 | Maximum concurrent tunnels. `0` explicitly requests unbounded admission by this knob. New SCCRQs beyond a positive limit receive StopCCN Result Code 2. |
-| `max-sessions` | uint16 | 1024 | Maximum concurrent sessions per tunnel. `0` explicitly requests unbounded admission on each tunnel. New ICRQs/OCRQs beyond a positive limit receive CDN Result Code 4 (no resources). |
+| `max-sessions` | uint16 | 8192 | Maximum concurrent sessions per tunnel. `0` explicitly requests unbounded admission on each tunnel. New ICRQs/OCRQs beyond a positive limit receive CDN Result Code 4 (no resources). |
 
 Listener endpoints (`environment { l2tp { } }`):
 

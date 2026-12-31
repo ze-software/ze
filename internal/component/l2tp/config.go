@@ -88,9 +88,13 @@ const (
 	// detection (retransmit exhaustion remains the only signal).
 	DefaultHelloRetries uint8  = 2
 	DefaultMaxTunnels   uint16 = 1024
-	DefaultMaxSessions  uint16 = 1024
-	DefaultAuthMethod          = ppp.AuthMethodCHAPMD5
-	DefaultMRU          uint16 = 1500
+	// DefaultMaxSessions is the session limit of one tunnel. A provider can
+	// carry thousands of lines in one tunnel. The limit stays finite because a
+	// peer that acknowledges nothing makes the send queue grow with the sessions
+	// (sendQueueLimit).
+	DefaultMaxSessions uint16 = 8192
+	DefaultAuthMethod         = ppp.AuthMethodCHAPMD5
+	DefaultMRU         uint16 = 1500
 
 	DefaultAuthTimeoutSecs    = 30
 	DefaultReauthIntervalSecs = 0
