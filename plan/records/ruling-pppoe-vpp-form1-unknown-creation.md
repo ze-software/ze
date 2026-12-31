@@ -1,7 +1,7 @@
 # PPPoE VPP Form 1: unknown-outcome session creation cleanup (E-1)
 
 Thomas Mangin, 2026-12-30, answering E-1 in
-`plan/post-release/features/spec-pppoe-vpp-dataplane.md`.
+`plan/release/features/spec-pppoe-vpp-dataplane.md`.
 
 ## Question put to Thomas
 

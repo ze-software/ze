@@ -6,7 +6,7 @@
 | Scope | protocol |
 | Priority | P2 |
 | Subsystem | vpp |
-| Release reason | Owner decision: Ze terminates PPPoE subscriber sessions in VPP, after the first release (OD-5, decided 2026-10-28). The shipped-behaviour fix that was Phase 1 (validate accepts PPPoE under the VPP backend and every session then fails) moved to `spec-pppoe-refuse-vpp-backend` |
+| Release reason | VPP is a data plane of the first release beside the Linux kernel (Thomas, 2026-12-31), and it terminates PPPoE subscriber sessions |
 | RFC gaps | - |
 | Depends | `plan/post-release/features/spec-vpp-failure-lifecycle.md` (OD-2 and AC-12 consume its form-1 continuation inside the timer and its declared-loss event); `spec-vpp-embedded-runtime` Phase 1 (closed; `5a61f47143` ported PPPoE patches onto VPP v26.06 in `third_party/vpp-patches-v26.06/README.md` so `firewall-links-wait-pppoe` can run on `ze-vpp-deployment`) |
 | Phase | 6/7 (IPv4, framed-route, CoA/policer, and VPP restart real-VPP acceptance proved; AC-8/IPv6 deferred to `spec-l2tp-ipv6-subscriber.md`; `firewall-links-wait-pppoe` runtime waits on `fwwait-ports.cli` VPP startup headroom in `vppevidencefirewallwait_advanced.go`) |
@@ -1501,7 +1501,7 @@ parallel packages.
 | 9 | RFC behavior proven | Yes | `standards/rfc/short/rfc2516.md` performer annotations |
 | 10 | Test infrastructure | Yes | `docs/labs/pppoe-interop.md` (VPP scenarios and proof), `docs/architecture/testing/qemu-integration.md` (manual QEMU carrier) |
 | 12 | Internal architecture | Yes | `ai/digests/subscriber.md`, `ai/digests/vpp-dataplane.md`, `ai/doors/access-security.md` |
-| 16 | Source anchors | Yes | Run `./le spec citation anchors spec plan/post-release/features/spec-pppoe-vpp-dataplane.md` at implementation |
+| 16 | Source anchors | Yes | Run `./le spec citation anchors spec plan/release/features/spec-pppoe-vpp-dataplane.md` at implementation |
 
 ## Implementation Steps
 
@@ -1667,4 +1667,4 @@ section reference (`ai/rules/rfc-compliance.md`, functions added from 2026-09-24
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/post-release/features/spec-pppoe-vpp-dataplane.md` only, in the same `./le commit create` script
+- [ ] **Commit B:** `remove plan/release/features/spec-pppoe-vpp-dataplane.md` only, in the same `./le commit create` script

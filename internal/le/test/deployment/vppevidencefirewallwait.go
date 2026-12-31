@@ -849,7 +849,7 @@ func (v *VPP) runFirewallLinksWait(container, work string) (VPPScenarioReport, e
 // PPPoE subscribers on real VPP). It is selectable opt-in as
 // `firewall-links-wait-pppoe` until spec-vpp-embedded-runtime Phase 1 ports
 // Ze's PPPoE patches from VPP v25.10 to VPP v26.06 (homed in
-// plan/post-release/features/spec-pppoe-vpp-dataplane.md).
+// plan/release/features/spec-pppoe-vpp-dataplane.md).
 func (v *VPP) runFirewallLinksWaitPPPoE(container, work string) (VPPScenarioReport, error) {
 	topo, err := v.setupFWWaitTopology(container, work)
 	if err != nil {

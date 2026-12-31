@@ -4,7 +4,7 @@ Written 2026-11-22 on the server (`claude`), main checkout. Read this instead
 of handover 60: its items 1 and 2 landed, and its item 3 is now scoped into
 the steps below. Its traps are carried. Nothing is pushed.
 
-The owning spec is `plan/post-release/features/spec-pppoe-vpp-dataplane.md`
+The owning spec is `plan/release/features/spec-pppoe-vpp-dataplane.md`
 (in-progress, phase 2/7). Claim it before editing:
 `./le spec claim spec-pppoe-vpp-dataplane.md`. Its Checkpoint table ("Final
 gates"), Resume checkpoint, "Real-VPP product lab — 2026-11-22" and
@@ -89,7 +89,7 @@ decisions", the PPPoE spec's D-1 section):
 | `docs/guide/vpp.md`, "Running against an externally supervised VPP" | The same note |
 | `docs/architecture/l2tp/bng-5-pppoe.md`, "Design decisions" | D-1 resolved: kill and restart when Ze cannot adopt, option C readback when it adopts; a refinement row scoping adoption to form (1) inside the timer and every declared loss to a kill, restart and OD-2 drain; a note on the "VPP session ownership" invariant |
 | `plan/post-release/features/spec-vpp-failure-lifecycle.md` (new skeleton) | His five quotes, the rules (R-1 to R-7, R-9), findings 1 to 11, the design draft with the systemd step 2a, fifteen choices, the pages made wrong, the review section; owns two journal rows |
-| `plan/post-release/features/spec-pppoe-vpp-dataplane.md`, "Owner decisions of 2026-11-23: D-1 resolved" and "VPP subscriber shaping research — 2026-11-23" | F-1 to F-5, changes 1 and 2, readback table, E-1 to E-4 under the rules, owed tests; the shaping summary and recommendation; the ng row corrected |
+| `plan/release/features/spec-pppoe-vpp-dataplane.md`, "Owner decisions of 2026-11-23: D-1 resolved" and "VPP subscriber shaping research — 2026-11-23" | F-1 to F-5, changes 1 and 2, readback table, E-1 to E-4 under the rules, owed tests; the shaping summary and recommendation; the ng row corrected |
 | `ai/digests/vpp-dataplane.md` | Corrected against today's code (connect path, disconnected emitter, external API loss) |
 
 ## Independent design review of the lifecycle spec (2026-11-23)

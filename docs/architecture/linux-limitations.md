@@ -1153,7 +1153,7 @@ For a `library` entry, read the module in the module cache:
   descriptors can keep statistics connection setup blocked.
 - **Blocks:** bounded statistics connection setup for AC-27's physical-process
   ownership check before counter publication
-  (`plan/post-release/features/spec-pppoe-vpp-dataplane.md`).
+  (`plan/release/features/spec-pppoe-vpp-dataplane.md`).
   The configured GoVPP retry deadline alone cannot finish the unpatched receive.
 - **Evidence:** in the UNPATCHED upstream `fd.go` at the checked version
   (SHA256 `07e3fc99b7f6934c78e30e2ced97b7e55ebe7d906aefa5730cbf169e768d9e86`),

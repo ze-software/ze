@@ -3,7 +3,7 @@
 Written 2026-11-22 on the server (`claude`), main checkout, by the session
 that landed handover 58. Nothing from that session is pushed.
 
-The owning spec is `plan/post-release/features/spec-pppoe-vpp-dataplane.md`
+The owning spec is `plan/release/features/spec-pppoe-vpp-dataplane.md`
 (in-progress, phase 2/7, no live claim). Claim it before editing:
 `./le spec claim spec-pppoe-vpp-dataplane.md`. Its "Resume checkpoint" section
 (steps 1 to 5) is the plan; this file adds today's state and the first run.

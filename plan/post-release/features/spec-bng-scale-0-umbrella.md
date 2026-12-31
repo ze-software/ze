@@ -50,7 +50,7 @@ change the design of the others. Do both early.
 
 | Spec | Use |
 |------|-----|
-| `plan/post-release/features/spec-pppoe-vpp-dataplane.md` | PPPoE forwarding in VPP |
+| `plan/release/features/spec-pppoe-vpp-dataplane.md` | PPPoE forwarding in VPP |
 | `plan/release/features/spec-vpp-subscriber-shaping.md` | Rate limits for each line in VPP |
 | `plan/post-release/engineering/spec-radius-acct-timewheel.md` | Interim accounting with no goroutine and ticker for each line |
 | `plan/post-release/features/spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md` | PPPoE telemetry |

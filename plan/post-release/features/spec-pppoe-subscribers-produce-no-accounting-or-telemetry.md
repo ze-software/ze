@@ -104,7 +104,7 @@ This spec no longer plans the following, and builds on them (Depends):
 
 Not moved to `spec-lifecycle-invariants`, and not here either: the accounting
 counters of a PPPoE session on the VPP data plane, read from the VPP session
-handle, belong to `plan/post-release/features/spec-pppoe-vpp-dataplane.md`
+handle, belong to `plan/release/features/spec-pppoe-vpp-dataplane.md`
 (AC-17, "accounting octets move").
 
 **State this spec starts from (after `spec-lifecycle-invariants`, Depends):**
@@ -268,7 +268,7 @@ in `SessionDownPayload.Cause`.
 |----------|--------|
 | What breaks if this is wrong? | Prometheus dashboards scraping per-session metrics could miss sessions or see stale series, and a PPPoE Stop could carry the wrong cause. The pre-release metric rename (`ze_l2tp_session_*` -> `ze_subscriber_session_*` with `access_type` label, no compatibility alias) is intentional and approved by Thomas on 2026-11-24. |
 | How is it reverted? | Single commit revert. No config migration and no RADIUS wire-format change. |
-| Who else touches this path? | `plan/release/fixes/spec-lifecycle-invariants.md` (Depends) owns PPPoE RADIUS accounting (D-2) and its Task and Blast Radius name this split; `plan/post-release/features/spec-pppoe-vpp-dataplane.md` (AC-17) owns the accounting counters of a VPP PPPoE session; `plan/post-release/features/spec-subscriber-utilisation-has-no-operator-view.md` and `spec-subscriber-traffic-additional-views.md` depend on this spec. |
+| Who else touches this path? | `plan/release/fixes/spec-lifecycle-invariants.md` (Depends) owns PPPoE RADIUS accounting (D-2) and its Task and Blast Radius name this split; `plan/release/features/spec-pppoe-vpp-dataplane.md` (AC-17) owns the accounting counters of a VPP PPPoE session; `plan/post-release/features/spec-subscriber-utilisation-has-no-operator-view.md` and `spec-subscriber-traffic-additional-views.md` depend on this spec. |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -507,7 +507,7 @@ none
 
 ## Known Limitations
 - PPPoE RADIUS accounting (Start, Interim-Update, Stop, counters, the other causes) is owned by `plan/release/fixes/spec-lifecycle-invariants.md` (D-2).
-- The accounting counters of a VPP PPPoE session are owned by `plan/post-release/features/spec-pppoe-vpp-dataplane.md` (AC-17).
+- The accounting counters of a VPP PPPoE session are owned by `plan/release/features/spec-pppoe-vpp-dataplane.md` (AC-17).
 - Operator-facing counter views (`show subscriber`, per-session detail counters, web UI, gNMI) are owned by `plan/post-release/features/spec-subscriber-utilisation-has-no-operator-view.md` and `spec-subscriber-traffic-additional-views.md`.
 - The shaper keeps no dropped-byte counts (`internal/component/traffic/model.go` holds rates and burst only), so shaper drop counters are not part of this spec.
 

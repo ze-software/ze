@@ -173,7 +173,7 @@ reported (`doctor-vpp-outside-unit`) and used until it fails, while any VPP
 not Ze's own is reported (`doctor-vpp-not-ours`) and never used, programmed,
 or signalled (R-12).
 
-The PPPoE VPP data plane (`plan/post-release/features/spec-pppoe-vpp-dataplane.md`,
+The PPPoE VPP data plane (`plan/release/features/spec-pppoe-vpp-dataplane.md`,
 D-1 and OD-2) depends on this spec's decision procedure and events.
 
 ## Findings (read at the producers, 2026-11-23)
@@ -888,7 +888,7 @@ needs a scenario of its own in which the socket opens before the ports exist:
 | BGP address watch | `internal/component/bgp/reactor/reactor_address_watch.go`; `reactor_iface.go`, `handleAddressRemoved` | Follows the kernel address table, stops and starts listeners, and wakes peers waiting in `address-wait` | Does not change. The kernel removes a TAP's addresses when the VPP process dies, so the watch hears the loss, closes the listeners, leaves Established sessions alone, and wakes dormant peers once addresses return (`spec-bgp-local-address-lifecycle`) |
 | Static route device move | `internal/plugins/static/link.go`, `routeManager.onLinkEvent`, the `moved` case | Reprograms a route when its device comes up with another index | Does not change. Under the VPP backend the index it compares is VPP's, which a restart can hand out again, so it is not what restores static routes after form (2): the VPP static backend applying again on `reconnected` is (D-8) |
 | Embedded runtime start | `spec-vpp-embedded-runtime` (closed; `internal/component/vpp/bundle.go`, `startcommand.go`) | Starts VPP from the bundle Ze carries | Extends: it is the `exec` method; that work keeps where the program comes from |
-| PPPoE loss handling | `plan/post-release/features/spec-pppoe-vpp-dataplane.md`, OD-2 and D-1 | Designed, not built | Does not apply here: PPPoE drains on this spec's declared-loss event |
+| PPPoE loss handling | `plan/release/features/spec-pppoe-vpp-dataplane.md`, OD-2 and D-1 | Designed, not built | Does not apply here: PPPoE drains on this spec's declared-loss event |
 
 ## Design documents
 
@@ -1304,7 +1304,7 @@ the list grew by itself in a month:
 |----------|--------|
 | What breaks if this is wrong? | A healthy VPP killed (every session and subscriber over it drops), or a dead one kept (traffic blackholed with routes still advertised). A wrong withdrawal drops every route through the box |
 | How is it reverted? | By reverting the commits; the removed `external` leaf means the configs converted in the same work revert with them. Nothing is persisted |
-| Who else touches this path? | `plan/post-release/features/spec-pppoe-vpp-dataplane.md` (depends on the events), `spec-vpp-embedded-runtime` (closed; `docs/guide/vpp.md` / `internal/component/vpp/startcommand.go` owns where the `exec` program comes from), and every VPP backend |
+| Who else touches this path? | `plan/release/features/spec-pppoe-vpp-dataplane.md` (depends on the events), `spec-vpp-embedded-runtime` (closed; `docs/guide/vpp.md` / `internal/component/vpp/startcommand.go` owns where the `exec` program comes from), and every VPP backend |
 
 ## Owned journal rows
 
@@ -2086,7 +2086,7 @@ all three landed.
   tell which from the API (V-3) and does not try (A-4). The peers' own
   timers and BFD decide.
 - PPPoE's reactions to `lost`, `adopted` and `reconnected` are built by
-  `plan/post-release/features/spec-pppoe-vpp-dataplane.md`, which depends on
+  `plan/release/features/spec-pppoe-vpp-dataplane.md`, which depends on
   this spec.
 - Where the VPP bundle, manifest, start command, `ze-vpp@<release>.service`,
   and single-unit polkit rule come from is
