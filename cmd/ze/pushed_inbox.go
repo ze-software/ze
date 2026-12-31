@@ -18,6 +18,7 @@ import (
 
 	"github.com/ze-software/ze/cmd/ze/hub"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -102,7 +103,7 @@ func (in *pushedInbox) take(stored []byte) *hub.PushedTry {
 	// A verdict left to the boot comes back as a refusal of this start
 	// (hub.RescueRequest.Pushed), so nothing is armed for it here.
 	// refuse-by-default: guards cmdStart -- nil runs the stored configuration, and refuse reported the cause
-	if _, err := judgeConfigBeforeBoot(text, stored, in.plugins, config.ReadConfigToStore); err != nil {
+	if _, err := judgeConfigBeforeBoot(text, stored, in.plugins, infra.ReadConfigToStore); err != nil {
 		in.refuse(err, in.refusedBeforeBoot)
 		return nil
 	}

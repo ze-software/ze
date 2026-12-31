@@ -18,7 +18,7 @@ var pushedConfigPath = "/perm/ze/config-pushed.conf"
 // The full verdict (read) is given here only when no external
 // plugin is declared: not by candidate, not by plugins (the command line), and
 // not by fallback, the config that boots when candidate is refused (nil when
-// there is none). read is config.ReadConfig, or config.ReadConfigToStore for a
+// there is none). read is config.ReadConfig, or infra.ReadConfigToStore for a
 // pushed file. Both check what config.LoadConfig checks and
 // publish no setting of candidate: the boot publishes those of the text it
 // runs. When no external plugin is declared, read
@@ -52,7 +52,7 @@ func judgeConfigBeforeBoot(candidate, fallback []byte, plugins []string, read co
 }
 
 // configReader is a load that publishes nothing: config.ReadConfig or
-// config.ReadConfigToStore.
+// infra.ReadConfigToStore.
 type configReader func(input, configPath string, cliPlugins []string) (*config.LoadConfigResult, error)
 
 // mayDeclareExternalPlugin reports whether text, with the command line's

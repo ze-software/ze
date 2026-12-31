@@ -757,7 +757,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		// A pushed text becomes the active version, so it is judged as one: a
 		// block that a start leaves out refuses it here, and Ze runs the
 		// stored configuration, which leaves the router reachable.
-		load = zeconfig.ReadConfigToStore
+		load = infra.ReadConfigToStore
 	}
 	loadResult, err := load(string(data), configPath, plugins)
 	if err != nil {

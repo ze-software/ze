@@ -78,17 +78,18 @@ takes no file and runs the stored configuration.
 | Another failure before Ze serves, such as a plugin that does not start | Ze exits 1. The next start keeps the file as `.refused` |
 | A crash, a kill or a power failure | The next start does the same |
 
-Both checks load the text with `ReadConfigToStore`. A start with the stored
-configuration or an explicit file leaves out an invalid service block, or leaves down
-one of two services on one port, and goes on, because the router must stay reachable. A
-pushed file with such a fault is refused whole: the stored configuration is there to
-run, and each later commit would be refused for the fault. One fault is left to the
-start: an API listener with no credential stays down and is reported, because the users
-and secrets of the daemon are not known at the time of the check.
+Both checks load the text with `infra.ReadConfigToStore`. A start with the stored
+configuration or an explicit file is tolerant, because the router must stay reachable:
+it leaves out an invalid service block, and leaves down a BGP peer with no remote AS or
+one of two services on one port. A pushed file with such a fault is refused whole: the
+stored configuration is there to run, and each later commit would be refused for the
+fault. An API listener with no credential is left to the start, which keeps it down and
+reports it, because the users and secrets of the daemon are not known at the time of the
+check.
 
-A refusal that depends on the host, such as a feature this machine cannot run, takes
-the way of "another failure" in the table: Ze exits 1.
-<!-- source: internal/component/config/loader.go -- ReadConfigToStore -->
+When the boot gives a refusal that depends on the host, such as a feature this machine
+cannot run, it takes the way of "another failure" in the table: Ze exits 1.
+<!-- source: internal/component/config/infra/store_text.go -- ReadConfigToStore -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
 <!-- source: cmd/ze/hub/rescue.go -- newRescueRequest -->
 <!-- test: test/reload/pushed-config-invalid-service.ci, test/reload/pushed-config-port-conflict.ci -->
