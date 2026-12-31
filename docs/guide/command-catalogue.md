@@ -4,19 +4,19 @@
 
 ## Contents
 
-- [clear](#clear) (36)
+- [clear](#clear) (39)
 - [create](#create) (12)
 - [debug](#debug) (4)
 - [delete](#delete) (13)
 - [doctor](#doctor) (1)
 - [help](#help) (3)
-- [monitor](#monitor) (9)
+- [monitor](#monitor) (10)
 - [plugin](#plugin) (9)
-- [request](#request) (115)
+- [request](#request) (119)
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (294)
+- [show](#show) (296)
 - [system](#system) (7)
 - [thanks](#thanks) (2)
 - [update](#update) (21)
@@ -94,6 +94,9 @@ Every piped command lists its accepted operators by availability qualifier (`alw
 | `clear peeringdb cache all` | daemon | Remove every cached PeeringDB answer. |
 | `clear peeringdb cache asn <as-number>` | daemon | Remove the cached PeeringDB answers of one AS number. |
 | `clear policy address-group <name>` | daemon | Clear stored members of a sourced policy address group. |
+| `clear pppoe session address <assigned-address>` | daemon | Disconnect a PPPoE session by assigned IP address. |
+| `clear pppoe session id <session-id>` | daemon | Disconnect a PPPoE session by session ID. |
+| `clear pppoe session user <username>` | daemon | Disconnect a PPPoE session by user name. |
 | `clear vpn ipsec sa all` | daemon | Tear down every IKE Security Association. |
 | `clear vpn ipsec sa peer <name>` | daemon | Tear down one peer's IKE Security Associations. |
 | `clear vrrp statistics all` | daemon | Reset every VRRP virtual router's counters to zero. |
@@ -164,12 +167,9 @@ every peer. A family typed after its keyword, as family ipv4/unicast, limits the
 that family. A route that export policy withdrew earlier is offered again, and is sent if
 policy now permits it. The answer lists a family under postponed, with the reason and what
 ends the wait, when its End-of-RIB is not sent yet on the session (RFC 7313 Section 4), when
-Ze has not recorded all the routes that it sent before, when a route election has not
-decided one of its routes, or while clear bgp rib out-excluding-owner sends it. For a peer
-whose routes bgp-rib selects, the command only queues the refresh and lists nothing, and
-the refresh waits in the same way. When the refresh of a family fails, the other peers and
-families are served, and the command then answers an error that names the peer, the family
-and the reason.
+the routes sent at the start of the session are not all recorded yet, when a route election
+has not decided one of its routes, or while clear bgp rib out-excluding-owner sends it. When the refresh of a family fails, the other peers and families are served, and
+the command then answers an error that names the peer, the family and the reason.
 
 Mode: daemon | Wire: `ze-bgp:rib-clear-out`
 Usage: `clear bgp rib out <selector> [family <family>]`
@@ -630,6 +630,62 @@ Usage: `clear policy address-group <name>`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
+### `clear pppoe session address`
+
+Disconnects the single live PPPoE session holding the assigned IP address:
+clear pppoe session address \<ip\> \[cause \<code\>\] \[reason \<text\>\].
+
+Mode: daemon | Wire: `ze-l2tp:pppoe-clear-session-address`
+Usage: `clear pppoe session address <assigned-address> [cause <cause>] [reason <reason>]`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `assigned-address` | `string` | yes |  | Assigned subscriber IP address. | Assigned IPv4 or delegated IPv6 address. |
+| `cause` | `uint` |  |  | RADIUS Acct-Terminate-Cause value. | RFC 2866 Acct-Terminate-Cause value (defaults to Admin Reset). |
+| `reason` | `string` |  |  | Teardown reason. | Operator reason logged with the teardown. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `clear pppoe session id`
+
+Disconnects the active PPPoE session matching the decimal session ID:
+clear pppoe session id \<sid\> \[interface \<name\>\] \[cause \<code\>\] \[reason \<text\>\].
+When multiple access interfaces share the same session ID, specify interface \<name\>.
+
+Mode: daemon | Wire: `ze-l2tp:pppoe-clear-session-id`
+Usage: `clear pppoe session id <session-id> [interface <interface>] [cause <cause>] [reason <reason>]`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `session-id` | `string` | yes |  | PPPoE session ID (1..65535). | PPPoE session ID (1..65534 active sessions; RFC 2516 reserves 0). |
+| `interface` | `string` |  |  | Access interface name. | Optional access interface name when multiple interfaces use the same SID. |
+| `cause` | `uint` |  |  | RADIUS Acct-Terminate-Cause value. | RFC 2866 Acct-Terminate-Cause value (defaults to Admin Reset). |
+| `reason` | `string` |  |  | Teardown reason. | Operator reason logged with the teardown. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `clear pppoe session user`
+
+Disconnects the single live PPPoE session matching username byte for byte:
+clear pppoe session user \<username\> \[cause \<code\>\] \[reason \<text\>\].
+
+Mode: daemon | Wire: `ze-l2tp:pppoe-clear-session-user`
+Usage: `clear pppoe session user <username> [cause <cause>] [reason <reason>]`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `username` | `string` | yes |  | Subscriber user name. | Subscriber user name, matched byte for byte. |
+| `cause` | `uint` |  |  | RADIUS Acct-Terminate-Cause value. | RFC 2866 Acct-Terminate-Cause value (defaults to Admin Reset). |
+| `reason` | `string` |  |  | Teardown reason. | Operator reason logged with the teardown. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
 ### `clear vpn ipsec sa all`
 
 Every IKE SA and its Child SAs are terminated, and the answer
@@ -639,6 +695,12 @@ Mode: daemon | Wire: `ze-ike:clear-vpn-ipsec-sa`
 Usage: `clear vpn ipsec sa all`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+**Failures:**
+
+| Error | Why | Fix |
+|-------|-----|-----|
+| ipsec engine not running | the IKEv2 engine is not running, so IPsec security associations cannot be read or cleared; this is not an empty SA table. Configure vpn ipsec and commit to start it, or run show doctor if vpn ipsec is already configured | `show vpn ipsec \| status` |
 
 ### `clear vpn ipsec sa peer`
 
@@ -656,6 +718,12 @@ Usage: `clear vpn ipsec sa peer <name>`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
+**Failures:**
+
+| Error | Why | Fix |
+|-------|-----|-----|
+| ipsec engine not running | the IKEv2 engine is not running, so IPsec security associations cannot be read or cleared; this is not an empty SA table. Configure vpn ipsec and commit to start it, or run show doctor if vpn ipsec is already configured | `show vpn ipsec \| status` |
+
 ### `clear vrrp statistics all`
 
 Protocol state is untouched: clearing counters never triggers a failover.
@@ -670,7 +738,7 @@ Usage: `clear vrrp statistics all`
 | Command | Mode | Description |
 |---------|------|-------------|
 | `create agent <claude\|codex\|opencode\|pi> skill` | daemon, offline | Install the ze skill for the operator's agent harnesses. |
-| `create bgp peer <selector> <asn>` | daemon | Add a peer to the running daemon. |
+| `create bgp peer <selector> <asn> local-address <local-address\|auto>` | daemon | Add a peer to the running daemon. |
 | `create container image reference <reference>` | daemon | Fetch the named image into the store. |
 | `create interface bridge name <name>` | daemon | Create a Linux bridge for L2 forwarding. |
 | `create interface bridge name <name> address <prefix>` | daemon | Add an IP address to the interface. |
@@ -702,7 +770,7 @@ Usage: `create agent <claude|codex|opencode|pi> skill`
 
 ### `create bgp peer`
 
-The peer address and 'asn' are required. Every other keyword is
+The peer address, 'asn' and 'local-address' are required. Every other keyword is
 optional. Ze builds the peer, starts it, and dials the address unless 'connect
 false' says otherwise. Ze writes nothing to the configuration file, and a
 commit or a reload whose configuration does not declare the peer keeps it
@@ -712,7 +780,7 @@ address that already names a peer is refused, and so is a keyword Ze cannot
 honor.
 
 Mode: daemon | Wire: `ze-bgp:peer-create`
-Usage: `create bgp peer <selector> <asn> [local-as <local-as>] [local-address <local-address>] [router-id <router-id>] [receive-hold-time <receive-hold-time>] [send-hold-time <send-hold-time>] [connect-retry <connect-retry>] [connect <true|false>] [accept <true|false>] [family <family>] [graceful-restart <graceful-restart>] [group-updates <true|false>] [endpoint <endpoint>]`
+Usage: `create bgp peer <selector> <asn> local-address <local-address|auto> [local-as <local-as>] [router-id <router-id>] [receive-hold-time <receive-hold-time>] [send-hold-time <send-hold-time>] [connect-retry <connect-retry>] [connect <true|false>] [accept <true|false>] [family <family>] [graceful-restart <graceful-restart>] [group-updates <true|false>] [endpoint <endpoint>]`
 Column orders: `peer`, `remote-as`, `message`
 
 **Arguments:**
@@ -722,7 +790,7 @@ Column orders: `peer`, `remote-as`, `message`
 | `selector` | `union` | yes |  | Address of the peer to create | The token typed after 'peer' is an IPv4 or IPv6 address and nothing else. A name, a glob or an AS pattern is refused, because a peer that does not exist yet matches none of them. An address that already names a peer is refused. |
 | `asn` | `union` | yes |  | Remote AS of the peer, in any notation RFC 5396 names | The value is 1 to 4294967295, in asplain or asdot notation. Ze stores the decimal form whichever notation you typed. AS 0 is refused, because RFC 7607 reserves it. |
 | `local-as` | `union` |  |  | Local AS for this session, overriding the router's, in any notation RFC 5396 names | The value is 1 to 4294967295, in asplain or asdot notation. Absent, the session uses the router's own AS. AS 0 is refused. |
-| `local-address` | `union` |  |  | Local address to bind the session to | The value is an IPv4 or IPv6 address of this router. Ze binds the TCP session to it. Absent, the kernel picks the source address. |
+| `local-address` | `union` | yes | `auto` | Local address to bind the session to (IP address or 'auto') | The value is an IPv4 or IPv6 address of this router, or 'auto' to let the operating system choose. Ze binds the TCP session to it. An unspecified address (0.0.0.0, ::, ::0, ::ffff:0:0) is refused when 'accept' is false. |
 | `router-id` | `string` |  |  | BGP Identifier for this session, overriding the router's | The value is a dotted quad and it MUST NOT be 0.0.0.0. Ze sends it as the BGP Identifier in the OPEN for this session. Absent, the session uses the router's own. |
 | `receive-hold-time` | `uint` |  |  | Hold time in seconds (RFC 4271) | The value is 0 to 65535 seconds and Ze puts it in the Hold Time field of its OPEN. The two peers then hold the lower of the two proposals. Absent, the value is 90. |
 | `send-hold-time` | `uint` |  |  | Send hold time in seconds, 0 for automatic (RFC 9687) | The value is 0 to 65535 seconds. A non-zero value MUST be at least 480 and more than the receive hold time, or the peer is refused. 0 derives it as the larger of 480 and twice the negotiated hold time. |
@@ -738,13 +806,12 @@ Column orders: `peer`, `remote-as`, `message`
 
 ### `create container image reference`
 
-The image is fetched from its configured registry, each byte checked against its
-digest and size, and stored in one folder named by its digest. A name with no
-registry host completes to docker.io, and a name with no tag means the tag
-latest; fetching from any registry requires an explicit container registry
-<host> source-address entry (refused with the set command when absent). The
-command answers once, at the end; the image listing shows the fetch meanwhile.
-Every container that waited for the image then starts.
+The image is fetched from its registry, each byte checked against its digest
+and size, and stored in one folder named by its digest. A name with no
+registry host is fetched from the default registry, and a name with no tag
+means the tag latest. The command answers once, at the end; the image
+listing shows the fetch meanwhile. Every container that waited for the image
+then starts.
 
 Mode: daemon | Wire: `ze-container:create-image`
 Usage: `create container image reference <reference>`
@@ -1299,6 +1366,7 @@ This command runs offline.
 | `monitor bgp` | read-only | Live BGP peer dashboard that refreshes automatically. |
 | `monitor container log` | read-only | Stream live stdout and stderr rows from a container. |
 | `monitor event` | read-only | Stream live events as they happen. |
+| `monitor fleet command <command> device <name> run` | read-only | Stream a monitor command on a managed device. |
 | `monitor interface rate` | read-only | Stream per-second traffic rates for your interfaces. |
 | `monitor ping <destination>` | read-only, offline | Continuous ping with live loss and RTT statistics. |
 | `monitor system netlink` | read-only | Watch kernel networking changes in real time. |
@@ -1361,6 +1429,24 @@ Column orders: `type`, `bgp`
 
 Command-specific:
 - `limit` `<peer|event|direction>` `<value>` -- Stream only the events of the peers, event types or direction named
+
+### `monitor fleet command device run`
+
+Stream one read-only monitor command from the named managed device until stopped.
+
+Mode: read-only | Wire: `ze-managed:monitor-fleet-command-device-run`
+Usage: `monitor fleet command <command> device <name> run`
+Answer shape: `blob`
+**Task support:** required
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Managed device name | A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it. |
+| `command` | `string` | yes |  | Command line to run on the device. | The command line to run on the managed device, as typed. Quote the line when it carries a pipe that should run on the device. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `monitor interface rate`
 
@@ -1673,6 +1759,10 @@ Usage: `plugin session ready`
 | `request data config rollback <name> <revision>` | daemon | Restore one stored revision through the configuration owner. |
 | `request data repair <path>` | daemon | Write a salvage copy of the store to a new path on the daemon's host. |
 | `request data restore <path>` | daemon | Restore a configuration now or accept full-store recovery after shutdown. |
+| `request fleet command <command> device <name> help` | daemon | Show command help from a managed device. |
+| `request fleet command <command> device <name> operate` | daemon | Run an operational command on a managed device. |
+| `request fleet command <command> device <name> run` | daemon | Run a read-only command on a managed device. |
+| `request fleet command <command> label <label> run` | daemon | Run a read-only command on a labeled group of devices. |
 | `request fleet disable` | daemon, offline | Leave the fleet: end the hub connection and stop following the hub. |
 | `request fleet divergence name <name> revert <version> <hub-version>` | daemon, offline | Make a client that holds take the hub's configuration. |
 | `request fleet enable` | daemon, offline | Rejoin the fleet: follow the hub again. |
@@ -2105,7 +2195,7 @@ when the restart time runs out. The peer comes first, then an optional family, t
 an optional stale level.
 
 Mode: daemon | Wire: `ze-bgp:rib-purge-stale`
-Usage: `request bgp rib purge-stale <peer> [family <family> [level <level>]]`
+Usage: `request bgp rib purge-stale <peer> [family <family>] [level <level>]`
 **Task support:** forbidden
 
 **Arguments:**
@@ -2114,7 +2204,7 @@ Usage: `request bgp rib purge-stale <peer> [family <family> [level <level>]]`
 |------|------|----------|--------|---------|-------------|
 | `peer` | `union` | yes |  | Peer address | The address of the peer whose stale routes are purged. |
 | `family` | `string` |  |  | Address family, such as ipv4/flow | Given, only that family is purged. Absent, every family the peer holds. |
-| `level` | `uint8` |  | 1..max | Lowest stale level to purge | Typed after the family. Given, only the routes at that stale level or above it are purged: level 2 leaves the routes that are still in their ordinary restart time. Absent, every stale route. |
+| `level` | `uint` |  |  | Lowest stale level to purge | Typed after the family. Given, only the routes at that stale level or above it are purged: level 2 leaves the routes that are still in their ordinary restart time. Absent, every stale route. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2808,6 +2898,13 @@ Answer shape: `doc`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
+**Failures:**
+
+| Error | Why | Fix |
+|-------|-----|-----|
+| discarding all your changes takes away the entry \<entry\>, in which \<user\> changed settings, so nothing was discarded | The change is not saved, or the change file of that user cannot be read. This command cannot ask you. The refusal lists the changes that would be lost, and one command for each file that holds them. Run its commands in their order, and then the same discard again. Nobody is told what they remove. | `ze request config artifact key delete artifact <artifact> key file/active/<name>.change.<user>` |
+| discarding all your changes takes away the entry \<entry\>, in which \<user\> changed settings, so nothing was discarded | The change is in the saved draft, which holds the saved settings of every user. This command cannot ask you. The refusal lists the changes that would be lost, and one command for each file that holds them. Run its commands in their order, and then the same discard again. Nobody is told what they remove. | `ze request config artifact key delete artifact <artifact> key file/active/<name>.draft` |
+
 ### `request config artifact session history`
 
 Resume this account's native session and inspect the existing indexed stored history.
@@ -3204,6 +3301,70 @@ Usage: `request data restore <path> [config] [full] [name <name>] [client <clien
 | `full` | `flag` |  |  | Accept full-store recovery after a clean shutdown and owner close. | Accept a verified complete store replacement for the outer daemon lifetime. It runs only after all runtime borrowers finish, the original store closes successfully and the daemon returns its existing restart result. The response confirms acceptance rather than completion. It cannot be combined with config, name or client. |
 | `name` | `string` |  |  | Config name inside the artifact | The config to take from an artifact that holds several. Without it, the artifact's only config, or the config named like this device, is taken. |
 | `client` | `string` |  |  | Managed client whose served config is restored | The managed client whose served config (client-\<name\>.conf) the restore writes. The daemon MUST be a hub with a client entry of this name. Without it, the restore replaces this daemon's own config through the reload. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `request fleet command device help`
+
+Return the managed device's own help for an optional command prefix or command path. Answers its caller at once and opens no task.
+
+Mode: daemon | Wire: `ze-managed:fleet-command-device-help`
+Usage: `request fleet command <command> device <name> help`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Managed device name | A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it. |
+| `command` | `string` |  |  | Optional command line on the device. | The command prefix or path on the managed device to describe. Omit to list top-level commands. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `request fleet command device operate`
+
+Run one state-changing command on the named managed device under the profile that device grants. Answers its caller at once and opens no task.
+
+Mode: daemon | Wire: `ze-managed:fleet-command-device-operate`
+Usage: `request fleet command <command> device <name> operate`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Managed device name | A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it. |
+| `command` | `string` | yes |  | Command line to run on the device. | The command line to run on the managed device, as typed. Quote the line when it carries a pipe that should run on the device. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `request fleet command device run`
+
+Run one read-only command on the named managed device and return its typed data. Answers its caller at once and opens no task.
+
+Mode: daemon | Wire: `ze-managed:fleet-command-device-run`
+Usage: `request fleet command <command> device <name> run`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Managed device name | A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it. |
+| `command` | `string` | yes |  | Command line to run on the device. | The command line to run on the managed device, as typed. Quote the line when it carries a pipe that should run on the device. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `request fleet command label run`
+
+Run one read-only command on each authorized managed device carrying the named label and return one result per device.
+
+Mode: daemon | Wire: `ze-managed:fleet-command-label-run`
+Usage: `request fleet command <command> label <label> run`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `label` | `string` | yes |  | Device label selector (key=value). | A label selector (key=value) matching declared managed devices on this hub. |
+| `command` | `string` | yes |  | Command line to run on the device. | The command line to run on the managed device, as typed. Quote the line when it carries a pipe that should run on the device. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3783,8 +3944,7 @@ Usage: `request wireguard keypair`
 
 ### `resolve cymru asn-name`
 
-Queries the DNS zone configured under system asn-lookup zone to return the
-organization name for the ASN. Refused when system asn-lookup zone is not set.
+Queries Team Cymru DNS to return the organization name for the ASN.
 
 Mode: read-only | Wire: `ze-resolve:cymru-asn-name`
 Usage: `resolve cymru asn-name <asn>`
@@ -3863,9 +4023,8 @@ Usage: `resolve dns txt <hostname>`
 
 ### `resolve irr expand`
 
-Recursively resolves nested AS-SET objects via the WHOIS server configured under
-system irr server and source-address into a flat list. Useful for building
-prefix filters from IRR data; refused when system irr is not configured.
+Recursively resolves nested AS-SET objects via WHOIS into a flat list. Useful
+for building prefix filters from IRR data.
 
 Mode: read-only | Wire: `ze-resolve:irr-expand`
 Usage: `resolve irr expand <as-set>`
@@ -3880,10 +4039,8 @@ Usage: `resolve irr expand <as-set>`
 
 ### `resolve irr prefix`
 
-Expands the AS-SET using the WHOIS server configured under system irr server and
-source-address, then returns every route/route6 object for each member ASN. Use
-this to build or verify prefix filters; refused when system irr is not
-configured.
+Expands the AS-SET, then returns every route/route6 object for each member
+ASN. Use this to build or verify prefix filters.
 
 Mode: read-only | Wire: `ze-resolve:irr-prefix`
 Usage: `resolve irr prefix <as-set>`
@@ -3898,9 +4055,7 @@ Usage: `resolve irr prefix <as-set>`
 
 ### `resolve peeringdb as-set`
 
-Queries the PeeringDB API configured under system peeringdb url and
-source-address (refused when not configured). Feed the result into 'resolve irr
-expand' to get the full member list.
+Feed the result into 'resolve irr expand' to get the full member list.
 
 Mode: read-only | Wire: `ze-resolve:peeringdb-as-set`
 Usage: `resolve peeringdb as-set <asn>`
@@ -3915,9 +4070,7 @@ Usage: `resolve peeringdb as-set <asn>`
 
 ### `resolve peeringdb max-prefix`
 
-Returns IPv4 and IPv6 prefix limits from the PeeringDB API configured under
-system peeringdb url and source-address (refused when not configured). Apply via
-the config editor.
+Returns IPv4 and IPv6 prefix limits. Apply via the config editor.
 
 Mode: read-only | Wire: `ze-resolve:peeringdb-max-prefix`
 Usage: `resolve peeringdb max-prefix <asn>`
@@ -4566,6 +4719,7 @@ Usage: `set system file-descriptors <limit|max>`
 | `show vpn ipsec dataplane drift` | read-only | Compare what the IKE engine believes against what the kernel holds. |
 | `show vpn ipsec dataplane policy` | read-only | Show the Security Policy Database the kernel holds. |
 | `show vpn ipsec dataplane sa` | read-only | Show the Security Association Database the kernel holds. |
+| `show vpp` | read-only | Show VPP lifecycle and stats-segment telemetry status. |
 | `show vpp runtime` | read-only | Show VPP graph node processing statistics. |
 | `show vpp trace clear` | read-only | Discard the captured VPP trace buffer. |
 | `show vpp trace show` | read-only | Retrieve packets captured since the last trace start. |
@@ -4756,7 +4910,7 @@ Mode: read-only | Wire: `ze-bfd:show-bfd`
 Usage: `show bfd`
 Answer shape: `tab`
 Address fields: `peer`
-Column orders: `peer`, `state`, `mode`, `vrf`, `diag`, `detect-multiplier`, `tx-interval`, `rx-interval`, `detection-interval`, `tx-packets`, `rx-packets`, `local-discriminator`, `remote-discriminator`, `refcount`
+Column orders: `peer`, `state`, `mode`, `network-instance`, `diag`, `detect-multiplier`, `tx-interval`, `rx-interval`, `detection-interval`, `tx-packets`, `rx-packets`, `local-discriminator`, `remote-discriminator`, `refcount`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5267,7 +5421,7 @@ Column orders: `value`, `short-help`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `partial` | `string` | yes |  | Partial command text | The text typed so far: every word after complete, or after the keyword partial, joined by one space. No word in it is read as a keyword. Write args first to complete an argument of the command named after it. |
+| `partial` | `string` | yes |  | Partial command text | The text typed so far: every word after complete, or after the keyword partial, joined by one space. No word in it is read as a keyword. Write args first to complete an argument or a path value of the command named after it; the command name can hold path values written in the invocation grammar or stop at a keyword that awaits a path value. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -6382,9 +6536,10 @@ Command-specific:
 
 ### `show dns lookup`
 
-Resolves \<hostname\> using the daemon's DNS resolver (falls back to the system
-resolver if no DNS component is configured). Default type is A. Returns
-records, TTL, and query time. Supports A, AAAA, MX, NS, TXT, CNAME, and PTR.
+Resolves \<hostname\> using the daemon's DNS resolver (or the registered
+network DNS client; refuses with a configuration fix when no DNS client is available).
+Default type is A. Returns records, TTL, and query time. Supports A, AAAA, MX, NS,
+TXT, CNAME, and PTR.
 
 Mode: read-only | Wire: `ze-resolve:show-dns-lookup`
 Usage: `show dns lookup <hostname> [type <A|AAAA|MX|NS|TXT|CNAME|PTR>]`
@@ -6760,7 +6915,7 @@ document or \| summary for a compact overview.
 Mode: read-only, offline | Wire: `ze-managed:show-fleet`
 Usage: `show fleet`
 Answer shape: `doc`
-Column orders: `managed`, `frozen`, `hub-declared`, `hub-name`, `hub-address`, `baseline-recorded`, `baseline-hash`, `active-recorded`, `active-hash`, `diverged`, `daemon-answered`, `client`, `connection`, `holding`, `held-by-hub`, `revert-offered`, `chain-hash`, `chain-state`, `last-resync`
+Column orders: `managed`, `frozen`, `hub-declared`, `hub-name`, `hub-address`, `baseline-recorded`, `baseline-hash`, `active-recorded`, `active-hash`, `diverged`, `daemon-answered`, `client`, `connection`, `holding`, `held-by-hub`, `revert-offered`, `chain-hash`, `chain-state`, `last-resync`, `relay-grant`, `relay-profile`, `relay-held`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -6826,7 +6981,7 @@ Mode: read-only | Wire: `ze-managed:fleet-device`
 Usage: `show fleet device`
 Answer shape: `doc`
 Address fields: `source-address`
-Column orders: `name`, `connected`, `config-state`, `labels`, `hub-version`, `device-version`, `last-fetch`, `last-fetch-result`, `connected-since`, `last-seen`, `source-address`, `ever-connected`, `diverged`, `removed`, `first-connected`, `last-ack`, `ack-version`, `ack-result`, `ack-error`, `last-fetch-error`, `persisted`, `unreadable`, `removed-at`
+Column orders: `name`, `connected`, `config-state`, `labels`, `hub-version`, `device-version`, `running-version`, `last-fetch`, `last-fetch-result`, `connected-since`, `last-seen`, `source-address`, `ever-connected`, `diverged`, `removed`, `unreadable`, `relay-grant`, `relay-profile`, `first-connected`, `last-ack`, `ack-version`, `ack-result`, `ack-error`, `last-fetch-error`, `persisted`, `removed-at`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -6871,7 +7026,7 @@ Mode: read-only | Wire: `ze-managed:fleet-devices`
 Usage: `show fleet devices`
 Answer shape: `tab`
 Address fields: `source-address`
-Column orders: `name`, `connected`, `config-state`, `labels`, `hub-version`, `device-version`, `last-fetch`, `last-fetch-result`, `connected-since`, `last-seen`, `source-address`, `ever-connected`, `diverged`, `removed`
+Column orders: `name`, `connected`, `config-state`, `labels`, `hub-version`, `device-version`, `running-version`, `last-fetch`, `last-fetch-result`, `connected-since`, `last-seen`, `source-address`, `ever-connected`, `diverged`, `removed`, `unreadable`, `relay-grant`, `relay-profile`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -7640,7 +7795,7 @@ to change a level at runtime without restarting.
 Mode: read-only | Wire: `ze-log:bgp-log-levels`
 Usage: `show log levels`
 Answer shape: `doc`
-Column orders: `levels`, `count`
+Column orders: `levels`, `descriptions`, `count`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -7648,8 +7803,9 @@ Column orders: `levels`, `count`
 
 Returns newest log entries first from the in-memory ring. Narrow with
 '\| limit level \<lvl\>', '\| limit component \<name\>', '\| limit plugin \<name\>',
-'\| limit operation \<id\>', and '\| first \<N\>'. Useful when you cannot access
-the log file directly.
+'\| limit operation \<id\>', '\| limit state pending', '\| limit host \<addr\>',
+and '\| first \<N\>'. Includes pending-count and dropped-count when syslog
+targets are configured or pending state is requested.
 
 Mode: read-only | Wire: `ze-log:bgp-log-recent`
 Usage: `show log recent`
@@ -7660,7 +7816,7 @@ Column orders: `timestamp`, `level`, `component`, `message`, `operation-id`, `at
 
 Command-specific:
 - `first` `<value>` -- Limit returned log entries to the newest N
-- `limit` `<level|component|plugin|operation>` `<value>` -- Narrow recent log entries by level, component, plugin endpoint (its own process log), or operation ID
+- `limit` `<level|component|plugin|operation|state|host>` `<value>` -- Narrow recent log entries by level, component, plugin endpoint, operation ID, pending syslog state, or syslog target host
 
 ### `show metrics`
 
@@ -7779,9 +7935,9 @@ Command-specific:
 
 ### `show network instance`
 
-Each row gives the name of an instance, its kernel routing table, its
+Each row gives the name of an instance, its routing table, its
 state and its interfaces. The default instance is always present, in
-the kernel main table, and it lists every configured interface that no
+the main table, and it lists every configured interface that no
 other instance has. The loopback is not listed. Narrow the answer with
 '\| limit name \<name\>' or '\| limit table \<id\>'.
 
@@ -9166,6 +9322,38 @@ Command-specific:
 - `recursive` -- Dump every goroutine stack, up to 16 MB (same as \| limit mode full)
 - `limit` `<plugin|mode>` `<value>` -- Select the goroutine view by mode (summary, blocked, full), or inspect a running plugin process by endpoint name
 
+### `show system kernel`
+
+Returns running Linux kernel identity, vulnerability mitigations, redacted command line, appliance build provenance from /etc/ze/kernel-manifest.json, running-versus-installed verification checks, and explicit unavailable items. Use '\| status' or '\| summary' for compact views, '\| depth \<n\>' or '\| recursive' to expand nested branches, or a branch pipe ('\| runtime', '\| provenance', '\| mitigations', '\| patches', '\| verification', '\| get \<branch\>') to project one section.
+
+Mode: read-only | Wire: `ze-host:show-system-kernel`
+Usage: `show system kernel`
+Answer shape: `doc`
+Column orders: `installation-mode`, `runtime`, `provenance`, `verification`, `unavailable`; `installation-mode`, `release`, `architecture`, `machine`, `provenance`, `build-id`, `upstream-version`, `source-revision`, `status`, `checks`, `discrepancies`, `unavailable`; `release`, `architecture`, `machine`, `build-id`, `build-date`, `compiler`, `config-sha256`, `tainted`, `microcode-revision`, `command-line`, `command-line-redacted`, `version`, `security-flags`, `mitigations`; `status`, `manifest-path`, `reason`, `schema-version`, `kernel-release`, `architecture`, `upstream-version`, `source-revision`, `build-id`, `build-date`, `compiler`, `config-sha256`, `vmlinuz-sha256`, `source-url`, `source-sha256`, `builder`, `profile`, `patches`, `security-backports`; `name`, `status`, `detail`; `name`, `sha256`, `subject`, `security-backports`; `id`, `patch`, `upstream-commit`, `description`; `status`, `checks`, `discrepancies`; `name`, `status`, `runtime`, `expected`, `detail`; `field`, `runtime`, `expected`, `detail`; `item`, `reason`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Named chains:
+- `mitigations` -- Show CPU vulnerability mitigations reported by sysfs (`get runtime.mitigations`)
+- `patches` -- Show ordered kernel patches from build provenance (`get provenance.patches`)
+- `provenance` -- Show appliance kernel build provenance manifest (`get provenance`)
+- `runtime` -- Show live running kernel metadata and mitigations (`get runtime`)
+- `verification` -- Show running-versus-installed kernel verification checks (`get verification`)
+
+Command-specific:
+- `status` -- Show kernel installation mode, provenance, and verification status
+- `summary` -- Show compact running kernel and provenance summary
+- `get` `<value>` -- Extract a single kernel audit branch or nested field
+- `depth` `<value>` -- Expand kernel audit branches up to depth N
+- `recursive` -- Expand every nested kernel audit branch
+
+**Examples:**
+- `show system kernel` -- Show running kernel metadata, mitigations, provenance, and verification
+- `show system kernel | status` -- Show kernel installation mode, provenance, and verification status
+- `show system kernel | mitigations` -- Show CPU vulnerability mitigations reported by sysfs
+- `show system kernel | provenance` -- Show appliance kernel build provenance manifest
+- `show system kernel | json` -- Show the full kernel audit document as JSON
+
 ### `show system kernel-log`
 
 Reads from /dev/kmsg. Filter by syslog level with '\| limit level \<emerg\|alert\|crit\|err\|warning\|notice\|info\|debug\|0..7\>' and bound message count with '\| first \<n\>' (1 to 10000, default 50). Linux only. Useful for spotting NIC errors or OOM events.
@@ -9538,7 +9726,7 @@ Returns one row per installed Ze release with whether it is the latest, whether 
 Mode: read-only, offline | Wire: `ze-cmd:show-version-list`
 Usage: `show version list`
 Answer shape: `tab`
-Column orders: `release`, `latest`, `selected`, `daemon-running`, `owner`, `path`
+Column orders: `release`, `latest`, `selected`, `daemon-running`, `owner`, `path`, `vpp-bundle`, `vpp-on-disk`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -9561,6 +9749,12 @@ Command-specific:
 - `status` -- Show IKE engine operational health and SA counts
 - `summary` -- Show compact IPsec peer and SA totals
 - `limit` `peer` `<value>` -- Narrow IPsec display to one peer by name
+
+**Failures:**
+
+| Error | Why | Fix |
+|-------|-----|-----|
+| ipsec engine not running | the IKEv2 engine is not running, so IPsec security associations cannot be read or cleared; this is not an empty SA table. Configure vpn ipsec and commit to start it, or run show doctor if vpn ipsec is already configured | `show vpn ipsec \| status` |
 
 **Subcommands:** `dataplane`
 
@@ -9612,12 +9806,37 @@ Mode: read-only | Wire: `ze-ike:show-vpn-ipsec-dataplane-sa`
 Usage: `show vpn ipsec dataplane sa`
 Answer shape: `tab`
 Address fields: `src`, `dst`
-Column orders: `spi`, `direction`, `src`, `dst`, `proto`, `mode`, `if-id`, `reqid`, `encryption`, `encryption-keybits`, `integrity`, `integrity-keybits`, `replay-window`, `bytes`, `packets`, `bytes-hard`, `packets-hard`, `options-known`, `df-bit`, `dscp-map`, `icmp-error-check`, `added-at`, `used-at`
+Column orders: `spi`, `direction`, `src`, `dst`, `proto`, `mode`, `if-id`, `reqid`, `encryption`, `encryption-keybits`, `integrity`, `integrity-keybits`, `replay-window`, `esn`, `bytes`, `packets`, `bytes-hard`, `packets-hard`, `options-known`, `df-bit`, `dscp-map`, `icmp-error-check`, `added-at`, `used-at`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `spi` `<value>` -- Narrow installed SAs to one decimal SPI (1..4294967295)
+
+### `show vpp`
+
+Show VPP lifecycle state, API socket connectivity, and stats-segment
+telemetry status including per-group health. Use \`show vpp \| telemetry\`
+(or \`show vpp telemetry\`) to inspect the telemetry subtree alone.
+
+Mode: read-only | Wire: `ze-vpp:show-vpp`
+Usage: `show vpp`
+Answer shape: `doc`
+Column orders: `enabled`, `start-method`, `connected`, `api-socket`, `telemetry`; `name`, `enabled`, `state`, `last-poll`, `last-error`
+
+**Requires backend:** `vpp`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Named chains:
+- `telemetry` -- Show VPP stats-segment telemetry status and groups (`get telemetry`)
+
+**Examples:**
+- `show vpp` -- Show VPP lifecycle state and stats-segment telemetry health.
+- `show vpp | telemetry` -- Show VPP stats-segment telemetry connectivity and per-group status.
+- `show vpp | json` -- Show VPP lifecycle and telemetry status as JSON.
+
+**Subcommands:** `runtime`, `trace`
 
 ### `show vpp runtime`
 
@@ -9784,10 +10003,12 @@ Column orders: `name`, `kind`, `source`, `description`
 ### `system command complete`
 
 Ze completes a command NAME from the partial text. Write 'args' before the
-command name to complete an ARGUMENT of that command instead, in the form
-'system command complete args \<cmd\> \[\<completed\>...\] \[\<partial\>\]'. With no partial
-it lists every candidate. A builtin answers from the daemon's own state, a plugin
-command from the plugin that registered it.
+command name to complete an ARGUMENT or a path value of that command instead, in
+the form 'system command complete args \<cmd\> \[\<completed\>...\] \[\<partial\>\]'. The
+command name can hold values typed inside the command path, written as the
+invocation grammar writes them, or stop at a keyword that awaits a path value.
+With no partial it lists every candidate. A builtin answers from the daemon's own
+state, a plugin command from the plugin that registered it.
 
 Mode: read-only | Wire: `ze-plugin:system-command-complete`
 Usage: `system command complete <partial>`
@@ -10152,10 +10373,8 @@ Usage: `update policy address-group <name>`
 
 ### `update resolve rir`
 
-Fetches the delegation file of each of the five Regional Internet Registries
-configured with url and source-address under system rir delegation-source,
-parses them, and stores one table under the meta/rir/delegation key. Refused
-when any registry is missing url/source-address or uses a local file.
+Fetches the delegation file of each of the five Regional Internet
+Registries, parses them, and stores one table under the meta/rir/delegation key.
 All-or-nothing: a run in which any fetch or parse fails stores nothing and
 leaves the previous copy in place.
 
@@ -10205,7 +10424,7 @@ Usage: `update serve start [listen <listen>] [archive <archive>]`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `listen` | `string` |  |  | Listen on this host:port (default :8080). | The address the server listens on, as host:port, an IPv6 host in brackets. An empty host listens on every address. Without it, the server listens on :8080. |
+| `listen` | `string` |  |  | Listen on this address:port (:8080, 192.0.2.1:8080, or localhost:8080; never a hostname). | The TCP address the server listens on: an empty host (such as :8080) to listen on every address, an IPv4 or bracketed IPv6 address (such as 192.0.2.1:8080 or \[::1\]:8080), or localhost:port. Never a hostname: Ze resolves no DNS name for a listener. Without it, the server listens on :8080. |
 | `archive` | `string` |  |  | Serve this signed release archive path. | Path to a signed release archive (.tar.gz) to serve together with its \<archive\>.statement and \<archive\>.statement.sig sidecars. When omitted, update serve looks for \<executable\>.tar.gz and falls back to the running executable. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -10222,9 +10441,10 @@ Usage: `update serve stop`
 
 ### `update system firmware apply`
 
-Runs the complete update cycle in one command on platforms where Ze owns
-the update lifecycle (direct Linux installs and gokrazy). On DEB, RPM, and
-Homebrew installs, package-manager ownership applies: in-place binary mutations
+Runs the complete update cycle in one command where Ze owns the update
+lifecycle (direct Linux installs). A gokrazy appliance refuses the command,
+because gokrazy manages its image updates. On DEB, RPM, and Homebrew
+installs, package-manager ownership applies: in-place binary mutations
 are refused and the host package-manager upgrade command is returned.
 
 Mode: daemon | Wire: `ze-update:system-firmware-apply`
@@ -10235,8 +10455,9 @@ Usage: `update system firmware apply`
 ### `update system firmware check`
 
 Bypasses the scheduled interval timer and contacts the update server
-immediately on direct or gokrazy installs. Package-managed DEB, RPM, and
-Homebrew installs keep package-manager ownership, refuse the check, and return
+immediately on direct installs. A gokrazy appliance refuses the check, because
+gokrazy manages its image updates. Package-managed DEB, RPM, and Homebrew
+installs keep package-manager ownership, refuse the check, and return
 the host package-manager upgrade command. Compare with 'show system update'.
 
 Mode: daemon | Wire: `ze-update:system-firmware-check`
@@ -10258,8 +10479,9 @@ Usage: `update system firmware download`
 
 ### `update system firmware restart`
 
-Activates an already-staged version on direct or appliance installs
-without downloading. Package-managed DEB, RPM, and Homebrew installs keep
+Activates an already-staged version on direct installs without
+downloading. A gokrazy appliance refuses the command, because gokrazy manages
+its image updates. Package-managed DEB, RPM, and Homebrew installs keep
 package-manager ownership, refuse in-place restart mutations, and return the
 host package-manager upgrade command.
 
@@ -10282,7 +10504,7 @@ Usage: `update system firmware rollback`
 
 ---
 
-*552 commands total.*
+*562 commands total.*
 
 ## Hidden commands
 
