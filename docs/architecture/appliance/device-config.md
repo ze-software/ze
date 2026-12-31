@@ -88,6 +88,11 @@ for the fault. A refusal that depends on the host, or that comes later in the st
 a refusal like the others: a container on a Ze that is not root, a feature that this
 kernel lacks, a certificate or an access list of the plugin hub that cannot be used.
 
+The load does not judge the certificate that the web server presents. The start does,
+before a service runs, and refuses a pushed file whose web certificate has no private
+key. A fault of the environment of Ze, or a listener that cannot open its address, is no
+fault of the text: the service stays down and is reported, and the pushed file stays.
+
 A Ze that runs as root with its stored configuration also refuses each pushed file that
 names an `environment daemon user`: the store is open by then, so Ze cannot change its
 user. Such a Ze takes its user from `ZE_USER` when it starts, on a store that this user

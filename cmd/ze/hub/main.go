@@ -1142,6 +1142,10 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	if webEnabled && webCertificate != "" {
 		if problem, unpresentable := webCertificateProblem(webCertificate); unpresentable {
 			reportWebNotStarted(slogutil.Logger("web"), os.Stderr, problem)
+			if pushed != nil {
+				refusePushed(problem)
+				return 1
+			}
 			webEnabled = false
 		}
 	}

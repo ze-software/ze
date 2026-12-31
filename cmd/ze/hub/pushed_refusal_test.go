@@ -69,20 +69,27 @@ func TestPushedConfigNeedsAKernelFeature(t *testing.T) {
 // the refusal of the certificate store later in the start.
 // PREVENTS: a refusal at the load that ends the start with no request to start again.
 func TestPushedConfigHoldsAnExpiredCertificate(t *testing.T) {
+	requirePushedRefusal(t, "set pki ca old certificate "+pushedTestCertificate(t, -time.Hour)+"\n", "expired")
+}
+
+// pushedTestCertificate answers a self-signed certificate that ends after left, as the
+// certificate leaf takes it.
+func pushedTestCertificate(t *testing.T, left time.Duration) string {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	template := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "Expired CA"},
+		Subject:               pkix.Name{CommonName: "Pushed test"},
 		NotBefore:             time.Now().Add(-48 * time.Hour),
-		NotAfter:              time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(left),
 		KeyUsage:              x509.KeyUsageCertSign,
 		BasicConstraintsValid: true,
 		IsCA:                  true,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	require.NoError(t, err)
-	requirePushedRefusal(t, "set pki ca old certificate "+base64.StdEncoding.EncodeToString(der)+"\n", "expired")
+	return base64.StdEncoding.EncodeToString(der)
 }
 
 // VALIDATES: AC-7. A Ze that runs as root refuses the daemon user of a pushed text,
@@ -93,4 +100,14 @@ func TestPushedConfigNamesADaemonUser(t *testing.T) {
 	t.Cleanup(func() { processUID = saved })
 	processUID = func() int { return 0 }
 	requirePushedRefusal(t, "set environment daemon user nobody\n", "nobody")
+}
+
+// VALIDATES: AC-7. A pushed text whose web certificate has no private key is refused by
+// the start, because the load accepts it, and gives way to the stored configuration.
+// PREVENTS: an active version whose web server stays down.
+func TestPushedConfigLeavesAServiceDown(t *testing.T) {
+	certificate := pushedTestCertificate(t, time.Hour)
+	requirePushedRefusal(t, "set pki ca issuer certificate "+certificate+"\nset pki certificate web certificate "+certificate+"\n"+
+		"set environment web enabled true\nset environment web certificate web\n"+
+		"set environment web server main ip 127.0.0.1\nset environment web server main port 18093\n", "private key")
 }

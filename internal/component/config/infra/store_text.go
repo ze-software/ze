@@ -63,7 +63,28 @@ func refuseOpenListeners(tree *config.Tree) error {
 			return refusals[0]
 		}
 	}
-	return firstError(config.ValidateLGEndpoints(tree, target, true))
+	if err := firstError(config.ValidateLGEndpoints(tree, target, true)); err != nil {
+		return err
+	}
+	return refuseLGCertificate(tree)
+}
+
+// refuseLGCertificate refuses a looking glass whose named certificate cannot be
+// presented. ValidateLGEndpoints asks this only of a looking glass with a login.
+func refuseLGCertificate(tree *config.Tree) error {
+	lg, err := config.ResolveEffectiveLG(tree)
+	if err != nil {
+		return err
+	}
+	if !lg.Active {
+		return nil
+	}
+	if err := config.CheckLGCandidateCertificate(tree, lg.Certificate); err != nil {
+		return opererr.Wrap(err, "the looking glass cannot present the certificate "+lg.Certificate,
+			"Ze would leave it down, and refuses a commit of this configuration",
+			"correct pki certificate "+lg.Certificate+", or delete environment looking-glass certificate")
+	}
+	return nil
 }
 
 // firstError answers the first finding that is an error as the operator error it
