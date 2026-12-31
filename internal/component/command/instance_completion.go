@@ -72,10 +72,10 @@ func (c *TreeCompleter) instanceNames(words []string, partial string) ([]Suggest
 		return nil, nil
 	}
 	// completeWords already asked for the arguments of the command itself.
-	if named, _ := c.resolve(words); named == list {
+	if res := c.resolve(words); res.node == list {
 		return nil, nil
 	}
-	live, err := list.ArgumentHints(nil, partial)
+	live, err := list.ArgumentHints(HintRequest{Partial: partial})
 	if err != nil {
 		return nil, err
 	}
@@ -152,6 +152,6 @@ func stageInInstance(command, stage string, suggestions []Suggestion) []Suggesti
 // commandPath answers the leading words that name a command of the tree, with
 // the argument words after it left out.
 func (c *TreeCompleter) commandPath(words []string) string {
-	_, arguments := c.resolve(words)
-	return textbuf.Join(words[:len(words)-len(arguments)], " ")
+	res := c.resolve(words)
+	return textbuf.Join(res.registered, " ")
 }

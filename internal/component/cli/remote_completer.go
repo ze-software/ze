@@ -353,7 +353,7 @@ func (rc *RemoteCompleter) needsRemoteOperational(
 	if current.ArgumentHints != nil {
 		return true
 	}
-	if current.InstanceArgumentHints != nil {
+	if current.PathValueHints != nil {
 		return true
 	}
 	if len(current.Children) == 0 && current.ValueHints == nil && current.WireMethod != "" {

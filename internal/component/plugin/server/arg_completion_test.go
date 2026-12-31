@@ -88,7 +88,7 @@ func TestPluginRestartCompletesConfiguredPlugins(t *testing.T) {
 	node := command.FindNode(tree, []string{"request", "plugin", "restart"})
 	require.NotNil(t, node.ArgumentHints, "the SSH tree's restart node must complete its argument")
 	hinted := make([]string, 0, 2)
-	suggestions, hintErr := node.ArgumentHints(nil, "")
+	suggestions, hintErr := node.ArgumentHints(command.HintRequest{})
 	require.NoError(t, hintErr)
 	for _, suggestion := range suggestions {
 		hinted = append(hinted, suggestion.Text)

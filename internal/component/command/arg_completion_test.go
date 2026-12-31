@@ -17,8 +17,8 @@ func TestArgumentHintsRetainArgumentTailAndStaticPrecedence(t *testing.T) {
 	var partial string
 	node := &Node{WireMethod: "probe", ValueHints: func() []Suggestion {
 		return []Suggestion{{Text: "alpha", Description: "Static", Type: SuggestionValue}}
-	}, ArgumentHints: func(done []string, typed string) ([]Suggestion, error) {
-		completed, partial = done, typed
+	}, ArgumentHints: func(req HintRequest) ([]Suggestion, error) {
+		completed, partial = req.Completed, req.Partial
 		return []Suggestion{{Text: "alpha", Description: "Live", Type: SuggestionValue}, {Text: "beta", Type: SuggestionValue}}, nil
 	}}
 	completer := NewTreeCompleter(&Node{Children: map[string]*Node{"probe": node}})

@@ -155,19 +155,45 @@ type Node struct {
 	// families ("ipv4/unicast"), log levels ("debug", "warn").
 	ValueHints func() []Suggestion
 
+	// HintRequest carries the network instance, typed command path (with path
+	// values in place), completed argument words, and current partial word for
+	// live completion producers.
+	//
 	// ArgumentHints completes the terminal argument tail, preserving completed
 	// values and the current partial. It may perform caller-bound I/O and MUST
 	// return its failure. Static ValueHints win duplicate names on the first
 	// argument; later arguments use ArgumentHints alone.
-	ArgumentHints func(completed []string, partial string) ([]Suggestion, error)
+	ArgumentHints HintProducer
 
-	// InstanceArgumentHints is ArgumentHints for the command typed for one
-	// network instance: the values are those of that instance.
-	InstanceArgumentHints func(instance string, completed []string, partial string) ([]Suggestion, error)
+	// PathValueHints completes a value typed inside a command path on the node
+	// that precedes the value (for example, `device ` in `request fleet command
+	// device <name> run`). Unlike ArgumentHints, it does not accept an open
+	// argument tail on container nodes.
+	PathValueHints HintProducer
+
+	// CompleteOnRequest marks a node whose live values are queried on explicit
+	// Tab / `?` only, never while typing.
+	CompleteOnRequest bool
+
+	// ArgumentCommandLine marks a command whose ze:rest-of-line leaf carries
+	// an inner operational command line.
+	ArgumentCommandLine bool
+
 	// completionCommand marks a registered completion-only command. Such a node
 	// has no WireMethod, but its argument tail still belongs to that command.
 	completionCommand bool
 }
+
+// HintRequest carries the context of one live completion request.
+type HintRequest struct {
+	Instance  string
+	TypedPath string
+	Completed []string
+	Partial   string
+}
+
+// HintProducer answers live completion suggestions for one node.
+type HintProducer func(HintRequest) ([]Suggestion, error)
 
 // RPCInfo holds the fields needed to build a command tree from RPC registrations.
 // Callers convert their domain-specific RPC types to this before calling BuildTree.

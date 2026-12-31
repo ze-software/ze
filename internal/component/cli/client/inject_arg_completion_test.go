@@ -85,7 +85,7 @@ func TestDaemonArgCompletionAsksTheDaemon(t *testing.T) {
 		t.Error("a command the daemon does not mark completable got a value hint")
 	}
 
-	hints, hintErr := restart.ArgumentHints(nil, "")
+	hints, hintErr := restart.ArgumentHints(cmd.HintRequest{})
 	if hintErr != nil {
 		t.Fatal(hintErr)
 	}
@@ -103,7 +103,7 @@ func TestDaemonArgCompletionAsksTheDaemon(t *testing.T) {
 	}
 
 	fail = true
-	hints, hintErr = restart.ArgumentHints(nil, "")
+	hints, hintErr = restart.ArgumentHints(cmd.HintRequest{})
 	if hintErr == nil {
 		t.Fatal("an unreachable daemon must return its failure")
 	}

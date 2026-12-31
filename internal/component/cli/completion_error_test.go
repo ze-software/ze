@@ -17,7 +17,7 @@ func TestModelCompletionQueriesOnceAndShowsFailure(t *testing.T) {
 	queries := 0
 	fail := false
 	tree := &command.Node{Children: map[string]*command.Node{"probe": {
-		WireMethod: "probe", ArgumentHints: func([]string, string) ([]command.Suggestion, error) {
+		WireMethod: "probe", ArgumentHints: func(command.HintRequest) ([]command.Suggestion, error) {
 			queries++
 			if fail {
 				return nil, context.Canceled

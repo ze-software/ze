@@ -396,36 +396,203 @@ func completeCommandFields(command string, typed []string, last string) []Sugges
 	return completions
 }
 
-// resolve walks the words from the root and returns the node they name. It
-// returns nil when a word names neither a static child nor a dynamic selector.
+type resolvedPath struct {
+	node       *Node
+	arguments  []string
+	registered []string
+	typed      []string
+	bound      map[string]string
+	tookValue  bool
+}
+
+// resolve walks the words from the root and returns the node they name, the
+// unconsumed tail arguments, registered and typed path segments, and any bound
+// path values. It returns a zero resolvedPath when a word names neither a
+// static child, a dynamic selector, an argument tail, nor a path value.
 //
 // Complete and Explain both read this one walk. The path a candidate is offered
 // for and the path an explanation is answered for cannot drift apart.
-func (c *TreeCompleter) resolve(words []string) (*Node, []string) {
+func (c *TreeCompleter) resolve(words []string) resolvedPath {
 	current := c.root
-	if current.Hidden {
-		return nil, nil
+	// refuse-by-default: guards TreeCompleter.completeWords -- a completer built without a root node resolves to zero so callers offer nothing
+	if current == nil {
+		return resolvedPath{}
 	}
+	if current.Hidden {
+		return resolvedPath{}
+	}
+	var registered, typed []string
+	var bound map[string]string
+	tookValue := false
+
 	for i, word := range words {
-		child, ok := current.Children[word]
-		if !ok {
-			// Word is not a static child. If parent has DynamicChildren,
-			// the word might be a dynamic selector (e.g., peer name).
-			// Skip it and stay on the same node.
-			if current.DynamicChildren != nil {
+		if child, ok := current.Children[word]; ok && !child.concealed() {
+			nextReg := appendRegisteredWord(registered, word)
+			takes := len(bound) == 0
+			if !takes {
+				takes = c.subtreeTakesBound(child, nextReg, bound)
+			}
+			if takes {
+				current = child
+				registered = nextReg
+				typed = append(typed, word)
+				tookValue = false
 				continue
 			}
-			if current.acceptsArgumentTail() {
-				return current, words[i:]
+		}
+		// Word is not a static child. If parent has DynamicChildren,
+		// the word might be a dynamic selector (e.g., peer name).
+		// Skip it and stay on the same node.
+		if current.DynamicChildren != nil {
+			continue
+		}
+		if !tookValue && current.acceptsArgumentTail() {
+			return resolvedPath{
+				node:       current,
+				arguments:  words[i:],
+				registered: registered,
+				typed:      typed,
+				bound:      bound,
 			}
-			return nil, nil
 		}
-		if child.concealed() {
-			return nil, nil
+		if len(registered) > 0 && !tookValue {
+			if leaf := c.matchPathValueLeaf(current, registered, word, bound); leaf != "" {
+				if bound == nil {
+					bound = make(map[string]string)
+				}
+				bound[leaf] = word
+				typed = append(typed, word)
+				tookValue = true
+				continue
+			}
 		}
-		current = child
+		return resolvedPath{}
 	}
-	return current, nil
+	return resolvedPath{
+		node:       current,
+		registered: registered,
+		typed:      typed,
+		bound:      bound,
+		tookValue:  tookValue,
+	}
+}
+
+func appendRegisteredWord(registered []string, word string) []string {
+	next := make([]string, len(registered)+1)
+	copy(next, registered)
+	next[len(registered)] = word
+	return next
+}
+
+func argDefsForCompletion(path string, n *Node) []ArgDef {
+	if argDefSource != nil {
+		if defs, err := argDefSource(modelPath(path)); err == nil && len(defs) > 0 {
+			return defs
+		}
+	}
+	if n == nil {
+		return nil
+	}
+	return n.ArgDefs
+}
+
+func (c *TreeCompleter) matchPathValueLeaf(current *Node, regPath []string, value string, bound map[string]string) string {
+	keyTok := regPath[len(regPath)-1]
+	var leaf string
+	c.walkCommandDescendants(current, regPath, func(n *Node, pathFields []string) bool {
+		defs := argDefsForCompletion(textbuf.Join(pathFields, " "), n)
+		if def := PathValueArg(keyTok, pathFields, value, defs, bound); def != nil {
+			if n.Inherit == ArgInheritNone && !nodeHasOwnArgDef(n, def.Name()) {
+				return true
+			}
+			leaf = def.Name()
+			return false
+		}
+		return true
+	})
+	return leaf
+}
+
+func (c *TreeCompleter) subtreeTakesBound(node *Node, regPath []string, bound map[string]string) bool {
+	takes := false
+	c.walkCommandDescendants(node, regPath, func(n *Node, pathFields []string) bool {
+		defs := argDefsForCompletion(textbuf.Join(pathFields, " "), n)
+		for leaf := range bound {
+			if !hasArgDef(defs, leaf) {
+				return true
+			}
+			if n.Inherit == ArgInheritNone && !nodeHasOwnArgDef(n, leaf) {
+				return true
+			}
+		}
+		takes = true
+		return false
+	})
+	return takes
+}
+
+func (c *TreeCompleter) walkCommandDescendants(node *Node, regPath []string, visit func(n *Node, pathFields []string) bool) bool {
+	if node == nil {
+		return true
+	}
+	if node.concealed() {
+		return true
+	}
+	if node.WireMethod != "" || node.completionCommand || len(node.ArgDefs) > 0 {
+		if !visit(node, regPath) {
+			return false
+		}
+	}
+	if len(node.Children) == 0 {
+		return true
+	}
+	keys := make([]string, 0, len(node.Children))
+	for k := range node.Children {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, name := range keys {
+		child := node.Children[name]
+		if !c.walkCommandDescendants(child, appendRegisteredWord(regPath, name), visit) {
+			return false
+		}
+	}
+	return true
+}
+
+func hasArgDef(defs []ArgDef, name string) bool {
+	for i := range defs {
+		if defs[i].Name() == name {
+			return true
+		}
+	}
+	return false
+}
+
+func nodeHasOwnArgDef(n *Node, name string) bool {
+	if n == nil {
+		return false
+	}
+	for i := range n.ArgDefs {
+		if n.ArgDefs[i].Name() == name && n.ArgDefs[i].Anchor() == "" {
+			return true
+		}
+	}
+	return false
+}
+
+func formatTypedPath(words []string) string {
+	if len(words) == 0 {
+		return ""
+	}
+	var tb textbuf.Buffer
+	for i, w := range words {
+		if i > 0 {
+			tb.Byte(' ')
+		}
+		WriteInvocationValue(&tb, w)
+	}
+	return tb.String()
 }
 
 func (n *Node) acceptsArgumentTail() bool {
@@ -524,28 +691,42 @@ func (c *TreeCompleter) CompleteChecked(input string) ([]Suggestion, error) {
 // words. instance is the network instance the live argument values are asked
 // for, and "" for the bare command.
 func (c *TreeCompleter) completeWords(words []string, instance, partial string) ([]Suggestion, error) {
-	current, arguments := c.resolve(words)
-	if current == nil {
+	res := c.resolve(words)
+	if res.node == nil {
 		return nil, nil
 	}
+	typedPath := formatTypedPath(res.typed)
 	var suggestions []Suggestion
-	if len(arguments) == 0 {
-		suggestions = c.matchChildren(current, partial)
-		suggestions = appendSelectorWords(suggestions, words, partial)
-	}
-	var live []Suggestion
-	var err error
-	if instance == "" {
-		if current.ArgumentHints == nil {
-			return suggestions, nil
+	if len(res.arguments) == 0 {
+		if !res.tookValue && res.node.PathValueHints != nil {
+			live, err := res.node.PathValueHints(HintRequest{
+				Instance:  instance,
+				TypedPath: typedPath,
+				Partial:   partial,
+			})
+			if err != nil {
+				return nil, err
+			}
+			matching := make([]Suggestion, 0, len(live))
+			for _, candidate := range live {
+				if strings.HasPrefix(candidate.Text, partial) {
+					matching = append(matching, candidate)
+				}
+			}
+			return matching, nil
 		}
-		live, err = current.ArgumentHints(arguments, partial)
-	} else {
-		if current.InstanceArgumentHints == nil {
-			return suggestions, nil
-		}
-		live, err = current.InstanceArgumentHints(instance, arguments, partial)
+		suggestions = c.matchChildrenForBound(res.node, partial, res.registered, res.bound)
+		suggestions = appendSelectorWords(suggestions, res.registered, partial)
 	}
+	if res.node.ArgumentHints == nil {
+		return suggestions, nil
+	}
+	live, err := res.node.ArgumentHints(HintRequest{
+		Instance:  instance,
+		TypedPath: typedPath,
+		Completed: res.arguments,
+		Partial:   partial,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -667,7 +848,8 @@ func (c *TreeCompleter) Explain(input string) (string, bool) {
 
 	// A line of the instance form is explained by its bare command.
 	words, _ = SplitInstance(words)
-	node, _ := c.resolve(words)
+	res := c.resolve(words)
+	node := res.node
 	if node == nil {
 		return "", false
 	}
@@ -803,6 +985,10 @@ func (c *TreeCompleter) oneOfSuggestions(node *Node, prefix string) []Suggestion
 // matchChildren returns sorted completions for children matching prefix.
 // Includes both static children and dynamic suggestions from DynamicChildren callback.
 func (c *TreeCompleter) matchChildren(node *Node, prefix string) []Suggestion {
+	return c.matchChildrenForBound(node, prefix, nil, nil)
+}
+
+func (c *TreeCompleter) matchChildrenForBound(node *Node, prefix string, regPath []string, bound map[string]string) []Suggestion {
 	if node == nil {
 		return nil
 	}
@@ -826,6 +1012,9 @@ func (c *TreeCompleter) matchChildren(node *Node, prefix string) []Suggestion {
 				continue
 			}
 			if !c.backendAllowed(child) {
+				continue
+			}
+			if len(bound) > 0 && !c.subtreeTakesBound(child, appendRegisteredWord(regPath, name), bound) {
 				continue
 			}
 			// A choice group's own name is never typed: the WORDS its leaf
@@ -881,6 +1070,9 @@ func (c *TreeCompleter) matchChildren(node *Node, prefix string) []Suggestion {
 	}
 	for i := range node.ArgDefs {
 		def := &node.ArgDefs[i]
+		if _, alreadyBound := bound[def.name]; alreadyBound {
+			continue
+		}
 		for _, v := range def.enumValues {
 			// A keyword-only leaf's value is refused without its keyword, so
 			// a bare value is never offered; the keyword is, below.

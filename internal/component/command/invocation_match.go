@@ -45,29 +45,26 @@ func MatchInvocationPathFields(tokens, pathFields []string, defs []ArgDef) ([]st
 		if !strings.EqualFold(tokens[inIdx], keyTok) {
 			return nil, nil, false
 		}
-		if len(defs) > 0 && inIdx+1 < len(tokens) {
+		if len(defs) > 0 && inIdx+1 < len(tokens) && keyIdx+1 == len(pathFields) {
 			if def := findDefByNameFold(defs, keyTok); def != nil && def.Kind() != ArgFlag && !def.positionalOnly {
 				// A keyword-only pair can precede the last leaf's value.
 				// Leave both leaves to the binder so it can read either
 				// order and recognize a value spelled like the keyword.
-				if keyIdx+1 == len(pathFields) && startsKeywordOnlyPair(tokens[inIdx+1:], defs) {
+				if startsKeywordOnlyPair(tokens[inIdx+1:], defs) {
 					return tokens[inIdx+1:], selectors, true
 				}
-				nextMatchesPath := keyIdx+1 < len(pathFields) && strings.EqualFold(tokens[inIdx+1], pathFields[keyIdx+1])
-				if !nextMatchesPath {
-					// The keyword declares the slot. ValidateArgs later names any
-					// bound it breaks instead of reporting an unknown command.
-					if selectors == nil {
-						selectors = make(map[string]string)
-					}
-					selectors[def.Name()] = tokens[inIdx+1]
-					inIdx += 2
-					continue
+				// The keyword declares the slot. ValidateArgs later names any
+				// bound it breaks instead of reporting an unknown command.
+				if selectors == nil {
+					selectors = make(map[string]string)
 				}
+				selectors[def.Name()] = tokens[inIdx+1]
+				inIdx += 2
+				continue
 			}
 		}
 		if keyIdx+1 < len(pathFields) && inIdx+1 < len(tokens) && !strings.EqualFold(tokens[inIdx+1], pathFields[keyIdx+1]) {
-			if def := AnchoredInvocationArg(keyTok, defs, selectors); def != nil {
+			if def := PathValueArg(keyTok, pathFields, tokens[inIdx+1], defs, selectors); def != nil {
 				if selectors == nil {
 					selectors = make(map[string]string)
 				}
@@ -76,21 +73,40 @@ func MatchInvocationPathFields(tokens, pathFields []string, defs []ArgDef) ([]st
 				continue
 			}
 			if def := ImplicitInvocationArg(pathFields, defs, selectors); def != nil {
-				value := tokens[inIdx+1]
-				if err := ValidateArgString(value, def); err != nil {
-					return nil, nil, false
-				}
-				if selectors == nil {
-					selectors = make(map[string]string)
-				}
-				selectors[def.Name()] = value
-				inIdx += 2
-				continue
+				// PathValueArg leaves an implicit selector whose value failed
+				// validation unbound; reject the command match immediately,
+				// matching pre-extraction behavior.
+				return nil, nil, false
 			}
 		}
 		inIdx++
 	}
 	return tokens[inIdx:], selectors, true
+}
+
+// PathValueArg answers the path-value leaf in defs that value, typed
+// immediately after keyTok, binds: by the leaf's own name, by its declared
+// anchor, or as the command's implicit selector (ImplicitInvocationArg), or
+// nil when none binds it. pathFields holds the registered words of the command,
+// and matched holds leaves already bound earlier on the path.
+func PathValueArg(keyTok string, pathFields []string, value string, defs []ArgDef, matched map[string]string) *ArgDef {
+	if len(defs) == 0 {
+		return nil
+	}
+	if def := findDefByNameFold(defs, keyTok); def != nil && def.Kind() != ArgFlag && !def.positionalOnly {
+		if _, taken := matched[def.Name()]; !taken {
+			return def
+		}
+	}
+	if def := AnchoredInvocationArg(keyTok, defs, matched); def != nil {
+		return def
+	}
+	if def := ImplicitInvocationArg(pathFields, defs, matched); def != nil {
+		if ValidateArgString(value, def) == nil {
+			return def
+		}
+	}
+	return nil
 }
 
 // TakesPathWord reports whether the command at path took, for a value its leaf

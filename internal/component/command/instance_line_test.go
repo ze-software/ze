@@ -177,18 +177,18 @@ func TestCompletionAfterInstance(t *testing.T) {
 		"show": {Children: map[string]*Node{
 			"network": {Children: map[string]*Node{"instance": {
 				WireMethod: "t:instance",
-				ArgumentHints: func([]string, string) ([]Suggestion, error) {
+				ArgumentHints: func(HintRequest) ([]Suggestion, error) {
 					return []Suggestion{{Text: "blue", Type: SuggestionValue}, {Text: "red", Type: SuggestionValue}}, nil
 				},
 			}}},
 			"testrib": {WireMethod: "t:rib", Children: map[string]*Node{
 				"rpf": {
 					WireMethod: "t:rpf",
-					ArgumentHints: func([]string, string) ([]Suggestion, error) {
+					ArgumentHints: func(req HintRequest) ([]Suggestion, error) {
+						if req.Instance != "" {
+							return []Suggestion{{Text: "of-" + req.Instance, Type: SuggestionValue}}, nil
+						}
 						return []Suggestion{{Text: "of-default", Type: SuggestionValue}}, nil
-					},
-					InstanceArgumentHints: func(instance string, _ []string, _ string) ([]Suggestion, error) {
-						return []Suggestion{{Text: "of-" + instance, Type: SuggestionValue}}, nil
 					},
 				},
 				"nexthop": {WireMethod: "t:nexthop"},
@@ -243,7 +243,7 @@ func TestInstanceNamesComeFromTheSessionQuery(t *testing.T) {
 		require.NoError(t, err, line)
 		assert.Empty(t, suggestions, line)
 
-		list.ArgumentHints = func([]string, string) ([]Suggestion, error) { return nil, errInstanceNamesRefused }
+		list.ArgumentHints = func(HintRequest) ([]Suggestion, error) { return nil, errInstanceNamesRefused }
 		suggestions, err = completer.CompleteChecked(line)
 		require.ErrorIs(t, err, errInstanceNamesRefused, line)
 		assert.Empty(t, suggestions, line)
