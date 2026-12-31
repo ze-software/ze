@@ -1,0 +1,179 @@
+# Test: a managed device that starts with a bad relay-profile reports it and stays connected to its hub
+#
+# QUESTION: does `ze start` on a managed device whose stored configuration names
+#           a relay-profile that no profile holds log that leaf under its code,
+#           with the fix an operator can carry out, and hold a session with its
+#           hub?
+# WHY NOT A UNIT TEST: the report is one call in the start path of the daemon,
+#           on a managed start only, and the session needs a hub that answers.
+#           TestRelayProfileValidation proves the report and the kept client
+#           block, and nothing about a daemon that makes the call.
+#
+# VALIDATES: spec-fleet-9-device-command-relay AC-14 (start) -- the device logs
+#            doctor-managed-relay-profile-invalid with the fix that names the
+#            hub's copy of its configuration, and `show fleet` on the device
+#            reports it managed and connected.
+# PREVENTS: a start path that drops the call; a fix the device refuses, because
+#           its hub owns the configuration; a bad relay-profile that costs the
+#           device its hub connection.
+#
+# The hub serves the device the bytes the device already runs, so it answers
+# "current": the device keeps the bad leaf for the whole test.
+#
+# $PORT is the hub's plugin transport, $PORT2 its managed listener, and $PORT3
+# the SSH listener of the device, which `ze cli` dials.
+
+option=timeout:value=90s
+option=env:var=NO_COLOR:value=1
+option=env:var=ze.config.dir:value=device
+option=env:var=ze.managed.tls.insecure:value=true
+option=env:var=ze.ssh.host:value=127.0.0.1
+option=env:var=ze.ssh.port:value=$PORT3
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-hub:terminator=EOF_INIT_HUB
+admin
+testpass
+127.0.0.1
+2222
+hub-01
+EOF_INIT_HUB
+
+stdin=init-device:terminator=EOF_INIT_DEVICE
+admin
+testpass
+127.0.0.1
+$PORT3
+edge-01
+EOF_INIT_DEVICE
+
+tmpfs=hub/hub-01.conf:terminator=EOF_HUB
+bus {
+	hub {
+		server local {
+			ip 127.0.0.1;
+			port $PORT;
+			secret "relay-start-plugin-secret-at-least-32ch";
+		}
+		server remote-fleet {
+			ip 127.0.0.1;
+			port $PORT2;
+			secret "relay-start-hub-secret-at-least-32-chars";
+			client edge-01 {
+				secret "relay-start-client-secret-at-least-32ch";
+			}
+		}
+	}
+}
+bgp {
+	router-id 10.0.0.1
+	session {
+		asn {
+			local 65000;
+		}
+	}
+}
+EOF_HUB
+
+tmpfs=hub/client-edge-01.conf:refused=doctor-managed-relay-profile-invalid:terminator=EOF_SERVED
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+}
+bus {
+	hub {
+		client edge-01 {
+			address 127.0.0.1;
+			port $PORT2;
+			secret "relay-start-client-secret-at-least-32ch";
+			source-address auto;
+			relay-profile ops;
+		}
+	}
+}
+bgp {
+	router-id 1.1.1.1
+	session {
+		asn {
+			local 65000;
+		}
+	}
+}
+EOF_SERVED
+
+tmpfs=device/edge-01.conf:refused=doctor-managed-relay-profile-invalid:terminator=EOF_DEVICE
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+}
+bus {
+	hub {
+		client edge-01 {
+			address 127.0.0.1;
+			port $PORT2;
+			secret "relay-start-client-secret-at-least-32ch";
+			source-address auto;
+			relay-profile ops;
+		}
+	}
+}
+bgp {
+	router-id 1.1.1.1
+	session {
+		asn {
+			local 65000;
+		}
+	}
+}
+EOF_DEVICE
+
+# The hub, with the configuration it serves edge-01.
+cmd=foreground:seq=1:exec=env ze.config.dir=hub ze init:stdin=init-hub:exit=0
+cmd=foreground:seq=2:exec=env ze.config.dir=hub ze data --path hub/database import hub/hub-01.conf:exit=0
+cmd=foreground:seq=3:exec=env ze.config.dir=hub ze data --path hub/database import hub/client-edge-01.conf:exit=0
+
+# The device. It joins the fleet after the import, because a managed device
+# refuses a change to its stored configuration.
+cmd=foreground:seq=4:exec=ze init:stdin=init-device:exit=0
+cmd=foreground:seq=5:exec=ze data --path device/database import device/edge-01.conf:exit=0
+cmd=foreground:seq=6:exec=ze request fleet enable:exit=0
+
+cmd=background:seq=7:name=hub:exec=env ze.config.dir=hub ze start:ready=Ze running.
+
+cmd=background:seq=8:name=device:exec=ze start:ready=Ze running.
+expect=stderr:contains=code=doctor-managed-relay-profile-invalid
+expect=stderr:contains=fix="on the hub: ze config edit client-edge-01.conf, then set bus hub client edge-01 relay-profile read-only, then commit"
+# The report of the kept client block names the hub too, and the way out for a
+# device that cannot reach it.
+expect=stderr:contains=If this device cannot connect to its hub, make the change on this device instead
+
+# The session the bad leaf must not cost.
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show fleet | json compact" '"managed":true' '"daemon-answered":true' '"connection":"connected"' '"diverged":false':timeout=40s:exit=0
+
+cmd=stop:seq=10:name=device:signal=term
+cmd=stop:seq=11:name=hub:signal=term

@@ -397,8 +397,8 @@ func (s *fleetHoldScenario) verifyRelayCompletionSurfaces(ctx context.Context, _
 	webClient, closeIdle := lsNewHTTPSClient()
 	defer closeIdle()
 	q := url.Values{
-		"input":   {`request fleet command device ` + caTrustClientName + ` run "show `},
-		fieldMode: {commandOutcomeOperationalMode},
+		fieldInput: {`request fleet command device ` + caTrustClientName + ` run "show `},
+		fieldMode:  {commandOutcomeOperationalMode},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, lsWebURL(webPort, "/cli/complete?"+q.Encode()), http.NoBody)
 	if err != nil {

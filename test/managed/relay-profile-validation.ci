@@ -1,0 +1,75 @@
+# Test: does Ze refuse a relay-profile that names no profile, and say what to write?
+#
+# VALIDATES: spec-fleet-9-device-command-relay AC-14 -- `ze config validate`
+#            refuses the unknown name with its fix, accepts a defined profile
+#            and a built-in one, and `ze doctor` reports the leaf under its code.
+# PREVENTS: a mistyped profile accepted at commit, so the hub's commands are
+#           refused on the device with nothing that says why.
+
+option=timeout:value=20s
+
+tmpfs=unknown.conf:refused=doctor-managed-relay-profile-invalid:terminator=EOF_UNKNOWN
+bus {
+	hub {
+		client edge-01 {
+			address 192.0.2.60;
+			port 1791;
+			secret "abcdefghijklmnopqrstuvwxyz012345";
+			source-address auto;
+			relay-profile ops;
+		}
+	}
+}
+EOF_UNKNOWN
+
+tmpfs=builtin.conf:terminator=EOF_BUILTIN
+bus {
+	hub {
+		client edge-01 {
+			address 192.0.2.60;
+			port 1791;
+			secret "abcdefghijklmnopqrstuvwxyz012345";
+			source-address auto;
+			relay-profile read-only;
+		}
+	}
+}
+EOF_BUILTIN
+
+tmpfs=defined.conf:terminator=EOF_DEFINED
+bus {
+	hub {
+		client edge-01 {
+			address 192.0.2.60;
+			port 1791;
+			secret "abcdefghijklmnopqrstuvwxyz012345";
+			source-address auto;
+			relay-profile noc;
+		}
+	}
+}
+system {
+	authorization {
+		profile noc {
+			run {
+				default-action allow;
+			}
+		}
+	}
+}
+EOF_DEFINED
+
+cmd=foreground:seq=1:exec=ze config validate unknown.conf:exit=1
+expect=stdout:contains=bus hub client edge-01: relay-profile "ops" is not an authorization profile
+expect=stdout:contains=the hub can run no command on this device until the leaf names one of: admin, read-only
+expect=stdout:contains=set bus hub client edge-01 relay-profile read-only
+
+cmd=foreground:seq=2:exec=ze config validate builtin.conf:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=3:exec=ze config validate defined.conf:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=4:exec=ze doctor config unknown.conf:exit=1
+expect=stdout:contains=doctor-managed-relay-profile-invalid
+expect=stdout:contains=set bus hub client edge-01 relay-profile read-only, then commit
