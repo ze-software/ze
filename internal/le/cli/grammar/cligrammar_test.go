@@ -372,7 +372,11 @@ func TestTheLeExemptionIsHonouredAndCounted(t *testing.T) {
 		t.Errorf("the run counted %d le exemptions, want 0 for retired roots", result.LeExempt)
 	}
 
-	exemptRoots := append(leProbeRoots(), "arch error-inventory", "arch error-wrap", "test container", "test container-seed")
+	exemptRoots := append(leProbeRoots(),
+		"arch error-inventory", "arch error-wrap",
+		"test container", "test container-seed",
+		"test deployment vpp-lifecycle", "test deployment vpp-pppoe",
+	)
 	exemptResult, err := Check(writeTree(t, cleanFixture(t)), Floor{}, exemptRoots)
 	if err != nil {
 		t.Fatalf("the gate failed over the exempt fixture: %v", err)

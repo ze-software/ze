@@ -109,6 +109,12 @@ var leNamespaceExempt = map[string]bool{
 	// runner over test/container/*.ci; `test container-seed` is a separate
 	// GroupTool helper that seeds the pinned Redis OCI image into the cache.
 	"test container-seed": true,
+	// `test deployment vpp` is an action verb on `test deployment` (not a
+	// namespace) and le bounds roots at CommandWordsMax = 3, so splitting
+	// these two standalone 3-word GroupSuite roots into 4-word roots is
+	// structurally impossible; each owns its own verb surface.
+	"test deployment vpp-lifecycle": true,
+	"test deployment vpp-pppoe":     true,
 }
 
 // leNamespaces answers the words that name an object on le's surface, so the
