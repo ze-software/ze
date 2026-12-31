@@ -76,12 +76,14 @@ func TestProductStartKeepsTheStoreOffTheEvidenceShare(t *testing.T) {
 		t.Fatalf("daemon log left the evidence directory: %s", lab.argv[2])
 	}
 	wantEnv := map[string]string{
-		"ZE_FOLDER":           productFolderTarget,
-		"ZE_TEST_VPP_SYSTEMD": "off",
+		"ZE_FOLDER": productFolderTarget,
 	}
 	for _, entry := range lab.env {
 		if want, ok := wantEnv[entry.Name]; ok && entry.Value == want {
 			delete(wantEnv, entry.Name)
+		}
+		if entry.Name == "ZE_TEST_VPP_SYSTEMD" {
+			t.Fatalf("daemon start must not pass unknown test-only env %s", entry.Name)
 		}
 	}
 	if len(wantEnv) > 0 {

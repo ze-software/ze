@@ -47,7 +47,6 @@ func startProductDaemon(ctx context.Context, check *interoplab.CheckContext, con
 	}
 	env := []interoplab.EnvironmentVariable{
 		{Name: "ZE_FOLDER", Value: productFolderTarget},
-		{Name: "ZE_TEST_VPP_SYSTEMD", Value: "off"},
 		{Name: "ZE_LOG_PPPOE", Value: productLogLevelInfo},
 		{Name: "ZE_LOG_VPP", Value: productLogLevelInfo},
 	}

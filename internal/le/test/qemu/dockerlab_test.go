@@ -99,6 +99,18 @@ func TestDockerLabCidataPassesTheGuestParser(t *testing.T) {
 	if !slices.Equal(parsed.Mounts, want) {
 		t.Errorf("mounts %+v, want %+v", parsed.Mounts, want)
 	}
+	var foundBoot bool
+	for _, file := range guest.cidataFiles() {
+		if file.name == "boot.sh" {
+			foundBoot = true
+			if !strings.Contains(string(file.body), "printf '67108864\\n' > /proc/sys/net/core/rmem_max") {
+				t.Errorf("boot.sh does not raise init_net rmem_max floor for managed VPP containers:\n%s", file.body)
+			}
+		}
+	}
+	if !foundBoot {
+		t.Error("cidataFiles did not emit boot.sh")
+	}
 }
 
 // VALIDATES: the host le runs the kernel check probing with the linux ze,

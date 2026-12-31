@@ -105,6 +105,7 @@ const (
 const dockerLabBootScript = `#!/bin/sh
 # Written by ./le test qemu docker-lab (internal/le/test/qemu/dockerlab.go).
 set -eu
+printf '67108864\n' > /proc/sys/net/core/rmem_max
 systemctl start containerd.service
 systemctl start docker.service
 touch /run/lima-boot-done
