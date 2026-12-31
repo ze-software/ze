@@ -38,7 +38,10 @@ const (
 	schemaCacheFilMod = 0o600
 )
 
-var schemaCacheSaveLogOnce sync.Once
+var (
+	schemaCacheLog         = slogutil.LazyLoggerWithDesc("cli.schema_cache", "CLI schema bundle cache")
+	schemaCacheSaveLogOnce sync.Once
+)
 
 type yangSchemaNodeJSON struct {
 	Name        string               `json:"name"`
@@ -509,6 +512,6 @@ func logSchemaCacheSaveFailureOnce(err error) {
 		return
 	}
 	schemaCacheSaveLogOnce.Do(func() {
-		slogutil.Logger("cli.schema_cache").Debug("schema cache write skipped; keeping bundle in memory", "error", err)
+		schemaCacheLog().Debug("schema cache write skipped; keeping bundle in memory", "error", err)
 	})
 }
