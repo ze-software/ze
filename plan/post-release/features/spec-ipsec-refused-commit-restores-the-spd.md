@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-29 |
+| Updated | 2026-12-31 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -19,7 +19,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 A `vpn ipsec` commit that is refused leaves the dataplane and Ze's records as they were before it. A backend switch that fails does not leave the router with no final entry and no finding.
 
-This work was item 5 of `spec-ipsec-spd-final-discard-vpp-ospf-spd-i-gaps` (closed, called "the source spec" below), its AC-10, and two of its Known Limitations. The source spec landed the 10 second retry on Linux XFRM and its refusal records in `9a67a64046`; `docs/architecture/ike/ipsec-7-ikev2-engine.md`, "The timer for a refused final SPD entry", describes them. The design judge refused that design on 2026-12-29 (digest `7c13a152f054`), and it moved here. All facts below were read in the code on 2026-12-29. None was run.
+This work was item 5 of `spec-ipsec-spd-final-discard-vpp-ospf-spd-i-gaps` (closed, called "the source spec" below), its AC-10, and two of its Known Limitations. The source spec landed the 10 second retry on Linux XFRM and its refusal records in `9a67a64046`; `docs/architecture/ike/ipsec-7-ikev2-engine.md`, "The timer for a refused final SPD entry", describes them. The design judge refused that design on 2026-12-29 (digest `7c13a152f054`), and it moved here. Code facts read on 2026-12-29 were reconciled against `HEAD` (`986a9291df`) on 2026-12-31 alongside live VPP v26.06 verification.
 
 ### The defect
 
@@ -80,7 +80,23 @@ An operator entry with protocol any and `0.0.0.0/0` or `::/0` on both sides has 
 | A commit that adds the operator entry and is refused at another operator entry | `undoSPDInstall` removes it, and the apply returns before the final entry is written. There is neither, and no finding |
 | An address event installs a final entry that the start could not. No timed retry runs on VPP, for this reason | The final entry deletes the operator entry that the start installed |
 
-By the same code, a final entry written again deletes the PROTECT entries of a peer that negotiated the wildcard. A PROTECT entry of such a peer deletes the final entry, with no record to put it back. XFRM handles both with the yield record, which is an argument for the second fix of finding 1. Confirm these cases on real VPP before the design relies on them.
+By the same code, a final entry written again deletes the PROTECT entries of a peer that negotiated the wildcard. A PROTECT entry of such a peer deletes the final entry, with no record to put it back. In addition, `forgetSPDEntry` (`vpp_policy.go`) calls `forgetDesiredPolicyLocked` (`vpp_restored.go`, landed in `7ccb495c5c`), so any superseded or fallback-deleted final entry or operator wildcard is also dropped from `b.desiredPolicies` and lost across a VPP restart replay.
+
+### Live VPP verification (2026-12-31)
+
+Confirmed live on patched VPP v26.06 (`ze-vpp-deployment:latest`, Docker unprivileged container on `Rex Claude`) against `HEAD` (`986a9291df`) via `vppBackend` over GoVPP `/run/vpp/api.sock` and `packet-generator` traces:
+
+1. **All 6 cases of the operator wildcard table plus selector-fallback and wildcard peer PROTECT verified on `vppBackend`:**
+   - **Start** (`finalDiscardIn` then `opWildcardBypassIn`): VPP held only `opWildcardBypassIn` (`priority -1000`); `finalDiscardIn` was deleted and `desiredPolicies` shrank to `1`.
+   - **Later commit leaving operator wildcard unchanged**: re-asserting `finalDiscardIn` deleted `opWildcardBypassIn` from VPP (`priority -2147483648` only; `desiredPolicies=1`).
+   - **Commit adding operator wildcard**: installing `opWildcardBypassIn` then asserting `finalDiscardIn` deleted `opWildcardBypassIn` (`priority -2147483648` only; `desiredPolicies=1`).
+   - **Commit removing operator wildcard (including `recordedEntry` fallback):** removing `opWildcardBypassIn` left 0 wildcard entries in VPP until `assertUnmatched`; more severely, calling `RemovePolicyParams(opWildcardBypassIn)` when only `finalDiscardIn` stood in VPP (after cases 2 or 3) returned `nil` and **deleted `finalDiscardIn`** (`entries=[] desiredPolicies=0`) because `recordedEntry` falls back to any template-free entry matching the selector via `vppSameSPDSelector`.
+   - **Refused commit undo (`final -> opWildcard -> undo RemovePolicyParams`):** installing `opWildcardBypassIn` deleted `finalDiscardIn`, and removing `opWildcardBypassIn` in undo left `entries=[] desiredPolicies=0`.
+   - **Address event asserting final entry over start's operator wildcard:** asserting `finalDiscardIn` deleted `opWildcardBypassIn` (`priority -2147483648` only; `desiredPolicies=1`).
+   - **Wildcard peer `PROTECT` (IN and OUT) vs final `DISCARD` (IN and OUT):** installing IN and OUT wildcard `PROTECT` entries (`priority -2000`) deleted BOTH IN and OUT `finalDiscard` from VPP and `desiredPolicies`; subsequent `RemovePolicyParams` on both `PROTECT` entries left `entries=[] desiredPolicies=0` (neither final entry returned). Conversely, asserting IN and OUT `finalDiscard` while wildcard `PROTECT` was up deleted BOTH IN and OUT `PROTECT` entries (`desiredPolicies=2`).
+2. **Native VPP v26.06 priority coexistence and packet trace (key architectural finding):**
+   - Directly installing operator wildcard (`-1000`, BYPASS or DISCARD) and final (`-2147483648`, DISCARD or BYPASS) in the same VPP SPD confirmed VPP v26.06 natively keeps BOTH entries at the identical `0.0.0.0/0 -> 0.0.0.0/0` selector, evaluates descending priority (`-1000` before `-2147483648`), and preserves `-2147483648` intact when `-1000` is deleted. Thus VPP itself does NOT restrict an SPD to one entry per selector: the deletion comes solely from Ze's `supersededSPDEntries` and `recordedEntry` in `vpp_policy.go`.
+   - Directly installing wildcard `PROTECT` (`priority -2000`, IN `sa=1` and OUT `sa=2` plus outbound `tunnel-encap-bypass`) alongside final `BYPASS` (`priority -2147483648`, IN and OUT) in SPD 3 (`pg3`): an inbound cleartext packet (`100.64.51.10 -> 100.64.47.1`) hit `policy 14` (`PROTECT -2000`), recorded `IPSec cleartext matched protect: 1` in `ipsec4-input-feature`, and was **dropped** in `null-node` without falling through to final `BYPASS` (`policy 15 -2147483648`). An outbound cleartext packet (`100.64.99.10 -> 100.64.47.2` routed out `pg3`) matched `policy 12` (`PROTECT -2000`), encrypted through `esp4-encrypt`, and exited `pg3` via `policy 16` (`tunnel-encap-bypass`). Patched VPP v26.06 (`0109-ipsec-inbound-bypass-discard-l4-match.patch`) enforces strict priority order across `PROTECT`, `BYPASS`, and `DISCARD` in both directions.
 
 ### The earlier design (refused, not decided)
 
@@ -111,17 +127,57 @@ Its risk R-7 stands: an undo can itself be refused, so a rejected bypass can sta
 - **A record alone would do harm.** It would arm the 10 second retry, which would install the DISCARD with no operator bypass above it, and could cut the operator off.
 - The restore needs an apply of its own. It installs what it can, as a start does, records what was refused, and also starts the peers.
 
-### What the design owes
+### What the design owes (and proposed answers)
 
-1. One undo for the whole table of leftovers, with the running configuration as its target, and the order of its steps. The undo never leaves a DISCARD in force without the running bypass entries above it.
-2. The choice between the two fixes of finding 1.
-3. What is reported when an undo step is refused, for each kind of leftover.
-4. The restore after a failed backend switch.
-5. Whether a first apply can arrive as a reload outside a backend switch. There the final entries go in first, so a refusal at a later step would leave them in force for a configuration that was refused.
-6. A `departs` row for each page sentence the chosen order contradicts.
-7. The end of the hold. The source spec's timed retry installs no DISCARD while a running operator entry is neither installed nor recorded as refused, because a refused commit can cause that state (its AC-13). Once a refused commit restores the entries, that state cannot arise from one, so this work removes the hold and its text. It also replaces the test `TestRetryHoldsTheDiscardWhileARunningEntryIsMissing`. First check that an undo step the dataplane refused cannot bring the state back.
-8. The window of a backend switch that succeeds. `applyReloadWithBackendSwitch` releases the whole SPD of the old backend before the new one holds its final entry, so an unmatched packet can cross in between. The design closes that window, or states with evidence why the two backends cannot overlap.
-9. A final entry on VPP that a tunnel's wildcard PROTECT entry deleted, with no commit involved. It has to come back when the tunnel goes down.
+1. **One undo for the whole table of leftovers, with the running configuration as its target, and the order of its steps. The undo never leaves a DISCARD in force without the running bypass entries above it.**
+   - *Proposed design:* Perform reload mutations inside a rollback-aware orchestrator in `applyConfigLocked` (`internal/component/ike/engine/apply.go`) that tracks every step applied and mutates `s.installedSPD`, `s.spdRefused`, `s.policyInterfaceRefused`, `s.policyInterfaceRefusalCode`, `s.unmatchedAction`, `s.unmatchedRefused`, and `s.discardInForce` only once all 6 steps succeed. On any refusal in steps 2 through 6, run a unified undo against `s.applied` (or empty when `firstApply`; see item 5) in this exact order:
+     1. If step 6 (`assertUnmatched` / `installUnmatched`) partially turned a running `bypass` catch-all into `discard`, restore the running `bypass` final entries and namespace forward default FIRST so a partial candidate `discard` cannot cut running bypass traffic while operator rules are put back.
+     2. Undo step 5 operator entries via `undoSPDInstall` (`spd_policy.go`), pinned to the prior `s.spdForward` answer (`s.spdForward.pin(dp)`), restoring every replaced running entry and removing every candidate-only entry.
+     3. Restore step 4 (`s.moveSPDForwardAnswer` back to `s.spdForward` if changed) after step 5 undo completes (since `undoSPDInstall` needs the prior forward answer to match what was installed before step 4).
+     4. Restore running `discard` final entries LAST (once running bypasses are back in place!), restoring any final entries step 6 partially replaced or deleted.
+     5. Undo step 3 (`installXFRMInterfaceEntries`: prune candidate-only XFRM interface catch-alls and exemptions, restore `s.applied` interface entries and source guards).
+     6. Undo step 2 (`applyApplicationOverride` back to `s.applied.ApplicationOverride`).
+     7. Undo step 1 (`applyPolicyInterface` back to `s.applied.Interface`, preserving any pre-existing `s.policyInterfaceRefused` state).
+2. **The choice between the two fixes of finding 1.**
+   - *Proposed design options (see Choice 1 below):* Keeping only an engine-level keep-list is insufficient because it neither prevents VPP `PROTECT`/final collisions (item 9) nor unblocks VPP's 10 second timer (`spec-ipsec-vpp-final-entry-before-bind`). Two complete fixes exist:
+     - **Option 1B (VPP yield record mirroring `policy_final.go`):** Port `yieldFinal` / `reinstateFinal` to `vppBackend` (`vpp_policy.go` and `vpp.go` `RemoveSA`), plus add-before-delete replacement on removal and preserving yielded finals across `desiredPolicies`. Keeps XFRM's 1-entry-per-selector `DisplacedFinalEntry` model in `ListPolicies`.
+     - **Option 1C (Priority-and-role-scoped coexistence on VPP, now proven live by 2026-12-31 VPP verification):** Because patched VPP v26.06 (`0109`) natively supports multiple entries per selector sorted strictly by priority (`PROTECT -2000` > `BYPASS -2147483648` drops inbound cleartext and encrypts outbound cleartext), scope `supersededSPDEntries` and `recordedEntry`'s template-free fallback in `vpp_policy.go` by **priority and role** (so `PolicyRoleCatchAll` at `PriorityUnmatched` never supersedes or deletes `PolicyRoleOperator` or `PolicyRoleChildSA` entries and vice versa, and `RemovePolicyParams` on a missing operator wildcard returns `ErrNotSupported` instead of deleting the catch-all). Same-`(role, priority, selector)` entries still upsert cleanly. Zero remove/reinstate race window, zero `RemoveSA` changes needed, and `desiredPolicies` stays whole automatically.
+3. **What is reported when an undo step is refused, for each kind of leftover.**
+   - *Proposed design:* Surface every refused undo step under `doctor-ipsec-spd-undo-incomplete` (`Error` log plus structured `ze doctor` finding in `ipsec-spd-install`) alongside its selector, direction, priority, cause, and remediation command:
+     - Operator entries: existing `spdDiverged` (`spdDivergenceNotRestored`, `spdDivergenceNotTakenBack`) plus `spd_left.go` ledger retention so shutdown keeps the catch-all below stranded rules.
+     - Node-wide final entries: record failed undo in `finalUndoDiverged` (using `spdDivergence` with `PolicyRoleCatchAll`) under `doctor-ipsec-spd-undo-incomplete`, AND if the running `discard` entry could not be restored, set `s.discardInForce.Store(false)` and populate `s.unmatchedRefused` under `doctor-ipsec-spd-catch-all-missing` so `refuseImplicitDiscard` and doctor both reflect reality.
+     - XFRM interface entries / source guards: record in `spdDiverged` / `spdLeftover` under `doctor-ipsec-spd-undo-incomplete` and record `interfaceCatchAllRefused` if an interface's final entry is missing.
+     - VPP policy interface binding / application override guard: record in `s.undoDataplaneErrors` under `doctor-ipsec-spd-undo-incomplete`, and update `s.policyInterfaceRefused` if restoring the running WAN interface binding failed.
+4. **The restore after a failed backend switch.**
+   - *Proposed design:* Give `restoreBackendLocked` (`internal/component/ike/engine/apply.go`) a dedicated `applyRestore` path instead of `applyReload`: install the previous config's SPD, XFRM interface entries, catch-all, and operator entries with startup's install-all-and-report semantics (`installUnmatchedAtStart`, `installSPDPoliciesAtStart`), call `dataplane.AttachEventBus`, publish listeners and run `s.reconcile(plan)` immediately (`s.startupCfg = nil`) so peers come up even if the final entry is refused, and clear `backendRestoreFailed` only when restore succeeds. If `dataplane.Load(prevBackend)` itself fails, store `s.backendRestoreFailed` so `ipsec-spd-install` (`doctor-ipsec-spd-undo-incomplete`) reports the backend outage instead of relying on an Error log line alone.
+5. **Whether a first apply can arrive as a reload outside a backend switch.**
+   - *Confirmed YES.* Code inspection shows three non-switch paths reach `applyConfigLocked(cfg, applyReload)` with `s.spdApplied == false` (`firstApply == true`): (a) starting on VPP with an empty `vpn ipsec {}` block (`emptyPolicyInterface` skips `assertUnmatched` and leaves `s.spdApplied == false`), (b) running `teardownEmptyPolicyInterfaceCatchAll` after an empty `vpn ipsec {}` reload (resets `s.spdApplied = false`), then adding `vpn ipsec` config in a later reload, and (c) starting with no `vpn` root or a failed startup `OnConfigure` and then applying `vpn ipsec` by reload.
+   - *Proposed design:* When `firstApply && phase == applyReload` fails after setting `s.spdApplied = true` or mutating `applyPolicyInterface` / `applyApplicationOverride` / `installUnmatched` / `installXFRMInterfaceEntries`, reset `s.spdApplied = false` and undo back to the empty state (`s.applied == nil`).
+6. **A `departs` row for each page sentence the chosen order contradicts.**
+   - `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `"SPD dispositions"` and `"Policy ownership"` (and `"VPP recovery on vpp/reconnected and vpp/adopted"` if catch-all / wildcard retention changes replay wording).
+   - `docs/architecture/ike/ipsec-7-ikev2-engine.md`, `"The timer for a refused final SPD entry"` (once the retry hold in item 7 is narrowed or removed).
+   - `docs/guide/ipsec.md`, `"When the entry is not there"` and `"When Ze holds the discard back"`.
+7. **The end of the hold (`missingRunningEntry` in `internal/component/ike/engine/final_entry_retry.go`).**
+   - *Proposed design (see Choice 2 below):* Even once refused-commit undo is implemented, a failed undo step (`spdDivergenceNotRestored` where the dataplane refused to restore a running bypass entry that a rejected commit overwrote) can still leave that running bypass absent while `unmatchedRefused != nil`. Therefore either:
+     - **Option 7A (narrow the hold):** Replace `missingRunningEntry()`'s comparison of `s.applied.Policies` vs `s.installedSPD` with a check over `s.spdDiverged` for `spdDivergenceNotRestored` on a `BYPASS` entry (only holding `DISCARD` back when undo actually diverged by losing a running bypass), replacing `TestRetryHoldsTheDiscardWhileARunningEntryIsMissing` with tests proving clean undo lets retry proceed while diverged undo holds `DISCARD`.
+     - **Option 7B (remove the hold entirely):** Delete `missingRunningEntry()` and `unmatchedHeldRefusal()` and remove `"When Ze holds the discard back"` from `docs/guide/ipsec.md`.
+8. **The window of a backend switch that succeeds.**
+   - `applyReloadWithBackendSwitch` (`internal/component/ike/engine/apply.go`) today stops peers, calls `releaseSPD` + `CloseBackend()` (`teardownForBackendSwitchLocked`) BEFORE `dataplane.Load(wantName)` and `applyConfigLocked(cfg, applyReload)`. Even though Linux XFRM and VPP inspect disjoint forwarding paths except across LCP host interfaces, any switch (`kernel <-> vpp` or `kernel -> noop`) tears down the active SPD before the incoming backend binds or installs its final entries.
+   - *Proposed options (see Choice 3 below):*
+     - **Option 8A (two-handle cutover):** Refactor `dataplane` so `Load` / `applyConfig` can initialize and install final + operator entries on the incoming backend instance BEFORE releasing and closing the outgoing backend (zero gap when `prev != want`, e.g. `kernel <-> vpp`).
+     - **Option 8B (keep cold cutover, close failure window via item 4):** Keep single-slot `dataplane` teardown-then-load, close the persistent failed-switch gap via item 4, and document the sub-second switch cutover in `standards/rfc/short/rfc4301.md`.
+9. **A final entry on VPP that a tunnel's wildcard PROTECT entry deleted, with no commit involved. It has to come back when the tunnel goes down.**
+   - *Proposed design:* Solved automatically by the Finding 1 choice:
+     - Under **Option 1C** (recommended), installing wildcard `PROTECT` never deletes `PolicyRoleCatchAll`, so the final entry (`-2147483648`) stays installed in VPP beneath `PROTECT` (`-2000`) and needs no reinstatement on `RemovePolicyParams` or `RemoveSA`.
+     - Under **Option 1B**, extend `vpp_policy.go` and `vpp.go` `RemoveSA` with `yieldFinal` / `reinstateFinal` (upserting the yielded final entry add-before-delete when the wildcard `PROTECT` leaves) and keep the yielded final entry recorded in `desiredPolicies` across restart replay.
+
+### Choices for Thomas
+
+| # | Question | Options | Recommendation |
+|---|---|---|---|
+| 1 | How should Finding 1 and Item 9 keep final entries and overlapping operator wildcard / wildcard peer PROTECT entries apart on VPP? | **Option 1B:** Mirror XFRM's `yieldFinal` / `reinstateFinal` (`policy_final.go`) in `vppBackend` across `RemovePolicyParams` and `RemoveSA`, keeping 1 entry per selector in VPP. **Option 1C:** Scope `supersededSPDEntries` and `recordedEntry` by role/priority so `PolicyRoleCatchAll` (`-2147483648`) coexists natively in VPP alongside `PolicyRoleOperator` and `PolicyRoleChildSA` (`-2000`, proven live on VPP v26.06 with patch `0109`). | **Option 1C** (no `RemoveSA` reinstatement complexity, zero teardown gap, and proven on VPP v26.06; pick Option 1B only if XFRM-identical single-entry `DisplacedFinalEntry` readback on VPP is required). |
+| 2 | What becomes of the timed-retry `DISCARD` hold (`missingRunningEntry` in `final_entry_retry.go`)? | **Option 7A:** Narrow it to hold `DISCARD` only when `s.spdDiverged` holds an unrestored running bypass (`spdDivergenceNotRestored`). **Option 7B:** Remove the hold and its docs section altogether. | **Option 7A** (preserves protection against cutting operator access in the rare undo-failure edge case while ending false holds from clean refused commits). |
+| 3 | Should a successful `vpn ipsec backend` switch close its transient cutover window (`kernel <-> vpp`) or document it? | **Option 8A:** Refactor `dataplane` to bring up the target backend and its final entries before releasing the old backend's SPD. **Option 8B:** Keep cold teardown-then-load for a successful backend switch and record the cutover window in `standards/rfc/short/rfc4301.md`. | **Option 8B** if `vpn ipsec backend` switches stay rare maintenance edits, or **Option 8A** if zero-window RFC4301 closure across backend switches is required in release. |
 
 Outside this spec: a commit that IKE accepted and another component then refused. For that case `rollback` applies the previous configuration again.
 
@@ -162,4 +218,4 @@ That commit corrected both to what the code does now. This spec changes them aga
 
 ### Subsystems
 
-`internal/component/ike/engine` and `internal/component/ike/dataplane`. On 2026-12-29 another session holds uncommitted work in the VPP dataplane files, so the VPP part starts after that work lands.
+`internal/component/ike/engine` (`apply.go`, `register.go`, `spd_policy.go`, `unmatched.go`, `unmatched_xfrm_interface.go`, `final_entry_retry.go`, `doctor_spd_install.go`) and `internal/component/ike/dataplane` (`vpp.go`, `vpp_policy.go`, `vpp_restored.go`, `policy_final.go`). Phase 5 VPP recovery work in `vpp_restored.go` landed in `7ccb495c5c`, and the dataplane files are committed and clean on `HEAD`.
