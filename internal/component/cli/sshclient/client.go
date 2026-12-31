@@ -524,8 +524,33 @@ func interactiveSessionExitCode(ctx context.Context, waitErr error) (int, error)
 type ProtocolSession struct {
 	Stdin  io.WriteCloser
 	Stdout io.Reader
+	stderr *boundedText
 	sess   *ssh.Session
 	client *ssh.Client
+}
+
+// protocolRefusalMax bounds what a session keeps of the daemon's stderr. A
+// refusal is a few lines.
+const protocolRefusalMax = 64 * 1024
+
+// boundedText keeps the first protocolRefusalMax bytes written to it. NOT safe
+// for concurrent use.
+type boundedText struct{ text []byte }
+
+// Write keeps what fits and reports the whole write, so the sender never fails.
+func (b *boundedText) Write(data []byte) (int, error) {
+	room := protocolRefusalMax - len(b.text)
+	b.text = append(b.text, data[:min(room, len(data))]...)
+	return len(data), nil
+}
+
+// Refusal closes the session and answers what the daemon wrote on stderr, which
+// is why it refused or ended the session, or "" when it gave no reason. The
+// caller MUST have finished with Stdin and Stdout.
+func (ps *ProtocolSession) Refusal() string {
+	ps.Close() //nolint:errcheck,gosec // best-effort cleanup
+	ps.Wait()  //nolint:errcheck,gosec // it joins the stderr copy, and the exit status adds nothing to the text
+	return strings.TrimSpace(string(ps.stderr.text))
 }
 
 // Close terminates the SSH session and underlying connection.
@@ -569,6 +594,8 @@ func OpenProtocolSession(creds Credentials, command string) (*ProtocolSession, e
 		return nil, fmt.Errorf("stdout pipe: %w", err)
 	}
 
+	stderr := &boundedText{}
+	session.Stderr = stderr
 	if err := session.Start(command); err != nil {
 		session.Close() //nolint:errcheck,gosec // cleanup on error
 		client.Close()  //nolint:errcheck,gosec // cleanup on error
@@ -578,6 +605,7 @@ func OpenProtocolSession(creds Credentials, command string) (*ProtocolSession, e
 	return &ProtocolSession{
 		Stdin:  stdin,
 		Stdout: stdout,
+		stderr: stderr,
 		sess:   session,
 		client: client,
 	}, nil

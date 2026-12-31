@@ -504,10 +504,11 @@ An authenticated SSH plugin session receives its engine-assigned name in the
 Stage 1 registration reply. Its command profile becomes available when the
 engine accepts `ready` and enters the running stage. Command dispatch from
 `OnStarted` uses that session's accepted `cli:` sends and the current bus
-restrictions, just as it does after `runtime-ready`. Ending the session or
-aborting initialization releases its profile and everything its Stage 1 and
-Stage 3 registered, so a later session can declare the same commands ("What an
-ad-hoc session's end clears" below).
+restrictions, just as it does after `runtime-ready`. A session that declared no
+send is limited by the rights of its user alone ("Whose rights an ad-hoc session
+has" below). Ending the session or aborting initialization releases its profile
+and everything its Stage 1 registered ("What an ad-hoc session's end clears"
+below).
 <!-- source: internal/component/plugin/server/adhoc.go -- HandleAdHocPluginSession, releaseAdHocRegistrations -->
 <!-- source: internal/component/plugin/server/bus_op_gate.go -- lookupPluginCommandProfile -->
 <!-- source: internal/component/plugin/server/adhoc_test.go -- TestAdHocInitializerCommandProfile -->
@@ -1928,7 +1929,8 @@ record clears only when a replacement generation reaches `StageRunning`
 `ReplacePluginCapabilities`), or when an accepted reload removes the plugin
 (`finishRemovalScope` / `unconfigureProcessless` calling `clearOpenPolicyOwed`,
 preserving both the owed record and kept declarations if the reload is
-rejected), or when an ad-hoc session ends (`releaseAdHocRegistrations`).
+rejected). An ad-hoc session never has such a record: it can declare neither
+OPEN validation nor a capability.
 <!-- source: internal/component/plugin/server/restart.go -- openPolicyOwedRecord, keepsPerPeerOpenPolicy, releaseOrKeepOpenPolicyCapabilities, clearOpenPolicyOwedForRunning, clearOpenPolicyOwed, releasePluginRegistrations -->
 <!-- source: internal/component/plugin/server/server.go -- PluginsWithPerPeerOpenPolicy -->
 <!-- source: internal/component/plugin/server/startup_removal.go -- finishRemovalScope, unconfigureProcessless -->
@@ -5044,6 +5046,85 @@ warning change it did not perform. Every plugin's rate window is forgotten
 when its process is cleaned up, so the windows hold only processes that are
 alive.
 
+**Whose rights an ad-hoc session has.** A person drives it, so it has that person's
+rights and none of its own. `HandleAdHocPluginSession` takes the caller the transport
+authenticated. `admitAdHocSession` accounts the line `plugin protocol` and asks the
+authorizer bound to the login, as for a command that changes state. A caller with no
+name, with no authorizer or with a reserved name is refused. The process then holds the
+person for its whole life (`process.NewOperatorProcess`), and `identifyCommand` puts
+their name, address, authorizer and commit origin on each command:
+
+| Road | Judged by |
+|------|-----------|
+| `dispatch-command` | the person's authorizer, and, when the session declared any send, its `cli:` sends too, on the line as typed and as resolved (`operatorBusAuthorizer`) |
+| `update-route` | the `bgp:update` send, and the person's authorizer on `send bgp <peer> <command>` |
+| `cancel-request`, `decode-nlri`, `encode-nlri` | nothing: they touch the session alone |
+| every other operation and codec | refused, whatever the person may run |
+
+`gateEngineOp` holds this list for every road into an operation. It reads
+`engineOp.operatorUse` of the table entry, whose zero value refuses, so an operation
+added without a verdict is closed to a person. Owner operations carry none. An operation
+that carries its command in pieces (`dispatch-command-args`, whose `peer` goes in front of
+the command and hides it from a `deny` entry) or that carries no command (`forward-cached`,
+`inject-wire-route`) is closed too: the person's authorizer and the accounting record read
+one line, and would not see a piece beside it. The person types the line instead. The codec
+registry has no property to read, so `operatorCodecs` names the two that are open.
+
+The declarations of such a session are a short list too. Of what a plugin can ask for,
+Stage 1 may set the sends (`operatorDeclarations`) and nothing else, and Stage 3 may
+declare no capability:
+
+| Declaration | Why it is refused |
+|-------------|-------------------|
+| `wants-config` | it would hand out keys and password hashes |
+| a family | the session gets nothing for it, because `EncodeNLRI` and `DecodeNLRI` ask managed plugins alone, and its claim would refuse the plugin that a commit starts for that family |
+| a receive | the process of a session has no event queue, so no event reaches it |
+| a send that the session cannot use | an unknown message is registered in the events registry and stays there after the session, and Ze has 255 numbers for namespaces |
+
+`operatorMaySend` accepts `cli:<command>`, and the message of each operation that the
+table opens to a person, which is `bgp:update` alone.
+
+The declared sends only narrow what the person may do. A session that declares none, as
+the shell of `ze bgp plugin cli` does, runs every command that the person's own authorizer
+allows (`operatorDeclaredNoSend`), except to subscribe to events. One declared send, of any kind, brings the bus limit
+back. A route update always needs `bgp:update` declared, and a
+managed plugin that declares no send can still give no command.
+
+A session subscribes to no event on any road. `subscribe-events` and `unsubscribe-events`
+are closed to it, and `request subscribe` and `request unsubscribe` ask
+`RefuseOperatorSubscription`. With no event queue every delivery would fail, and an
+emitter that waits for its receivers, such as the cleanup of a Graceful Restart, would
+stop on that failure. A person watches events with `ze cli -c "monitor event"`.
+
+Each command and route update is accounted under the login name, also
+when Ze refuses it before the dispatcher reads it. An operation the session may not use
+is accounted as `plugin protocol <operation>`. The START of the line `plugin protocol`
+gets its STOP when the session ends, as for every other stream. A managed process has no
+person: none of this applies to it, and it keeps `internalPluginIdentity` or the internal
+RPC identity. `Sender` is the operator for a person's command, because the compiled bus
+has no rules for the session: a handler that filters the peers of a plugin by them would
+answer that there are none. So a hidden or internal-only command is refused, as it
+is in the CLI.
+
+The reactor believes what an operator sends, so a person's command or route update may
+carry nothing that a line of the CLI cannot say. `refuseOperatorRouteFields` refuses a route update with
+`meta`, `source-policy-epoch`, `origin-admission-id`, a destination or a `peer-marker`:
+the metadata of a replay would pass export filters that a plugin runs.
+`refuseOperatorBoundCommand` refuses a command bound to one BGP session.
+`refuseOperatorInstance` refuses the `network-instance` field on both: a `deny`
+entry for one instance reads the words of the command, so the person writes the instance
+there (`show network instance red rib`).
+
+A reload that takes rights from the person applies to the next command and the next
+route update of an open session. It does not end the session.
+<!-- test: internal/component/plugin/server/operator_session_limits_test.go TestOperatorDeclaresOnlySendsItCanUse, TestOperatorSessionWithoutSends, TestOperatorReceivesNoCommit -->
+<!-- test: internal/component/cmd/subscribe/subscribe_test.go TestSubscriptionRefusedToAPersonsSession -->
+<!-- source: internal/component/plugin/server/operator_session.go -- admitAdHocSession, accountAdHocSession, identifyCommand, operatorDeclaredNoSend, operatorMaySend, RefuseOperatorSubscription, refuseOperatorOperation, refuseOperatorDeclaration, refuseOperatorCapabilities, codecFor, accountRefusedRequest, accountRefusedCommand, refuseOperatorRouteFields, refuseOperatorBoundCommand, refuseOperatorInstance, operatorBusAuthorizer -->
+<!-- source: internal/component/plugin/server/bus_op_gate.go -- gateEngineOp -->
+<!-- test: internal/component/plugin/server/operator_session_limits_test.go TestOperatorOperationVerdicts, TestOperatorOperationAddedLater, TestOperatorDeclarationIsAShortList, TestOperatorRefusalsAreAccountedOnce, TestAdHocSessionStopFollowsTheSession, TestOperatorLosesTheGrantDuringTheSession -->
+<!-- source: internal/component/plugin/process/operator.go -- Operator, NewOperatorProcess -->
+<!-- test: internal/component/plugin/server/operator_session_test.go TestOperatorRoadsAskTheOperatorsAuthorizer, TestOperatorSessionKeepsTheBusLimit, TestOperatorCommandIsNoPluginCommand, TestOperatorRequestSaysNoMoreThanTheCLI, TestOperatorNamesTheInstanceInTheCommand -->
+
 **What an ad-hoc session's end clears.** An ad-hoc plugin session
 (`HandleAdHocPluginSession`, an SSH channel) is never in the process manager,
 and its random name never returns, so its end is a final stop. On every return
@@ -5051,18 +5132,21 @@ once the handshake has started, a handshake that failed included, the engine
 does this in order:
 
 1. It runs the runtime cleanup (`cleanupProcess`) once the session's calls into
-   the engine have returned: dispatcher commands, subscriptions and installed
-   routes go.
+   the engine have returned.
 2. It releases the registrations (`releaseAdHocRegistrations`, through
    `releasePluginRegistrationsWithOpenPolicy` with `keepOpenPolicy = false`):
-   the registry row and command declarations, declared sends, drift subsystems,
-   capabilities and runtime families. A managed OPEN validator that goes down
-   keeps its per-peer capabilities and enters `openPolicyOwed` so peer OPENs
-   are refused until it runs again; an ad-hoc session has no successor, so its
-   release removes its capabilities directly and never inserts it into
-   `openPolicyOwed`.
-3. It clears the session's warnings, forgets its raise window and frees its
-   reserved name (`endAdHocSession`).
+   the registry row, the daemon stop hook and the declared sends.
+3. It frees the reserved name, and the command profile found by it
+   (`endAdHocSession`).
+
+A session leaves no command, family, subscription, drift subsystem, capability, OPEN policy, installed
+route or reported problem, because it can have none: Ze refuses them when the
+session declares or calls them (above). These steps are the ones every plugin
+that ends goes through, so they also take back those kinds, which only a managed
+plugin has. A managed OPEN validator that goes down keeps its per-peer
+capabilities and enters `openPolicyOwed`, so that peer OPENs are refused until it
+runs again. `keepOpenPolicy = false` never does that, because a session has no
+successor.
 
 <!-- source: pkg/plugin/rpc/report.go -- MethodReportIssue, ReportIssueInput, ValidateReportIssue, ReportRaisesPerWindow, ReportActiveWarningsShare -->
 <!-- source: pkg/plugin/sdk/report.go -- Issue, RaiseIssue, ClearIssue, reportHold, heldReport, reportsHeldMax, startHeldReports, sendHeldReports, dropHeldReports -->
@@ -5078,6 +5162,8 @@ does this in order:
 <!-- test: internal/component/plugin/server/adhoc_release_test.go TestAdHocSessionsInTurnDeclareTheSameCommand -->
 <!-- test: internal/component/plugin/server/adhoc_release_test.go TestAdHocFailedHandshakeLeavesNoRegistration -->
 <!-- test: internal/component/plugin/server/adhoc_release_test.go TestAdHocOpenValidatorEndLeavesNoPolicy -->
+<!-- test: internal/component/plugin/server/adhoc_release_test.go TestReleaseWithoutSuccessorLeavesNothing -->
+<!-- test: internal/component/plugin/server/operator_session_limits_test.go TestAdHocSessionEndTakesBackItsDeclaration -->
 <!-- source: internal/core/report/report.go -- SourceWarnings, CodeMax -->
 <!-- source: internal/core/report/resource_warning.go -- TryClearWarning, TryRaiseWarningFix -->
 <!-- test: internal/component/plugin/server/dispatch_report_test.go TestReportRaiseEscapedAtBoundsBothTransports -->

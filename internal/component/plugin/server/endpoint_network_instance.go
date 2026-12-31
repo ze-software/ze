@@ -75,6 +75,20 @@ func endpointPin(proc *process.Process) (instance string, pinned bool) {
 	return normalizePeerInstance(pin), true
 }
 
+// unpinnedNetworkInstance answers the instance that a request of an unpinned
+// process names, normalized. A person's session may name none beside its command
+// (refuseOperatorInstance).
+func unpinnedNetworkInstance(proc *process.Process, wireInstance string) (string, error) {
+	instance, err := rpc.NormalizeWireNetworkInstance(wireInstance)
+	if err != nil {
+		return "", err
+	}
+	if err := refuseOperatorInstance(proc, instance); err != nil {
+		return "", err
+	}
+	return instance, nil
+}
+
 // enforceEndpointNetworkInstance validates and resolves the effective
 // network-instance for an inbound plugin-to-engine RPC or DirectBridge call
 // from proc, honoring Pillar 3 and Owner Decision C-2=(a):
@@ -92,7 +106,7 @@ func endpointPin(proc *process.Process) (instance string, pinned bool) {
 func enforceEndpointNetworkInstance(proc *process.Process, wireInstance string) (string, error) {
 	pin, pinned := endpointPin(proc)
 	if !pinned {
-		return rpc.NormalizeWireNetworkInstance(wireInstance)
+		return unpinnedNetworkInstance(proc, wireInstance)
 	}
 	if wireInstance == "" {
 		return pin, nil
@@ -120,7 +134,7 @@ func enforceEndpointNetworkInstanceJSON(proc *process.Process, raw json.RawMessa
 // for a named JSON key (e.g. "network-instance" or "source-network-instance").
 func enforceEndpointNetworkInstanceJSONField(proc *process.Process, raw json.RawMessage, key, decodedInstance string) (string, error) {
 	if _, pinned := endpointPin(proc); !pinned {
-		return rpc.NormalizeWireNetworkInstance(decodedInstance)
+		return unpinnedNetworkInstance(proc, decodedInstance)
 	}
 	if decodedInstance == "" && len(raw) > 0 {
 		present, err := rawJSONObjectHasKey(raw, key)

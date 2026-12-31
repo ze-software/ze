@@ -146,8 +146,9 @@ with several build variants supplies no proof.
 The inventory contains errors, refusals and warnings. Fixed positive progress
 messages on stderr need no recovery command. The closed `progressMessages`
 table names the exact source file, function, writer and single string literal
-of each reviewed non-error, with its reason. These two OTA boot-stream phase
-announcements are omitted from error rows. Another site, changed text, a
+of each reviewed non-error, with its reason: two OTA boot-stream phase
+announcements, and the connect line and the name question of the plugin debug
+shell. They are omitted from error rows. Another site, changed text, a
 dynamic message or an added operand still receives the ordinary error checks.
 `TestDeclaredOTAProgressIsNotAnError` holds these boundaries; adding a table
 entry requires source review and a corresponding positive and error control.

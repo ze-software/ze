@@ -354,7 +354,9 @@ func pluginCLIDebugExtra3(ctx context.Context, args []string) error {
 		}()
 		return nil
 	})
-	runErr := runObserver(runCtx, plugin, &sdk.Registration{})
+	// Like the shell, the session declares no send. runObserver would declare the
+	// sends of a managed plugin, which the daemon refuses to a person.
+	runErr := plugin.Run(runCtx, &sdk.Registration{})
 	select {
 	case scenarioErr := <-result:
 		if scenarioErr != nil {
@@ -363,13 +365,38 @@ func pluginCLIDebugExtra3(ctx context.Context, args []string) error {
 		if runErr != nil && runCtx.Err() == nil {
 			return runErr
 		}
-		return nil
+		return pluginCLIShellExtra3(ctx, port)
 	default:
 		if runErr == nil {
 			return errors.New("plugin protocol ended before the handshake scenario ran")
 		}
 		return runErr
 	}
+}
+
+// pluginCLIShellExtra3 runs "ze bgp plugin cli" itself, as an administrator types
+// in it: a command that answers data, then an event subscription, which the
+// session refuses with the command that shows events.
+func pluginCLIShellExtra3(ctx context.Context, port string) error {
+	environment := overrideEnv04(os.Environ(),
+		"ZE_SSH_HOST="+addrLoopback, "ZE_SSH_PORT="+port, "ZE_SSH_PASSWORD=testpass", "NO_COLOR=1")
+	typed := strings.NewReader("system command list\nrequest subscribe bgp event update\nbye\n")
+	output, err := runCommandProcess04(ctx, environment, typed, "bgp", "plugin", "cli", "--name", "shell-test", "--user", "admin")
+	if err != nil {
+		return fmt.Errorf("run the plugin debug shell: %w", err)
+	}
+	for _, want := range []string{
+		`"commands"`,
+		`user "admin" may not subscribe to events in a plugin debug session`,
+		`fix: ze cli -c "monitor event"`,
+		"goodbye",
+	} {
+		if !strings.Contains(output, want) {
+			return fmt.Errorf("the plugin debug shell did not write %q: %s", want, output)
+		}
+	}
+	fmt.Fprintln(os.Stderr, "OK: the plugin debug shell ran a command and refused a subscription")
+	return nil
 }
 
 const sshPubkeyConfigExtra3 = `bgp {

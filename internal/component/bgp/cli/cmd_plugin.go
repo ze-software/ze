@@ -7,6 +7,7 @@ package cli
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -14,8 +15,8 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
-	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -59,12 +60,11 @@ func pluginUsage() {
 }
 
 // cmdPluginCLI runs the plugin debug shell.
-// Asks Q&A about handshake parameters (with defaults), connects via SSH,
-// runs the 5-stage handshake over the SSH channel, then enters interactive
-// command mode for debugging.
+// Asks for the plugin name when --name gives none, connects via SSH, runs the
+// 5-stage handshake over the SSH channel, then runs each line as a Ze command.
 func cmdPluginCLI(args []string) int {
 	fs := flag.NewFlagSet("plugin cli", flag.ExitOnError)
-	name := fs.String("name", "", "Plugin name (default: auto-generated)")
+	name := fs.String("name", "", "Plugin name (default: the shell asks for it)")
 	user := fs.String("user", "", "SSH login username (overrides zefs super-admin)")
 	fs.StringVar(user, "u", "", "Short alias for --user")
 
@@ -74,21 +74,20 @@ func cmdPluginCLI(args []string) int {
 			ShortHelp: "Plugin debug shell. Connects to the daemon via SSH, runs the 5-stage plugin handshake, then enters interactive command mode",
 			Usage:     []string{"ze bgp plugin cli [options]"},
 			Sections: []helpfmt.HelpSection{
-				{Title: "Post-handshake commands", Entries: []helpfmt.HelpEntry{
-					{Name: "dispatch-command <command>", Desc: "Dispatch engine command"},
-					{Name: "subscribe-events [events...]", Desc: "Subscribe to events"},
-					{Name: "unsubscribe-events", Desc: "Unsubscribe from events"},
-					{Name: "decode-nlri <family> <hex>", Desc: "Decode NLRI"},
-					{Name: "encode-nlri <family> <args...>", Desc: "Encode NLRI"},
+				{Title: "What the shell reads after the handshake", Entries: []helpfmt.HelpEntry{
+					{Name: "<command>", Desc: "Run a Ze command that the user may run, such as: system command list"},
 					{Name: "bye", Desc: "Disconnect"},
 				}},
 				{Title: helpSectionOptions, Entries: []helpfmt.HelpEntry{
-					{Name: "--name <name>", Desc: "Plugin name (default: auto-generated)"},
+					{Name: "--name <name>", Desc: "Plugin name (default: the shell asks for it)"},
+					{Name: "--user, -u <user>", Desc: "SSH login username (default: the super-admin of the local store)"},
+				}},
+				{Title: "Events", Entries: []helpfmt.HelpEntry{
+					{Name: "ze cli -c \"monitor event\"", Desc: "Watch the events of the router, which the shell does not receive"},
 				}},
 			},
 		}
 		p.WriteErr()
-		fmt.Fprintf(os.Stderr, "\nHit Enter at each prompt to accept defaults.\n")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -103,38 +102,22 @@ func cmdPluginCLI(args []string) int {
 		return 1
 	}
 
-	// Shared scanner for all stdin reads (Q&A + interactive).
+	// Shared scanner for all stdin reads (the name + interactive).
 	// A single scanner avoids losing buffered input when multiple scanners
 	// are created over the same reader.
 	scanner := bufio.NewScanner(os.Stdin)
 
-	// Q&A phase: ask about handshake parameters on local terminal.
 	pluginName := *name
 	if pluginName == "" {
-		answer, perr := promptWithDefault(scanner, "Plugin name", "cli-debug")
+		answer, perr := promptPluginName(scanner)
 		if perr != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", perr)
 			return 1
 		}
 		pluginName = answer
 	}
-	useDefaults, err := promptYesNo(scanner, "Use default registration?", true)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		return 1
-	}
 
-	var families string
-	if !useDefaults {
-		answer, perr := promptWithDefault(scanner, "Families (comma-separated, e.g., ipv4/unicast)", "")
-		if perr != nil {
-			fmt.Fprintf(os.Stderr, "error: %v\n", perr)
-			return 1
-		}
-		families = answer
-	}
-
-	fmt.Fprintf(os.Stderr, "\nConnecting to daemon as %q...\n", pluginName)
+	fmt.Fprintln(os.Stderr, "Connecting to the daemon...")
 
 	// Open persistent SSH session with "plugin protocol" command.
 	ps, err := sshclient.OpenProtocolSession(creds, "plugin protocol")
@@ -150,27 +133,9 @@ func cmdPluginCLI(args []string) int {
 	p := sdk.NewWithIO(pluginName, io.NopCloser(ps.Stdout), ps.Stdin)
 	defer p.Close() //nolint:errcheck,gosec // best-effort cleanup
 
-	// Build registration from Q&A answers.
+	// The shell declares nothing. The daemon then limits its commands by the
+	// rights of the user alone, where a declared send would narrow them.
 	reg := sdk.Registration{}
-	if families != "" {
-		for f := range strings.SplitSeq(families, ",") {
-			f = strings.TrimSpace(f)
-			if f == "" {
-				continue
-			}
-			fam, ok := family.LookupFamily(f)
-			if !ok {
-				fmt.Fprintf(os.Stderr, "error: unknown family: %s\n", f)
-				return 1
-			}
-			reg.Families = append(reg.Families, sdk.FamilyDecl{
-				Name: f,
-				Mode: "both",
-				AFI:  uint16(fam.AFI),
-				SAFI: uint8(fam.SAFI),
-			})
-		}
-	}
 
 	// Set up post-handshake callback: start interactive mode.
 	ctx, cancel := context.WithCancel(context.Background())
@@ -192,6 +157,13 @@ func cmdPluginCLI(args []string) int {
 	if err := p.Run(ctx, &reg); err != nil {
 		// Context cancellation from interactive bye is expected.
 		if ctx.Err() == nil {
+			// The daemon says on stderr why it ended the session, for instance
+			// that this user may not open one. The SDK sees only the closed
+			// connection.
+			if refusal := ps.Refusal(); refusal != "" {
+				fmt.Fprintln(os.Stderr, "error: "+daemonRefusal("the daemon ended the plugin debug session", errors.New(refusal)).Error())
+				return 1
+			}
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			return 1
 		}
@@ -221,7 +193,7 @@ func runInteractive(ctx context.Context, p *sdk.Plugin, scanner *bufio.Scanner) 
 		status, data, err := p.DispatchCommand(ctx, line)
 		switch {
 		case err != nil:
-			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			fmt.Fprintln(os.Stderr, "error: "+daemonRefusal("the daemon did not run the command", err).Error())
 		case len(data) > 0:
 			fmt.Fprintf(os.Stdout, "%s: %s\n", status, string(data)) //nolint:errcheck // CLI output
 		default:
@@ -232,24 +204,33 @@ func runInteractive(ctx context.Context, p *sdk.Plugin, scanner *bufio.Scanner) 
 
 	// The loop also ends on a broken pipe and on a command line above
 	// bufio.MaxScanTokenSize. Neither is the operator typing bye.
-	if err := scanErr(scanner); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+	if refusal := scanErr(scanner); refusal != nil {
+		fmt.Fprintln(os.Stderr, "error: "+refusal.Error())
 	}
 }
 
-// promptWithDefault asks a question with a default value.
-// Returns the default on empty input and on EOF. Uses the shared scanner to
-// avoid losing buffered input when piped.
+// daemonRefusal answers cause, whose text the daemon wrote, as the operator error
+// it was rendered from. A text of another form becomes the evidence of problem.
+func daemonRefusal(problem string, cause error) *opererr.Error {
+	refusal, err := opererr.FromRendered(cause.Error())
+	if err != nil {
+		return opererr.Wrap(cause, problem, "the daemon answered", "ze show health")
+	}
+	return refusal
+}
+
+// defaultPluginName is the name of the shell when the user gives none.
+const defaultPluginName = "cli-debug"
+
+// promptPluginName asks for the name of the shell. It returns the default on
+// empty input and on EOF. Uses the shared scanner to avoid losing buffered input
+// when piped.
 //
 // A read failure is an error, never the default: substituting the default for
 // an answer the operator did give registers the plugin under settings nobody
 // chose. See scanErr for why Err is read back after a successful Scan.
-func promptWithDefault(scanner *bufio.Scanner, prompt, defaultVal string) (string, error) {
-	if defaultVal == "" {
-		fmt.Fprintf(os.Stderr, "%s: ", prompt)
-	} else {
-		fmt.Fprintf(os.Stderr, "%s (default: %s): ", prompt, defaultVal)
-	}
+func promptPluginName(scanner *bufio.Scanner) (string, error) {
+	fmt.Fprint(os.Stderr, "Plugin name (default: cli-debug): ") // defaultPluginName
 
 	ok := scanner.Scan()
 	if err := scanErr(scanner); err != nil {
@@ -261,7 +242,7 @@ func promptWithDefault(scanner *bufio.Scanner, prompt, defaultVal string) (strin
 			return line, nil
 		}
 	}
-	return defaultVal, nil
+	return defaultPluginName, nil
 }
 
 // scanErr returns the scanner's error, wrapped for an operator.
@@ -270,32 +251,10 @@ func promptWithDefault(scanner *bufio.Scanner, prompt, defaultVal string) (strin
 // read error, and on a line above bufio.MaxScanTokenSize alike, and a read that
 // fails part way through a line still returns the buffered prefix as a final
 // token. So a truncated answer otherwise reads as a whole one.
-func scanErr(scanner *bufio.Scanner) error {
+func scanErr(scanner *bufio.Scanner) *opererr.Error {
 	if err := scanner.Err(); err != nil {
-		return fmt.Errorf("reading from stdin: %w", err)
+		return opererr.Wrap(err, "the plugin debug shell cannot read standard input",
+			"the last line did not arrive whole, so the shell did not use it", "ze bgp plugin cli")
 	}
 	return nil
-}
-
-// promptYesNo asks a yes/no question with a default.
-// Uses the shared scanner to avoid losing buffered input when piped.
-func promptYesNo(scanner *bufio.Scanner, prompt string, defaultYes bool) (bool, error) {
-	if defaultYes {
-		fmt.Fprintf(os.Stderr, "%s (Y/n): ", prompt)
-	} else {
-		fmt.Fprintf(os.Stderr, "%s (y/N): ", prompt)
-	}
-
-	ok := scanner.Scan()
-	if err := scanErr(scanner); err != nil {
-		return false, err
-	}
-	if ok {
-		line := strings.ToLower(strings.TrimSpace(scanner.Text()))
-		if line == "" {
-			return defaultYes, nil
-		}
-		return line == "y" || line == "yes", nil
-	}
-	return defaultYes, nil
 }

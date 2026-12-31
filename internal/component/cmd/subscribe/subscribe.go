@@ -44,6 +44,9 @@ func handleSubscribe(ctx *plugindispatch.CommandContext, validated command.Valid
 			Error:  "subscribe requires a process context",
 		}, ErrNoProcessContext
 	}
+	if refusal := pluginserver.RefuseOperatorSubscription(ctx.Process); refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), refusal
+	}
 
 	var subs *pluginserver.SubscriptionManager
 	if srv, ok := ctx.Server.(*pluginserver.Server); ok && srv != nil {
@@ -88,6 +91,9 @@ func handleUnsubscribe(ctx *plugindispatch.CommandContext, validated command.Val
 			Status: plugin.StatusError,
 			Error:  "unsubscribe requires a process context",
 		}, ErrNoProcessContext
+	}
+	if refusal := pluginserver.RefuseOperatorSubscription(ctx.Process); refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), refusal
 	}
 
 	var subs *pluginserver.SubscriptionManager

@@ -393,10 +393,24 @@ func tacacsMockReplyAcct(conn net.Conn, hdr tacacs.PacketHeader, body, key []byt
 		kind = KindAcctWatchdog
 	}
 	command, commandSent := parseAcctCommand(body)
-	remember(Record{Kind: kind, Seq: hdr.SeqNo, Ordinal: n, Command: command, CommandSent: commandSent}, logPackets)
+	remember(Record{Kind: kind, Seq: hdr.SeqNo, Ordinal: n, User: parseAcctUser(body), Command: command, CommandSent: commandSent}, logPackets)
 
 	reply := []byte{0x00, 0x00, 0x00, 0x00, 0x01}
 	tacacsMockSendReply(conn, hdr, reply, key, replyFlags)
+}
+
+// parseAcctUser answers the user an accounting REQUEST names, or "" for a body
+// that does not parse. parseAcctCommand has the layout of the body.
+func parseAcctUser(body []byte) string {
+	if len(body) < 9 {
+		return ""
+	}
+	start := 9 + int(body[8])
+	end := start + int(body[5])
+	if end > len(body) {
+		return ""
+	}
+	return string(body[start:end])
 }
 
 // parseAcctCommand answers the command an accounting REQUEST records: its cmd

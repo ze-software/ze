@@ -20,6 +20,8 @@ var progressMessages = []struct {
 }{
 	{"internal/appliance/cmd_push.go", "doPushUpdater", fprintlnFunc, "streaming boot image...", "The updater is about to stream the boot image; a stream failure is returned separately."},
 	{"internal/appliance/cmd_push.go", "doPushUpdater", fprintlnFunc, "streaming boot code...", "The updater is about to stream boot code; a stream failure is returned separately."},
+	{"internal/component/bgp/cli/cmd_plugin.go", "cmdPluginCLI", fprintlnFunc, "Connecting to the daemon...", "The debug shell is about to connect; a failure to connect is written separately."},
+	{"internal/component/bgp/cli/cmd_plugin.go", "promptPluginName", "Fprint", "Plugin name (default: cli-debug): ", "The debug shell asks for a name and has a default; a failure to read the answer is returned separately."},
 }
 
 // declaredProgress recognizes only one reviewed fixed literal in its exact

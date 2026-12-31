@@ -479,7 +479,8 @@ func unknownMatchEntries(store *authz.Store) ([]unknownMatchEntry, error) {
 }
 
 // matchesConfigPermission reports whether a lowercased prefix entry reaches a
-// config permission string (plugin.ConfigAuthStrings). These are not
+// config permission string (plugin.ConfigAuthStrings), or the line that opens a
+// plugin debug session (plugin.AdHocSessionCommand). These are not
 // dispatcher commands, so the command registry does not know them, yet every
 // surface that changes configuration asks the authorizer with them. The entry
 // reaches one when it is a word-boundary prefix of the string (`config`,
@@ -488,7 +489,7 @@ func unknownMatchEntries(store *authz.Store) ([]unknownMatchEntry, error) {
 // because a session on a named stored configuration asks the string followed
 // by one space and the configuration's name.
 func matchesConfigPermission(match string) bool {
-	for _, permission := range plugin.ConfigAuthStrings() {
+	for _, permission := range append(plugin.ConfigAuthStrings(), plugin.AdHocSessionCommand) {
 		if isWordPrefix(match, permission) {
 			return true
 		}

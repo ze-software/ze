@@ -2,10 +2,12 @@
 // Overview: server.go — Server struct and lifecycle
 // Related: startup.go — handleProcessStartupRPC used for 5-stage handshake
 // Related: restart.go — releasePluginRegistrationsWithOpenPolicy, which takes back what a session registered
+// Related: operator_session.go — who may open a session, and whose its commands are
 
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -17,24 +19,42 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // HandleAdHocPluginSession runs the 5-stage plugin handshake and runtime
 // command loop over an arbitrary bidirectional stream (e.g., an SSH channel).
 // The session uses coordinator == nil, so all stage barriers are skipped.
+//
+// caller is the person who opened the stream, as the transport authenticated
+// them. The session opens only when their authorizer grants it
+// (admitAdHocSession), and each command it gives is judged and accounted as
+// theirs (identifyCommand), so what the client declares only narrows what they
+// may do. Operations and declarations outside the short list of such a session
+// are refused (refuseOperatorOperation, refuseOperatorDeclaration). ctx is the transport's context, which says where a commit comes from.
+//
 // Blocks until the connection closes or the server shuts down.
 // Caller MUST close reader and writer after this returns.
-func (s *Server) HandleAdHocPluginSession(reader io.ReadCloser, writer io.WriteCloser) error {
+func (s *Server) HandleAdHocPluginSession(ctx context.Context, caller plugin.CallerIdentity, reader io.ReadCloser, writer io.WriteCloser) error {
+	defer s.accountAdHocSession(ctx, &caller)()
+	if err := s.admitAdHocSession(ctx, &caller); err != nil {
+		return err
+	}
+	operator := process.Operator{Caller: caller}
+	if origin, known := sourceaccess.CommitOriginFromContext(ctx); known {
+		operator.CommitOrigin = &origin
+	}
 	name, err := generateAdHocName()
 	if err != nil {
 		return fmt.Errorf("generate session name: %w", err)
 	}
+	logger().Info("plugin debug session opened", "user", caller.Username, "remote", caller.RemoteAddr, "plugin", name)
 
-	proc := process.NewProcess(plugin.PluginConfig{
+	proc := process.NewOperatorProcess(plugin.PluginConfig{
 		Name:     name,
 		Internal: true, // No external process to manage.
-	})
+	}, operator)
 	// The initializer may issue commands before the handshake returns. Reserve
 	// its identity here; lookupPluginCommandProfile admits it only after ready.
 	if err := s.reserveAdHocProfileOwner(proc); err != nil {
@@ -63,6 +83,10 @@ func (s *Server) HandleAdHocPluginSession(reader io.ReadCloser, writer io.WriteC
 	s.runUnbarrieredStartupHandshake(s.ctx, proc)
 
 	if proc.Stage() < plugin.StageRunning {
+		// The person reads this text and not the answer the client got.
+		if cause := proc.StartupError(); cause != nil {
+			return fmt.Errorf("handshake incomplete: reached stage %d: %w", proc.Stage(), cause)
+		}
 		return fmt.Errorf("handshake incomplete: reached stage %d", proc.Stage())
 	}
 
@@ -109,14 +133,14 @@ func (s *Server) hasManagedProfileOwner(name string) bool {
 }
 
 // releaseAdHocRegistrations takes back everything an ad-hoc session registered:
-// its command names and their declarations, sends, drift subsystems,
-// capabilities and families. No other session reuses the random name, so what
-// stayed would refuse every later session the same command until the daemon
-// stops.
+// its registry row and its sends. No other session reuses the random name, so
+// what stayed would be held until the daemon stops.
 //
-// It removes any per-peer capability declarations directly without inserting
-// the session into openPolicyOwed: an ad-hoc session has no successor, so it
-// must never leave a fail-closed OPEN-policy window behind.
+// It takes the road of every plugin that ends, which also covers the families,
+// commands and capabilities that refuseOperatorDeclaration and
+// refuseOperatorCapabilities refuse a person. It never puts the session into openPolicyOwed: an ad-hoc
+// session has no successor, so it must never leave a fail-closed OPEN-policy
+// window behind.
 //
 // The caller MUST call it after the handshake and the runtime loop have
 // returned. Both serve the session's calls into the engine before they return,
@@ -126,13 +150,11 @@ func (s *Server) releaseAdHocRegistrations(proc *process.Process) {
 	s.releasePluginRegistrationsWithOpenPolicy(proc, false)
 }
 
-// endAdHocSession forgets an ad-hoc session that ended. Its active warnings
-// leave the report bus: a managed plugin's go when the process manager
-// removes it or records its crash (report.ClearSource), and an ad-hoc
-// session's name is random and never comes back, so they would outlive the
-// session and fill the bus as sessions come and go. Its report-issue rate
-// window goes too (forgetPluginReports), on every return, a failed handshake
-// included.
+// endAdHocSession forgets an ad-hoc session that ended, on every return, a
+// failed handshake included: its name is random and never comes back. It also
+// clears the active warnings and the report-issue rate window of that name. A
+// session has neither while report-issue is closed to a person
+// (refuseOperatorOperation), and no process manager would clear them for it.
 func (s *Server) endAdHocSession(proc *process.Process) {
 	name := proc.Name()
 	if owner, _ := s.adHocOwners.Load(name); owner != proc {

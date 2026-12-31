@@ -17,6 +17,8 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/dispatch"
+	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -39,6 +41,72 @@ func newAdHocTestServer(t *testing.T) *Server {
 	return s
 }
 
+// gatedConn reads nothing until its gate opens. net.Pipe has no buffer, so the
+// engine then stays inside the write of its first answer, the one to Stage 1.
+type gatedConn struct {
+	net.Conn
+	gate <-chan struct{}
+}
+
+func (c *gatedConn) Read(p []byte) (int, error) {
+	<-c.gate
+	return c.Conn.Read(p)
+}
+
+// startAdHocTestSession opens an ad-hoc session over a pipe and runs an SDK
+// plugin on it, which reads the engine's answers once gate is closed. The
+// channels carry what the SDK's Run and the engine's session handler returned.
+func startAdHocTestSession(s *Server, gate <-chan struct{}, declared *sdk.Registration, prepare func(*sdk.Plugin)) (p *sdk.Plugin, runDone, sessionDone chan error) {
+	pluginSide, engineSide := net.Pipe()
+	sessionDone = make(chan error, 1)
+	go func() {
+		err := s.HandleAdHocPluginSession(s.ctx, adHocTestCaller(), engineSide, engineSide)
+		_ = engineSide.Close() // The caller of a session closes its stream.
+		sessionDone <- err
+	}()
+
+	p = sdk.NewWithConn("client-supplied-label", &gatedConn{Conn: pluginSide, gate: gate})
+	if prepare != nil {
+		prepare(p)
+	}
+	runDone = make(chan error, 1)
+	go func() {
+		err := p.Run(s.ctx, declared)
+		_ = p.Close() // A session that gives up disconnects.
+		runDone <- err
+	}()
+	return p, runDone, sessionDone
+}
+
+// runHeldAdHocSession drives an ad-hoc session that the engine is expected to
+// refuse. It calls held with the session's name while the engine still writes
+// its answer to Stage 1: the engine has judged the declaration and the session
+// has not ended, so what that declaration registered is there to read. A
+// session the engine did not refuse disconnects from its runtime loop. MUST be
+// called inside a synctest bubble.
+func runHeldAdHocSession(t *testing.T, s *Server, declared *sdk.Registration, prepare func(*sdk.Plugin), held func(name string)) (runErr, sessionErr error) {
+	t.Helper()
+	gate := make(chan struct{})
+	p, runDone, sessionDone := startAdHocTestSession(s, gate, declared, prepare)
+	synctest.Wait()
+
+	var names []string
+	s.adHocOwners.Range(func(key, _ any) bool {
+		if name, ok := key.(string); ok {
+			names = append(names, name)
+		}
+		return true
+	})
+	if assert.Len(t, names, 1, "one session is open, and it holds its name") {
+		held(names[0])
+	}
+
+	close(gate)
+	synctest.Wait()
+	_ = p.Close() // A refused session has closed already.
+	return <-runDone, <-sessionDone
+}
+
 // runAdHocTestSession drives one whole ad-hoc session over a pipe: prepare sets
 // the SDK callbacks, started runs as OnStarted, and the session then
 // disconnects. It answers what the SDK's Run and the engine's session handler
@@ -46,29 +114,18 @@ func newAdHocTestServer(t *testing.T) *Server {
 // runtime-ready receipt is the bubble becoming idle, never a sleep.
 func runAdHocTestSession(t *testing.T, s *Server, declared *sdk.Registration, prepare func(*sdk.Plugin), started func(name string) error) (runErr, sessionErr error) {
 	t.Helper()
-	pluginSide, engineSide := net.Pipe()
-	sessionDone := make(chan error, 1)
-	go func() {
-		err := s.HandleAdHocPluginSession(engineSide, engineSide)
-		_ = engineSide.Close() // The caller of a session closes its stream.
-		sessionDone <- err
-	}()
-
-	p := sdk.NewWithConn("client-supplied-label", pluginSide)
-	if prepare != nil {
-		prepare(p)
-	}
+	open := make(chan struct{})
+	close(open)
 	startedDone := make(chan struct{})
-	p.OnStarted(func(context.Context) error {
-		defer close(startedDone)
-		return started(p.InstanceName())
+	p, runDone, sessionDone := startAdHocTestSession(s, open, declared, func(p *sdk.Plugin) {
+		if prepare != nil {
+			prepare(p)
+		}
+		p.OnStarted(func(context.Context) error {
+			defer close(startedDone)
+			return started(p.InstanceName())
+		})
 	})
-	runDone := make(chan error, 1)
-	go func() {
-		err := p.Run(s.ctx, declared)
-		_ = p.Close() // A session that gives up disconnects.
-		runDone <- err
-	}()
 
 	select {
 	case <-startedDone:
@@ -81,36 +138,110 @@ func runAdHocTestSession(t *testing.T, s *Server, declared *sdk.Registration, pr
 	return runErr, <-sessionDone
 }
 
-// requireNoAdHocRegistration checks that nothing the session named name
-// declared for path and familyName is left.
+const (
+	// adHocSend is the command a test session declares it sends.
+	adHocSend = "cli:show session"
+	// adHocReceive is a message the tests register, so that a declared receive
+	// becomes a subscription.
+	adHocReceive = "connected:route-change"
+)
+
+// adHocOwnDeclaration is a Stage 1 declaration of all that a person's session may
+// declare: its sends.
+func adHocOwnDeclaration() *sdk.Registration {
+	return &sdk.Registration{Sends: []sdk.MessageSendDecl{{Message: adHocSend}}}
+}
+
+// adHocRegistrations says what the engine holds of a session. family and
+// subscription stay false for a person's session, which may declare neither.
+type adHocRegistrations struct {
+	row, family, sends, reserved bool
+	profile, subscription        bool // A profile exists once the session is ready.
+	stopHooks                    int
+}
+
+// readAdHocRegistrations reads what s holds of the session named name, and
+// whether familyName is registered.
+func readAdHocRegistrations(s *Server, name, familyName string) adHocRegistrations {
+	var held adHocRegistrations
+	held.row = s.registry.LookupRegistration(name) != nil
+	_, held.family = family.LookupFamily(familyName)
+	held.sends = busCatalogHolds(s, name)
+	_, held.reserved = s.adHocOwners.Load(name)
+	_, held.profile = s.lookupPluginCommandProfile(name)
+	held.subscription = s.subscriptions.processNamed(name) != nil
+	held.stopHooks = stopHookCount(s)
+	return held
+}
+
+func busCatalogHolds(s *Server, name string) bool {
+	holds := false
+	s.busCatalog.forEach(func(owner string, _ []rpc.MessageSendDecl) {
+		if owner == name {
+			holds = true
+		}
+	})
+	return holds
+}
+
+func stopHookCount(s *Server) int {
+	s.stopHooks.mu.Lock()
+	defer s.stopHooks.mu.Unlock()
+	return len(s.stopHooks.hooks)
+}
+
+// assertNothingRegistered checks that s holds nothing that the plugin named
+// name declared for path and familyName, and no capability or OPEN policy of
+// any plugin. when says at what moment it reads.
+func assertNothingRegistered(t *testing.T, s *Server, name, path, familyName, when string) {
+	t.Helper()
+	assert.Nil(t, s.registry.LookupRegistration(name), "%s: its registry row is held", when)
+	assert.Empty(t, s.registry.LookupCommand(path), "%s: its command name is taken", when)
+	_, declared := command.ShapeForCommand(path)
+	assert.False(t, declared, "%s: its declared shape is held", when)
+	_, known := family.LookupFamily(familyName)
+	assert.False(t, known, "%s: its runtime family is held", when)
+	assert.Zero(t, stopHookCount(s), "%s: its daemon stop hook is held", when)
+	driftCount := s.drift.count()
+	assert.Zero(t, driftCount, "%s: its drift subsystems are held", when)
+	assert.False(t, busCatalogHolds(s, name), "%s: its declared sends are held", when)
+	assert.Nil(t, s.subscriptions.processNamed(name), "%s: its subscriptions are held", when)
+	s.openPolicyOwed.mu.RLock()
+	owedMap := s.openPolicyOwed.names
+	s.openPolicyOwed.mu.RUnlock()
+	assert.Nil(t, owedMap, "%s: openPolicyOwed was written", when)
+	assert.Empty(t, s.capInjector.AllCapabilities(), "%s: its capability is injected", when)
+}
+
+// requireNoAdHocRegistration checks that nothing the ended session named name
+// declared for path and familyName is left, its name and its command profile
+// included.
 func requireNoAdHocRegistration(t *testing.T, s *Server, name, path, familyName string) {
 	t.Helper()
 	require.NotEmpty(t, name, "the session never learned its name, so this test proves nothing")
-	assert.Nil(t, s.registry.LookupRegistration(name), "the ended session left its registry row")
-	assert.Empty(t, s.registry.LookupCommand(path), "the ended session left its command name taken")
-	_, declared := command.ShapeForCommand(path)
-	assert.False(t, declared, "the ended session left its declared shape")
-	_, known := family.LookupFamily(familyName)
-	assert.False(t, known, "the ended session left its runtime family")
-	s.stopHooks.mu.Lock()
-	hooks := len(s.stopHooks.hooks)
-	s.stopHooks.mu.Unlock()
-	assert.Zero(t, hooks, "the ended session left its daemon stop hook")
-	driftCount := s.drift.count()
-	assert.Zero(t, driftCount, "the ended session left its drift subsystems")
+	assertNothingRegistered(t, s, name, path, familyName, "after the end of the session")
 	_, reserved := s.adHocOwners.Load(name)
 	assert.False(t, reserved, "the ended session kept its name")
+	_, profiled := s.lookupPluginCommandProfile(name)
+	assert.False(t, profiled, "the ended session kept its command profile")
 }
 
-// TestAdHocSessionsInTurnDeclareTheSameCommand runs two ad-hoc sessions one
-// after the other over one server. Both declare the same command and family,
-// each with its own answer shape, and each reads what the engine holds while it
-// runs.
+// TestAdHocSessionsInTurnDeclareTheSameCommand runs ad-hoc sessions one after
+// the other over one server. Two declare the same command and family, each with
+// its own answer shape and a drift subsystem, and one declares the drift
+// subsystem alone. The test reads what the engine holds while each session
+// still waits for its answer, and after its end.
 //
-// VALIDATES: spec-show-rib-3-sysrib AC-21 for an ad-hoc session: its end takes
-// back what it declared.
-// PREVENTS: a command an SSH plugin session declared staying taken, under a
-// random name that never returns, until the daemon stops.
+// The other turns declare a family in each mode, and a receive.
+//
+// VALIDATES: a person's session declares no command, drift subsystem, family or
+// receive, and the refusal takes the whole declaration: nothing of it is
+// registered while the session is open or after it.
+// PREVENTS: a command an SSH plugin session declared being taken, under a
+// random name that never returns; a plugin that a commit starts being refused
+// with "family conflict" while a session is open; a subscription that no event
+// queue serves.
+// MUTATION: return nil at the top of refuseOperatorDeclaration.
 func TestAdHocSessionsInTurnDeclareTheSameCommand(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const (
@@ -119,50 +250,68 @@ func TestAdHocSessionsInTurnDeclareTheSameCommand(t *testing.T) {
 			driftName  = "adhoc-turns-drift"
 		)
 		s := newAdHocTestServer(t)
+		if _, known := events.LookupMessage(adHocReceive); !known {
+			require.NoError(t, events.RegisterMessageDef(events.MessageDef{Namespace: "connected", Name: "route-change"}))
+		}
+		// The first key that Ze refuses names the refusal, and families is the
+		// first key of a declaration, so it has turns of its own.
+		families := func(mode string) *sdk.Registration {
+			return &sdk.Registration{
+				Families: []rpc.FamilyDecl{{Name: familyName, Mode: mode, AFI: uint16(family.AFIIPv4), SAFI: 207}},
+				Sends:    []sdk.MessageSendDecl{{Message: adHocSend}},
+			}
+		}
 		turns := []struct {
-			wire  string
-			shape command.AnswerShape
+			declared *sdk.Registration
+			refused  string
 		}{
-			{wire: rpc.AnswerTypeTable, shape: command.ShapeTab},
-			{wire: rpc.AnswerTypeMap, shape: command.ShapeMap},
+			{refused: "commands", declared: &sdk.Registration{
+				Commands: []rpc.CommandDecl{{Name: path, Shape: rpc.AnswerTypeTable}}, DriftSubsystems: []string{driftName},
+			}},
+			{refused: "commands", declared: &sdk.Registration{
+				Commands: []rpc.CommandDecl{{Name: path, Shape: rpc.AnswerTypeMap}}, DriftSubsystems: []string{driftName},
+			}},
+			{refused: "drift-subsystems", declared: &sdk.Registration{DriftSubsystems: []string{driftName}}},
+			{refused: "families", declared: families("both")},
+			{refused: "families", declared: families("decode")},
+			{refused: "families", declared: families("encode")},
+			{refused: "receives", declared: &sdk.Registration{
+				Sends:    []sdk.MessageSendDecl{{Message: adHocSend}},
+				Receives: []sdk.MessageReceiveDecl{{Message: adHocReceive}},
+			}},
 		}
 		names := make(map[string]bool, len(turns))
 		for _, turn := range turns {
-			var name, owner string
-			var shape command.AnswerShape
-			var driftRegistered int
-			runErr, sessionErr := runAdHocTestSession(t, s, &sdk.Registration{
-				Commands:        []rpc.CommandDecl{{Name: path, Shape: turn.wire}},
-				Families:        []rpc.FamilyDecl{{Name: familyName, Mode: "both", AFI: uint16(family.AFIIPv4), SAFI: 207}},
-				DriftSubsystems: []string{driftName},
-			}, nil, func(session string) error {
+			var name string
+			runErr, sessionErr := runHeldAdHocSession(t, s, turn.declared, nil, func(session string) {
 				name = session
-				owner = s.registry.LookupCommand(path)
-				shape, _ = command.ShapeForCommand(path)
-				driftRegistered = s.drift.count()
-				return nil
+				assertNothingRegistered(t, s, name, path, familyName, "while the session is open")
 			})
-			require.NoError(t, runErr, "the session declaring %q was refused", turn.wire)
-			require.NoError(t, sessionErr, "the session declaring %q never reached its runtime loop", turn.wire)
-			assert.Equal(t, name, owner, "the command belongs to another session")
-			assert.Equal(t, turn.shape, shape, "the command carries another session's shape")
-			assert.Equal(t, 1, driftRegistered, "Stage 1 never registered the drift subsystem, so this test proves nothing")
+			refusal := "may not declare " + turn.refused + " in a plugin debug session"
+			require.ErrorContains(t, runErr, refusal)
+			require.ErrorIs(t, sessionErr, dispatch.ErrUnauthorized)
+			require.ErrorContains(t, sessionErr, refusal)
 			requireNoAdHocRegistration(t, s, name, path, familyName)
 			names[name] = true
 		}
-		assert.Len(t, names, len(turns), "the sessions shared a name, so the second proves nothing")
+		assert.Len(t, names, len(turns), "the sessions shared a name, so the later ones prove nothing")
 	})
 }
 
 // TestAdHocFailedHandshakeLeavesNoRegistration ends an ad-hoc session's
 // handshake after its Stage 1 was accepted: once by refusing its
 // configuration, which makes the engine stop the process itself, and once by
-// failing its initializer.
+// failing its initializer. TestAdHocSessionEndTakesBackItsDeclaration ends the
+// same session from its runtime loop.
 //
 // VALIDATES: spec-show-rib-3-sysrib AC-21 for an ad-hoc session that never
-// reached its runtime loop.
+// reached its runtime loop: the send, the registry row, the stop hook, the
+// command profile and the name it held are gone. A session holds no family and no
+// subscription, and TestReleaseWithoutSuccessorLeavesNothing releases a family.
 // PREVENTS: the registry row and declarations of a failed handshake staying
 // until the daemon stops.
+// MUTATION: drop the deferred releaseAdHocRegistrations from
+// HandleAdHocPluginSession.
 func TestAdHocFailedHandshakeLeavesNoRegistration(t *testing.T) {
 	for _, stage := range []struct {
 		name    string
@@ -173,70 +322,74 @@ func TestAdHocFailedHandshakeLeavesNoRegistration(t *testing.T) {
 	} {
 		t.Run(stage.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				const (
-					path       = "show adhoc failure"
-					familyName = "ipv4/adhoc-failure"
-					driftName  = "adhoc-failure-drift"
-				)
+				const familyName = "ipv4/adhoc-failure"
 				s := newAdHocTestServer(t)
-				var name, owner string
-				var driftRegistered int
-				runErr, sessionErr := runAdHocTestSession(t, s, &sdk.Registration{
-					Commands:        []rpc.CommandDecl{{Name: path, Shape: rpc.AnswerTypeTable}},
-					Families:        []rpc.FamilyDecl{{Name: familyName, Mode: "both", AFI: uint16(family.AFIIPv4), SAFI: 208}},
-					DriftSubsystems: []string{driftName},
-				}, func(p *sdk.Plugin) {
+				var name string
+				var configured, initialized adHocRegistrations
+				runErr, sessionErr := runAdHocTestSession(t, s, adHocOwnDeclaration(), func(p *sdk.Plugin) {
 					p.OnConfigure(func([]sdk.ConfigSection) error {
 						name = p.InstanceName()
-						owner = s.registry.LookupCommand(path)
-						driftRegistered = s.drift.count()
+						configured = readAdHocRegistrations(s, name, familyName)
 						if stage.refuses {
 							return errAdHocAbort
 						}
 						return nil
 					})
-				}, func(string) error { return errAdHocAbort })
+				}, func(string) error {
+					initialized = readAdHocRegistrations(s, name, familyName)
+					return errAdHocAbort
+				})
 				// A refused configuration is answered to the engine, so Run itself
 				// ends on the connection the engine then closes.
 				require.Error(t, runErr)
 				require.ErrorContains(t, sessionErr, "handshake incomplete")
-				require.Equal(t, name, owner, "Stage 1 never registered the command, so this test proves nothing")
-				require.Equal(t, 1, driftRegistered, "Stage 1 never registered the drift subsystem, so this test proves nothing")
-				requireNoAdHocRegistration(t, s, name, path, familyName)
+				held := adHocRegistrations{row: true, sends: true, reserved: true, stopHooks: 1}
+				require.Equal(t, held, configured, "Stage 1 never registered the session, so this test proves nothing")
+				if !stage.refuses {
+					held.profile = true
+					require.Equal(t, held, initialized, "the session never became ready, so this test proves nothing")
+				}
+				requireNoAdHocRegistration(t, s, name, "show adhoc failure", familyName)
 			})
 		})
 	}
 }
 
-// TestAdHocOpenValidatorEndLeavesNoPolicy ends an ad-hoc session that validates
-// OPENs and declared a capability for one peer, from its runtime loop and from
-// a failed initializer.
+// TestAdHocOpenValidatorEndLeavesNoPolicy opens an ad-hoc session that
+// validates OPENs and declares a capability for one peer, and one that declares
+// the capability alone, which Stage 1 does not see. It records every set of
+// capabilities the engine publishes while the session is open.
 //
-// VALIDATES: spec-show-rib-3-sysrib AC-21: the end of an ad-hoc session is a
-// final stop, so it leaves no capability and no OPEN-policy record.
+// VALIDATES: a person's session validates no OPEN and injects no capability,
+// and leaves neither a capability nor an OPEN-policy record behind.
 // PREVENTS: ze refusing every OPEN of that peer for the life of the daemon,
 // waiting for a validator whose random name never returns.
+// MUTATION: return nil at the top of refuseOperatorDeclaration (the first case)
+// or of refuseOperatorCapabilities (the second).
 func TestAdHocOpenValidatorEndLeavesNoPolicy(t *testing.T) {
-	for _, end := range []struct {
-		name   string
-		answer error
+	for _, session := range []struct {
+		name      string
+		validates bool
+		refused   string
 	}{
-		{name: "runtime disconnect"},
-		{name: "initializer failed", answer: errAdHocAbort},
+		{name: "OPEN validation", validates: true, refused: "declare wants-validate-open"},
+		{name: "capability alone", refused: "declare capabilities"},
 	} {
-		t.Run(end.name, func(t *testing.T) {
+		t.Run(session.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				s := newAdHocTestServer(t)
 				var name string
-				var declared, validates, owedDuringPublish bool
-				s.setCapabilityRestartPreparation(func([]plugin.InjectedCapability) {
+				var registeredOpen, owedDuringPublish bool
+				var published []plugin.InjectedCapability
+				s.setCapabilityRestartPreparation(func(accepted []plugin.InjectedCapability) {
+					published = append(published, accepted...)
 					if name != "" && s.openPolicyOwed.owed(name) {
 						owedDuringPublish = true
 					}
 				}, func(context.Context, []plugin.InjectedCapability, string) error {
 					return nil
 				})
-				_, sessionErr := runAdHocTestSession(t, s, &sdk.Registration{}, func(p *sdk.Plugin) {
+				runErr, sessionErr := runHeldAdHocSession(t, s, &sdk.Registration{}, func(p *sdk.Plugin) {
 					p.DeclareCapabilitiesFrom(func([]sdk.ConfigSection) (sdk.CapabilityDeclaration, error) {
 						return sdk.CapabilityDeclaration{Capabilities: []sdk.CapabilityDecl{{
 							Code:     openPolicyRoleCode,
@@ -245,25 +398,23 @@ func TestAdHocOpenValidatorEndLeavesNoPolicy(t *testing.T) {
 							Peers:    []string{openPolicyPeerA},
 						}}}, nil
 					})
-					p.OnValidateOpen(func(*sdk.ValidateOpenInput) *sdk.ValidateOpenOutput {
-						return &sdk.ValidateOpenOutput{Accept: true}
-					})
-				}, func(session string) error {
-					name = session
-					declared = s.pluginHasPerPeerCapabilities(session)
-					if reg := s.registry.LookupRegistration(session); reg != nil {
-						validates = reg.WantsValidateOpen
+					if session.validates {
+						p.OnValidateOpen(func(*sdk.ValidateOpenInput) *sdk.ValidateOpenOutput {
+							return &sdk.ValidateOpenOutput{Accept: true}
+						})
 					}
-					return end.answer
+				}, func(open string) {
+					name = open
+					registeredOpen = s.registry.LookupRegistration(name) != nil
 				})
-				if end.answer == nil {
-					require.NoError(t, sessionErr)
-				} else {
-					require.ErrorContains(t, sessionErr, "handshake incomplete")
-				}
-				require.True(t, declared, "the session declared no per-peer capability, so this test proves nothing")
-				require.True(t, validates, "the session validates no OPEN, so this test proves nothing")
+				refusal := "may not " + session.refused + " in a plugin debug session"
+				require.ErrorContains(t, runErr, refusal)
+				require.ErrorIs(t, sessionErr, dispatch.ErrUnauthorized)
+				require.ErrorContains(t, sessionErr, "handshake incomplete")
+				require.ErrorContains(t, sessionErr, refusal)
+				assert.Equal(t, !session.validates, registeredOpen, "Stage 1 accepts the declaration that asks for no OPEN validation, and no other")
 
+				assert.Empty(t, published, "the engine published a capability of the session")
 				assert.False(t, owedDuringPublish, "release inserted the ad-hoc session into openPolicyOwed before removing its capabilities")
 				s.openPolicyOwed.mu.RLock()
 				owedMap := s.openPolicyOwed.names
@@ -273,7 +424,86 @@ func TestAdHocOpenValidatorEndLeavesNoPolicy(t *testing.T) {
 				assert.Empty(t, s.PluginsWithPerPeerOpenPolicy(openPolicyPeerA),
 					"the peer's OPENs wait for a session that never returns")
 				assert.Empty(t, s.capInjector.AllCapabilities(), "the ended session left its capability")
+				requireNoAdHocRegistration(t, s, name, "show adhoc open", "ipv4/adhoc-open")
 			})
 		})
 	}
+}
+
+// TestReleaseWithoutSuccessorLeavesNothing gives a plugin that Ze manages the
+// declarations a person's session may not make, and releases it the way a
+// session is released, with no successor to keep an OPEN policy for. It does so
+// for a plugin that never became ready and then for one that ran. The second
+// declares the command of the first with another answer shape.
+//
+// VALIDATES: releasePluginRegistrationsWithOpenPolicy with keepOpenPolicy false
+// takes back the command, its shape, the family, the send, the drift subsystem,
+// the stop hook and the capability, and never records an owed OPEN policy.
+// PREVENTS: that release losing its proof, because no session can declare those
+// things any more.
+// MUTATION: call releaseOrKeepOpenPolicyCapabilities for both values of
+// keepOpenPolicy, or drop withdrawPluginCommands, unregisterDeclaredBusSends,
+// unregisterPluginDriftSubsystems, withdrawDeclarationStopHook or
+// removePluginFamilies from releasePluginRegistrationsWithOpenPolicy.
+func TestReleaseWithoutSuccessorLeavesNothing(t *testing.T) {
+	const (
+		path       = "show release final"
+		familyName = "ipv4/release-final"
+	)
+	s := newAdHocTestServer(t)
+	var name string
+	var owedDuringPublish bool
+	s.setCapabilityRestartPreparation(func([]plugin.InjectedCapability) {
+		if s.openPolicyOwed.owed(name) {
+			owedDuringPublish = true
+		}
+	}, func(context.Context, []plugin.InjectedCapability, string) error {
+		return nil
+	})
+	for _, end := range []struct {
+		name  string
+		wire  string
+		shape command.AnswerShape
+		ran   bool
+	}{
+		{name: "release-final-early", wire: rpc.AnswerTypeTable, shape: command.ShapeTab},
+		{name: "release-final-ran", wire: rpc.AnswerTypeMap, shape: command.ShapeMap, ran: true},
+	} {
+		name = end.name
+		proc := process.NewProcess(plugin.PluginConfig{Name: name, Internal: true})
+		sink := &engineStartupSink{s: s, proc: proc}
+		require.NoError(t, sink.onRegistration(&rpc.DeclareRegistrationInput{
+			ProtocolVersion:   rpc.ProtocolVersion,
+			Commands:          []rpc.CommandDecl{{Name: path, Shape: end.wire}},
+			Families:          []rpc.FamilyDecl{{Name: familyName, Mode: "both", AFI: uint16(family.AFIIPv4), SAFI: 210}},
+			Sends:             []rpc.MessageSendDecl{{Message: adHocSend}},
+			DriftSubsystems:   []string{"release-final-drift"},
+			WantsValidateOpen: true,
+		}))
+		require.NoError(t, sink.onCapabilities(&rpc.DeclareCapabilitiesInput{Capabilities: []rpc.CapabilityDecl{{
+			Code: openPolicyRoleCode, Encoding: sdk.CapEncodingHex, Payload: openPolicyRoleProv, Peers: []string{openPolicyPeerA},
+		}}}))
+
+		shape, declared := command.ShapeForCommand(path)
+		require.True(t, declared)
+		assert.Equal(t, end.shape, shape, "the command carries another plugin's shape")
+		require.Equal(t, name, s.registry.LookupCommand(path))
+		_, known := family.LookupFamily(familyName)
+		require.True(t, known)
+		require.True(t, busCatalogHolds(s, name))
+		require.Equal(t, 1, s.drift.count())
+		require.Equal(t, 1, stopHookCount(s))
+		require.True(t, s.keepsPerPeerOpenPolicy(proc), "the plugin is no OPEN validator with a per-peer capability, so this test proves nothing")
+
+		if end.ran {
+			proc.SetStage(plugin.StageRunning)
+			s.cleanupProcess(proc) // The runtime loop of the plugin does this as it ends.
+		}
+		s.releasePluginRegistrationsWithOpenPolicy(proc, false)
+
+		assertNothingRegistered(t, s, name, path, familyName, "after the release of "+name)
+		assert.False(t, s.openPolicyOwed.owed(name), "the released plugin still owes OPEN validation")
+		assert.Empty(t, s.PluginsWithPerPeerOpenPolicy(openPolicyPeerA), "the peer's OPENs wait for a plugin that never returns")
+	}
+	assert.False(t, owedDuringPublish, "the release put the plugin into openPolicyOwed before it removed the capability")
 }

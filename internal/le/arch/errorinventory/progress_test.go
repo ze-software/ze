@@ -15,6 +15,9 @@ func TestDeclaredOTAProgressIsNotAnError(t *testing.T) {
 	}{
 		{"boot image", "internal/appliance/cmd_push.go", "doPushUpdater", `fmt.Fprintln(os.Stderr, "streaming boot image...")`, true},
 		{"boot code", "internal/appliance/cmd_push.go", "doPushUpdater", `fmt.Fprintln(os.Stderr, "streaming boot code...")`, true},
+		{"shell connects", "internal/component/bgp/cli/cmd_plugin.go", "cmdPluginCLI", `fmt.Fprintln(os.Stderr, "Connecting to the daemon...")`, true},
+		{"shell asks a name", "internal/component/bgp/cli/cmd_plugin.go", "promptPluginName", `fmt.Fprint(os.Stderr, "Plugin name (default: cli-debug): ")`, true},
+		{"shell error in the question", "internal/component/bgp/cli/cmd_plugin.go", "promptPluginName", `fmt.Fprint(os.Stderr, "Plugin name (default: cli-debug): ", err)`, false},
 		{"changed message", "internal/appliance/cmd_push.go", "doPushUpdater", `fmt.Fprintln(os.Stderr, "streaming boot image failed")`, false},
 		{"other function", "internal/appliance/cmd_push.go", "failedPush", `fmt.Fprintln(os.Stderr, "streaming boot image...")`, false},
 		{"other file", "internal/appliance/other.go", "doPushUpdater", `fmt.Fprintln(os.Stderr, "streaming boot image...")`, false},

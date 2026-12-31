@@ -51,6 +51,8 @@ func (s *Server) serveRuntimeRequests(proc *process.Process, conn *plugipc.Plugi
 			}
 			workers.Go(func() {
 				defer admission.finish()
+				// The operation refused the request before the gate saw it.
+				s.accountRefusedRequest(proc, lookupEngineOp(request.Method), request.Params)
 				if sendErr := conn.SendError(s.replyContext(), request.ID, rpcErrMessage(err)); sendErr != nil {
 					s.noteReplyDeliveryFailure(proc, request.Method, replyKindError, sendErr)
 				}

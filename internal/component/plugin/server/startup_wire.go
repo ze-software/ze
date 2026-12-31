@@ -209,7 +209,7 @@ func (e *engineStartupSink) serveInitializingRPC(ctx context.Context, connection
 	if operation := lookupEngineOp(request.Method); operation != nil {
 		return e.s.serveEngineOpJSONContext(ctx, ctx, e.proc, connection, request, operation)
 	}
-	if codec, ok := e.s.getRPCHandlers()[request.Method]; ok {
+	if codec, ok := e.s.codecFor(e.proc, request.Method); ok {
 		result, failure := codec(request.Params)
 		return answerEngineOpJSON(ctx, e.proc, connection, request, result, failure)
 	}

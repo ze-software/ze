@@ -14,10 +14,11 @@ import (
 	protocol "github.com/ze-software/ze/internal/component/tacacs"
 )
 
-// Explicit observer grants must not turn unknown users or arbitrary observer
-// commands into successful authorization, and a deny rule remains decisive.
+// An explicit grant to a caller that logs in nowhere, such as the shared API
+// caller, must not turn unknown users or other commands of that caller into
+// successful authorization, and a deny rule remains decisive.
 func TestObserverAuthorizationGrantIsExact(t *testing.T) {
-	principal := aaa.ReservedInternalPrefix + "plugin:tacacs-author-test"
+	principal := aaa.ReservedSharedAPIUsername
 	wireUser := "~ze~r:" + base64.RawURLEncoding.EncodeToString([]byte(principal))
 	allow := []string{wireUser + "=request quiesce", wireUser + "=request shutdown"}
 	for _, tc := range []struct {
@@ -30,7 +31,7 @@ func TestObserverAuthorizationGrantIsExact(t *testing.T) {
 		{"quiesce", principal, []string{"cmd=request", "cmd-arg=quiesce"}, nil, protocol.AuthorStatusPassAdd},
 		{"shutdown", principal, []string{"cmd=request", "cmd-arg=shutdown"}, nil, protocol.AuthorStatusPassAdd},
 		{"unknown user", "unknown", []string{"cmd=request", "cmd-arg=shutdown"}, nil, protocol.AuthorStatusFail},
-		{"other observer", aaa.ReservedInternalPrefix + "plugin:other-test", []string{"cmd=request", "cmd-arg=shutdown"}, nil, protocol.AuthorStatusFail},
+		{"other reserved caller", aaa.ReservedInternalPrefix + "fleet-relay", []string{"cmd=request", "cmd-arg=shutdown"}, nil, protocol.AuthorStatusFail},
 		{"printable impersonator", wireUser, []string{"cmd=request", "cmd-arg=shutdown"}, nil, protocol.AuthorStatusFail},
 		{"other command", principal, []string{"cmd=show", "cmd-arg=bgp"}, nil, protocol.AuthorStatusFail},
 		{"extra argument", principal, []string{"cmd=request", "cmd-arg=shutdown", "cmd-arg=now"}, nil, protocol.AuthorStatusFail},
@@ -65,9 +66,9 @@ func TestObserverAuthorizationGrantIsExact(t *testing.T) {
 // PREVENTS: a grant for a command with a changing session number that also allows
 // another user, another command, or a longer last word.
 func TestAuthorizationPrefixGrant(t *testing.T) {
-	principal := aaa.ReservedInternalPluginPrefix + "bgp-rib"
-	// The literal is the name docs/guide/tacacs.md gives for the endpoint bgp-rib.
-	const rule = "~ze~r:AHplOmludGVybmFsOnBsdWdpbjpiZ3Atcmli=request peer 127.0.0.1 plugin session ready session"
+	principal := aaa.ReservedSharedAPIUsername
+	// The literal is the name docs/guide/tacacs.md gives for the shared API caller.
+	const rule = "~ze~r:AHplOnNoYXJlZC1hcGk=request peer 127.0.0.1 plugin session ready session"
 	var allowed authorPrefixFlag
 	if err := allowed.Set(rule); err != nil {
 		t.Fatal(err)
@@ -88,7 +89,7 @@ func TestAuthorizationPrefixGrant(t *testing.T) {
 		{"the prefix alone", principal, report("cmd-arg=session"), nil, protocol.AuthorStatusPassAdd},
 		{"longer last word", principal, report("cmd-arg=sessions", "cmd-arg=10"), nil, protocol.AuthorStatusFail},
 		{"shorter command", principal, report(), nil, protocol.AuthorStatusFail},
-		{"other plugin", aaa.ReservedInternalPluginPrefix + "bgp-rs", report("cmd-arg=session", "cmd-arg=10"), nil, protocol.AuthorStatusFail},
+		{"other reserved caller", aaa.ReservedInternalPrefix + "fleet-relay", report("cmd-arg=session", "cmd-arg=10"), nil, protocol.AuthorStatusFail},
 		{"other command", principal, []string{"cmd=request", "cmd-arg=shutdown"}, nil, protocol.AuthorStatusFail},
 		{"session grant", principal, []string{"cmd="}, nil, protocol.AuthorStatusFail},
 		{"explicit deny", principal, report("cmd-arg=session", "cmd-arg=10"), []string{"plugin session ready"}, protocol.AuthorStatusFail},

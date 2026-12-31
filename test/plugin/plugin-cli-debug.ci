@@ -5,10 +5,13 @@
 # 3. SDK completes the five-stage handshake
 # 4. Verifies dispatch-command and help return command data
 # 5. The driver closes the channel cleanly
+# 6. The driver runs "ze bgp plugin cli" and types a command and a subscription
 #
 # VALIDATES: AC-9 -- debug shell completes 5-stage handshake with defaults via SSH.
 # VALIDATES: AC-11 -- dispatch-command works after handshake and returns data.
+# VALIDATES: the shell, which declares no send, runs a command its user may run.
 # PREVENTS: Plugin protocol SSH handler not wired, handshake failing over SSH channel.
+# PREVENTS: a shell whose every command the bus refuses.
 
 tmpfs=cli-debug.conf:terminator=EOF_CONF
 bgp {
@@ -47,3 +50,4 @@ expect=exit:code=0
 expect=stderr:contains=OK: handshake completed
 expect=stderr:contains=OK: dispatch-command returned command data
 expect=stderr:contains=OK: help command returned command descriptions
+expect=stderr:contains=OK: the plugin debug shell ran a command and refused a subscription

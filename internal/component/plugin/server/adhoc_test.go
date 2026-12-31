@@ -47,7 +47,7 @@ func testAdHocProcessHandshake(t *testing.T) {
 	// Engine-side: run ad-hoc session handler in goroutine.
 	handshakeDone := make(chan error, 1)
 	go func() {
-		handshakeDone <- s.HandleAdHocPluginSession(engineSide, engineSide)
+		handshakeDone <- s.HandleAdHocPluginSession(s.ctx, adHocTestCaller(), engineSide, engineSide)
 	}()
 
 	// Plugin-side: use SDK to drive the 5-stage handshake.
@@ -118,7 +118,7 @@ func TestAdHocProcessRuntime(t *testing.T) {
 	// Engine-side handler.
 	handshakeDone := make(chan error, 1)
 	go func() {
-		handshakeDone <- s.HandleAdHocPluginSession(engineSide, engineSide)
+		handshakeDone <- s.HandleAdHocPluginSession(s.ctx, adHocTestCaller(), engineSide, engineSide)
 	}()
 
 	// Plugin-side: SDK with OnStarted callback that sends a dispatch-command.
@@ -199,7 +199,7 @@ func testAdHocInitializerCommandProfile(t *testing.T, abort bool) {
 	client, engine := net.Pipe()
 	defer engine.Close() //nolint:errcheck // test cleanup
 	sessionDone := make(chan error, 1)
-	go func() { sessionDone <- s.HandleAdHocPluginSession(engine, engine) }()
+	go func() { sessionDone <- s.HandleAdHocPluginSession(s.ctx, adHocTestCaller(), engine, engine) }()
 	p := sdk.NewWithConn("client-supplied-label", client)
 	defer p.Close() //nolint:errcheck // test cleanup
 	var endpoint string
@@ -355,7 +355,7 @@ func testNewWithIO(t *testing.T) {
 	// Engine-side: ad-hoc handler.
 	handshakeDone := make(chan error, 1)
 	go func() {
-		handshakeDone <- s.HandleAdHocPluginSession(engineSide, engineSide)
+		handshakeDone <- s.HandleAdHocPluginSession(s.ctx, adHocTestCaller(), engineSide, engineSide)
 	}()
 
 	// Plugin-side: run handshake.

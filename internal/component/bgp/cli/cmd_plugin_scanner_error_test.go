@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// VALIDATES: promptWithDefault and promptYesNo report a stdin read failure
-// instead of substituting the default answer.
+// VALIDATES: promptPluginName reports a stdin read failure instead of
+// substituting the default answer.
 // PREVENTS: `ze bgp plugin cli` registering a plugin under settings the
 // operator never chose, because a broken pipe or an over-long line looked
 // like Enter at the prompt.
@@ -39,7 +39,7 @@ func TestPromptWithDefaultReportsReadFailure(t *testing.T) {
 	want := errors.New("pipe broke")
 	sc := bufio.NewScanner(&failingReader{prefix: []byte("my-plug"), err: want})
 
-	answer, err := promptWithDefault(sc, "Plugin name", "cli-debug")
+	answer, err := promptPluginName(sc)
 
 	require.Error(t, err)
 	assert.ErrorIs(t, err, want)
@@ -52,7 +52,7 @@ func TestPromptWithDefaultReportsReadFailure(t *testing.T) {
 func TestPromptWithDefaultReportsOverLongLine(t *testing.T) {
 	sc := bufio.NewScanner(strings.NewReader(strings.Repeat("a", bufio.MaxScanTokenSize+1)))
 
-	answer, err := promptWithDefault(sc, "Plugin name", "cli-debug")
+	answer, err := promptPluginName(sc)
 
 	require.Error(t, err)
 	assert.ErrorIs(t, err, bufio.ErrTooLong)
@@ -64,7 +64,7 @@ func TestPromptWithDefaultReportsOverLongLine(t *testing.T) {
 func TestPromptWithDefaultKeepsDefaultOnEOF(t *testing.T) {
 	sc := bufio.NewScanner(strings.NewReader(""))
 
-	answer, err := promptWithDefault(sc, "Plugin name", "cli-debug")
+	answer, err := promptPluginName(sc)
 
 	require.NoError(t, err)
 	assert.Equal(t, "cli-debug", answer)
@@ -74,30 +74,8 @@ func TestPromptWithDefaultKeepsDefaultOnEOF(t *testing.T) {
 func TestPromptWithDefaultReadsTheAnswer(t *testing.T) {
 	sc := bufio.NewScanner(strings.NewReader("chosen\n"))
 
-	answer, err := promptWithDefault(sc, "Plugin name", "cli-debug")
+	answer, err := promptPluginName(sc)
 
 	require.NoError(t, err)
 	assert.Equal(t, "chosen", answer)
-}
-
-// TestPromptYesNoReportsReadFailure verifies the yes/no prompt does not answer
-// the question for the operator when the read fails.
-func TestPromptYesNoReportsReadFailure(t *testing.T) {
-	want := errors.New("pipe broke")
-	sc := bufio.NewScanner(&failingReader{prefix: []byte("n"), err: want})
-
-	_, err := promptYesNo(sc, "Use default registration?", true)
-
-	require.Error(t, err)
-	assert.ErrorIs(t, err, want)
-}
-
-// TestPromptYesNoKeepsDefaultOnEOF pins the EOF contract.
-func TestPromptYesNoKeepsDefaultOnEOF(t *testing.T) {
-	sc := bufio.NewScanner(strings.NewReader(""))
-
-	answer, err := promptYesNo(sc, "Use default registration?", true)
-
-	require.NoError(t, err)
-	assert.True(t, answer)
 }

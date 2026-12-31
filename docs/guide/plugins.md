@@ -2128,7 +2128,7 @@ The wait stays bounded three ways: a repeated stage completion is ignored, so a 
 
 ## Debugging Plugins
 
-The plugin debug shell lets you manually interact with the engine using the plugin protocol. This is useful when debugging plugin code -- you can send individual commands and inspect responses.
+The plugin debug shell runs Ze commands over the plugin protocol. Use it when you debug plugin code, to see the answer that a plugin gets for a command.
 
 ```
 ze bgp plugin cli
@@ -2136,28 +2136,65 @@ ze bgp plugin cli
 
 The debug shell:
 
-1. Asks about handshake parameters (plugin name, families) with defaults -- hit Enter to accept
-2. Connects to the daemon via SSH
+1. Asks for a plugin name. Press Enter to accept the default, or give the name with `--name <name>`
+2. Connects to the daemon via SSH, as the user that `--user <user>` names
 3. Runs the 5-stage plugin handshake over the SSH channel
-4. Enters interactive command mode
+4. Reads one line at a time
 
-Available post-handshake commands:
+| You type | What the shell does |
+|----------|---------------------|
+| a Ze command, such as `system command list` | Runs it as a plugin does, and writes the status and the data of the answer |
+| `bye` | Disconnects |
 
-| Command | Description |
-|---------|-------------|
-| `dispatch-command <cmd>` | Dispatch an engine command |
-| `subscribe-events <events>` | Subscribe to events |
-| `unsubscribe-events` | Unsubscribe from events |
-| `decode-nlri <family> <hex>` | Decode NLRI from hex. The text command carries no ADD-PATH token, so the hex holds no Path Identifier |
-| `encode-nlri <family> <args>` | Encode NLRI |
-| `bye` | Disconnect |
+The shell can run each command that the user may run, except to subscribe to events,
+which never reach it. To watch them, run `ze cli -c "monitor event"`.
+<!-- source: internal/component/bgp/cli/cmd_plugin.go -- cmdPluginCLI, runInteractive -->
+<!-- test: test/plugin/plugin-cli-debug.ci -->
 
-Use `--name <name>` to set a custom plugin name for the session.
-<!-- source: internal/component/bgp/cli/cmd_plugin.go -- cmdPluginCLI -->
+### Who may open it, and what it may do
 
-The engine assigns each SSH plugin connection its own authorization identity.
-An SDK client can dispatch `system command list` from its `OnStarted` callback
-when it declares `cli:system command list` in its Stage 1 sends and the bus
-policy permits it. The command permission lasts for that connection.
+To open the session, a user needs the right to run `plugin protocol`, which Ze judges
+as a command that changes state. The built-in `admin` profile has that right and
+`read-only` does not. In a profile that denies by default, allow it in the `edit`
+section. With TACACS+ authorization on, the server decides. A router with no
+authorization configured lets every user in, as it does for every other command.
+
+```ze-security-profile
+edit {
+    default-action deny
+    entry 10 {
+        action allow
+        match "plugin protocol"
+    }
+}
+```
+
+The session has no rights of its own. Each command it gives is the command of the user
+who logged in: their profile or the TACACS+ server judges it, and the accounting record
+has their name and address. A route update needs the right to run `send bgp`.
+
+What the session declares is a second limit and never a grant. The shell declares no send,
+so the rights of the user are the only limit on its commands. An SDK client can declare
+sends in its Stage 1, to test the limits that its plugin will have. It can then dispatch
+`system command list` from its `OnStarted` callback only when it declares
+`cli:system command list`, the bus policy permits it, and the user may run that command.
+A route update always needs its message declared. The session may declare the sends
+`cli:<command>` and `bgp:update`. To run a command in a network instance,
+write the instance in the command, as in the CLI: `show network instance red rib`. Ze
+refuses the `network-instance` field of a request there.
+
+Beside commands and route updates, the session can decode and encode NLRI. Ze refuses
+every other plugin operation there, also to an administrator, and says so: to give a
+command with its arguments apart (`dispatch-command-args`), pass on a stored route,
+inject a raw route, subscribe to events, emit an event, install a route, store state, publish a metric or report an issue.
+It also refuses a session that asks for a part of the configuration or for events, or that
+declares another send, a family, a command, a filter or a capability. To test a plugin
+that needs these, run it as an endpoint of the `bus` block.
+
+When you take rights from a user whose session is open, their next command is judged by
+the new rights.
+<!-- source: internal/component/plugin/server/operator_session.go -- admitAdHocSession, identifyCommand, operatorDeclaredNoSend, operatorMaySend, RefuseOperatorSubscription, refuseOperatorOperation, refuseOperatorDeclaration, refuseOperatorCapabilities, refuseOperatorInstance -->
+<!-- test: internal/component/plugin/server/operator_session_limits_test.go TestOperatorOperationRefused, TestOperatorSessionWantsNoConfiguration, TestOperatorReceivesNoCommit, TestOperatorDeclaresOnlySendsItCanUse, TestOperatorSessionWithoutSends -->
+<!-- test: internal/component/plugin/server/operator_session_test.go TestAdHocSessionRefusesWithoutAGrant, TestAdHocSessionCommandsAreTheOperators -->
 <!-- source: internal/component/plugin/server/adhoc.go -- HandleAdHocPluginSession -->
 <!-- source: internal/component/plugin/server/bus_op_gate.go -- lookupPluginCommandProfile -->

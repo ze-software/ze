@@ -40,9 +40,9 @@ func TestSSHCommitOriginCarriesLocalAddr(t *testing.T) {
 			server.execMiddleware()(func(charmssh.Session) {})(newSession("show version"))
 		},
 		"plugin protocol": func(server *Server, got *context.Context) {
-			server.SetExecutorFactory(func(ctx context.Context, _, _ string, _ plugin.Authorizer) CommandExecutor {
+			server.SetPluginProtocolFunc(func(ctx context.Context, _ plugin.CallerIdentity, _ io.ReadCloser, _ io.WriteCloser) error {
 				*got = ctx
-				return func(string) (*plugin.RenderedResponse, error) { return &plugin.RenderedResponse{}, errSeen }
+				return errSeen
 			})
 			server.execMiddleware()(func(charmssh.Session) {})(newSession("plugin", "protocol"))
 		},

@@ -1603,7 +1603,11 @@ selects by them, as the fix. A selector the grammar refuses (`!!192.0.2.1`,
 rebuilt on every config apply. A `request subscribe` typed at a running daemon
 is a live capability override bounded by the participant's registered
 receptions and compiled receive filter: it cannot widen the configured receive
-filter, and the next config apply discards it.
+filter, and the next config apply discards it. Both commands act on the plugin
+process that sends them, and are refused in the plugin debug session of a person
+(`ze bgp plugin cli`), which receives no event. The refusal names
+`ze cli -c "monitor event"`.
+<!-- source: internal/component/plugin/server/operator_session.go -- RefuseOperatorSubscription -->
 <!-- source: internal/component/plugin/server/delivery_graph.go -- (*Server).PeerScopedProcs, (*Server).DiscardRuntimeSubscriptions -->
 
 At plugin ready, and again after every apply, ze reports dormant receptions and

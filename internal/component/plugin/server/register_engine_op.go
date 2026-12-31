@@ -35,6 +35,9 @@ const (
 // publishing an immutable engine operation. Handler receives the authenticated
 // process, never a process name supplied by its JSON caller. ConfigureSafe
 // handlers MUST finish within ctx and MUST NOT wait for a later startup stage.
+//
+// A plugin session that a person drives may use no owner operation: the
+// published entry leaves engineOp.operatorUse at its zero, which refuses.
 type EngineOperation struct {
 	Method  string
 	Handler func(*Server, context.Context, *process.Process, json.RawMessage) (any, error)

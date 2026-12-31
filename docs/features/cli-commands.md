@@ -339,7 +339,7 @@ owners keep the documented whole-snapshot overwrite behavior.
 <!-- source: internal/component/managed/cmd_history.go -- handleFleetSampleLatest, handleFleetSampleSeries, handleFleetSampleStorage -->
 <!-- source: internal/component/managed/cmd_alarms.go -- handleFleetAlarm, handleFleetAlarmHistory -->
 
-**Plugin debug shell:** `ze bgp plugin cli` connects to the daemon via SSH, runs the 5-stage plugin handshake, and enters interactive command mode. Developers can test plugin protocol interactions by hand -- sending dispatch-command, subscribe-events, decode-nlri, etc. Accepts defaults (Enter through Q&A) or custom registration parameters (families, plugin name).
+**Plugin debug shell:** `ze bgp plugin cli` connects to the daemon via SSH, runs the 5-stage plugin handshake, and then runs each line as a Ze command, within the rights of the user who logged in. Developers can see the answer that a plugin gets for a command. `--name` sets the plugin name. The shell receives no events: `ze cli -c "monitor event"` shows them.
 <!-- source: internal/component/bgp/cli/cmd_plugin.go -- cmdPluginCLI -->
 
 ### Other

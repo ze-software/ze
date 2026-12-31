@@ -39,7 +39,7 @@ type Record struct {
 	Kind      Kind
 	Remote    string // connection and single-connect: the client address
 	Ordinal   uint64 // connection: its number; accounting: the running total
-	User      string // authen and author
+	User      string // authen, author and accounting; an accounting line does not print it
 	Command   string // author and accounting: the command, arguments joined by spaces
 	Pass      bool   // authen and author: the reply passed
 	Status    uint8  // authen: the reply status

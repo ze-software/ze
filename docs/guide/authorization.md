@@ -457,6 +457,17 @@ authorized like any SSH session.
 <!-- source: cmd/ze/hub/service_ssh.go -- sshSessionPolicy -->
 <!-- source: internal/component/config/cli/cmd_edit.go -- runStoredEditor, runBackupModel -->
 
+### The plugin debug session
+
+`ze bgp plugin cli` opens a session that speaks the plugin protocol over SSH. A user
+needs the permission string `plugin protocol` in the `edit` section to open it. No
+command has that name, so `system command list` does not show it. Each command given in
+the session is judged by the same profile as the user's other commands. The permission
+gives no command, no route, no event and no part of the configuration by itself. See
+[plugins.md](plugins.md#who-may-open-it-and-what-it-may-do).
+<!-- source: internal/component/plugin/server/operator_session.go -- admitAdHocSession, identifyCommand -->
+<!-- source: internal/component/config/infra/authz.go -- matchesConfigPermission -->
+
 ### Web pages that a command grants
 
 Some web pages act on the device without running a command. They are
@@ -945,8 +956,8 @@ system {
 ```
 
 A `deny` entry with a lower sequence number overrides a later `allow` entry.
-When TACACS+ command authorization is enabled, Ze sends the command tokens over
-RFC 8907. If the server is unreachable and strict fallback is off, Ze falls back
+When TACACS+ command authorization is enabled, Ze sends the command tokens of an
+operator over RFC 8907. If the server is unreachable and strict fallback is off, Ze falls back
 only to local explicit-grant evaluation.
 
 ## Validation

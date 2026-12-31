@@ -633,13 +633,23 @@ func TestMalformedForwardDestinationsAreBounded(t *testing.T) {
 	assert.Len(t, refused, 1, "20 malformed requests raised %d events", len(refused))
 }
 
-// TestAdHocSessionEndClearsItsReports proves an ad-hoc plugin session that
-// raised a warning leaves nothing when it ends: no active warning under its
-// name and no report-issue rate window. Method: an SDK
-// plugin drives the session over a pipe, raises from OnStarted, and closes.
+// TestAdHocSessionEndClearsItsReports proves an ad-hoc plugin session raises no
+// problem: its report-issue is refused, and neither while the session runs nor
+// after it is there an active warning under its name or a report-issue rate
+// window. Method: an SDK plugin drives the session over a pipe, raises from
+// OnStarted, and closes. The end of a managed plugin that did raise is
+// TestRuntimeCleanupClearsReportRaisedAfterRemoval.
 //
+// No operation that the session may use opens a window or raises under its name, so
+// the test puts one of each there itself, and the end of the session takes both back.
+//
+// VALIDATES: the refusal comes before the report bus and the rate window, and the end
+// of a session clears both.
 // PREVENTS: warnings and map entries piling up as SSH plugin sessions, each
 // under a fresh random name, come and go.
+// MUTATION: give report-issue operatorUseOwnSession in the operation table. For the
+// end: drop report.ClearSource and forgetPluginReports from endAdHocSession and from
+// cleanupProcess, which both clear.
 func TestAdHocSessionEndClearsItsReports(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
@@ -658,21 +668,33 @@ func testAdHocSessionEndClearsItsReports(t *testing.T) {
 	defer s.cancel()
 
 	sessionDone := make(chan error, 1)
-	go func() { sessionDone <- s.HandleAdHocPluginSession(engineSide, engineSide) }()
+	go func() { sessionDone <- s.HandleAdHocPluginSession(s.ctx, adHocTestCaller(), engineSide, engineSide) }()
 
 	p := sdk.NewWithConn("adhoc-reporter", pluginSide)
+	holdsWindow := func(name string) bool {
+		s.pluginReports.mu.Lock()
+		defer s.pluginReports.mu.Unlock()
+		_, window := s.pluginReports.windows[name]
+		return window
+	}
 	var source string
 	var raiseErr error
+	var openWarnings []report.Issue
+	var openWindow, plantedWindow bool
+	var plantErr error
+	var plantedWarnings int
 	reported := make(chan struct{})
 	p.OnStarted(func(ctx context.Context) error {
+		source = p.InstanceName()
 		raiseErr = p.RaiseIssue(ctx, sdk.Issue{Severity: rpc.ReportWarning, Code: diagnostic.CodeDoctorInternalDefect,
 			Subject: "adhoc", Message: "raised by an ad-hoc session"})
-		warnings := report.Warnings()
-		for i := range warnings {
-			if strings.HasPrefix(warnings[i].Source, "cli-debug-") {
-				source = warnings[i].Source
-			}
-		}
+		openWarnings = report.Warnings()
+		openWindow = holdsWindow(source)
+		s.pluginReports.admit(source)
+		plantedWindow = holdsWindow(source)
+		plantErr = report.TryRaiseWarningFixInInstance("", source, diagnostic.CodeDoctorInternalDefect, "adhoc",
+			"planted by the test", "ze show warnings")
+		plantedWarnings, _, _ = report.SourceWarnings(source, diagnostic.CodeDoctorInternalDefect, "adhoc")
 		close(reported)
 		return nil
 	})
@@ -695,14 +717,15 @@ func testAdHocSessionEndClearsItsReports(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("HandleAdHocPluginSession did not return")
 	}
-	require.NoError(t, raiseErr)
-	require.NotEmpty(t, source, "the ad-hoc raise never reached the bus, so this test proves nothing")
+	require.ErrorContains(t, raiseErr, "may not use report-issue in a plugin debug session")
+	require.True(t, strings.HasPrefix(source, "cli-debug-"), "the session never learned its name, so this test proves nothing: %q", source)
+	assert.Empty(t, openWarnings, "the refused raise reached the bus")
+	assert.False(t, openWindow, "the refused raise opened a rate window")
+	require.NoError(t, plantErr)
+	require.True(t, plantedWindow, "the session held no rate window, so its end proves nothing")
+	require.Equal(t, 1, plantedWarnings, "the session held no warning, so its end proves nothing")
 
-	// Red: endAdHocSession.
 	active, _, _ := report.SourceWarnings(source, diagnostic.CodeDoctorInternalDefect, "adhoc")
 	assert.Zero(t, active, "the ended session left its warnings on the bus")
-	s.pluginReports.mu.Lock()
-	_, window := s.pluginReports.windows[source]
-	s.pluginReports.mu.Unlock()
-	assert.False(t, window, "the ended session left its rate window")
+	assert.False(t, holdsWindow(source), "the ended session left its rate window")
 }

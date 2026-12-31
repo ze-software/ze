@@ -32,6 +32,11 @@ type Authorizer interface {
 	Authorize(username, remoteAddr, command string, isReadOnly bool) bool
 }
 
+// AdHocSessionCommand is the line that opens a plugin debug session over SSH. No
+// command is registered under it. An authorization profile or a TACACS+ server
+// grants it by this name, and Ze judges it as a command that changes state.
+const AdHocSessionCommand = "plugin protocol"
+
 // CallerIdentity carries trusted caller metadata for a command request.
 // Populated by the transport after authentication; it is not an auth
 // credential. Surface names the originating transport for audit attribution;

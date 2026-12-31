@@ -1,0 +1,46 @@
+# Test: the TACACS+ server refuses a command given in the plugin debug session.
+# Question: is a command that the session declares judged and accounted as its
+# user? Only a daemon with SSH and a TACACS+ server shows it.
+# VALIDATES: the refusal, and its AUTHOR request and records under the login name.
+# PREVENTS: a user declaring cli:request and running "request shutdown".
+
+option=env:var=ze.log.daemon.startup:value=info
+stdin=ze-conf:terminator=EOF_CONF
+bgp {
+	router-id 203.0.113.253
+	peer peer1 {
+		connection { remote { ip 127.0.0.2; } local { ip 127.0.0.1; accept false; } }
+		session { asn { local 65533; remote 65533; } }
+	}
+}
+system {
+	authentication {
+		tacacs {
+			server 127.0.0.1 { port $PORT; key "ze-mock-key";  source-address auto; }
+			timeout 2
+			authorization true
+			accounting true
+		}
+		tacacs-profile 15 { profile [ admin ]; }
+	}
+	authorization {
+		profile admin { run { default-action allow; } edit { default-action allow; } }
+	}
+}
+environment { ssh { enabled true; server main { ip 127.0.0.1; port $PORT2; } } }
+bus {
+	endpoint debug-session-test {
+		external {
+			run "le test fixture plugin/debug-session-command-denied $PORT $PORT2";
+		}
+		encoding json;
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=25s
+expect=exit:code=0
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+expect=stderr:pattern=tacacs-mock: AUTHOR cmd=\\"request shutdown\\" reply=FAIL user=\\"admin\\"
+expect=stderr:pattern=OK: a command of the plugin debug session was refused
+expect=stderr:pattern=was judged and accounted as admin

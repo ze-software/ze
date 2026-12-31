@@ -165,9 +165,16 @@ func isDynamicBusMessage(busMessage string) bool {
 // operation before its handler or native adapter executes. Exempt operations
 // (BusMessage == "") pass immediately; dynamic operations check their exact
 // request-derived message inside their shared core handlers.
+//
+// Every road into an operation passes here, exempt and dynamic ones included,
+// so an operation that is closed to a person's session is refused here
+// (refuseOperatorOperation). The dispatcher judges the command of an open one.
 func (s *Server) gateEngineOp(proc *process.Process, op *engineOp) error {
 	if op == nil {
 		return nil
+	}
+	if err := s.refuseOperatorOperation(proc, op); err != nil {
+		return err
 	}
 	if op.BusMessage == "" {
 		return nil
@@ -309,8 +316,12 @@ func checkEngineOpBusSend(s *Server, proc *process.Process, msg string) error {
 // checkEngineOpBusSendCLI checks a cli:<command> send against proc's compiled
 // filter. matchMsg is the full normalized cli:<command> [args...] used for
 // prefix matching; reportMsg is the bounded cli:<command> reported in errors
-// and metrics.
+// and metrics. A person's session that declared no send has no bus limit on its
+// commands: the person's authorizer alone judges them.
 func checkEngineOpBusSendCLI(s *Server, proc *process.Process, matchMsg, reportMsg string) error {
+	if operatorDeclaredNoSend(proc) {
+		return nil
+	}
 	f, err := resolveParticipantFilter(s, proc)
 	if err != nil {
 		participant := "unknown"

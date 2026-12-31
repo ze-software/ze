@@ -21,7 +21,6 @@ import (
 	"errors"
 	"io"
 
-	"github.com/ze-software/ze/internal/component/aaa"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
@@ -51,6 +50,12 @@ type engineOp struct {
 	// BusExemptReason states why this operation carries no bus message.
 	// Mutually exclusive with BusMessage.
 	BusExemptReason string
+
+	// operatorUse says what a person who drives a plugin session may do with
+	// this operation. The zero value refuses it, so an entry added without one is
+	// closed to such a session (refuseOperatorOperation). A process Ze manages is
+	// not judged by it.
+	operatorUse operatorUse
 
 	// cancellationScope opts a socket request into authenticated cancellation.
 	// The single reader validates its owned resource and deadline before dispatch.
@@ -99,6 +104,7 @@ var engineOps = []engineOp{
 	{
 		method:            rpc.MethodUpdateRoute,
 		BusMessage:        busMsgDynamicUpdateRoute,
+		operatorUse:       operatorUseRunsCommand,
 		handle:            (*Server).opUpdateRoute,
 		native:            (*Server).nativeUpdateRoute,
 		cancellationScope: updateRouteCancellationScope,
@@ -111,6 +117,7 @@ var engineOps = []engineOp{
 	{
 		method:            rpc.MethodDispatchCommand,
 		BusMessage:        busMsgDynamicCLI,
+		operatorUse:       operatorUseRunsCommand,
 		handle:            (*Server).opDispatchCommand,
 		cancellationScope: dispatchPeerCancellationScope,
 		native:            (*Server).nativeDispatchPeerCommand,
@@ -139,6 +146,8 @@ var engineOps = []engineOp{
 		},
 	},
 	{
+		// Closed to a person's session, which receives no event
+		// (RefuseOperatorSubscription).
 		method:     rpc.MethodSubscribeEvents,
 		BusMessage: busMsgDynamicReceive,
 		handle:     (*Server).opSubscribeEvents,
@@ -231,7 +240,12 @@ var engineOps = []engineOp{
 			})
 		},
 	},
-	{method: rpc.MethodCancelRequest, BusExemptReason: "cancels caller's own pending request", handle: (*Server).opCancelRequest},
+	{
+		method:          rpc.MethodCancelRequest,
+		BusExemptReason: "cancels caller's own pending request",
+		operatorUse:     operatorUseOwnSession,
+		handle:          (*Server).opCancelRequest,
+	},
 	{
 		method:            rpc.MethodSelectRefresh,
 		BusMessage:        busMsgBGPUpdate,
@@ -538,10 +552,12 @@ func (s *Server) opUpdateRoute(ctx context.Context, proc *process.Process, param
 	var tb textbuf.Buffer
 	var input rpc.UpdateRouteInput
 	if err := json.Unmarshal(params, &input); err != nil {
+		s.accountRefusedRequest(proc, lookupEngineOp(rpc.MethodUpdateRoute), params)
 		return nil, &rpc.RPCCallError{Message: tb.Str("invalid update-route params: ").Err(err).String()}
 	}
 	resolved, err := enforceEndpointNetworkInstanceJSON(proc, params, input.NetworkInstance)
 	if err != nil {
+		s.accountRefusedCommand(proc, updateRouteEnteredLine(&input))
 		return nil, err
 	}
 	input.NetworkInstance = resolved
@@ -574,13 +590,21 @@ func (s *Server) handleUpdateRoute(ctx context.Context, proc *process.Process, i
 	if err := proc.RequirePeerDeclarations(); err != nil {
 		return nil, err
 	}
+	// The dispatcher accounts a line it reads. A refusal before that is accounted
+	// here, for a person alone.
 	resolvedInstance, err := enforceEndpointNetworkInstance(proc, input.NetworkInstance)
 	if err != nil {
+		s.accountRefusedCommand(proc, updateRouteEnteredLine(input))
 		return nil, err
 	}
 	input.NetworkInstance = resolvedInstance
+	if err := refuseOperatorRouteFields(proc, input); err != nil {
+		s.accountRefusedCommand(proc, updateRouteEnteredLine(input))
+		return nil, err
+	}
 	sender, err := plugin.SenderOf(proc.Name()).WithDestination(input.DestinationOwner, input.DestinationSession)
 	if err != nil {
+		s.accountRefusedCommand(proc, updateRouteEnteredLine(input))
 		return nil, err
 	}
 	ctx = plugin.WithOriginAdmissionID(ctx, input.OriginAdmissionID)
@@ -592,9 +616,7 @@ func (s *Server) handleUpdateRoute(ctx context.Context, proc *process.Process, i
 	// checking the bus send gate (Q-T4(b)).
 	dispatchCmd, err := updateRouteDispatchCommand(*input, peer)
 	if err != nil {
-		return nil, err
-	}
-	if err := checkEngineOpBusSend(s, proc, updateRouteBusMessage(*input)); err != nil {
+		s.accountRefusedCommand(proc, updateRouteEnteredLine(input))
 		return nil, err
 	}
 	cmdCtx := &dispatch.CommandContext{
@@ -605,13 +627,18 @@ func (s *Server) handleUpdateRoute(ctx context.Context, proc *process.Process, i
 		Meta:              input.Meta,
 		SourcePolicyEpoch: input.SourcePolicyEpoch,
 		NetworkInstance:   resolvedInstance,
-		// After passing the bgp:update / bgp:refresh bus send gate above,
-		// dispatch internally under ReservedInternalRPCIdentity so a send
-		// allow-list holding only bgp:update works without also requiring
-		// "cli:send bgp" (Q-T4(b), S36). Sender still names proc so BGP's
-		// target filter enforces send > to and receive > from.
-		Username: aaa.ReservedInternalRPCIdentity,
-		Sender:   sender,
+		// Sender names proc so BGP's target filter enforces send > to and
+		// receive > from. For a person, identifyCommand makes it the operator.
+		Sender: sender,
+	}
+	// The bgp:update / bgp:refresh gate below is the whole judgment of a plugin,
+	// so its update runs under the internal identity: a send allow-list holding
+	// only bgp:update works without also requiring "cli:send bgp" (Q-T4(b),
+	// S36). The update of a person who drives the session is judged as theirs.
+	s.identifyCommand(cmdCtx, proc, internalRPCIdentity)
+	if err := checkEngineOpBusSend(s, proc, updateRouteBusMessage(*input)); err != nil {
+		s.accountRefusedCommand(proc, dispatchCmd)
+		return nil, err
 	}
 	resp, err := s.dispatcher.Dispatch(cmdCtx, dispatchCmd)
 	if err := ctx.Err(); err != nil {
@@ -677,11 +704,13 @@ func classifyBoundUpdateRouteFailure(output *rpc.UpdateRouteOutput, destinationS
 func (s *Server) opDispatchCommand(ctx context.Context, proc *process.Process, params json.RawMessage) (any, error) {
 	var input rpc.DispatchCommandInput
 	if err := json.Unmarshal(params, &input); err != nil {
+		s.accountRefusedRequest(proc, lookupEngineOp(rpc.MethodDispatchCommand), params)
 		var tb textbuf.Buffer
 		return nil, &rpc.RPCCallError{Message: tb.Str("invalid dispatch-command params: ").Err(err).String()}
 	}
 	resolved, err := enforceEndpointNetworkInstanceJSON(proc, params, input.NetworkInstance)
 	if err != nil {
+		s.accountRefusedCommand(proc, input.Command)
 		return nil, err
 	}
 	input.NetworkInstance = resolved

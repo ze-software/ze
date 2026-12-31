@@ -130,7 +130,7 @@ func (s *Server) dispatchPluginRPCContext(ctx context.Context, proc *process.Pro
 	}
 
 	// Try registered RPC handlers (codec RPCs, etc.)
-	if codec, ok := s.getRPCHandlers()[req.Method]; ok {
+	if codec, ok := s.codecFor(proc, req.Method); ok {
 		s.handleCodecRPC(proc, conn, req, codec)
 		return
 	}
@@ -826,7 +826,7 @@ func (s *Server) dispatchPluginRPCDirect(ctx context.Context, proc *process.Proc
 	}
 
 	// Try registered RPC handlers (codec RPCs, etc.)
-	if codec, ok := s.getRPCHandlers()[method]; ok {
+	if codec, ok := s.codecFor(proc, method); ok {
 		return handleCodecRPCDirect(codec, params)
 	}
 
@@ -866,14 +866,15 @@ func (s *Server) handleUpdateRouteSelResultDirectInInstance(ctx context.Context,
 		Meta:              meta,
 		SourcePolicyEpoch: sourcePolicyEpoch,
 		NetworkInstance:   resolvedInstance,
-		// After passing the bgp:update bus send gate above, dispatch internally
-		// under ReservedInternalRPCIdentity so a send allow-list holding only
-		// bgp:update works without also requiring "cli:send bgp" (Q-T4(b), S36).
-		// Sender still names proc so BGP's target filter enforces send > to and
+		// Sender names proc so BGP's target filter enforces send > to and
 		// receive > from.
-		Username: aaa.ReservedInternalRPCIdentity,
-		Sender:   plugin.SenderOf(proc.Name()),
+		Sender: plugin.SenderOf(proc.Name()),
 	}
+	// The bgp:update bus send gate above has judged the plugin, so its update
+	// runs under the internal identity: a send allow-list holding only bgp:update
+	// works without also requiring "cli:send bgp" (Q-T4(b), S36). The update of a
+	// person who drives the session is judged as theirs.
+	s.identifyCommand(cmdCtx, proc, internalRPCIdentity)
 
 	var tb textbuf.Buffer
 	dispatchCmd := tb.Str("send bgp ").Str(peer).Byte(' ').Str(command).String()
@@ -943,10 +944,14 @@ func extractUpdateRouteOutput(resp *plugin.Response, dispatchErr error) *rpc.Upd
 const internalRPCIdentity = aaa.ReservedInternalRPCIdentity
 
 // internalPluginIdentity builds the reserved username the engine injects when a
-// plugin dispatches a CLI command. authz.Store.authorize evaluates this identity
-// against the endpoint's compiled bus command profile (aaa.PluginCommandProfile),
-// failing closed when no profile admits the command. The endpoint name is kept
-// after the reserved prefix for accounting, audit, and profile lookup.
+// plugin that Ze manages dispatches a CLI command. authz.Store.authorize evaluates
+// this identity against the endpoint's compiled bus command profile
+// (aaa.PluginCommandProfile), failing closed when no profile admits the command.
+// The endpoint name is kept after the reserved prefix for the profile lookup, the
+// audit log and the refusal messages. Nothing under this identity goes to a
+// TACACS+ server, neither a request nor an accounting record
+// (aaa.IsInternalCaller), so a command that a person gives MUST NOT run under it
+// (identifyCommand).
 func internalPluginIdentity(pluginName string) string {
 	var tb textbuf.Buffer
 	return tb.Str(aaa.ReservedInternalPluginPrefix).Str(pluginName).String()
@@ -989,13 +994,13 @@ func (s *Server) dispatchCommandArgsResponseInInstance(ctx context.Context, proc
 		Process:             proc,
 		RequestContext:      ctx,
 		Peer:                peer,
-		Username:            internalPluginIdentity(proc.Name()),
 		Sender:              plugin.SenderOf(proc.Name()),
 		BusCLIMessage:       matchMsg,
 		BusCLIReportMessage: reportMsg,
 		Instance:            instance,
 		NetworkInstance:     resolvedInstance,
 	}
+	s.identifyCommand(cmdCtx, proc, internalPluginIdentity(proc.Name()))
 	// This form passes no Dispatch, so it tells the command of a refusal itself,
 	// with the words of the command and never an argument.
 	handedOn, refusedAs := false, dispatch.RefusalAuthorization
@@ -1112,24 +1117,32 @@ func (s *Server) dispatchCommandPeerResponseInInstance(ctx context.Context, proc
 	if err != nil {
 		return nil, err
 	}
+	bound := owner != 0 || connection != 0 || destinationOwner != 0 || destinationSession != 0
+	if err := refuseOperatorBoundCommand(proc, bound); err != nil {
+		s.accountRefusedCommand(proc, command)
+		return nil, err
+	}
 	// A bus permission names the bare command of an instance form.
 	bare, _ := dispatch.SplitInstanceLine(command)
 	cliMsg := busCLIPrefix + normalizeBusCommandPath(bare)
 	sender := plugin.SenderOf(proc.Name())
 	if err := checkEngineOpBusSend(s, proc, cliMsg); err != nil {
 		// The line never reaches Dispatch, which reports every later refusal.
-		s.dispatcher.ReportRefusedLine(&dispatch.CommandContext{
+		refusedCtx := &dispatch.CommandContext{
 			Process:        proc,
 			RequestContext: ctx,
-			Username:       internalPluginIdentity(proc.Name()),
 			Sender:         sender,
-		}, command, dispatch.RefusalAuthorization)
+		}
+		s.identifyCommand(refusedCtx, proc, internalPluginIdentity(proc.Name()))
+		s.accountRefusedCommand(proc, command)
+		s.dispatcher.ReportRefusedLine(refusedCtx, command, dispatch.RefusalAuthorization)
 		return nil, err
 	}
 	if destinationOwner != 0 {
 		var err error
 		sender, err = sender.WithDestination(destinationOwner, destinationSession)
 		if err != nil {
+			s.accountRefusedCommand(proc, command)
 			return nil, err
 		}
 	}
@@ -1139,12 +1152,12 @@ func (s *Server) dispatchCommandPeerResponseInInstance(ctx context.Context, proc
 		RequestContext:      ctx,
 		PeerOwner:           owner,
 		ConnectionID:        connection,
-		Username:            internalPluginIdentity(proc.Name()),
 		Sender:              sender,
 		BusCLIMessage:       cliMsg,
 		BusCLIReportMessage: cliMsg,
 		NetworkInstance:     resolvedInstance,
 	}
+	s.identifyCommand(cmdCtx, proc, internalPluginIdentity(proc.Name()))
 
 	resp, dispatchErr := s.dispatcher.Dispatch(cmdCtx, command)
 	if dispatchErr != nil {

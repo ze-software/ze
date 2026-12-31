@@ -73,6 +73,9 @@ type Process struct {
 	// (empty for a foreign external program). State grants, filter references
 	// and lifecycle lookups read it instead of the operator's endpoint alias.
 	registryName string
+	// operator is the person who drives this session, nil for a process Ze
+	// manages. NewOperatorProcess sets it and nothing changes it.
+	operator *Operator
 	// allowsASSetOrigination records whether this external process was
 	// configured with a verified direct `ze exabgp plugin` command. Minted once
 	// at construction from config.RunsExternalProgram() and config.Run; never

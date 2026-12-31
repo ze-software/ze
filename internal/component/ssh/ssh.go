@@ -195,7 +195,13 @@ type SessionModelFactory func(sessionCtx context.Context, username, remoteAddr s
 // the 5-stage plugin handshake and runtime command loop over the SSH channel.
 // The SSH channel provides bidirectional io.ReadCloser/io.WriteCloser transport.
 // Blocks until the session ends. Called by execMiddleware.
-type PluginProtocolFunc func(ctx context.Context, reader io.ReadCloser, writer io.WriteCloser) error
+//
+// caller is the authenticated user with the authorizer bound to their login, nil
+// when the login bound none. This server judges nothing itself, so the
+// implementation MUST account and authorize the opening as that user before it
+// reads the stream, MUST refuse a caller with no authorizer, and MUST judge every
+// command of the session as theirs. ctx carries the commit origin of the session.
+type PluginProtocolFunc func(ctx context.Context, caller plugin.CallerIdentity, reader io.ReadCloser, writer io.WriteCloser) error
 
 // Config holds SSH server configuration parsed from the config file.
 type Config struct {
@@ -1121,12 +1127,12 @@ func (s *Server) execMiddleware() wish.Middleware {
 			s.mu.Unlock()
 
 			// Handle plugin protocol sessions (debug shell).
-			// The SSH channel becomes bidirectional plugin transport.
-			// Authorization required: plugin protocol gives direct IPC access.
-			if lcInput == "plugin protocol" {
-				if factory == nil {
-					fmt.Fprintln(sess.Stderr(), "error: daemon still starting, plugin protocol unavailable") //nolint:errcheck // best-effort
-					sess.Exit(1)                                                                             //nolint:errcheck // best-effort
+			// The SSH channel becomes bidirectional plugin transport, and its
+			// handler judges whether this user may open it (PluginProtocolFunc).
+			if lcInput == plugin.AdHocSessionCommand {
+				if pluginProto == nil {
+					fmt.Fprintln(sess.Stderr(), "error: plugin protocol not available (daemon still starting)") //nolint:errcheck // best-effort
+					sess.Exit(1)                                                                                //nolint:errcheck // best-effort
 					return
 				}
 				remoteAddr := sshRemoteAddr(sess.RemoteAddr())
@@ -1134,22 +1140,11 @@ func (s *Server) execMiddleware() wish.Middleware {
 					sess.Context(),
 					sshCommitOrigin(sess, remoteAddr, false),
 				)
-				executor := factory(execCtx, sess.User(), remoteAddr, getSessionAuthorizer(sess))
-				rendered, err := executor("plugin protocol")
-				if errors.Is(err, plugindispatch.ErrUnauthorized) {
-					fmt.Fprintf(sess.Stderr(), "error: %v\n", err) //nolint:errcheck // best-effort
-					sess.Exit(1)                                   //nolint:errcheck // best-effort
-					rendered.TransportComplete()
-					return
+				caller := plugin.CallerIdentity{
+					Username: sess.User(), RemoteAddr: remoteAddr,
+					Authorizer: getSessionAuthorizer(sess), Surface: componentSSH,
 				}
-				rendered.TransportComplete()
-				if pluginProto == nil {
-					fmt.Fprintln(sess.Stderr(), "error: plugin protocol not available (daemon still starting)") //nolint:errcheck // best-effort
-					sess.Exit(1)                                                                                //nolint:errcheck // best-effort
-					return
-				}
-				s.logger.Info("SSH plugin protocol session", "user", sess.User(), "remote", sess.RemoteAddr().String())
-				if err := pluginProto(sess.Context(), sess, sess); err != nil {
+				if err := pluginProto(execCtx, caller, sess, sess); err != nil {
 					fmt.Fprintf(sess.Stderr(), "error: %v\n", err) //nolint:errcheck // best-effort
 					sess.Exit(1)                                   //nolint:errcheck // best-effort
 				}

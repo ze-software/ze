@@ -292,9 +292,9 @@ func wireSSHServer(sshSrv *zessh.Server, apiServer *pluginserver.Server, callbac
 	// An interactive session's monitor runs the typed command's own streaming
 	// handler through the admission the exec stream uses.
 	sshSrv.SetMonitorFactory(sshMonitorSessionFactory(apiServer, d))
-	sshSrv.SetPluginProtocolFunc(func(ctx context.Context, reader io.ReadCloser, writer io.WriteCloser) error {
-		return apiServer.HandleAdHocPluginSession(reader, writer)
-	})
+	// The server judges whether the user may open the session, and then each
+	// command the session gives, by the policy the SSH login bound.
+	sshSrv.SetPluginProtocolFunc(apiServer.HandleAdHocPluginSession)
 	sshSrv.SetLoginWarnings(func() []contract.LoginWarning {
 		var warnings []contract.LoginWarning
 		if w, ok := rescueLoginWarning(); ok {

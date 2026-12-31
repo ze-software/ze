@@ -1167,6 +1167,9 @@ func (e *engineStartupSink) replayResultVersion() int {
 func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) error {
 	s, proc := e.s, e.proc
 
+	if err := refuseOperatorDeclaration(proc, input); err != nil {
+		return err
+	}
 	// The sink-phase checks of the Stage 1 table run before conversion, in
 	// table order, so a refused declaration stores nothing. Each entry carries
 	// its reason, its wrap prefix and its log line (../stage1/stage1_checks.go).
@@ -1404,6 +1407,9 @@ func (e *engineStartupSink) onCapabilitiesRaw(raw json.RawMessage, input *rpc.De
 }
 
 func (e *engineStartupSink) onCapabilities(input *rpc.DeclareCapabilitiesInput) error {
+	if err := refuseOperatorCapabilities(e.proc, input); err != nil {
+		return err
+	}
 	if err := enforceDeclareCapabilitiesNetworkInstance(e.proc, nil, input); err != nil {
 		return err
 	}

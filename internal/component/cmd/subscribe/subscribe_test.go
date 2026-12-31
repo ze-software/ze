@@ -160,6 +160,35 @@ func TestSubscribeSuccess(t *testing.T) {
 	}
 }
 
+// TestSubscriptionRefusedToAPersonsSession gives both commands from a plugin
+// debug session, and then from a plugin Ze manages.
+//
+// VALIDATES: the session is told why and which command shows events, and holds no
+// subscription. The managed plugin subscribes and unsubscribes.
+// PREVENTS: a subscription that no event queue serves, which fails each emitter
+// that waits for its receivers.
+// MUTATION: drop RefuseOperatorSubscription from handleSubscribe, or from
+// handleUnsubscribe.
+func TestSubscriptionRefusedToAPersonsSession(t *testing.T) {
+	cfg := plugin.PluginConfig{Name: "cli-debug-test"}
+	person := process.NewOperatorProcess(cfg, process.Operator{Caller: plugin.CallerIdentity{Username: "noc"}})
+	managed := process.NewProcess(cfg)
+	for path, handler := range map[string]subscriptionHandler{cmdSubscribe: handleSubscribe, cmdUnsubscribe: handleUnsubscribe} {
+		ctx := newTestContext(person)
+		resp, err := handler(ctx, boundArgs(t, path, validSubscribeArgs()...))
+		require.ErrorIs(t, err, plugindispatch.ErrUnauthorized, path)
+		require.NotNil(t, resp, path)
+		assert.Equal(t, plugin.StatusError, resp.Status, path)
+		assert.Contains(t, resp.Error, `user "noc" may not subscribe to events in a plugin debug session`, path)
+		assert.Contains(t, resp.Error, "\nfix: ze cli -c \"monitor event\"", path)
+		assert.Zero(t, testSubscriptions(ctx).Count(person), path)
+
+		resp, err = handler(newTestContext(managed), boundArgs(t, path, validSubscribeArgs()...))
+		require.NoError(t, err, path)
+		assert.Equal(t, plugin.StatusDone, resp.Status, path)
+	}
+}
+
 // =============================================================================
 // Unsubscribe Handler Tests
 // =============================================================================
