@@ -92,14 +92,16 @@ func walkSourceAddressLeaves(t *testing.T) []sourceLeafHit {
 
 func registeredSourcePaths() map[string]config.SourceAddressRegistration {
 	out := make(map[string]config.SourceAddressRegistration)
-	for _, reg := range config.RegisteredSourceAddresses() {
+	regs := config.RegisteredSourceAddresses()
+	for i := range regs {
+		reg := &regs[i]
 		leaf := reg.Leaf
 		if leaf == "" {
 			leaf = "source-address"
 		}
 		norm := strings.TrimLeft(reg.Path, "/")
 		norm = strings.ReplaceAll(norm, "[*]", "")
-		out[norm+"/"+leaf] = reg
+		out[norm+"/"+leaf] = *reg
 	}
 	return out
 }
