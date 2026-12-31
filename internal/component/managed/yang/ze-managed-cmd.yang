@@ -49,6 +49,15 @@ module ze-managed-cmd {
         }
     }
 
+    grouping relay-device-target {
+        leaf name {
+            type relay-device-name;
+            mandatory true;
+            description "A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it.";
+            ze:help "Managed device name";
+        }
+    }
+
     grouping relay-command-line {
         leaf command {
             type string { length "1..65536"; }
@@ -143,12 +152,7 @@ module ze-managed-cmd {
                     config false;
                     description "The managed device to run the command on, named before the action.";
                     ze:help "Managed device name.";
-                    leaf name {
-                        type relay-device-name;
-                        mandatory true;
-                        description "A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it.";
-                        ze:help "Managed device name";
-                    }
+                    uses relay-device-target;
 
                     container run {
                         config false;
@@ -348,12 +352,7 @@ module ze-managed-cmd {
                     config false;
                     description "The managed device to monitor, named before the action.";
                     ze:help "Managed device name.";
-                    leaf name {
-                        type relay-device-name;
-                        mandatory true;
-                        description "A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it.";
-                        ze:help "Managed device name";
-                    }
+                    uses relay-device-target;
 
                     container run {
                         config false;
