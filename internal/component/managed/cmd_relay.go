@@ -68,6 +68,7 @@ func registerRelayCommands() {
 		plugindispatch.OneShotStreamingOnly,
 		handleMonitorFleetCommandDeviceRun,
 	)
+	command.RegisterShape([]string{pathMonitorFleetCommandDeviceRun}, command.ShapeBlob)
 }
 
 func observeRelayCommandRefusal(refused plugindispatch.RefusedCommand) {
