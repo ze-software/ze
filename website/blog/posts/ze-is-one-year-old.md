@@ -79,25 +79,6 @@ An AI agent can query the router over MCP. There is also an assistant for router
 
 Ze installs on an existing Linux machine, runs in Docker, or becomes the operating system of the router, with its own kernel and a read-only system. ExaBGP users can convert their configuration and keep their existing scripts.
 
-## The bugs we found in other projects
-
-A test which runs Ze also runs everything beneath it: the Go runtime, the libraries we use, and VPP or the Linux kernel. We test against other implementations as well, and they go through the same scenarios. So this year our tests and reviews found bugs in our own code, and also in our dependencies and in the programs we test with.
-
-I see it as evidence of how deep the testing goes. A shallow test does not reach a fault in the Go runtime. This evidence does not rest on my word either, as the maintainers of each project reviewed the fix and accepted it:
-
-| Project | What was wrong | Fix |
-|---|---|---|
-| VPP | Its list of PPPoE sessions could not be decoded by the program asking for it | [8ecf097](https://github.com/FDio/vpp/commit/8ecf097db9) |
-| VPP | PPPoE sessions on a VLAN were reported without the MAC address of the router | [f8dedf1](https://github.com/FDio/vpp/commit/f8dedf16d6) |
-| Go | A program built with the race detector could hang or crash when asked for its state | [golang/go#83101](https://github.com/golang/go/issues/83101) |
-| goyang, the YANG library of OpenConfig | Enumerations with negative values were numbered wrongly | [goyang#317](https://github.com/openconfig/goyang/pull/317) |
-| go-l2tp | Its `kl2tpd` daemon crashed when many sessions came up at once | [go-l2tp#11](https://github.com/katalix/go-l2tp/pull/11) |
-| gokrazy | The updater did not close its connections | [updater#5](https://github.com/gokrazy/updater/pull/5) |
-
-Others are reported and still open: the position of the cursor in [Charm's text input](https://github.com/charmbracelet/bubbles/issues/1001), three IPsec bugs in the Go [netlink library](https://github.com/vishvananda/netlink/issues/1213), the way [StayRTR](https://github.com/bgp/stayrtr/pull/187) closes a session, and a [second one in goyang](https://github.com/openconfig/goyang/pull/318). When Ze needs a fix before the library has it, we carry it as a [public patch](https://github.com/ze-software/ze/tree/main/internal/le/vendorpatch/patches).
-
-I am grateful to the maintainers who took the time to review these. Ze would not exist without their work.
-
 ## What has been tested, and what is missing
 
 All of this is a lot of code for one year, and a feature being present does not make it ready. We have written about 500 interoperability scenarios, most of them against other programs. These are the main results so far:
@@ -116,5 +97,7 @@ All of this is a lot of code for one year, and a feature being present does not 
 DDoS detection, anomaly detection and IRR filtering have only passed our own tests. The firewall and traffic policing on VPP are less proven than on the kernel. Ze exchanges EVPN routes but does not yet build the VXLAN tunnels from them. Most features are still marked experimental, and the [feature catalogue](../../features/) lists the known gaps of each one.
 
 Ze is not released. The [roadmap](../../project/roadmap/) shows what is left before a first stable version, and the site also has [the year month by month](../../project/year/). There is a [nightly build](https://nightly.ze-software.net/ze/) for Linux to try in a lab, and I would very much like to hear what works for you and what does not, on [Discord](https://discord.gg/T8s7CjPDne) or through a [GitHub issue](https://github.com/ze-software/ze/issues).
+
+Part of the year also went into software which is not ours. Our tests found bugs in Go, VPP and several libraries, and we added features to Linux and VPP which a router needs and which they do not have. I wrote about it separately, in [The work beneath Ze](../the-work-beneath-ze/).
 
 *Originally written: 31 December 2026. The history of this article is available in the [project's Git repository](https://github.com/ze-software/ze/commits/main/website/blog/posts/ze-is-one-year-old.md).*
