@@ -373,7 +373,7 @@ func reloadedRoute(t *testing.T, native bool, last *uint64) *sentEventEngine {
 	}, d.configured))
 	e.up()
 	e.applyEndOfRIB()
-	time.Sleep(time.Minute) // On the clock of the bubble.
+	time.Sleep(time.Minute) // sleep(test-clock): advance synctest bubble clock past initial ready settlement
 	require.Equal(t, []string{wireReady}, e.sent())
 	return e
 }
@@ -480,7 +480,7 @@ func TestOrdinaryRefreshIsSentAgainAfterLateEvent(t *testing.T) {
 		e.rib.aggregateRetryWake = make(chan struct{}, 1)
 		before(e)
 		e.ask()
-		time.Sleep(time.Minute) // On the clock of the bubble.
+		time.Sleep(time.Minute) // sleep(test-clock): advance synctest bubble clock past refresh wait bound
 		require.Equal(t, ended, e.sent())
 		return e
 	}

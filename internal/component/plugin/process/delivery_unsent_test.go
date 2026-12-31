@@ -294,6 +294,7 @@ func TestSplitBatchGoesOnAfterAFailedPart(t *testing.T) {
 		{
 			name: "late",
 			first: func(d *unsentDelivery, id uint64) error {
+				// sleep(load-model): stall the first batch reply past the 5s timeout to exercise the delivery cut path
 				time.Sleep(timeout + time.Second)
 				return d.peer.SendOK(d.ctx, id)
 			},

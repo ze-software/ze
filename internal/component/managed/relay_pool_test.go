@@ -526,7 +526,7 @@ func TestRelaySlowHub(t *testing.T) {
 		got := make(map[string]int)
 		for line := range 3*relaySlots + 1 { // a command answers a head, a record and an end
 			if line <= relaySlots {
-				time.Sleep(bound / 4) // the pace of the hub is what this test is about
+				time.Sleep(bound / 4) // sleep(load-model): pace the slow hub reader at one quarter of the write bound
 			}
 			text, err := lines.ReadString('\n')
 			require.NoError(t, err, "the connection closed after %d lines", line)
@@ -628,7 +628,7 @@ func TestRelayHubReadsNothing(t *testing.T) {
 		s.cancel()
 		acknowledged := make(chan error, 1)
 		go func() { acknowledged <- s.mc.SendOK(context.Background(), 99) }()
-		time.Sleep(relayTestGrace) // past the bound of the line, and within the second a begun write keeps
+		time.Sleep(relayTestGrace) // sleep(timeout-under-test): exceed the line write bound while staying within writeInterruptGrace
 
 		lines := bufio.NewReader(s.hub)
 		rest, err := lines.ReadString('\n')
@@ -679,7 +679,7 @@ func TestRelayHubReadsNothing(t *testing.T) {
 			require.NoError(t, s.send(t, 1, fleet.VerbRelayCommand, unreadable))
 			require.NoError(t, s.send(t, 2, fleet.VerbRelayCommand, unreadable))
 			<-judged
-			time.Sleep(4 * relayTestGrace) // the bound of the first refusal passes while it waits for 98
+			time.Sleep(4 * relayTestGrace) // sleep(timeout-under-test): let the first refusal write bound expire while blocked behind message 98
 			if ends {
 				s.cancel()
 			}

@@ -78,7 +78,7 @@ func TestWaitingReadersHoldNoThreads(t *testing.T) {
 			results <- result{i, buffer[:n], err}
 		}()
 	}
-	// A reader that blocks a thread needs a moment to take it.
+	// sleep(no-signal): give spawned reader goroutines time to enter epoll wait before measuring process thread count
 	time.Sleep(200 * time.Millisecond)
 	if grown := processThreads(t) - before; grown > readers/10 {
 		t.Errorf("%d waiting readers added %d threads", readers, grown)

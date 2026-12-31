@@ -166,6 +166,7 @@ func TestVPPForm1HoldIgnoresFollowDataplaneRestoredUntilAdopted(t *testing.T) {
 
 	_, _ = bus.Emit(vppevents.Namespace, vppevents.EventLost, vppevents.LostPayload{Cause: vppevents.LossCauseAliveTest})
 	_, _ = bus.Emit(vppevents.Namespace, vppevents.EventReconnected, "{}")
+	// sleep(no-signal): FollowDataplaneRestored runs on async bus delivery and exposes no completion signal when EventReconnected is ignored under EventLost
 	time.Sleep(30 * time.Millisecond)
 	if obs := watch.Snapshot(); !obs.Held() || obs.ResumeRequested() {
 		t.Fatalf("FollowDataplaneRestored during EventLost prematurely left Held: held=%v resume=%v", obs.Held(), obs.ResumeRequested())

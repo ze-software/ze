@@ -48,7 +48,7 @@ func TestMassDisconnectBoundsKernelCalls(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	// Room for a call past the limit to start.
+	// sleep(no-signal): give any goroutine past maxKernelCalls time to enter the critical section while all slots are held
 	time.Sleep(50 * time.Millisecond)
 	close(release)
 	group.Wait()

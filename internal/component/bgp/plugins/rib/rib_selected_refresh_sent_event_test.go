@@ -117,7 +117,7 @@ func (e *sentEventEngine) write() error {
 	e.mu.Lock()
 	writing := e.writing
 	e.mu.Unlock()
-	time.Sleep(writing) // On the clock of the bubble.
+	time.Sleep(writing) // sleep(test-clock): advance synctest bubble clock for one route batch
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.broken

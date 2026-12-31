@@ -690,6 +690,7 @@ func TestRelayGroupResult(t *testing.T) {
 					break
 				}
 			}
+			// sleep(load-model): synthetic handler latency so concurrent group-read requests overlap and exercise the concurrency bound
 			time.Sleep(35 * time.Millisecond)
 			inFlight.Add(-1)
 			rpcCalls.Add(1)
