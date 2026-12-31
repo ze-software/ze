@@ -489,7 +489,29 @@ the returned candidates by that prefix. The producer must not change or retain
 the completed-value slice. Single-value commands return no candidates after
 their value is complete. The completion wire format and caller context stay
 the same.
-<!-- source: internal/component/plugin/dispatch/arg_completion.go -- ArgCompleter, BuiltinArgCompletions -->
+
+Builtins that need the caller's identity, path-value bindings, inner command
+line, or error propagation declare a `ContextArgCompleter` (`CompleteWithContext`)
+receiving an `ArgCompletionRequest` alongside a copied `CommandContext` carrying
+extracted `Selectors`. A node awaiting a value typed inside a command path
+reads `PathValueArg` using the same definition source as dispatch
+(`argDefSource`), skips commands declaring `ze:inherit "none"`, and serves
+`PathValueHints` in place of children before a value is typed; `HintProducer`
+unifies `ArgumentHints` and `PathValueHints` around a single `HintRequest`
+carrying the typed path, instance, completed words, and partial. Builtin
+registrations may also declare `CompleteOnRequest`, `ArgumentCommandLine`
+(requiring a `ze:rest-of-line` leaf), and `CompletePathValues`. In
+`handleArgComplete`, command names carrying path values are parsed with
+`ScanExecution`, validated through `ValidateArgString`, authorized as typed
+with inner words expanded when `ArgumentCommandLine` is set, and path-value
+candidates are filtered locally through `aaa.AuthorizeLocalScope` with zero
+remote TACACS+ or RADIUS calls (failing closed when the authorizer cannot
+project local scope, and allowing all when none is installed).
+<!-- source: internal/component/command/node.go -- Node, HintRequest, HintProducer -->
+<!-- source: internal/component/command/invocation_match.go -- PathValueArg -->
+<!-- source: internal/component/command/completer.go -- TreeCompleter.resolve -->
+<!-- source: internal/component/plugin/dispatch/arg_completion.go -- ArgCompleter, ContextArgCompleter, ArgCompletionRequest, BuiltinArgCompletions, WireArgCompletion, MatchPathValueCompletionTargets -->
+<!-- source: internal/component/plugin/server/system.go -- handleArgComplete -->
 
 The shell scripts `ze completion <shell>` generates use path 2 for the second
 word of every registered root. A root's second words are the verbs its `Subs`

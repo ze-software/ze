@@ -122,6 +122,10 @@ func LoadBuiltins(d *Dispatcher, wireToPath, pathToDesc, pathToHelp map[string]s
 			Description:               pathToHelp[name],
 			Owner:                     reg.WireMethod,
 			Complete:                  reg.Complete,
+			CompleteWithContext:       reg.CompleteWithContext,
+			CompleteOnRequest:         reg.CompleteOnRequest,
+			ArgumentCommandLine:       reg.ArgumentCommandLine,
+			CompletePathValues:        reg.CompletePathValues,
 			AuditAction:               reg.AuditAction,
 			ObserveRefusal:            reg.ObserveRefusal,
 			HandlerTimeout:            reg.HandlerTimeout,
@@ -189,6 +193,10 @@ func LoadBuiltinsWithAliases(d *Dispatcher, regs []RPCRegistration, wireToPaths 
 				Description:               pathToHelp[name],
 				Owner:                     reg.WireMethod,
 				Complete:                  reg.Complete,
+				CompleteWithContext:       reg.CompleteWithContext,
+				CompleteOnRequest:         reg.CompleteOnRequest,
+				ArgumentCommandLine:       reg.ArgumentCommandLine,
+				CompletePathValues:        reg.CompletePathValues,
 				AuditAction:               reg.AuditAction,
 				ObserveRefusal:            reg.ObserveRefusal,
 				HandlerTimeout:            reg.HandlerTimeout,
@@ -831,6 +839,19 @@ type Command struct {
 	// daemon's runtime state (arg_completion.go). Nil means the command
 	// declares none, and its argument completes from its YANG leaves alone.
 	Complete ArgCompleter
+	// CompleteWithContext is the second completer form, taking the caller's
+	// CommandContext, an ArgCompletionRequest, and returning candidates or an
+	// error.
+	CompleteWithContext ContextArgCompleter
+	// CompleteOnRequest marks a command whose live candidates are queried only
+	// on Tab or '?', not while typing.
+	CompleteOnRequest bool
+	// ArgumentCommandLine declares that the command's ze:rest-of-line leaf
+	// holds an inner operational command line.
+	ArgumentCommandLine bool
+	// CompletePathValues lists path-value leaf names on ancestors completed by
+	// CompleteWithContext.
+	CompletePathValues []string
 	// AuditAction is the audit action a successful run of this command records
 	// (recordCommandAudit), from its builtin RPC registration. Empty means the
 	// command records no audit entry.
@@ -850,6 +871,17 @@ type Command struct {
 	// operator dispatch (resolveHandlerTimeout). Nil means the builtin proxies
 	// to no plugin command.
 	ProxyTimeout func() time.Duration
+}
+
+// HasCompleter reports whether c declares either form of argument completer.
+func (c *Command) HasCompleter() bool {
+	if c == nil {
+		return false
+	}
+	if c.Complete != nil {
+		return true
+	}
+	return c.CompleteWithContext != nil
 }
 
 // TakesInlineSelector reports whether Dispatch would consume an INLINE selector
@@ -892,6 +924,10 @@ type RegisterOptions struct {
 	Description               string                                    // The long explanation the command's own help page prints (empty = none declared)
 	Owner                     string                                    // The wire method of the builtin RPC registering the command (empty = none declared)
 	Complete                  ArgCompleter                              // The argument completer the builtin RPC declares (nil = none declared)
+	CompleteWithContext       ContextArgCompleter                       // Context-aware argument/path-value completer (nil = none declared)
+	CompleteOnRequest         bool                                      // Live candidates fetched on explicit Tab/'?' only
+	ArgumentCommandLine       bool                                      // Rest-of-line leaf holds an inner operational command line
+	CompletePathValues        []string                                  // Path-value leaf names completed by CompleteWithContext
 	AuditAction               string                                    // The audit action a successful run records (empty = no audit entry)
 	ObserveRefusal            RefusalObserver                           // The observer of the command's refusals (nil = none declared)
 	HandlerTimeout            func(command.ValidatedArgs) time.Duration // Optional per-command execution timeout hook
@@ -905,6 +941,10 @@ var ErrCommandHeld = errors.New("command name already registered")
 
 // ErrSelectorLeafMissing identifies a peer guard its command's model cannot satisfy.
 var ErrSelectorLeafMissing = errors.New("the command model has no selector leaf")
+
+// ErrArgumentCommandLineRequiresRestLeaf identifies an ArgumentCommandLine
+// declaration whose command declares no ze:rest-of-line leaf.
+var ErrArgumentCommandLineRequiresRestLeaf = errors.New("ArgumentCommandLine requires a ze:rest-of-line leaf")
 
 // builtinCommandEntry caches a registered builtin command's key, handler
 // record, and pre-split key tokens in longest-key-first order.
@@ -1027,6 +1067,10 @@ func (d *Dispatcher) RegisterWithOptions(name string, handler Handler, help stri
 		AcceptsDestinationSession: opts.AcceptsDestinationSession,
 		ArgDefs:                   opts.ArgDefs,
 		Complete:                  opts.Complete,
+		CompleteWithContext:       opts.CompleteWithContext,
+		CompleteOnRequest:         opts.CompleteOnRequest,
+		ArgumentCommandLine:       opts.ArgumentCommandLine,
+		CompletePathValues:        slices.Clone(opts.CompletePathValues),
 		AuditAction:               opts.AuditAction,
 		ObserveRefusal:            opts.ObserveRefusal,
 		HandlerTimeout:            opts.HandlerTimeout,
@@ -1043,6 +1087,18 @@ func (d *Dispatcher) RegisterWithOptions(name string, handler Handler, help stri
 			"Ze cannot start because RequiresSelector requires a peer this command cannot name. "+
 				"The maintainer must remove RequiresSelector for a typed target, or declare or inherit the selector leaf for a peer target",
 			"Contact your Ze maintainer for a corrected build.")
+	}
+	if cmd.ArgumentCommandLine {
+		if !hasRestOfLineLeaf(cmd.ArgDefs) {
+			var problem textbuf.Buffer
+			problem.Str("This Ze build cannot serve the builtin command ").Quoted(name)
+			if cmd.Owner != "" {
+				problem.Str(" (").Str(cmd.Owner).Byte(')')
+			}
+			return opererr.Wrap(ErrArgumentCommandLineRequiresRestLeaf, problem.String(),
+				"Ze cannot start because ArgumentCommandLine requires a ze:rest-of-line leaf to carry the inner command line.",
+				"Contact your Ze maintainer for a corrected build.")
+		}
 	}
 	d.commands[key] = cmd
 	d.updateSortedKeys(key, cmd)
@@ -1548,6 +1604,15 @@ func applyExtractedSelectors(ctx *CommandContext, selectors map[string]string) {
 	}
 }
 
+func hasRestOfLineLeaf(defs []command.ArgDef) bool {
+	for i := range defs {
+		if defs[i].Rest() {
+			return true
+		}
+	}
+	return false
+}
+
 // Lookup finds a command by exact name.
 func (d *Dispatcher) Lookup(name string) *Command {
 	return d.commands[strings.ToLower(name)]
@@ -1577,7 +1642,7 @@ func (d *Dispatcher) DiscoveredCommands() iter.Seq[Completion] {
 		for key, cmd := range d.commands {
 			row := Completion{
 				Value: cmd.Name, ShortHelp: cmd.ShortHelp, Hidden: cmd.Hidden,
-				Description: cmd.Description, Completable: cmd.Complete != nil,
+				Description: cmd.Description, Completable: cmd.HasCompleter(),
 			}
 			if provider := providers[key]; provider != nil {
 				row.Source = provider.Process.Name()
@@ -1602,6 +1667,108 @@ func (d *Dispatcher) DiscoveredCommands() iter.Seq[Completion] {
 	}
 }
 
+// ExpandCommandLineAuthzWords builds the authorization token stream for one
+// matched command, expanding a command declaring ArgumentCommandLine so its
+// inner operational command words and pipe stages reach the authorizer in the
+// same form whether typed inside quotes or unquoted. Only authorization reads
+// these words; execution, accounting, and audit keep the typed line.
+func ExpandCommandLineAuthzWords(
+	cmd *Command,
+	pathWords, argWords []string,
+	selectors map[string]string,
+	outerPipe []string,
+	instance string,
+) ([]string, error) {
+	if cmd == nil {
+		return combineAuthzTokens(pathWords, argWords, outerPipe, instance), nil
+	}
+	if !cmd.ArgumentCommandLine {
+		return combineAuthzTokens(pathWords, argWords, outerPipe, instance), nil
+	}
+	start, from := command.RestOfLineRange(argWords, cmd.ArgDefs, selectors)
+	if start < 0 {
+		return combineAuthzTokens(pathWords, argWords, outerPipe, instance), nil
+	}
+	var innerTokens []string
+	if from < len(argWords) {
+		var err error
+		innerTokens, err = command.TypedLineTokens(strings.Join(argWords[from:], " "))
+		if err != nil {
+			return nil, err
+		}
+	}
+	bare := make([]string, 0, len(pathWords)+start+len(innerTokens))
+	bare = append(bare, pathWords...)
+	bare = append(bare, argWords[:start]...)
+	bare = append(bare, innerTokens...)
+	return append(command.WithInstance(bare, instance), outerPipe...), nil
+}
+
+func combineAuthzTokens(pathWords, argWords, outerPipe []string, instance string) []string {
+	combined := make([]string, 0, len(pathWords)+len(argWords))
+	combined = append(combined, pathWords...)
+	combined = append(combined, argWords...)
+	return append(command.WithInstance(combined, instance), outerPipe...)
+}
+
+// expandCommandLineAuthzTokens expands tokens for any matched builtin declaring
+// ArgumentCommandLine. Callers pass the original tokens unchanged when changed
+// is false.
+func (d *Dispatcher) expandCommandLineAuthzTokens(tokens []string) (expanded []string, changed bool, err error) {
+	if d == nil {
+		return tokens, false, nil
+	}
+	if len(tokens) == 0 {
+		return tokens, false, nil
+	}
+	bare, instance := command.SplitInstance(tokens)
+	pipeIdx := slices.Index(bare, "|")
+	cmdPart := bare
+	var outerPipe []string
+	if pipeIdx >= 0 {
+		cmdPart = bare[:pipeIdx]
+		outerPipe = bare[pipeIdx:]
+	}
+	cmd, argWords, selectors, ok := d.MatchBuiltinTokens(cmdPart)
+	if !ok {
+		return tokens, false, nil
+	}
+	if !cmd.ArgumentCommandLine {
+		return tokens, false, nil
+	}
+	consumed := len(cmdPart) - len(argWords)
+	expanded, err = ExpandCommandLineAuthzWords(cmd, cmdPart[:consumed], argWords, selectors, outerPipe, instance)
+	return expanded, true, err
+}
+
+// EffectiveAuthorizer returns the active request authorizer (ctx.Authorizer
+// when non-nil, else the dispatcher's live authorizer).
+func (d *Dispatcher) EffectiveAuthorizer(ctx *CommandContext) aaa.Authorizer {
+	var authorizer aaa.Authorizer
+	if d != nil {
+		authorizer = d.authorizer
+	}
+	if ctx != nil && ctx.Authorizer != nil {
+		authorizer = ctx.Authorizer
+	}
+	return authorizer
+}
+
+// AuthorizeTypedLine evaluates a pre-tokenized authorization stream (already
+// normalized and inner-expanded when needed) against the active authorizer.
+func (d *Dispatcher) AuthorizeTypedLine(
+	ctx *CommandContext,
+	canonicalPath string,
+	typedTokens []string,
+	readOnly bool,
+	requireExplicit bool,
+) bool {
+	if requireExplicit {
+		return d.isAuthorizedExplicit(ctx, canonicalPath, typedTokens, readOnly)
+	}
+	return d.isAuthorized(ctx, strings.Join(typedTokens, " "), typedTokens, readOnly)
+}
+
 // IsAuthorized checks if the user is allowed to execute the command.
 // Exported for use by streaming handlers (e.g., monitor) that bypass the normal dispatch path.
 //
@@ -1614,6 +1781,16 @@ func (d *Dispatcher) IsAuthorized(ctx *CommandContext, input string, readOnly bo
 		// A line the grammar refuses never runs; a typed authorizer, which
 		// judges tokens, has none to judge and denies it.
 		tokens = nil
+	}
+	if err == nil && len(tokens) > 0 {
+		expanded, changed, expErr := d.expandCommandLineAuthzTokens(tokens)
+		// refuse-by-default: guards GetStreamingHandlerRendered -- an inner command line that fails invocation scanning fails closed.
+		if expErr != nil {
+			return false
+		}
+		if changed {
+			return d.isAuthorized(ctx, strings.Join(expanded, " "), expanded, readOnly)
+		}
 	}
 	return d.isAuthorized(ctx, input, tokens, readOnly)
 }
@@ -1711,11 +1888,31 @@ func (d *Dispatcher) isAuthorized(ctx *CommandContext, input string, tokens []st
 	return !deniesInstance(authorizer, username, tokens, readOnly)
 }
 
-// isAuthorizedExplicit evaluates a RequireExplicitAuthz command against the
-// caller's authorizer. Unlike isAuthorized, it fails closed when ctx is nil,
-// when no authorizer is installed, when typedTokens is empty, or when the
-// installed authorizer does not implement aaa.ExplicitAuthorizer.
+// IsAuthorizedExplicit evaluates a RequireExplicitAuthz command against the
+// caller's authorizer, expanding any inner ArgumentCommandLine tokens first.
 func (d *Dispatcher) IsAuthorizedExplicit(
+	ctx *CommandContext,
+	canonicalPath string,
+	typedTokens []string,
+	isReadOnly bool,
+) bool {
+	expanded, changed, err := d.expandCommandLineAuthzTokens(typedTokens)
+	// refuse-by-default: guards Dispatcher.Dispatch -- an inner command line that fails invocation scanning fails closed.
+	if err != nil {
+		return false
+	}
+	if changed {
+		return d.isAuthorizedExplicit(ctx, canonicalPath, expanded, isReadOnly)
+	}
+	return d.isAuthorizedExplicit(ctx, canonicalPath, typedTokens, isReadOnly)
+}
+
+// isAuthorizedExplicit evaluates a RequireExplicitAuthz command against the
+// caller's authorizer without re-expanding inner command lines. Unlike
+// isAuthorized, it fails closed when ctx is nil, when no authorizer is
+// installed, when typedTokens is empty, or when the installed authorizer does
+// not implement aaa.ExplicitAuthorizer.
+func (d *Dispatcher) isAuthorizedExplicit(
 	ctx *CommandContext,
 	canonicalPath string,
 	typedTokens []string,
@@ -1750,7 +1947,15 @@ func (d *Dispatcher) IsAuthorizedExplicit(
 // so built-in policy sees the exact command, args, and selector scope.
 // aaa.CanonicalCommand is fallback only for legacy string authorizers. A command
 // name in the instance form is judged as isAuthorized judges a line.
-func (d *Dispatcher) IsAuthorizedCommandArgs(ctx *CommandContext, command string, args []string, peer string, readOnly bool) bool {
+func (d *Dispatcher) IsAuthorizedCommandArgs(ctx *CommandContext, commandName string, args []string, peer string, readOnly bool) bool {
+	bare, instance := SplitInstanceName(commandName)
+	fullTokens := command.WithInstance(aaa.CanonicalCommandTokens(bare, args, ""), instance)
+	expanded, changed, expErr := d.expandCommandLineAuthzTokens(fullTokens)
+	// refuse-by-default: guards Server.dispatchCommandArgsResponse -- an inner command line that fails invocation scanning fails closed.
+	if expErr != nil {
+		return false
+	}
+
 	authorizer := d.authorizer
 	var username, remoteAddr string
 	if ctx != nil {
@@ -1764,7 +1969,26 @@ func (d *Dispatcher) IsAuthorizedCommandArgs(ctx *CommandContext, command string
 	if authorizer == nil {
 		return true
 	}
-	bare, _ := SplitInstanceName(command)
+	if changed {
+		bareExpanded, _ := command.SplitInstance(expanded)
+		if len(bareExpanded) == 0 {
+			return false
+		}
+		var allowed bool
+		if authzArgs, ok := authorizer.(aaa.CommandArgsAuthorizer); ok {
+			allowed = authzArgs.AuthorizeCommandArgs(username, remoteAddr, bareExpanded[0], bareExpanded[1:], peer, readOnly)
+		} else {
+			fallbackLine := strings.Join(bareExpanded, " ")
+			if peer != "" && peer != "*" {
+				fallbackLine = aaa.CanonicalCommand(bareExpanded[0], bareExpanded[1:], peer)
+			}
+			allowed = authorizer.Authorize(username, remoteAddr, fallbackLine, readOnly)
+		}
+		if !allowed {
+			return false
+		}
+		return !deniesInstance(authorizer, username, expanded, readOnly)
+	}
 	var allowed bool
 	if authzArgs, ok := authorizer.(aaa.CommandArgsAuthorizer); ok {
 		allowed = authzArgs.AuthorizeCommandArgs(username, remoteAddr, bare, args, peer, readOnly)
@@ -1774,7 +1998,7 @@ func (d *Dispatcher) IsAuthorizedCommandArgs(ctx *CommandContext, command string
 	if !allowed {
 		return false
 	}
-	return !deniesInstance(authorizer, username, aaa.CanonicalCommandTokens(command, args, ""), readOnly)
+	return !deniesInstance(authorizer, username, aaa.CanonicalCommandTokens(commandName, args, ""), readOnly)
 }
 
 // Dispatch parses and executes a command line, pipe chain included.
@@ -2121,6 +2345,28 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 			}
 		}
 
+		authzTokens := line.TypedTokens()
+		authzInput := input
+		if matchedCmd.ArgumentCommandLine {
+			baseLen := len(tokens)
+			if line.Instance() != "" {
+				baseLen += 3
+			}
+			var outerPipe []string
+			if baseLen < len(authzTokens) {
+				outerPipe = authzTokens[baseLen:]
+			}
+			var expandErr error
+			authzTokens, expandErr = ExpandCommandLineAuthzWords(matchedCmd, tokens[:match.consumed], args, selectors, outerPipe, line.Instance())
+			if expandErr != nil {
+				if opErr, isOp := errors.AsType[*opererr.Error](expandErr); isOp {
+					return plugin.OperatorErrorResponse(opErr), opErr
+				}
+				return &plugin.Response{Status: plugin.StatusError, Error: expandErr.Error()}, expandErr
+			}
+			authzInput = strings.Join(authzTokens, " ")
+		}
+
 		// Authorization check, after command resolution, before execution.
 		// Interactive commands are state-changing sessions and always authorize
 		// with readOnly=false. Check both static and dynamic Stage 1
@@ -2135,14 +2381,14 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 			authzReadOnly = false
 		}
 		if matchedCmd.RequireExplicitAuthz {
-			if !d.IsAuthorizedExplicit(ctx, matchedCmd.Name, line.TypedTokens(), authzReadOnly) {
+			if !d.isAuthorizedExplicit(ctx, matchedCmd.Name, authzTokens, authzReadOnly) {
 				d.RecordCommandAuditOutcome(ctx, matchedCmd.AuditAction, input, audit.OutcomeDenied)
 				return &plugin.Response{
 					Status: plugin.StatusError,
 					Error:  UnauthorizedError(input),
 				}, ErrUnauthorized
 			}
-		} else if !d.isAuthorized(ctx, input, line.TypedTokens(), authzReadOnly) {
+		} else if !d.isAuthorized(ctx, authzInput, authzTokens, authzReadOnly) {
 			if isInteractive {
 				recordSessionAudit(d, ctx, sessionSurface(ctx, ""), audit.ActionSessionStart, input, audit.OutcomeDenied)
 			}

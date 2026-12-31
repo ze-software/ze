@@ -38,6 +38,7 @@ var chainReadersWithoutPartition = map[string]string{
 	"ProcessStandalonePipesChecked": "`ze pipe` runs operators over stdin with no command",
 	"PresentStreamSuffix":           "the client presents the catalog's presentation suffix alone; the daemon partitions (R-10)",
 	"typedPipeStage":                "completion cuts out the text of the stage being typed and of the stages before it; its candidates come from PipeOperationsForCommand, and lateOperationJudge partitions the stages before it",
+	"scanIncompleteInvocation":      "inner-line Tab completion holds no command of the hub's to partition; AAA reads its completed words and stages before dispatch",
 }
 
 // TestEveryPipeSplitGoesThroughThePartition asks R-11's question of the

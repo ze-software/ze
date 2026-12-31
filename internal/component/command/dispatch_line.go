@@ -13,6 +13,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -269,6 +271,99 @@ func TypedLineTokens(input string) ([]string, error) {
 		return scanned.tokens, nil
 	}
 	return typedTokens(scanned.tokens, chain.operations), nil
+}
+
+func invocationEndsWithSpace(s string) bool {
+	if s == "" {
+		return false
+	}
+	r, _ := utf8.DecodeLastRuneInString(s)
+	return unicode.IsSpace(r)
+}
+
+type incompleteInvocation struct {
+	completeTokens []string
+	incompleteWord string
+}
+
+func scanIncompleteInvocation(input string) (incompleteInvocation, error) {
+	scanned, err := scanInvocation(input, true)
+	if err != nil {
+		return incompleteInvocation{}, err
+	}
+	if scanned.pipeAt < 0 {
+		if len(scanned.tokens) == 0 {
+			return incompleteInvocation{}, nil
+		}
+		if scanned.quoteAt >= 0 {
+			n := len(scanned.tokens) - 1
+			return incompleteInvocation{
+				completeTokens: slices.Clone(scanned.tokens[:n]),
+				incompleteWord: scanned.tokens[n],
+			}, nil
+		}
+		if !invocationEndsWithSpace(input) {
+			n := len(scanned.tokens) - 1
+			return incompleteInvocation{
+				completeTokens: slices.Clone(scanned.tokens[:n]),
+				incompleteWord: scanned.tokens[n],
+			}, nil
+		}
+		return incompleteInvocation{completeTokens: slices.Clone(scanned.tokens)}, nil
+	}
+	chainText := input[scanned.pipeAt+1:]
+	chain, err := scanChain(chainText)
+	if err != nil {
+		return incompleteInvocation{}, err
+	}
+	tail := chainText[chain.lastStageAt:]
+	if strings.TrimSpace(tail) == "" {
+		return incompleteInvocation{completeTokens: append(typedTokens(scanned.tokens, chain.operations), "|")}, nil
+	}
+	ops := make([][]string, len(chain.operations))
+	for i, op := range chain.operations {
+		ops[i] = slices.Clone(op)
+	}
+	var word string
+	if len(ops) > 0 {
+		last := len(ops) - 1
+		if chain.quoteAt >= 0 && len(ops[last]) > 0 {
+			word = ops[last][len(ops[last])-1]
+			ops[last] = ops[last][:len(ops[last])-1]
+		} else if !invocationEndsWithSpace(tail) && len(ops[last]) > 0 {
+			word = ops[last][len(ops[last])-1]
+			ops[last] = ops[last][:len(ops[last])-1]
+		}
+	}
+	return incompleteInvocation{
+		completeTokens: typedTokens(scanned.tokens, ops),
+		incompleteWord: word,
+	}, nil
+}
+
+// ScanInvocationAuthzTokens scans a possibly incomplete operational line
+// (such as an inner command line on Tab completion) under the invocation
+// grammar and returns its completed words (command words, then "|" and each
+// pipe stage's words), omitting the unfinished word at the end. An open
+// quote is expected and belongs to the unfinished word. When the line ends
+// with whitespace outside an open quote, every scanned word is complete.
+func ScanInvocationAuthzTokens(input string) ([]string, error) {
+	parsed, err := scanIncompleteInvocation(input)
+	if err != nil {
+		return nil, err
+	}
+	return parsed.completeTokens, nil
+}
+
+// IncompleteInvocationWord returns the unfinished last word of a possibly
+// incomplete operational line under the invocation grammar, or "" when the
+// line is empty or ends with whitespace outside an open quote (or after "|").
+func IncompleteInvocationWord(input string) (string, error) {
+	parsed, err := scanIncompleteInvocation(input)
+	if err != nil {
+		return "", err
+	}
+	return parsed.incompleteWord, nil
 }
 
 // Text answers the line as read (CanonicalLine): the line as typed, with the

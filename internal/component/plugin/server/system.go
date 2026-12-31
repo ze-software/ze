@@ -801,22 +801,69 @@ func handleArgComplete(ctx *dispatch.CommandContext, cmdName string, completedAr
 	if err := ctx.Context().Err(); err != nil {
 		return emptyResult, err
 	}
-	// The lookups below ignore case, so the authorizer reads the command as it
-	// is registered, whatever letters the caller typed.
-	cmdName, instance := dispatch.SplitInstanceName(cmdName)
-	cmdName = ctx.Dispatcher().CommandSpelling(cmdName)
-	fullName := dispatch.InstanceCommandName(cmdName, instance)
-	readOnly := false
-	builtin := ctx.Dispatcher().Lookup(cmdName)
-	if builtin != nil {
-		readOnly = builtin.ReadOnly
+	cmdTokens, pipeAt, scanErr := command.ScanExecution(cmdName)
+	if scanErr != nil {
+		return errorOrOperatorResponse(scanErr)
 	}
+	if pipeAt >= 0 {
+		refusal := opererr.New(
+			"system command complete args names no valid command",
+			"argument completion accepts a command path without a pipe",
+			`system command complete args "<cmd>" [<completed>...] ["<partial>"]`,
+		)
+		return plugin.OperatorErrorResponse(refusal), refusal
+	}
+	if len(cmdTokens) == 0 {
+		refusal := opererr.New(
+			"system command complete args names no command",
+			"argument completion requires a command name",
+			`system command complete args "<cmd>" [<completed>...] ["<partial>"]`,
+		)
+		return plugin.OperatorErrorResponse(refusal), refusal
+	}
+
+	d := ctx.Dispatcher()
+	bareTokens, instance := command.SplitInstance(cmdTokens)
+	var builtin *dispatch.Command
+	var selectors map[string]string
+	if len(bareTokens) > 0 {
+		matched, leftover, bound, ok := d.MatchBuiltinTokens(bareTokens)
+		if ok && len(leftover) == 0 {
+			builtin = matched
+			selectors = bound
+		}
+	}
+	if builtin == nil {
+		targets := d.MatchPathValueCompletionTargets(bareTokens)
+		if len(targets) > 0 {
+			return handlePathValueComplete(ctx, d, targets, instance, completedArgs, partial)
+		}
+		return handlePluginOnlyArgComplete(ctx, d, cmdName, completedArgs, partial)
+	}
+
+	if err := validatePathSelectors(builtin, selectors); err != nil {
+		return plugin.OperatorErrorResponse(err), err
+	}
+
+	typedPathTokens := dispatch.SpellTypedPathTokens(builtin.Name, bareTokens)
+	authzArgs, innerLine, filterPrefix, err := prepareBuiltinArgAuthz(builtin, completedArgs, partial, selectors)
+	if err != nil {
+		return errorOrOperatorResponse(err)
+	}
+	fullPathTokens := command.WithInstance(typedPathTokens, instance)
+	fullName := strings.Join(fullPathTokens, " ")
 	var authorized bool
-	if builtin != nil && builtin.RequireExplicitAuthz {
-		typedTokens := aaa.CanonicalCommandTokens(dispatch.InstanceCommandName(builtin.Name, instance), completedArgs, "*")
-		authorized = ctx.Dispatcher().IsAuthorizedExplicit(ctx, builtin.Name, typedTokens, readOnly)
-	} else {
-		authorized = ctx.Dispatcher().IsAuthorizedCommandArgs(ctx, fullName, completedArgs, "*", readOnly)
+	switch {
+	case len(selectors) > 0, builtin.ArgumentCommandLine:
+		fullAuthzTokens := make([]string, 0, len(fullPathTokens)+len(authzArgs))
+		fullAuthzTokens = append(fullAuthzTokens, fullPathTokens...)
+		fullAuthzTokens = append(fullAuthzTokens, authzArgs...)
+		authorized = d.AuthorizeTypedLine(ctx, builtin.Name, fullAuthzTokens, builtin.ReadOnly, builtin.RequireExplicitAuthz)
+	case builtin.RequireExplicitAuthz:
+		typedTokens := aaa.CanonicalCommandTokens(dispatch.InstanceCommandName(builtin.Name, instance), authzArgs, "*")
+		authorized = d.IsAuthorizedExplicit(ctx, builtin.Name, typedTokens, builtin.ReadOnly)
+	default:
+		authorized = d.IsAuthorizedCommandArgs(ctx, fullName, authzArgs, "*", builtin.ReadOnly)
 	}
 	if !authorized {
 		refusal := opererr.Wrap(dispatch.ErrUnauthorized,
@@ -827,38 +874,213 @@ func handleArgComplete(ctx *dispatch.CommandContext, cmdName string, completedAr
 		return plugin.OperatorErrorResponse(refusal), refusal
 	}
 
-	if refusal := ctx.Dispatcher().InstanceRefusal(ctx, instance, cmdName, cmdName); refusal != nil {
+	bareTypedLine := strings.Join(typedPathTokens, " ")
+	if refusal := d.InstanceRefusal(ctx, instance, builtin.Name, bareTypedLine); refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), refusal
 	}
-	instance = dispatch.RunningInstance(ctx, instance, cmdName)
-	instanceTable, refusal := ctx.Dispatcher().InstanceTableOf(ctx, instance, cmdName)
+	instance = dispatch.RunningInstance(ctx, instance, builtin.Name)
+	instanceTable, refusal := d.InstanceTableOf(ctx, instance, builtin.Name)
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), refusal
+	}
+
+	if builtin.CompleteWithContext != nil {
+		completeCtx := cloneContextWithSelectors(ctx, selectors, instance)
+		candidates, compErr := builtin.CompleteWithContext(&completeCtx, dispatch.ArgCompletionRequest{
+			Completed: completedArgs,
+			Partial:   partial,
+			InnerLine: innerLine,
+		})
+		if compErr != nil {
+			return errorOrOperatorResponse(compErr)
+		}
+		filtered := make([]dispatch.Completion, 0, len(candidates))
+		for _, candidate := range candidates {
+			if strings.HasPrefix(candidate.Value, filterPrefix) {
+				filtered = append(filtered, candidate)
+			}
+		}
+		return &plugin.Response{
+			Status: plugin.StatusDone,
+			Data:   plugin.Map{fieldCompletions: filtered},
+		}, nil
 	}
 
 	// A builtin that declares an argument completer answers from the daemon's
 	// own state (arg_completion.go). It takes no instance, so it has no value to
 	// offer for one.
 	if instance != "" {
-		if builtin != nil && builtin.Complete != nil {
+		if builtin.Complete != nil {
 			return emptyResult, nil
 		}
 	}
-	if candidates, ok := ctx.Dispatcher().BuiltinArgCompletions(ctx.Server, cmdName, completedArgs, partial); ok {
+	if candidates, ok := d.BuiltinArgCompletions(ctx.Server, builtin.Name, completedArgs, partial); ok {
 		return &plugin.Response{
 			Status: plugin.StatusDone,
 			Data:   plugin.Map{fieldCompletions: candidates},
 		}, nil
 	}
+	if len(selectors) > 0 {
+		return emptyResult, nil
+	}
+	return completeFromPluginProvider(ctx, d, d.Registry().ProviderAt(strings.ToLower(builtin.Name)), builtin.Name, completedArgs, partial, instance, instanceTable)
+}
 
-	// Authorization above was for the builtin's own path. Only a plugin
-	// registered on that exact path may supply its argument values.
-	reg := ctx.Dispatcher().Registry()
-	var cmd *dispatch.RegisteredCommand
-	if builtin != nil {
-		cmd = reg.ProviderAt(strings.ToLower(cmdName))
-	} else {
-		cmd = reg.Lookup(cmdName)
+func prepareBuiltinArgAuthz(builtin *dispatch.Command, completedArgs []string, partial string, selectors map[string]string) (authzArgs []string, innerLine, filterPrefix string, err error) {
+	if !builtin.ArgumentCommandLine {
+		return completedArgs, "", partial, nil
+	}
+	allArgs := make([]string, 0, len(completedArgs)+1)
+	allArgs = append(allArgs, completedArgs...)
+	allArgs = append(allArgs, partial)
+	start, from := command.RestOfLineRange(allArgs, builtin.ArgDefs, selectors)
+	if start < 0 {
+		return completedArgs, "", partial, nil
+	}
+	innerLine = strings.Join(allArgs[from:], " ")
+	innerAuthz, err := command.ScanInvocationAuthzTokens(innerLine)
+	if err != nil {
+		return nil, "", "", err
+	}
+	innerPartial, err := command.IncompleteInvocationWord(innerLine)
+	if err != nil {
+		return nil, "", "", err
+	}
+	combined := make([]string, 0, start+len(innerAuthz))
+	combined = append(combined, allArgs[:start]...)
+	combined = append(combined, innerAuthz...)
+	return combined, innerLine, innerPartial, nil
+}
+
+func handlePathValueComplete(
+	ctx *dispatch.CommandContext,
+	d *dispatch.Dispatcher,
+	targets []dispatch.PathValueCompletionTarget,
+	instance string,
+	completedArgs []string,
+	partial string,
+) (*plugin.Response, error) {
+	primary := targets[0]
+	if err := validatePathSelectors(primary.Command, primary.Selectors); err != nil {
+		return plugin.OperatorErrorResponse(err), err
+	}
+	if refusal := d.InstanceRefusal(ctx, instance, primary.Command.Name, strings.Join(primary.PrefixWords, " ")); refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), refusal
+	}
+	instance = dispatch.RunningInstance(ctx, instance, primary.Command.Name)
+	if _, refusal := d.InstanceTableOf(ctx, instance, primary.Command.Name); refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), refusal
+	}
+
+	completeCtx := cloneContextWithSelectors(ctx, primary.Selectors, instance)
+	candidates, compErr := primary.Command.CompleteWithContext(&completeCtx, dispatch.ArgCompletionRequest{
+		Leaf:      primary.Leaf,
+		Completed: completedArgs,
+		Partial:   partial,
+	})
+	if compErr != nil {
+		return errorOrOperatorResponse(compErr)
+	}
+
+	authorizer := d.EffectiveAuthorizer(ctx)
+	filtered := make([]dispatch.Completion, 0, len(candidates))
+	for _, candidate := range candidates {
+		if !strings.HasPrefix(candidate.Value, partial) {
+			continue
+		}
+		if authorizer == nil {
+			filtered = append(filtered, candidate)
+			continue
+		}
+		allowed, supported := pathValueCandidateAuthorized(authorizer, ctx.Username, targets, instance, candidate.Value)
+		// refuse-by-default: guards handleArgComplete -- an authorizer that cannot project a local scope leaves no path-value candidate without calling remote servers.
+		if !supported {
+			return &plugin.Response{
+				Status: plugin.StatusDone,
+				Data:   plugin.Map{fieldCompletions: []dispatch.Completion{}},
+			}, nil
+		}
+		if allowed {
+			filtered = append(filtered, candidate)
+		}
+	}
+	return &plugin.Response{
+		Status: plugin.StatusDone,
+		Data:   plugin.Map{fieldCompletions: filtered},
+	}, nil
+}
+
+func pathValueCandidateAuthorized(
+	authorizer aaa.Authorizer,
+	username string,
+	targets []dispatch.PathValueCompletionTarget,
+	instance string,
+	candidate string,
+) (allowed, supported bool) {
+	for _, target := range targets {
+		fullWords := make([]string, 0, len(target.PrefixWords)+1+len(target.SuffixWords))
+		fullWords = append(fullWords, target.PrefixWords...)
+		fullWords = append(fullWords, candidate)
+		fullWords = append(fullWords, target.SuffixWords...)
+		ok, sup := aaa.AuthorizeLocalScope(authorizer, username, fullWords[0], fullWords[1:], target.Command.ReadOnly)
+		if !sup {
+			return false, false
+		}
+		if !ok {
+			continue
+		}
+		if instance != "" {
+			if aaa.DeniesFullLine(authorizer, username, fullWords, command.WithInstance(fullWords, instance), target.Command.ReadOnly) {
+				continue
+			}
+		}
+		return true, true
+	}
+	return false, true
+}
+
+func handlePluginOnlyArgComplete(
+	ctx *dispatch.CommandContext,
+	d *dispatch.Dispatcher,
+	cmdName string,
+	completedArgs []string,
+	partial string,
+) (*plugin.Response, error) {
+	cmdName, instance := dispatch.SplitInstanceName(cmdName)
+	cmdName = d.CommandSpelling(cmdName)
+	fullName := dispatch.InstanceCommandName(cmdName, instance)
+	if !d.IsAuthorizedCommandArgs(ctx, fullName, completedArgs, "*", false) {
+		refusal := opererr.Wrap(dispatch.ErrUnauthorized,
+			"argument completion is not permitted for "+fullName,
+			"your session cannot access this command's runtime values",
+			"show authz",
+		)
+		return plugin.OperatorErrorResponse(refusal), refusal
+	}
+	if refusal := d.InstanceRefusal(ctx, instance, cmdName, cmdName); refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), refusal
+	}
+	instance = dispatch.RunningInstance(ctx, instance, cmdName)
+	instanceTable, refusal := d.InstanceTableOf(ctx, instance, cmdName)
+	if refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), refusal
+	}
+	return completeFromPluginProvider(ctx, d, d.Registry().Lookup(cmdName), cmdName, completedArgs, partial, instance, instanceTable)
+}
+
+func completeFromPluginProvider(
+	ctx *dispatch.CommandContext,
+	d *dispatch.Dispatcher,
+	cmd *dispatch.RegisteredCommand,
+	cmdName string,
+	completedArgs []string,
+	partial string,
+	instance string,
+	instanceTable uint32,
+) (*plugin.Response, error) {
+	emptyResult := &plugin.Response{
+		Status: plugin.StatusDone,
+		Data:   plugin.Map{fieldCompletions: []dispatch.Completion{}},
 	}
 	if cmd == nil {
 		return emptyResult, nil
@@ -883,7 +1105,7 @@ func handleArgComplete(ctx *dispatch.CommandContext, cmdName string, completedAr
 	respCh := make(chan *plugin.Response, 1)
 
 	// Add pending request with completion timeout
-	serial := ctx.Dispatcher().Pending().Add(&dispatch.PendingRequest{
+	serial := d.Pending().Add(&dispatch.PendingRequest{
 		Command:  cmd.Name,
 		Process:  proc,
 		Timeout:  dispatch.CompletionTimeout,
@@ -917,7 +1139,7 @@ func handleArgComplete(ctx *dispatch.CommandContext, cmdName string, completedAr
 		queryErr = opererr.New("argument completion's plugin has no connection: "+proc.Name(), "the plugin's runtime values are unavailable"+note, fix)
 	}
 
-	if err := ctx.Dispatcher().Pending().Complete(serial, completion); err != nil {
+	if err := d.Pending().Complete(serial, completion); err != nil {
 		slog.Warn("plugin completion: answer not delivered",
 			"command", cmd.Name, "serial", serial, "error", err,
 			"code", dispatch.CodeDoctorPluginAnswerUndelivered)
@@ -938,4 +1160,66 @@ func handleArgComplete(ctx *dispatch.CommandContext, cmdName string, completedAr
 	default:
 		return emptyResult, queryErr
 	}
+}
+
+func validatePathSelectors(cmd *dispatch.Command, selectors map[string]string) *opererr.Error {
+	if cmd == nil {
+		return nil
+	}
+	if len(selectors) == 0 {
+		return nil
+	}
+	for i := range cmd.ArgDefs {
+		value, bound := selectorValueFold(selectors, cmd.ArgDefs[i].Name())
+		if !bound {
+			continue
+		}
+		if err := command.ValidateArgString(value, &cmd.ArgDefs[i]); err != nil {
+			return opererr.Wrap(err,
+				"invalid argument "+cmd.ArgDefs[i].Name()+" for "+cmd.Name,
+				"the value typed inside the command path does not satisfy the command's model",
+				cmd.Name,
+			)
+		}
+	}
+	return nil
+}
+
+func selectorValueFold(selectors map[string]string, name string) (string, bool) {
+	if value, ok := selectors[name]; ok {
+		return value, true
+	}
+	return valueOrMissing(selectors, strings.ToLower(name))
+}
+
+func valueOrMissing(m map[string]string, key string) (string, bool) {
+	v, ok := m[key]
+	return v, ok
+}
+
+func cloneContextWithSelectors(ctx *dispatch.CommandContext, selectors map[string]string, instance string) dispatch.CommandContext {
+	cloned := *ctx
+	cloned.Instance = instance
+	if len(selectors) == 0 {
+		cloned.Selectors = nil
+		return cloned
+	}
+	cloned.Selectors = make(map[string]string, len(selectors))
+	for k, v := range selectors {
+		cloned.Selectors[strings.ToLower(k)] = v
+	}
+	if peer, ok := cloned.Selectors[dispatch.SelectorLeaf]; ok {
+		cloned.Peer = peer
+	}
+	return cloned
+}
+
+func errorOrOperatorResponse(err error) (*plugin.Response, error) {
+	if opErr, isOp := errors.AsType[*opererr.Error](err); isOp {
+		return plugin.OperatorErrorResponse(opErr), opErr
+	}
+	return &plugin.Response{
+		Status: plugin.StatusError,
+		Error:  err.Error(),
+	}, err
 }

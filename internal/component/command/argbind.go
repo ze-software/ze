@@ -1245,3 +1245,30 @@ func positionalError(arg string, defs []ArgDef, matched map[string]bool) error {
 func keywordOf(word string) string {
 	return strings.ToLower(word)
 }
+
+// RestOfLineRange reports where a ze:rest-of-line leaf starts in args, given
+// defs and preMatched leaves. start is the index of the leaf's keyword (when
+// typed) or its first value word; from is the index of its first value word.
+// Both are -1 when defs has no rest-of-line leaf, when that leaf is already
+// in preMatched, or when args never reaches it.
+func RestOfLineRange(args []string, defs []ArgDef, preMatched map[string]string) (start, from int) {
+	defByName := make(map[string]*ArgDef, len(defs))
+	var rest *ArgDef
+	for i := range defs {
+		defByName[defs[i].name] = &defs[i]
+		if defs[i].rest {
+			rest = &defs[i]
+		}
+	}
+	if rest == nil {
+		return -1, -1
+	}
+	matched := make(map[string]bool, len(preMatched))
+	for name := range preMatched {
+		matched[strings.ToLower(name)] = true
+	}
+	if matched[rest.name] {
+		return -1, -1
+	}
+	return restStart(args, defs, defByName, matched, rest)
+}

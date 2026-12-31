@@ -151,10 +151,12 @@ below it. Any other name in neither registry fails with unknown command.";
                 ze:command "ze-plugin:system-command-complete";
                 ze:rpc "ze-system-api:command-complete";
                 description "Ze completes a command NAME from the partial text. Write 'args' before the
-command name to complete an ARGUMENT of that command instead, in the form
-'system command complete args <cmd> [<completed>...] [<partial>]'. With no partial
-it lists every candidate. A builtin answers from the daemon's own state, a plugin
-command from the plugin that registered it.";
+command name to complete an ARGUMENT or a path value of that command instead, in
+the form 'system command complete args <cmd> [<completed>...] [<partial>]'. The
+command name can hold values typed inside the command path, written as the
+invocation grammar writes them, or stop at a keyword that awaits a path value.
+With no partial it lists every candidate. A builtin answers from the daemon's own
+state, a plugin command from the plugin that registered it.";
                 ze:help "List the completion candidates for a partial command.";
                 // The text typed so far is a command line of its own, the args
                 // form included, so a word in it can name this leaf;

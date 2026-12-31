@@ -387,6 +387,19 @@ an operator who types that hidden command is refused.
 <!-- source: internal/component/command/tail_judgment.go -- judgeDeclaredLimits -->
 <!-- source: internal/component/tacacs/authorizer.go -- AuthorizeCommandArgs, fallbackArgs -->
 
+A builtin registration that marks its `ze:rest-of-line` leaf as an inner
+operational command line (`ArgumentCommandLine`) sends the inner words and pipe
+stages to the authorizer in the same list whether the operator wrote them in
+quotes or unquoted, on both a run and a Tab completion. An unparseable inner
+line on a run is refused with the invocation grammar's error before any
+authorizer is asked. On a Tab, completed inner words and complete stages before
+the unfinished word are authorized in the same way, refusing the request before
+the completer runs while leaving the handler's arguments, accounting, and audit
+records in the typed form.
+<!-- source: internal/component/plugin/dispatch/command.go -- ExpandCommandLineAuthzWords, IsAuthorized, IsAuthorizedCommandArgs, IsAuthorizedExplicit -->
+<!-- source: internal/component/command/dispatch_line.go -- ScanInvocationAuthzTokens, IncompleteInvocationWord -->
+<!-- source: internal/component/plugin/server/system.go -- handleArgComplete -->
+
 The words that name the command arrive as Ze spells them, whatever letters the
 operator typed. Ze runs `REQUEST peer Edge1 PAUSE` as it runs the lower-case
 line, and the server receives `request peer Edge1 pause` for both, so a rule that

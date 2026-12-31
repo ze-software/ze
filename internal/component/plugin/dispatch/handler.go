@@ -459,6 +459,20 @@ type RPCRegistration struct {
 	// read from daemon runtime state for tab completion (arg_completion.go).
 	// Nil means the argument completes from its YANG leaves alone.
 	Complete ArgCompleter
+	// CompleteWithContext is the second completer form, taking the request
+	// CommandContext, one ArgCompletionRequest (path-value leaf, completed words,
+	// partial word, inner command line), and returning candidates or an error.
+	CompleteWithContext ContextArgCompleter
+	// CompleteOnRequest leaves live candidates unasked while typing; explicit
+	// Tab or '?' queries the completer (including CompletePathValues).
+	CompleteOnRequest bool
+	// ArgumentCommandLine declares that this command carries a ze:rest-of-line
+	// leaf whose text is an inner operational command line. Registration refuses
+	// this declaration on a command without a ze:rest-of-line leaf.
+	ArgumentCommandLine bool
+	// CompletePathValues lists YANG leaf names whose values appear in the path
+	// above this command and are completed by CompleteWithContext.
+	CompletePathValues []string
 	// AuditAction is the audit action (audit.Action*) a successful run of the
 	// command records, through the dispatcher's audit recorder, with the
 	// redacted command line as its detail. Empty means the command records no

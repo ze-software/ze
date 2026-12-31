@@ -91,15 +91,17 @@ var lineCallers = map[sourceFunc]callerAnswer{
 	{dirWeb, "dispatchToolCommand"}:                               reportsHere,
 	{dirWeb, "HandleRelatedToolRun"}:                              reportsHere,
 
-	{dirDispatch, "Dispatcher.RecognizesCommand"}:           runsNoLine,
-	{dirDispatch, "IsStreamingCommand"}:                     runsNoLine,
-	{dirDispatch, "IsInteractiveCommand"}:                   runsNoLine,
-	{dirDispatch, "SessionManager.IsInteractiveCommand"}:    runsNoLine,
-	{dirDispatch, "Dispatcher.LineResolver"}:                runsNoLine,
-	{dirDispatch, "Dispatcher.reportRefusal"}:               runsNoLine,
-	{dirCommand, "RenderLocalAnswer"}:                       runsNoLine,
-	{"internal/component/config/cli", "sshCommandExecutor"}: runsNoLine,
-	{"internal/component/managed", "relayCommandKind"}:      runsNoLine,
+	{dirDispatch, "Dispatcher.RecognizesCommand"}:             runsNoLine,
+	{dirDispatch, "Dispatcher.expandCommandLineAuthzTokens"}:  runsNoLine,
+	{"internal/component/plugin/server", "handleArgComplete"}: runsNoLine,
+	{dirDispatch, "IsStreamingCommand"}:                       runsNoLine,
+	{dirDispatch, "IsInteractiveCommand"}:                     runsNoLine,
+	{dirDispatch, "SessionManager.IsInteractiveCommand"}:      runsNoLine,
+	{dirDispatch, "Dispatcher.LineResolver"}:                  runsNoLine,
+	{dirDispatch, "Dispatcher.reportRefusal"}:                 runsNoLine,
+	{dirCommand, "RenderLocalAnswer"}:                         runsNoLine,
+	{"internal/component/config/cli", "sshCommandExecutor"}:   runsNoLine,
+	{"internal/component/managed", "relayCommandKind"}:        runsNoLine,
 }
 
 // goSource is one source file, whatever its build tag.
