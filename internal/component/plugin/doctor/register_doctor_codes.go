@@ -51,8 +51,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  codeDoctorPluginNoDataPlaneWriter,
 		Title: "Data plane has no writer",
-		Description: "A configured plugin produces routes for a data plane, and no plugin in the configuration programs that data plane, or its writer is compiled out of this build. " +
-			"The daemon refuses to start or reload with this configuration. The row names the producer and the data plane: add a fib block, or configure the writer for that data plane.",
+		Description: "A configured plugin produces routes for a data plane, and no plugin in the configuration programs that data plane, its writer is compiled out of this build, or Ze could not read which data plane the configuration selects. " +
+			"The daemon refuses to start or reload with this configuration. The row names the producer, then the data plane or why it was not read, and its fix.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-plugin-no-dataplane-writer"},
 	},
 }

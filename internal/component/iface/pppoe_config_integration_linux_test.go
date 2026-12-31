@@ -57,10 +57,14 @@ func startInterfaceConfig(t *testing.T, input string) *pluginserver.Server {
 		t.Fatalf("load operator config: %v", err)
 	}
 	coordinator := plugin.NewCoordinator(loaded.Tree.ToPluginMap())
+	dataPlane, refusal := pluginserver.ConfigDataPlane(loaded.Tree.ToMap())
+	if refusal != nil {
+		t.Fatalf("read the data plane: %v", refusal)
+	}
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{
 		Plugins:         loaded.Plugins,
 		ConfiguredPaths: config.CollectContainerPaths(loaded.Tree),
-		DataPlane:       iface.BackendNameFromTree(loaded.Tree.ToMap()),
+		DataPlane:       dataPlane,
 		ConfigNeedHolds: config.ConfigNeedHolds(loaded.Tree.ToMap()),
 	}, coordinator)
 	if err != nil {

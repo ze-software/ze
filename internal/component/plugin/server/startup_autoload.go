@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -263,6 +264,11 @@ func (s *Server) appendDataPlaneWriterWithReason(needed, held []string, dataPlan
 	// The judgement boot, reload, and `ze doctor` share.
 	writer, err := registry.JudgeDataPlaneWriter(producers, chosenFIB, dataPlane)
 	if err != nil {
+		// The judgement refuses the empty data plane of an unread selector too.
+		// The operator then needs why the selector was not read.
+		if s.config.DataPlaneRefusal != nil {
+			return nil, s.config.DataPlaneRefusal
+		}
 		return nil, err
 	}
 	if writer == "" {
@@ -321,20 +327,36 @@ func (s *Server) bootChosenFIB(needed []string) []string {
 
 // ConfigDataPlane answers the data plane a config tree selects through the
 // declared primary DataPlaneSelector (and its YANG schema default when
-// omitted), read as reload reads it. It returns "" when no primary selector or
-// schema default can be read.
-func ConfigDataPlane(tree map[string]any) string {
+// omitted). Startup, reload, `ze doctor` and `show mpls forwarding` read it
+// here, so they agree on every configuration.
+//
+// The refusal is not nil when no plugin registers the selector, or when it
+// cannot be read. The caller MUST report it when it needs the data plane, and
+// MUST NOT read it as "no data plane".
+func ConfigDataPlane(tree map[string]any) (string, *opererr.Error) {
 	schema, err := config.YANGSchema()
-	// refuse-by-default: guards JudgeDataPlaneWriter -- an unavailable schema yields empty plane, which JudgeDataPlaneWriter refuses
 	if err != nil {
-		return ""
+		return "", unreadDataPlane(err)
 	}
 	plane, err := config.ResolvePrimaryDataPlaneFromMap(tree, schema)
-	// refuse-by-default: guards JudgeDataPlaneWriter -- an unresolved selector yields empty plane, which JudgeDataPlaneWriter refuses
 	if err != nil {
-		return ""
+		return "", unreadDataPlane(err)
 	}
-	return plane
+	return plane, nil
+}
+
+// unreadDataPlane is the refusal ConfigDataPlane answers for cause. Only a
+// build with no selector is repaired by another build. For any other cause the
+// fix is the one the config door gives for a selector it cannot read.
+func unreadDataPlane(cause error) *opererr.Error {
+	fix := "ze config validate"
+	if errors.Is(cause, config.ErrNoPrimaryDataPlane) {
+		fix = "install a ze build that includes the interface component, then restart ze"
+	}
+	return opererr.Wrap(cause,
+		"the data plane that the configuration selects could not be read",
+		"ze cannot tell which forwarding plane holds the routes and labels",
+		fix)
 }
 
 // autoLoadForNewConfigPaths starts plugins for newly added config sections.

@@ -22,8 +22,9 @@ import (
 // config selects a plugin whose routes need a data-plane writer
 // (Registration.NeedsDataPlane: static, bgp-epe and any later producer) and
 // no plugin programs the data plane the config selects, or this build
-// compiled that writer out. It keys on the registration, never on a list of
-// producers, and asks registry.DataPlaneWriter, the judgement the daemon
+// compiled that writer out, or the data plane could not be read
+// (server.ConfigDataPlane). It keys on the registration, never on a list of
+// producers, and asks registry.JudgeDataPlaneWriter, the judgement the daemon
 // makes (Server.appendDataPlaneWriterWithReason).
 func checkDataPlaneWriter(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	// A context holding no *config.Tree, and a nil one, are both no parsed
@@ -47,7 +48,17 @@ func checkDataPlaneWriter(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagno
 	if held, err := registry.HeldNeedProducers(slices.Concat(selected, configured), config.ConfigNeedHolds(treeMap)); err == nil {
 		selected = append(selected, held...)
 	}
-	return dataPlaneWriterRows(selected, configured, server.ConfigDataPlane(treeMap))
+	dataPlane, refusal := server.ConfigDataPlane(treeMap)
+	rows := dataPlaneWriterRows(selected, configured, dataPlane)
+	if refusal == nil {
+		return rows
+	}
+	if len(rows) == 0 {
+		return nil // No producer needs the data plane, so its reading does not matter.
+	}
+	// The judgement refused an empty data plane. The refusal says why the
+	// selector was not read, as boot does (ServerConfig.DataPlaneRefusal).
+	return []diagnostic.Diagnostic{dataPlaneWriterRow(slices.Concat(selected, configured), refusal)}
 }
 
 // dataPlaneWriterRows judges one selection through registry.JudgeDataPlaneWriter,
@@ -65,6 +76,12 @@ func dataPlaneWriterRows(selected, configured []string, dataPlane string) []diag
 	if err == nil {
 		return nil
 	}
+	return []diagnostic.Diagnostic{dataPlaneWriterRow(willRun, err)}
+}
+
+// dataPlaneWriterRow is the row of err, the refusal of a data-plane writer for
+// the first producer in willRun. willRun MUST hold a NeedsDataPlane producer.
+func dataPlaneWriterRow(willRun []string, err error) diagnostic.Diagnostic {
 	producerIndex := slices.IndexFunc(willRun, registry.NeedsDataPlane)
 	producer := willRun[producerIndex]
 	var message textbuf.Buffer
@@ -74,10 +91,10 @@ func dataPlaneWriterRows(selected, configured []string, dataPlane string) []diag
 	if refusal, isOperator := errors.AsType[*opererr.Error](err); isOperator {
 		fix = refusal.Fix()
 	}
-	return []diagnostic.Diagnostic{{
+	return diagnostic.Diagnostic{
 		Code:     codeDoctorPluginNoDataPlaneWriter,
 		Severity: diagnostic.SeverityError,
 		Message:  message.String(),
 		Fix:      fix,
-	}}
+	}
 }

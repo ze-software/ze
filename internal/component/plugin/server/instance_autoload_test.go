@@ -70,7 +70,8 @@ type instanceBlockFixture struct {
 func newInstanceBlockFixture(t *testing.T) *instanceBlockFixture {
 	t.Helper()
 	withoutOperations(t)
-	plane := ConfigDataPlane(map[string]any{})
+	plane, refusal := ConfigDataPlane(map[string]any{})
+	require.Nil(t, refusal)
 	require.NotEmpty(t, plane)
 	snapshot := registry.Snapshot()
 	registry.Reset()
@@ -295,7 +296,8 @@ func TestInstanceProducerGetsFIBWriter(t *testing.T) {
 			tree := config.NewTree()
 			tc.build(tree)
 			treeMap := tree.ToMap()
-			plane := ConfigDataPlane(treeMap)
+			plane, refusal := ConfigDataPlane(treeMap)
+			require.Nil(t, refusal)
 			writer, registered := registry.PluginForDataPlane(plane)
 			require.True(t, registered, "data plane %q", plane)
 			s := &Server{

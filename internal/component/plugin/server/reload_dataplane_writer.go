@@ -367,7 +367,10 @@ func (s *Server) judgeReloadWriters(
 		return verdict, nil
 	}
 
-	dataPlane := ConfigDataPlane(newTree)
+	dataPlane, refusal := ConfigDataPlane(newTree)
+	if refusal != nil {
+		return reloadWriterVerdict{}, refusal
+	}
 	writer, err := registry.JudgeDataPlaneWriter(sortedWillRun, nil, dataPlane)
 	if err != nil {
 		return reloadWriterVerdict{}, err

@@ -33,7 +33,6 @@ import (
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/doctor"
-	"github.com/ze-software/ze/internal/component/iface"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginmgr "github.com/ze-software/ze/internal/component/plugin/manager"
 	"github.com/ze-software/ze/internal/component/plugin/process"
@@ -521,10 +520,14 @@ func startWireguardBGPHub(t *testing.T, configText string, store storage.Storage
 	coordinator.SetBootstrap(registry.BGPBootstrap{
 		Store: store,
 	})
+	dataPlane, refusal := pluginserver.ConfigDataPlane(loaded.Tree.ToMap())
+	if refusal != nil {
+		t.Fatalf("read the data plane: %v", refusal)
+	}
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{
 		Plugins:         loaded.Plugins,
 		ConfiguredPaths: zeconfig.CollectContainerPaths(loaded.Tree),
-		DataPlane:       iface.BackendNameFromTree(loaded.Tree.ToMap()),
+		DataPlane:       dataPlane,
 		ConfigNeedHolds: zeconfig.ConfigNeedHolds(loaded.Tree.ToMap()),
 	}, coordinator)
 	if err != nil {

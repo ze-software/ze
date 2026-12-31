@@ -43,7 +43,6 @@ import (
 	"github.com/ze-software/ze/internal/component/doctor"
 	"github.com/ze-software/ze/internal/component/engine"
 	"github.com/ze-software/ze/internal/component/firewall"
-	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	kmodloader "github.com/ze-software/ze/internal/component/kernelcap/loader"
 	"github.com/ze-software/ze/internal/component/managed"
@@ -1255,16 +1254,17 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// function, so the phase that names it here takes its held process.
 	explicitPlugins := pluginServerConfigs(loadResult.Plugins, loadResult.ConfigDir)
 
+	// The data plane the operator chose decides which FIB plugin the engine
+	// loads for a route producer that declares NeedsDataPlane, and the decision
+	// is taken before any plugin handshake runs, so it is read from the config
+	// rather than from the loaded iface backend. A reload hands the same reader
+	// the same lowering (ToMap), so both answer from one shape.
+	dataPlane, dataPlaneRefusal := pluginserver.ConfigDataPlane(loadResult.Tree.ToMap())
 	serverConfig := &pluginserver.ServerConfig{
-		ConfigPath:      configPath,
-		ConfiguredPaths: configPaths,
-		// The data plane the operator chose decides which FIB plugin the
-		// engine loads for a route producer that declares NeedsDataPlane, and
-		// the decision is taken before any plugin handshake runs, so it is read
-		// from the config rather than from the loaded iface backend. ToMap is
-		// the lowering the reload path already hands the same reader, so both
-		// answer from one shape.
-		DataPlane: iface.BackendNameFromTree(loadResult.Tree.ToMap()),
+		ConfigPath:       configPath,
+		ConfiguredPaths:  configPaths,
+		DataPlane:        dataPlane,
+		DataPlaneRefusal: dataPlaneRefusal,
 		// Boot auto-load pulls an optional provider only when this config
 		// holds the need that names it, so the needs are answered from the
 		// same tree.

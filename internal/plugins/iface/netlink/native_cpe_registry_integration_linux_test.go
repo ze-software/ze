@@ -59,8 +59,12 @@ func startCPERegistryEngine(t *testing.T, input string) *cpeRegistryEngine {
 		t.Fatal(err)
 	}
 	coordinator := plugin.NewCoordinator(loaded.Tree.ToPluginMap())
+	dataPlane, refusal := pluginserver.ConfigDataPlane(loaded.Tree.ToMap())
+	if refusal != nil {
+		t.Fatal(refusal)
+	}
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{Plugins: loaded.Plugins,
-		ConfiguredPaths: config.CollectContainerPaths(loaded.Tree), DataPlane: iface.BackendNameFromTree(loaded.Tree.ToMap()),
+		ConfiguredPaths: config.CollectContainerPaths(loaded.Tree), DataPlane: dataPlane,
 		ConfigNeedHolds: config.ConfigNeedHolds(loaded.Tree.ToMap())}, coordinator)
 	if err != nil {
 		t.Fatal(err)

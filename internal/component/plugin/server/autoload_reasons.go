@@ -560,8 +560,9 @@ func appendOfflineDataPlaneWriter(
 		}
 	}
 
-	dp := ConfigDataPlane(treeMap)
-	if dp == "" {
+	dp, refusal := ConfigDataPlane(treeMap)
+	// refuse-by-default: guards EvaluateImpliedEndpoints -- the offline list omits the writer, and the plugin-dataplane-writer check of ze doctor reports the refusal
+	if refusal != nil {
 		return
 	}
 	writer, err := registry.DataPlaneWriter(producer, dp)

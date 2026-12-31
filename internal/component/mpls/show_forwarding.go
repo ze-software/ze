@@ -155,14 +155,7 @@ func configuredDataPlane(ctx *plugindispatch.CommandContext) (string, *opererr.E
 	if tree == nil {
 		return "", configurationUnavailable()
 	}
-	dataPlane := pluginserver.ConfigDataPlane(tree)
-	if dataPlane == "" {
-		return "", opererr.New("the MPLS forwarding table cannot be read: the configuration selects no data plane",
-			"this host has no default interface backend and the config names none at 'interface { backend }', "+
-				"so there is no table to read",
-			"set 'interface { backend <name>; }' to the data plane that forwards, then run 'ze show mpls forwarding'")
-	}
-	return dataPlane, nil
+	return pluginserver.ConfigDataPlane(tree)
 }
 
 // readerForDataPlane answers the reader registered for dataPlane, or the

@@ -7,6 +7,7 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // ServerConfig holds API server configuration.
@@ -25,10 +26,12 @@ type ServerConfig struct {
 	// DataPlane is the backend `interface { backend }` selects ("kernel",
 	// "vpp"), read from the startup config tree. It answers which FIB plugin
 	// writes for a route producer that declares Registration.NeedsDataPlane.
-	// Empty means the tree named none and the build has no default, which is
-	// the non-Linux case: no writer is resolved and the producer's doctor check
-	// says so.
+	// ConfigDataPlane reads it, with the schema default when the tree names
+	// none. It is empty only when DataPlaneRefusal says why it was not read.
 	DataPlane string
+	// DataPlaneRefusal is the refusal ConfigDataPlane answered, or nil. Boot
+	// reports it when a route producer needs the data plane.
+	DataPlaneRefusal *opererr.Error
 	// ConfigNeedHolds answers, for the startup config tree, whether a
 	// registry.ConfigNeed holds (config.ConfigNeedHolds over that tree). Boot
 	// auto-load resolves with it, so an optional provider a need names starts

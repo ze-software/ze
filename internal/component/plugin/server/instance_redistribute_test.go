@@ -52,10 +52,12 @@ func TestInstanceRedistributeLoadsOrchestrator(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tree := build(tc.withBlock)
 			treeMap := tree.ToMap()
+			plane, refusal := ConfigDataPlane(treeMap)
+			require.Nil(t, refusal)
 			s := &Server{
 				config: &ServerConfig{
 					ConfigNeedHolds: config.ConfigNeedHolds(treeMap), ConfiguredPaths: config.CollectContainerPaths(tree),
-					DataPlane: ConfigDataPlane(treeMap),
+					DataPlane: plane,
 				},
 				registry: plugin.NewPluginRegistry(), loadedPlugins: make(map[string]bool),
 			}
