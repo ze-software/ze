@@ -133,9 +133,9 @@ module ze-l2tp-conf {
         leaf cqm-enabled {
             type boolean;
             default false;
-            description "Enable the CQM (Customer Quality Monitor) observer. When this leaf is true, Ze pre-allocates
-                per-session event rings and per-login sample rings at subsystem start. Ze also overrides the PPP
-                echo interval to 1s for RTT measurement.";
+            description "Enable the CQM (Customer Quality Monitor) observer. When this leaf is true, Ze keeps an
+                event ring for each session and a sample ring for each login, and takes their memory in blocks as
+                sessions and logins need it. Ze also overrides the PPP echo interval to 1s for RTT measurement.";
             ze:help "Enable the CQM (Customer Quality Monitor) observer.";
         }
 
@@ -144,8 +144,8 @@ module ze-l2tp-conf {
                 range "1..1000000";
             }
             default 1000;
-            description "Maximum concurrent PPP logins tracked by the CQM observer. The value controls the size of the
-                pre-allocated sample ring pool. When the maximum is exceeded, the least recently used login's data
+            description "Maximum concurrent PPP logins tracked by the CQM observer. The value controls how many
+                sample rings Ze can hold. When the maximum is exceeded, the least recently used login's data
                 is evicted.";
             ze:help "Maximum concurrent PPP logins the CQM observer tracks.";
         }
@@ -156,10 +156,10 @@ module ze-l2tp-conf {
             }
             default 256;
             description
-                "Ze pre-allocates one ring for each session the subsystem can hold, and each
-                ring holds this many slots. The value therefore multiplies into the memory the
-                subsystem takes at startup. A full ring overwrites its oldest event. A session therefore keeps its
-                most recent events and loses the older ones. A change is restart-only, and the
+                "Ze keeps one ring for each session, and each ring holds this many slots. The
+                value therefore multiplies into the memory that each connected session needs.
+                A full ring overwrites its oldest event. A session therefore keeps its most
+                recent events and loses the older ones. A change is restart-only, and the
                 reload logs that it ignored it.";
             ze:help "Number of events in each per-session event ring.
                      When full, oldest events are overwritten.";

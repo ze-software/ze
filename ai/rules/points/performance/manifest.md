@@ -5,6 +5,7 @@ severity: blocking
 related: architecture, go-standards, repo-maintenance
 ---
 directives ## Directives
+  take-a-pool-ze-already-has
   write-wire-encoding-into-pooled-bounded-buffers
   change-a-value-s-form-once
 common-mistakes ## Common Mistakes

@@ -5,10 +5,12 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/blockpool"
 )
 
 func TestSampleRingAppendAndSnapshot(t *testing.T) {
-	r := newSampleRing(3)
+	r := newSampleRing(make([]CQMBucket, 3))
 	require.Nil(t, r.snapshot())
 
 	b1 := CQMBucket{Start: time.Unix(0, 0), EchoCount: 1}
@@ -22,7 +24,7 @@ func TestSampleRingAppendAndSnapshot(t *testing.T) {
 }
 
 func TestSampleRingWrap(t *testing.T) {
-	r := newSampleRing(2)
+	r := newSampleRing(make([]CQMBucket, 2))
 	r.append(CQMBucket{EchoCount: 1})
 	r.append(CQMBucket{EchoCount: 2})
 	r.append(CQMBucket{EchoCount: 3})
@@ -34,10 +36,13 @@ func TestSampleRingWrap(t *testing.T) {
 }
 
 func TestSampleRingReset(t *testing.T) {
-	r := newSampleRing(3)
+	pool := blockpool.New[CQMBucket](1, 3)
+	r := newSampleRing(pool.Get())
 	r.append(CQMBucket{EchoCount: 1})
-	r.reset()
-	require.Nil(t, r.snapshot())
+	pool.Put(r.buckets)
+	next := newSampleRing(pool.Get())
+	require.Nil(t, next.snapshot())
+	require.Equal(t, make([]CQMBucket, 3), next.buckets, "the next login got the samples of the last one")
 }
 
 func TestCQMBucketAddEcho(t *testing.T) {

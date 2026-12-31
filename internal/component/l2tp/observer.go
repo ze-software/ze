@@ -11,6 +11,7 @@ import (
 	"time"
 
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+	"github.com/ze-software/ze/internal/core/blockpool"
 	"github.com/ze-software/ze/internal/core/subscriberid"
 )
 
@@ -72,8 +73,9 @@ type eventRing struct {
 	count  int
 }
 
-func newEventRing(capacity int) *eventRing {
-	return &eventRing{events: make([]ObserverEvent, capacity)}
+// newEventRing answers an empty ring over events, which holds its slots.
+func newEventRing(events []ObserverEvent) *eventRing {
+	return &eventRing{events: events}
 }
 
 func (r *eventRing) append(ev ObserverEvent) {
@@ -94,78 +96,6 @@ func (r *eventRing) snapshot() []ObserverEvent {
 		result[i] = r.events[(start+i)%len(r.events)]
 	}
 	return result
-}
-
-func (r *eventRing) reset() {
-	for i := range r.events {
-		r.events[i] = ObserverEvent{}
-	}
-	r.head = 0
-	r.count = 0
-}
-
-// eventRingPool is a pre-allocated free list of identically-sized event rings.
-type eventRingPool struct {
-	free     []*eventRing
-	capacity int
-}
-
-func newEventRingPool(poolSize, ringCapacity int) *eventRingPool {
-	p := &eventRingPool{
-		free:     make([]*eventRing, 0, poolSize),
-		capacity: ringCapacity,
-	}
-	for range poolSize {
-		p.free = append(p.free, newEventRing(ringCapacity))
-	}
-	return p
-}
-
-func (p *eventRingPool) acquire() *eventRing {
-	n := len(p.free)
-	if n == 0 {
-		return nil
-	}
-	r := p.free[n-1]
-	p.free = p.free[:n-1]
-	return r
-}
-
-func (p *eventRingPool) release(r *eventRing) {
-	r.reset()
-	p.free = append(p.free, r)
-}
-
-// sampleRingPool is a pre-allocated free list of sample rings.
-type sampleRingPool struct {
-	free     []*sampleRing
-	capacity int
-}
-
-func newSampleRingPool(poolSize, ringCapacity int) *sampleRingPool {
-	p := &sampleRingPool{
-		free:     make([]*sampleRing, 0, poolSize),
-		capacity: ringCapacity,
-	}
-	for range poolSize {
-		p.free = append(p.free, newSampleRing(ringCapacity))
-	}
-	return p
-}
-
-func (p *sampleRingPool) acquire() *sampleRing {
-	n := len(p.free)
-	if n == 0 {
-		return nil
-	}
-	r := p.free[n-1]
-	p.free = p.free[:n-1]
-	return r
-}
-
-func (p *sampleRingPool) release(r *sampleRing) {
-	r.reset()
-	p.free = append(p.free, r)
 }
 
 // lruEntry tracks a login's sample ring and position in the LRU list.
@@ -195,8 +125,9 @@ type lruEntry struct {
 type Observer struct {
 	mu sync.Mutex
 
-	eventPool  *eventRingPool
-	samplePool *sampleRingPool
+	// The slots of the rings. Both pools are used only with mu held.
+	eventPool  *blockpool.Pool[ObserverEvent]
+	samplePool *blockpool.Pool[CQMBucket]
 
 	sessions   map[subscriberid.L2TPBirth]*eventRing
 	generation l2tpevents.ObservationGeneration
@@ -227,7 +158,8 @@ type observerConfig struct {
 	EchoInterval  time.Duration
 }
 
-// newObserver creates an observer with pre-allocated ring pools.
+// newObserver creates an observer whose ring pools take memory as sessions and
+// logins need it.
 func newObserver(cfg observerConfig) (*Observer, error) {
 	if err := validateObserverConfig(cfg); err != nil {
 		return nil, err
@@ -237,8 +169,8 @@ func newObserver(cfg observerConfig) (*Observer, error) {
 		expected = uint64(BucketInterval / cfg.EchoInterval)
 	}
 	return &Observer{
-		eventPool:               newEventRingPool(cfg.MaxSessions, cfg.EventRingSize),
-		samplePool:              newSampleRingPool(cfg.MaxLogins, cfg.BucketCount),
+		eventPool:               blockpool.New[ObserverEvent](cfg.MaxSessions, cfg.EventRingSize),
+		samplePool:              blockpool.New[CQMBucket](cfg.MaxLogins, cfg.BucketCount),
 		echoInterval:            max(cfg.EchoInterval, 0),
 		expectedEchoesPerBucket: expected,
 		sessions:                make(map[subscriberid.L2TPBirth]*eventRing),
@@ -257,7 +189,7 @@ func (o *Observer) releaseSessionLocked(birth subscriberid.L2TPBirth) {
 		return
 	}
 	delete(o.sessions, birth)
-	o.eventPool.release(ring)
+	o.eventPool.Put(ring.events)
 }
 
 // SessionEvents returns a snapshot of the per-session event ring.
@@ -487,16 +419,16 @@ func (o *Observer) touchLogin(login string, now time.Time, birth subscriberid.L2
 		o.promoteEntry(entry)
 		return entry, true
 	}
-	ring := o.samplePool.acquire()
-	if ring == nil {
+	buckets := o.samplePool.Get()
+	if buckets == nil {
 		o.evictLRU()
-		ring = o.samplePool.acquire()
+		buckets = o.samplePool.Get()
 	}
-	if ring == nil {
+	if buckets == nil {
 		return nil, false
 	}
 	entry := &lruEntry{
-		login: login, ring: ring, state: BucketStateNegotiating, contributor: birth,
+		login: login, ring: newSampleRing(buckets), state: BucketStateNegotiating, contributor: birth,
 		current: CQMBucket{Start: now, State: BucketStateNegotiating},
 	}
 	o.logins[login] = entry
@@ -540,7 +472,7 @@ func (o *Observer) evictLRU() {
 	o.removeEntry(victim)
 	delete(o.logins, victim.login)
 	o.metrics.addBucketState(victim.ring, -1)
-	o.samplePool.release(victim.ring)
+	o.samplePool.Put(victim.ring.buckets)
 }
 
 func (o *Observer) promoteEntry(entry *lruEntry) {

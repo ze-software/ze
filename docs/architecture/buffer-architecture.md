@@ -538,6 +538,33 @@ none of them is a defect until this table names the new trigger.
 <!-- source: internal/component/bgp/plugins/rib/rib_event_sdk.go -- sdkEventBus.Emit, sdkEventChunkEnd -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go -- emitValidationEvent -->
 
+## Choosing a pool
+
+Take the first row that describes what you store. Do not write a new pool while
+one of these fits.
+
+| You store | Use | Where | What it gives you |
+|---|---|---|---|
+| Text you build | `textbuf` | `internal/core/textbuf` | Pooled string building with no allocation |
+| Bytes that goroutines hold for a short time, such as one frame | `bufpool.Pool` | `internal/core/bufpool` | One buffer size, safe for concurrent use, no limit. The garbage collector can empty it |
+| Records that many owners hold for a long time, such as one history for each session | `blockpool.Pool[Slot]` | `internal/core/blockpool` | Any Go type, strings and pointers included. A limit, memory taken by block when it is needed, and a panic on a double return. The owner holds the lock |
+| BGP read, build and forward buffers | `BufMux`, `MixedBufMux` | `internal/component/bgp/reactor/bufmux.go` | Raw bytes by block, a byte budget that pools share, a wake-up for waiting readers, and idle blocks given back. Private to the reactor |
+| The buffers one goroutine fills in sequence | A ring over one backing array, like `peerPool` | `internal/component/bgp/reactor/forward_pool.go` | No lock and no shared state |
+| Equal BGP attribute values, stored once | `attrpool.Pool` | `internal/component/bgp/attrpool` | Deduplication by handle ([pool-architecture.md](pool-architecture.md)) |
+
+**A pool of bytes can not hold a value that has a pointer in it.** A string, a
+slice, a map, an interface and a `time.Time` all have one. The garbage collector
+does not see a pointer that is stored in a `[]byte`, so it can free the text that
+is still in use. That is why `blockpool` is typed and `BufMux` is not used for
+records.
+
+A new pool type is right when no row fits and a measurement shows the need. Add
+its row here in the same change, and name this section in the package's
+`// Design:` line.
+<!-- source: internal/core/blockpool/blockpool.go -- Pool, New, Get, Put -->
+<!-- source: internal/core/bufpool/bufpool.go -- Pool -->
+<!-- source: internal/component/bgp/reactor/bufmux.go -- BufMux, MixedBufMux -->
+
 ## The pools Ze runs
 
 | Pool | Location | Shape | Purpose |
@@ -548,6 +575,7 @@ none of them is a defect until this table names the new trigger.
 | `MixedBufMux` | `internal/component/bgp/reactor/bufmux.go` | Byte-budgeted, mixed 4K and 64K blocks | Forward overflow when a peer pool is exhausted |
 | `modBufPool` | `internal/component/bgp/reactor/forward_build.go` | `sync.Pool` of 4096-byte buffers | Progressive-build scratch when no peer-pool slot is free |
 | Per-attribute-type pools | `internal/component/bgp/plugins/rib/pool/attributes.go` | `attrpool.Pool` dedup slabs, one per attribute type | RIB attribute deduplication |
+| L2TP monitoring rings | `internal/component/l2tp/observer.go` | `blockpool.Pool` of events for each session and of samples for each login | Session history and echo quality |
 | `textbuf` pool | `internal/core/textbuf/textbuf.go`, `parse.go` | `sync.Pool` reached through `Get()` and `Release()`; stack `Buffer` also takes ownership via `Adopt()` | String building, zero-allocation ownership transfer (`Adopt`), and positional counted wire parsing (`parse.go`) |
 
 The `bufMuxStd` and `bufMuxExt` names are the two read multiplexers

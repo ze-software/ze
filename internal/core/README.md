@@ -34,6 +34,7 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `authlimit` — Refused-login rate limiter: a fixed window per client (one IPv4 address, also when a NAT64 translator carries it, or one IPv6 /64), counting attempts still being checked. `authlimit/authlimittest` starts overlapping logins for the tests of a login surface.
 - `authorizedkeys` — OpenSSH public-key parser and validator for bootstrap login credentials.
 - `badpacket` — Fixed-size circular ring recording offending wire frames on malformed-message and panic paths.
+- `blockpool` — Typed, bounded pool of equal runs of records that takes memory by block, for state many owners hold for a long time. "Choosing a pool" in `docs/architecture/buffer-architecture.md` compares it with the other pools.
 - `bufpool` — Fixed-size `sync.Pool` byte-slice pool seeded for multi-goroutine protocol paths.
 - `callsink` — Neutral registration seam relaying PPPoE subscriber sessions into the L2TP LAC engine.
 - `callsite` — Caller-package inspection so registries stamp entries with the actual registering package.

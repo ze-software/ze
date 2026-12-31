@@ -1,4 +1,5 @@
 // Design: docs/architecture/forward-congestion-pool.md -- block-backed buffer multiplexer
+// Design: docs/architecture/buffer-architecture.md -- Choosing a pool
 // Related: session.go -- read/build buffer pools replaced by BufMux instances
 // Related: forward_pool.go -- overflow pool uses same buffers, held longer during congestion
 // Related: forward_pool_weight.go -- burst fraction, buffer demand for pool sizing

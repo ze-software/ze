@@ -1,12 +1,14 @@
 package l2tp
 
 import (
+	"runtime"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+	"github.com/ze-software/ze/internal/core/blockpool"
 	"github.com/ze-software/ze/internal/core/subscriberid"
 )
 
@@ -20,7 +22,7 @@ func testObserverConfig() observerConfig {
 }
 
 func TestEventRingAppendAndWrap(t *testing.T) {
-	r := newEventRing(3)
+	r := newEventRing(make([]ObserverEvent, 3))
 	require.Nil(t, r.snapshot())
 
 	for i := range 5 {
@@ -33,10 +35,34 @@ func TestEventRingAppendAndWrap(t *testing.T) {
 }
 
 func TestEventRingReset(t *testing.T) {
-	r := newEventRing(4)
+	pool := blockpool.New[ObserverEvent](1, 4)
+	r := newEventRing(pool.Get())
 	r.append(ObserverEvent{SessionID: 1})
-	r.reset()
-	require.Nil(t, r.snapshot())
+	pool.Put(r.events)
+	next := newEventRing(pool.Get())
+	require.Nil(t, next.snapshot())
+	require.Equal(t, make([]ObserverEvent, 4), next.events, "the next session got the events of the last one")
+}
+
+// VALIDATES: an observer with no session and no login takes no ring memory,
+// whatever its limits are. PREVENTS: 250 MiB taken at start, with the default
+// limits, on a router with no subscriber.
+func TestIdleObserverTakesNoRingMemory(t *testing.T) {
+	generation, err := l2tpevents.NewObservationGeneration()
+	require.NoError(t, err)
+	measured := testing.Benchmark(func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			observer, err := newObserver(observerConfig{Generation: generation,
+				MaxSessions: int(DefaultMaxSessions), EventRingSize: 256, MaxLogins: 1000, BucketCount: 864})
+			if err != nil {
+				b.Fatal(err)
+			}
+			runtime.KeepAlive(observer)
+		}
+	})
+	require.Positive(t, measured.N, "nothing was measured")
+	require.Less(t, measured.AllocedBytesPerOp(), int64(64<<10))
 }
 
 func TestEventRingRoutesBySessionID(t *testing.T) {

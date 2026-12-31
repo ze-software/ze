@@ -498,7 +498,8 @@ Aggregates: `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `
 | UPDATE cache | `docs/architecture/update-cache.md` |
 | UPDATE density | `docs/architecture/update-density-analysis.md` |
 | Performance round 3 | `docs/architecture/perf-round-3.md` |
-| Memory pools | `docs/architecture/pool-architecture.md` |
+| Which pool to use | `docs/architecture/buffer-architecture.md` ("Choosing a pool") |
+| Attribute deduplication pools | `docs/architecture/pool-architecture.md` |
 | Pool review | `docs/architecture/pool-architecture-review.md` |
 | Memory lifetimes | `docs/architecture/memory/lifetime-contracts.md` |
 | Zero-copy | `docs/architecture/encoding-context.md` |
@@ -587,7 +588,8 @@ Aggregates: `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `
 | encode, Pack, WriteTo, alloc | `ai/rules/performance.md`, `docs/architecture/buffer-architecture.md` |
 | string building, textbuf, Sprintf, concatenation | `docs/architecture/textbuf-string-building.md`, `ai/rules/performance.md` |
 | counted wire parser, positional parser, Adopt, AdoptString, FromBytes, FromString, Word4, ReadUintSpace, ReadCountedBytes, ReadCountedString, PeekCountedHeader, CountedBytes, CountedStr | `docs/architecture/textbuf-string-building.md`, `internal/core/textbuf/parse.go`, `internal/core/textbuf/textbuf.go` |
-| pool, BufHandle, BufMux, peerPool, copy-on-modify | `docs/architecture/buffer-architecture.md`, `docs/architecture/pool-architecture.md`, `docs/architecture/forward-congestion-pool.md` |
+| which pool, choose a pool, reuse memory, preallocate, slab, arena, block allocator, free list, ring buffer, blockpool, bufpool, BufMux, BufHandle, peerPool, sync.Pool | `docs/architecture/buffer-architecture.md` ("Choosing a pool"), `internal/core/blockpool/doc.go`, `internal/core/bufpool/doc.go` |
+| copy-on-modify, forward buffer lifetime | `docs/architecture/buffer-architecture.md`, `docs/architecture/pool-architecture.md`, `docs/architecture/forward-congestion-pool.md` |
 | tier, placement, core vs component vs plugin, compile-out | `docs/architecture/module-tiers.md`, `ai/rules/architecture.md` |
 | UPDATE, message, build, route | `docs/architecture/core-design.md`, `docs/architecture/update-building.md`, `docs/architecture/encoding-context.md` |
 | attribute, AS_PATH, NEXT_HOP, MED | `docs/architecture/core-design.md`, `docs/architecture/wire/attributes.md`, `docs/architecture/update-building.md` |
@@ -595,11 +597,10 @@ Aggregates: `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `
 | NLRI, prefix, MP_REACH, MP_UNREACH | `docs/architecture/core-design.md`, `docs/architecture/wire/nlri.md` |
 | multiprotocol, AFI, SAFI, new family, new SAFI | `ai/patterns/bgp-family.md`, `docs/architecture/wire/nlri.md`, `docs/architecture/wire/capabilities.md` |
 | capability, OPEN, negotiate | `docs/architecture/wire/capabilities.md` |
-| pool, memory, dedup, zero-copy, lifecycle | `ai/rules/performance.md`, `docs/architecture/core-design.md`, `docs/architecture/pool-architecture.md`, `docs/architecture/encoding-context.md` |
+| dedup, attribute pool, zero-copy, lifecycle | `ai/rules/performance.md`, `docs/architecture/core-design.md`, `docs/architecture/pool-architecture.md`, `docs/architecture/encoding-context.md` |
 | textbuf, string building, AppendTo, alloc-free | `docs/architecture/textbuf-string-building.md`, `ai/rules/performance.md`, `internal/core/textbuf/` |
 | error message, actionable error, corrective action, remediation, fail closed | `ai/rules/cli.md`, `ai/rules/protocol.md`, `ai/rules/evidence.md` |
 | guard, fail open, fail closed, silent no-op, zero value, valid-looking zero, bare map read, permissive default, inert constraint, dead guard | `ai/rules/evidence.md`, `ai/digests/aaa-auth.md` (the authorizer chokepoint and its fail-open bootstrap window) |
-| sync.Pool, buffer pool, ring buffer, peerPool | `ai/rules/performance.md`, `docs/architecture/forward-congestion-pool.md` |
 | forward, reflect, wire cache | `docs/architecture/core-design.md`, `docs/architecture/encoding-context.md`, `docs/architecture/update-building.md` |
 | route, rib, storage | `docs/architecture/core-design.md`, `docs/architecture/route-types.md`, `docs/architecture/rib-transition.md`, `docs/architecture/plugin/rib-storage-design.md` |
 | route selection, best path | `docs/architecture/route-selection.md` |

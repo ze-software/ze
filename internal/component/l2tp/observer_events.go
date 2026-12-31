@@ -166,10 +166,11 @@ func (o *Observer) observeEvent(generation l2tpevents.ObservationGeneration, ev 
 func (o *Observer) recordEventLocked(ev ObserverEvent) {
 	ring := o.sessions[ev.Birth]
 	if ring == nil {
-		ring = o.eventPool.acquire()
-		if ring == nil {
+		events := o.eventPool.Get()
+		if events == nil {
 			return
 		}
+		ring = newEventRing(events)
 		o.sessions[ev.Birth] = ring
 	}
 	ring.append(ev)

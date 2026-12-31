@@ -76,8 +76,9 @@ type sampleRing struct {
 	count   int
 }
 
-func newSampleRing(capacity int) *sampleRing {
-	return &sampleRing{buckets: make([]CQMBucket, capacity)}
+// newSampleRing answers an empty ring over buckets, which holds its slots.
+func newSampleRing(buckets []CQMBucket) *sampleRing {
+	return &sampleRing{buckets: buckets}
 }
 
 func (r *sampleRing) append(b CQMBucket) {
@@ -106,12 +107,4 @@ func (r *sampleRing) snapshot() []CQMBucket {
 		result[i] = r.buckets[(start+i)%len(r.buckets)]
 	}
 	return result
-}
-
-func (r *sampleRing) reset() {
-	for i := range r.buckets {
-		r.buckets[i] = CQMBucket{}
-	}
-	r.head = 0
-	r.count = 0
 }

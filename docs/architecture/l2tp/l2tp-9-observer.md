@@ -3,15 +3,18 @@
 Per-session event rings record the session lifecycle. Per-login sample rings
 record echo round-trip quality in 100-second buckets.
 
-<!-- source: internal/component/l2tp/observer.go -- Observer, ObserverEvent, eventRing, eventRingPool, sampleRingPool -->
+<!-- source: internal/component/l2tp/observer.go -- Observer, ObserverEvent, eventRing -->
+<!-- source: internal/core/blockpool/blockpool.go -- Pool -->
 <!-- source: internal/component/l2tp/cqm.go -- CQMBucket, BucketState, sampleRing, BucketInterval -->
 
 ## Decisions
 
-**Rings come from pre-allocated free-list pools.** Both pools are sized at
-startup from the configured session and login maxima. Nothing allocates on the
-hot path: a ring is handed out when a session comes up and returned when it goes
-down.
+**Rings take their slots from `blockpool` pools, which grow by block.** The configured session
+and login maxima limit both pools. A pool takes about 1 MiB of rings when it has
+no free ring, so an idle router holds none and most sessions that come up
+allocate nothing. A session that goes down returns its ring for reuse, and the
+pool keeps its blocks. Until 2026-12-31 both pools took all their memory at
+startup, which is 200 MiB for the default of 8192 sessions.
 
 **Quality history is keyed by login, events by the complete original Birth.**
 Equal tunnel and session numbers on different listeners keep separate event
@@ -181,6 +184,7 @@ current pointer, and a history read never allocates a ring.
 
 ## Patterns worth reusing
 
-- A free-list pool for ring buffers: pre-allocate N, hand one out on session up,
-  return it on session down. No garbage collection pressure on the hot path.
+- A free-list pool for ring buffers that grows by block up to a limit: hand one
+  out on session up, return it on session down. Memory follows the peak number of
+  sessions, and few sessions allocate.
 - Keying quality data by login rather than by session survives a reconnect.

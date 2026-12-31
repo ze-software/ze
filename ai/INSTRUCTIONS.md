@@ -100,7 +100,7 @@ Other maps:
 
 | Need | Where |
 |------|-------|
-| The page that documents a file, a page's files, a keyword | `ai/CODE-TO-DOCS.md`, `ai/DOCS-TO-CODE.md`, `ai/INDEX.md` |
+| The page that documents a file, a page's files, a keyword | `ai/CODE-TO-DOCS.md`, `ai/DOCS-TO-CODE.md` (derived and untracked: `./le doc index update` writes both when they are absent), `ai/INDEX.md` |
 | The design a subsystem must respect before you edit it: who outside the repository depends on it, its boundaries, what to read | `ai/doors/system.md`, then the nearest enclosing `<subsystem>/README.md` and its primary design doc under `docs/architecture/`. The main thread names the platform door and subsystem README in every subagent brief |
 | Structural templates (CLI command, config option, ...) | `ai/patterns/` |
 | Where a spec goes, and its template | `plan/README.md`, `plan/templates/TEMPLATE.md` |

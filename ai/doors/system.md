@@ -173,6 +173,7 @@ which. Code that only works internal is broken.
 | Authorize a planned BGP restart on this router | Use the live database owner's restart-marker operations. Its private record stays beside `database.lock` when configuration or backups are copied | `docs/architecture/storage-backends.md`, "BGP graceful-restart permission" |
 | An address family | `family.MustRegister` in `internal/core/family` | `docs/architecture/plugin/plugin-system.md`, "Address family registration" |
 | An env var or a log key | `env.MustRegister`, `slogutil.Logger` | `ai/rules/config.md`, `ai/rules/go-standards.md` |
+| A pool, or memory many owners reuse | One of the pools Ze has: `bufpool` for shared bytes, `blockpool` for typed records with a limit, `BufMux` for BGP buffers. Choose by what you store | `docs/architecture/buffer-architecture.md`, "Choosing a pool" |
 | Encode bytes | `WriteTo(buf, off) int` into a pooled buffer, no `make` where a pool exists | `ai/rules/performance.md`, `docs/architecture/buffer-architecture.md` |
 | A goroutine | A long-lived worker on a channel, never one per event | `ai/rules/goroutine-lifecycle.md` |
 | A readiness check | A doctor check registered by the package that owns the dependency | `docs/architecture/plugin/plugin-system.md`, "Proximity" |

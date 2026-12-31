@@ -1,5 +1,5 @@
 // Design: docs/architecture/buffer-architecture.md -- fixed-size sync.Pool byte-slice pool
-// Design: ai/rules/architecture.md -- "Pool strategy by goroutine shape"
+// Related: ../blockpool/blockpool.go -- typed records with a limit
 // Overview: doc.go -- package overview and shape decision criteria
 
 package bufpool
