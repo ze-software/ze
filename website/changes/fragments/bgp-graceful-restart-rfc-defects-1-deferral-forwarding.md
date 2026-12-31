@@ -2,9 +2,8 @@
 spec: bgp-graceful-restart-rfc-defects-1-deferral-forwarding
 topic: Graceful Restart
 feature: bgp-protocol
-pages: docs/features/bgp-protocol.md, docs/guide/configuration.md
+pages: docs/features/bgp-protocol.md, docs/guide/configuration.md, docs/guide/graceful-restart.md
 compare: website/compare/bgp.md, website/compare/nos.md
-checked: docs/guide/graceful-restart.md
 found-by: review
 ---
 

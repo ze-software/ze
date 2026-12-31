@@ -15,16 +15,6 @@
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-## Blocker
-
-The code and every test are on `main` (the last ones in `cf13df97c4`, `f2c753e7f8` and
-`816a3c21ba`). The closure cannot land for these reasons:
-
-| What blocks | Produced by | What clears it |
-|-------------|-------------|----------------|
-| The gate for `departs` rows counts only this script and the commits that carry the stem of this spec. There is one such row. The note that corrects its page, `docs/research/vpp-deployment-reference.md`, is on `main` already (`879772cece`), in a commit that does not carry this stem, so by reading the gate refuses the row. Not run | `closureChangeSet` and `departureRefusal` (`internal/le/commit/designapproval.go`) | The answer of Thomas to the question that child 2 has too: may commits under another stem count as work of a child spec |
-| Run 2 of the review | d1-1 to d1-3 | A fresh reader confirms the page edits and records the verdict |
-
 ## Task
 
 Split from `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` (D7,
@@ -1221,7 +1211,7 @@ Loc-RIB change subscribers other than `sysrib` (the AIGP, forward-observer and f
 | A-3 | The plugin server has this start's lowered configuration, the live store and the event bus before it starts the first phase | The server reads `s.reactor.GetConfigTree()` in its autoload step and is itself the event bus | The hook needs them passed in by the hub, which then joins the changed subsystems | `TestBeforeStartRunsBeforeFirstPhase` | confirmed |
 | A-4 | No Loc-RIB change subscriber advertises a route to a BGP peer from a stale best, once D30 landed | Read on 2026-12-29. A stale candidate never enters the store of `bgp-rib`, so no leak and no VPN export reads it (`captureLeakSnapshot`, `captureL3VPNSnapshotLocked`, `isNonExportableLocRIBPath`). It can start an election of other routes, though: `reevaluateDefaultTableBGPVRFImports` and `reselectAIGPRoutes` run at a change of the default table and elect in a deferred family. The reactor's hold keeps such a route from a peer (`Peer.shouldQueue`) while the hold runs, and nothing keeps it out of the Loc-RIB and the kernel. D30 is the guard | A route chosen before selection reaches the kernel, or a peer, against RFC 4724 Section 4.1 | `TestNoElectionWhileFamilyIsDeferred`; the `.ci` asserts no UPDATE for a retained prefix before End-of-RIB | confirmed |
 | A-5 | An in-daemon subscription made from the hook receives `bgp-rib` events from an internal and a forked `bgp-rib` under the default bus registration | `fib-kernel` subscribes to `SelectionComplete` the same way | The sweep waits for the timer | The forked `.ci` asserts the IGP route is installed before the timer could fire | confirmed |
-| A-6 | A record of 8192 bytes keeps the marker's guarantees: both files are allocated in advance and published by one exchange of names | `reserveRestartFiles` and `openRestartRecord` (`restart_record.go`) check the size and the allocated blocks against one constant | A restart on a full disk could lose its marker | `TestRestartRecordCarriesLongWindows` | unvalidated |
+| A-6 | A record of 8192 bytes keeps the marker's guarantees: both files are allocated in advance and published by one exchange of names | `reserveRestartFiles` and `openRestartRecord` (`restart_record.go`) check the size and the allocated blocks against one constant | A restart on a full disk could lose its marker | `TestRestartRecordCarriesLongWindows` | confirmed |
 | A-7 | The reactor's running map holds the `fib` root, and a reload that changes `flush-on-stop` replaces it | `internal/component/plugin/types.go`: `GetConfigTree` is the whole configuration tree and `SetConfigTree` replaces it after a reload | A record written for a stop that flushes the kernel, or none for one that keeps it | `TestPrepareWritesRetainedRoutes`, reload case | confirmed |
 | A-8 | The deferral-bound event reaches `bgp-rib` before any event of a peer of the same run, internal and forked | `internal/component/plugin/server/dispatch.go` and `internal/component/bgp/server/events.go` both end in the one delivery queue of the receiving process, and the reactor publishes the bound before it starts a peer | `bgp-rib` selects from the first routes before it learns that it must wait | `TestReactorPublishesDeferralBoundBeforePeersStart`, and `gr-restart-defers-by-default-forked.ci` | confirmed |
 | A-9 | The running record is on disk before the first OPEN that carries graceful restart | The reservation runs when capabilities are published, and peers start after every plugin phase | A crash in the first seconds of a run is taken for a cold start | `TestCutOffRunMakesARestartingStart` | confirmed |
@@ -1818,6 +1808,7 @@ which also holds a first start, and turns it off with `max-delay 0`.
 - A route the kernel holds at the start and loses during deferral stays a stale candidate until its family is released.
 - An external route producer that installs as soon as it starts, without `OnRoutingActivate`, can replace a retained route of a VRF before that VRF is seeded (R-23). The fresh BGP route repairs it at the release.
 - A record of another database tree is never used and never replaced by running, so on that router a crash is a cold start until the next planned restart writes a record of its own (AC-15).
+- With both FIB writers and a VPP that stops with Ze, a kept BGP route holds the route of another protocol for the same prefix out of the new VPP until the family is released (d1-8). `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-vpp-forwarding-state.md` owns it.
 
 ## RFC Documentation (Scope: protocol)
 
@@ -1894,6 +1885,8 @@ in `tmp/session/2026-12-30-073428/scratch`. Lane 90 runs the committed tree
 ### Documentation Updates
 - Landed before the closure: the pages of rows 2 to 17 of the checklist, last in `a608e6ceb3`.
 - Written at the closure: `docs/features/bgp-protocol.md` and `docs/guide/configuration.md` said that a member of a dynamic group never counts for the wait, which AC-30 made wrong. `website/data/comparisons/nos.json` and `bgp.json` said that Ze's own restart needs `update-delay`. The news fragment of this spec. `docs/architecture/testing/interop.md`, rows 100 and 101, has the runs of 2026-12-31.
+- Second pass of the closure: the LLGR cells of `nos.json` and `bgp.json` (landed in `a37966f438`), and the note above the decision table of `docs/research/vpp-deployment-reference.md`.
+- `docs/guide/graceful-restart.md`, "The Routes Ze Keeps While It Restarts": a paragraph on the VPP FIB beside the kernel FIB (d1-8).
 - `./le doc check all`: owed after these edits.
 - Wiki: it copies `docs/`, so its copies of the pages above stay behind until the next sync.
 
@@ -1907,7 +1900,8 @@ in `tmp/session/2026-12-30-073428/scratch`. Lane 90 runs the committed tree
 |------|---------------|----------------------|----------------|--------|
 | approach | Two public pages kept the sentence that a member of a dynamic group never counts | Route selection waits for a member that is up (AC-30), and the advertisement follows the selection | Closure, pages read against `evaluateReleasesLocked` | Both pages corrected |
 | approach | The comparison data was in no row of the documentation checklist | Two cells described the defect that this spec fixes | Closure, search of `website/` for `update-delay` | Both cells corrected |
-| escalation | No log was found of the tests of `internal/component/config/storage` since `ea9d75d04b`, and none of `internal/core/rib/locrib` since `f327cf3035` | Not known | Closure, search of the session logs | The two runs are owed |
+| escalation | No log was found of the tests of `internal/component/config/storage` since `ea9d75d04b`, and none of `internal/core/rib/locrib` since `f327cf3035` | Both packages are green | Closure, search of the session logs | Both ran on the Mac on 2026-12-31 |
+| approach | The start puts a route back when each writer that claims to keep its routes holds it. The case of a second writer that lost them was not judged | VPP gets neither the stale BGP route nor the route that waits behind it (d1-8) | Closure, Run 2, `retainedByKernel` read beside `ForwardingStateHeld` | Owned by the VPP spec in Work Not Done |
 
 ## Implementation Audit
 
@@ -1980,22 +1974,26 @@ in `tmp/session/2026-12-30-073428/scratch`. Lane 90 runs the committed tree
 | A restarted Ze waits by default | interop | `bgp-gr-default-deferral` with FRR and BIRD passes in lane 74, and is red without the default bound |
 | R after every restart, F clear after a crash | interop | `bgp-gr-restart-state-planned-frr`, `-bird`, `bgp-gr-restart-state-crash-frr` and `-bird` pass, with a red for each in lanes 70 and 89 |
 | Each VRF has its own hold | functional, QEMU | `gr-update-delay-per-instance`, lane 87 |
+| A session that ends during the wait leaves no route behind | functional | `held-session-leaves-no-route` passes 80 times under load on Linux (the message of `816a3c21ba`) |
+| Stale routes stay in a VPP that kept running until BGP has selected (AC-35) | unit, against a fake VPP channel | The five `TestVPP...` sweep tests, lane 90. No run beside a real VPP proves it |
 
 ## Work Not Done
 
 | What was not done | Why | The spec that now owns it |
 |-------------------|-----|---------------------------|
 | Retained routes in VPP: they are neither recorded nor put back | `fib-vpp` does not say that it keeps its routes | `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-vpp-forwarding-state.md` |
+| Both FIB writers with a VPP that stops with Ze: a kept BGP route holds another protocol's route out of the new VPP until BGP has selected (d1-8) | Whether a route that one plane lost counts as held needs a design. Its open questions have the case | `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-vpp-forwarding-state.md` |
 | FlowSpec rules over a restart | They are in no record and are not kept | `plan/release/fixes/spec-bgp-graceful-restart-flowspec-rules.md` |
 
 ## Review Gate
 
 | Field | Value |
 |-------|-------|
-| Artifact | None yet. The verdict of Run 1 is not CLEAN |
+| Verdict | CLEAN after Run 2: 0 BLOCKER and 0 ISSUE open |
+| Artifact | The main thread records it with `./le spec review record`, which prints the path |
 | `./le spec review check` | not run |
-| Rounds | 1 at this closure. The review rounds of the implementation are in the handoffs |
-| Reviewer lenses used | record format and hostile input; start hook, wait and sweep order; pages and comparison data; criteria against tests and logs |
+| Rounds | 2 at this closure. The review rounds of the implementation are in the handoffs |
+| Reviewer lenses used | Run 1: record format and hostile input; start hook, wait and sweep order; pages and comparison data; criteria against tests and logs. Run 2: locks and goroutine order in the two holds; what a stale winner does in each FIB writer; comparison data against the code |
 
 ### Run 1 (closing agent, which wrote none of the code)
 
@@ -2019,12 +2017,40 @@ work.
 | d1-6 | NOTE | Six tests are called tagged and are not | recorded in Deviations |
 | d1-7 | NOTE | `docs/research/vpp-deployment-reference.md` opens with "not supported in the first release", and says the opposite above its decision table | reported. Other work has that page open |
 
+### Run 2 (2026-12-31, a second closing agent, which wrote none of the code and none of Run 1's edits)
+
+Limited to what Run 1 did not read whole and to the rules that D13 got in `816a3c21ba`.
+
+Read whole: `deferral_bound.go`, `update_delay.go`, `peer_up_delivery.go` and
+`peer_removal.go` in the reactor; `selection_deferral.go` and `selection_completion.go` in
+`bgp-rib`; `sysrib.go`, `fibimport.go`, `stale_winner.go` and `stalesweep/schedule.go`;
+`fibkernel.go`, `fibkernel_replay.go` and `forwarding_held.go` of `fib-kernel`; `fibvpp.go` and
+`register.go` of `fib-vpp`. Read in part: `sessionDown`, the worker of the system RIB with its
+replay, the start of `fib-kernel`, and `routesource.go` of `fib-vpp`. The rest of `sysrib` and
+of the two writers was not read.
+
+No defect in the rules of D13. A release is decided under the lock of the hold and elected by
+one goroutine (`oweLocked`, `settleOwed`), and the end of the hold is reported after the last
+election (`takeCompletion`). Each session has one peer-up, and the end of the session waits for
+it (`claim`, `settlePeerUp`); a removed peer gets none after its down (`awaitClaimedPeerUp`).
+One finding, d1-8, is about two FIB writers together.
+
+| # | Severity | Finding | State |
+|---|----------|---------|-------|
+| d1-1 | ISSUE | Two pages on dynamic group members | resolved: a fresh reader confirmed both pages on 2026-12-31. They say what `evaluateReleasesLocked` does |
+| d1-2 | ISSUE | The LLGR and graceful restart cells of `nos.json` and `bgp.json` | resolved: read against `forwardingStateKept` (`internal/component/bgp/reactor/peer_gr_flags.go`), `Record` and `ForwardingStateHeld`. The cells and their source lines are true |
+| d1-3 | ISSUE | The news fragment | resolved: a fresh reader confirmed it on 2026-12-31. Run 2 moved `docs/guide/graceful-restart.md` from `checked` to `pages`, because work under the umbrella changed that page |
+| d1-7 | NOTE | `docs/research/vpp-deployment-reference.md` contradicted itself | resolved: `879772cece` corrected its opening line, and this closure completes the note above its decision table |
+| d1-8 | ISSUE | With `fib { kernel { } vpp { } }` and a VPP that stops with Ze (on the appliance, in a container), a planned restart can cut traffic. The kernel still holds the recorded routes, so `Start.judge` puts them back, because `ForwardingStateHeld` asks `fib-kernel` alone. `recomputeForwarding` publishes nothing for a stale winner (`retainedByKernel`), and the OSPF, IS-IS or static route of the same prefix loses to it. The new VPP then has no route for that prefix until the family is released, 120 seconds at most by default. Before this spec the other route went into VPP at once. Read, not run | resolved: the main session accepted `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-vpp-forwarding-state.md` as its owner on 2026-12-31. The defect itself is not fixed. Putting nothing back would lose the routes of the kernel, which `RFC4724-4.1-1` protects, so the answer needs the design of that spec. `docs/guide/graceful-restart.md`, "The Routes Ze Keeps While It Restarts", tells the operator about it, read against `ForwardingStateHeld` and `retainedByKernel` |
+| d1-9 | NOTE | The note above the BGP GR table of `nos.json` says that Ze sets its forwarding bits "only after a planned restart". `forwarding-state-always` sets them at every start, for a router that forwards nothing. The cell of the LLGR row says so | reported |
+
 ### Findings fixed
 | # | Severity | Finding | Location | Fixed by |
 |---|----------|---------|----------|----------|
 | d1-1 | ISSUE | Stale sentence on dynamic group members | `docs/features/bgp-protocol.md`, `docs/guide/configuration.md` | Both say what `evaluateReleasesLocked` does |
 | d1-2 | ISSUE | Stale comparison cells | `website/data/comparisons/nos.json`, `bgp.json` | New text and new source links |
 | d1-3 | ISSUE | Missing fragment | `website/changes/fragments` | Written |
+| d1-7 | NOTE | The page contradicted itself about VPP in the first release | `docs/research/vpp-deployment-reference.md` | Opening line in `879772cece`, the note above the decision table in this closure |
 
 ## Pre-Commit Verification
 
@@ -2063,7 +2089,7 @@ work.
 | A-3 | confirmed | `unit srv` in lane 87: the one test that failed is `TestDenyEntryCoversAPathValueWhereverItIsTyped`, of other work |
 | A-4 | confirmed | `unit rib`, and `over-igp`, which requires that no neighbor got an UPDATE during the wait |
 | A-5 | confirmed | The forked kernel test in lane 87. Its `max-delay` of 600 seconds is longer than the test |
-| A-6 | unvalidated | No log of the storage package was found for this code. Owed |
+| A-6 | confirmed | The storage and Loc-RIB packages are green on the Mac, 2026-12-31 (d1-4) |
 | A-7 | confirmed | `unit bcfg`, the case where a reload made the plane flush |
 | A-8 | confirmed | `unit rea` in lane 87, and `gr-restart-defers-by-default-forked`, no failure in 80 runs on 2026-12-30 |
 | A-9 | confirmed | `unit bcfg`, and `gr-restart-state-bit-after-kill`, no failure in 80 runs in lane 88 |
@@ -2076,5 +2102,7 @@ work.
 | Documentation claim or category | Source evidence | Verified |
 |---------------------------------|-----------------|----------|
 | Startup hold, two pages | `deferAtStart`, `instanceDeferrals`, `awaitedPeers` | Yes, after the correction of d1-1 |
+| The comparison cells on graceful restart and LLGR | `forwardingStateKept`, `Record`, `DeferralBound` | Yes, Run 2 |
+| The one `departs` row: VPP is in the first release | The decision of 2026-12-30, `docs/architecture/cli/plugin-modes.md` | Yes, the page says it above its table |
 | "The Routes Ze Keeps While It Restarts", `docs/guide/graceful-restart.md` | `Record`, `selectedRoutes`, `consumeRestartRecord` | Yes |
 | The architecture pages of row 12 of the checklist | Their quotes in `## Design documents`: `./le spec design check` names no quote that is gone | Quotes hold. The pages were not read whole at the closure |

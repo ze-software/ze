@@ -8,7 +8,7 @@
 | Subsystem | forwarding |
 | Release reason | VPP is a data plane of the first release. After a planned restart of Ze the neighbors of a router with VPP drop its routes, although VPP may still forward them. Until BGP has selected its routes again, a route of another protocol replaces the BGP route in VPP, which breaks RFC 4724 Section 4.1 |
 | RFC gaps | RFC4724-4.1-1 |
-| Depends | `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md`, for the rule that sets the Forwarding State bit and for the record that a stop writes |
+| Depends | - |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-12-31 |
@@ -82,6 +82,15 @@ is one.
 - What does a route count for when `fib-vpp` steers it with SRv6 or pushes a label?
 - With `fib { kernel { } vpp { } }` both writers declare the families. Is the claim of both
   the right rule there, or does the traffic of the neighbors enter VPP alone?
+- The same configuration, where VPP stops with Ze (on the appliance, in a container), loses
+  traffic today. The kernel still holds the recorded routes, so the start puts them back as
+  stale candidates (`ForwardingStateHeld` asks `fib-kernel` alone). The system RIB programs
+  none of them (`retainedByKernel`, `internal/component/sysrib/stale_winner.go`), and the
+  OSPF, IS-IS or static route of the same prefix loses to them. The new VPP then has no route
+  for the prefix until BGP has selected, 120 seconds at most by default. Found on 2026-12-31
+  by the closing review of child 1 (d1-8), read and not run. Must a route count as held only
+  when each writer that runs holds it, or must a stale winner be programmed in a plane that
+  lost it?
 - A FIB plugin that is given both in a `fib` block and with `--plugin`, and that the start
   left off because it does not fit `interface { backend }`, still counts as a writer that the
   start loads (`FIBWritersThatWillRun`). After an edit of the backend between stop and start,

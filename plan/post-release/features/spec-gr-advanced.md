@@ -57,14 +57,14 @@ needs a separate fix owner; the optional extensions below do not discharge it.
 
 - **Selection Deferral Timer (RFC 4724 Section 4.1): not owned here since 2026-12-22.**
   The deferral exists at HEAD (`selectionDeferral` in `bgp-rib`, `updateDelayHold` in
-  the reactor, both bounded by `bgp update-delay max-delay`). What it still lacks, a
-  default bound after a restart, is owned by
-  `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding.md`
-  (D13, its AC-11 and AC-12). AC-5 and AC-6 below point there. Every other line of
+  the reactor, both bounded by `bgp update-delay max-delay`). The default bound after a
+  restart, 120 seconds, came with
+  `spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding`, closed (D13, its AC-11 and
+  AC-12). `docs/guide/graceful-restart.md` describes it. AC-5 and AC-6 below point there. Every other line of
   this spec about the Restarting Speaker's deferral (key insights, data flow, A-2, R-2,
   R-5, its wiring, tests, files, config leaf and phase) is history and starts no work.
   This spec keeps RFC 8538 (AC-1 to AC-4) and the one case of the helper-side bound
-  that D18 of `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` leaves
+  that D18 of `spec-bgp-graceful-restart-rfc-defects`, closed, leaves
   (AC-7, Q-1). The limit on the stale time a peer sends is D17 of that same spec.
 
 - **Helper-side synchronization bound (RFC 9494 Section 4.2)** - added 2026-11-22,
@@ -74,7 +74,7 @@ needs a separate fix owner; the optional extensions below do not discharge it.
   once the Selection_Deferral_Timer discussed in [RFC4724] expires." RFC 4724
   defines that timer for the Restarting Speaker only, so on the helper it can
   only be a local bound.
-  D18 of `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` supplies
+  D18 of `spec-bgp-graceful-restart-rfc-defects`, closed, supplies
   that bound for a family that is still in its Restart Time period when the peer
   returns: its timer, `end-of-rib-wait`, runs from the return, and its end does
   what End-of-RIB does. Nothing about that family is owned here.
@@ -160,7 +160,7 @@ the Hard Reset and Restarting-Speaker items are owed when the spec leaves
 | Mechanism | Where it lives | What it does today | This spec |
 |-----------|----------------|--------------------|-----------|
 | Per-family synchronization tracking | `grStateManager` in `internal/component/bgp/plugins/gr/gr_state.go`: `staleFamilies`, `llgrFamilies`, `llstExpiredDuringSync`, `reestablishedConnectionID` | Holds, per peer, the families still awaiting End-of-RIB after a reconnect; `onEORReceived` is the one exit while the session is up | Extends: `llstExpiredDuringSync` gets a second exit. D18 gives `staleFamilies` its own |
-| The timer that runs from the return, `end-of-rib-wait` | D18 of `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md`, in `bgp-gr`. Not built yet | Will cover the families in their Restart Time period at the return | Extends: it also runs when a family is in its long-lived period at the return, and its end clears that family's record. No second timer and no second leaf |
+| The timer that runs from the return, `end-of-rib-wait` | `awaitEndOfRIB` in `internal/component/bgp/plugins/gr/gr_end_of_rib_wait.go`, built in `a8a273f431`. `docs/guide/graceful-restart.md` describes the setting | Covers the families in their Restart Time period at the return | Extends: it also runs when a family is in its long-lived period at the return, and its end clears that family's record. No second timer and no second leaf |
 | Per-peer and per-family timers with owner guards | `startRestartTimer`, `enterLLGRLocked`, `handleTimerExpired`, `handleLLSTExpired` in `internal/component/bgp/plugins/gr/gr_state.go` | Arm the Restart Time and Long-Lived Stale Time timers and ignore a callback from a superseded cycle | Reuses the same owner guard |
 | Restarting-Speaker selection deferral | `selectionDeferral` in `internal/component/bgp/plugins/rib/selection_deferral.go`, armed from `bgp update-delay max-delay` | Defers best-path selection per family until End-of-RIB from the expected peers or the bound expires | Does not apply: `max-delay` says how long Ze waits after its own restart, which is why D18 has its own leaf |
 | Startup convergence hold | `bgp update-delay` in the reactor (`internal/component/bgp/reactor/update_delay_test.go` names its contract) | Withholds the initial routing update until peers converge or `max-delay` expires | Does not apply: it gates Ze's own advertisement, never a peer's stale routes |
@@ -229,7 +229,7 @@ The case: Ze is the helper. A family was already in its long-lived period when
 the peer returned. Its Long-Lived Stale Time then ended, so Ze removed its stale
 routes, and the peer has not sent End-of-RIB. A family in its Restart Time
 period is not part of this question: D18 of
-`plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` answers it.
+`spec-bgp-graceful-restart-rfc-defects`, closed, answers it.
 
 RFC 9494 Section 4.2: "The session is termed "synchronized" for a given
 AFI/SAFI once the EoR for that AFI/SAFI has been received from the peer or once
@@ -275,8 +275,8 @@ AC-7 is written for A.
 | AC-2 | ze receives a Cease with subcode 9 (Hard Reset) | ze unwraps and logs the original [code][subcode][data] and flushes the peer's routes immediately, regardless of N-bit negotiation |
 | AC-3 | Engine/operator triggers a hard reset toward a peer that advertised the N-bit | ze sends a Cease/subcode-9 NOTIFICATION whose data wraps the triggering NOTIFICATION's [code][subcode][data]; a non-N-bit peer receives the ordinary NOTIFICATION |
 | AC-4 | GR capability negotiation completes | ze advertises its own N-bit; the retention-on-NOTIFICATION behaviour (AC-1) applies only when both local and peer N-bits are set |
-| AC-5 | Moved on 2026-12-22 | Owned by `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding.md`, AC-11. Not proven here |
-| AC-6 | Moved on 2026-12-22 | Owned by the same spec, AC-11 case (b) and AC-12. Not proven here |
+| AC-5 | Moved on 2026-12-22 | Done in `spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding`, closed, AC-11. Not proven here |
+| AC-6 | Moved on 2026-12-22 | Done in the same spec, AC-11 case (b) and AC-12. Not proven here |
 | AC-7 | Ze is the helper. A family is in its long-lived period when the peer returns with F set for it in both capabilities. Its Long-Lived Stale Time ends and no End-of-RIB came. The timer of D18 (a) ends after that, or (b) had ended before it | Ze removes the family's stale routes when the Long-Lived Stale Time ends, as today. The family leaves the expired-during-synchronization record (a) when the timer of D18 ends, (b) at once. When no other family is waiting, the peer's GR state is released, so a later session loss starts a fresh GR cycle and keeps the family's routes. End-of-RIB before that keeps today's behaviour. A session loss before that removes the family's routes at once (RFC 9494 Section 4.2) |
 
 ## 🧪 TDD Test Plan
@@ -372,7 +372,7 @@ short summary with the `ze-rfc` skill before quoting it.
 
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
-| `state-released-only-by-a-message-the-peer-may-never-send.md` | 2026-11-22 | gr plugin: a re-established family is synchronized on End-of-RIB only (RFC 9494 Section 4.2), AC-7. D18 of `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` takes the families in their Restart Time period |
+| `state-released-only-by-a-message-the-peer-may-never-send.md` | 2026-11-22 | gr plugin: a re-established family is synchronized on End-of-RIB only (RFC 9494 Section 4.2), AC-7. D18 of `spec-bgp-graceful-restart-rfc-defects`, closed, takes the families in their Restart Time period |
 
 ## Known Limitations / Deferred
 
