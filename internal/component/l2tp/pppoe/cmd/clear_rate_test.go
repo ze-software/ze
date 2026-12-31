@@ -51,8 +51,11 @@ func TestPPPoEClearAndRateCommandTree(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "eth0", ifaceName)
 
-	validatedRate, err := command.ValidateModelArgs(cmdRequestPPPoERate, []string{"transaction", `{"operation":"prepare"}`}, nil)
+	validatedRate, err := command.ValidateModelArgs(cmdRequestPPPoERate, []string{"source", "127.0.0.1", "transaction", `{"operation":"prepare"}`}, nil)
 	require.NoError(t, err)
+	sourceIP, ok := validatedRate.Keyed(leafPPPoESource)
+	require.True(t, ok)
+	require.Equal(t, "127.0.0.1", sourceIP)
 	txJSON, ok := validatedRate.Keyed(leafPPPoETransaction)
 	require.True(t, ok)
 	require.Equal(t, `{"operation":"prepare"}`, txJSON)
@@ -69,6 +72,10 @@ func TestPPPoEClearAndRateHandlersValidateInputs(t *testing.T) {
 	clearUserArgs, err := command.ValidateModelArgs("clear pppoe session user", []string{"alice"}, nil)
 	require.NoError(t, err)
 	clearAddrArgs, err := command.ValidateModelArgs("clear pppoe session address", []string{"not-an-ip"}, nil)
+	require.NoError(t, err)
+
+	rateMissingTx := commandtest.Args()
+	rateWithSource, err := command.ValidateModelArgs(cmdRequestPPPoERate, []string{"source", "127.0.0.1", "transaction", "{bad-json"}, nil)
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
@@ -107,9 +114,16 @@ func TestPPPoEClearAndRateHandlersValidateInputs(t *testing.T) {
 		{
 			name: "rate missing transaction",
 			call: func() (*plugin.Response, error) {
-				return handleRate(nil, commandtest.Args())
+				return handleRate(nil, rateMissingTx)
 			},
 			want: "given no transaction",
+		},
+		{
+			name: "rate source leaf populates peer before json parse",
+			call: func() (*plugin.Response, error) {
+				return handleRate(nil, rateWithSource)
+			},
+			want: "invalid character",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

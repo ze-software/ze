@@ -9,6 +9,10 @@ module ze-pppoe-cmd {
     description
         "PPPoE access concentrator sessions and statistics.";
 
+    revision 2026-12-31 {
+        description "Add optional source keyword leaf to request pppoe rate for CoA peer propagation.";
+    }
+
     revision 2026-12-29 {
         description "Add clear pppoe session id/user/address and hidden request pppoe rate.";
     }
@@ -187,6 +191,15 @@ clear pppoe session address <ip> [cause <code>] [reason <text>].";
                 ze:task-support forbidden;
                 description "Prepares, applies, commits or rolls back one VPP PPPoE subscriber rate transaction.";
                 ze:help "Run one PPPoE subscriber rate transaction.";
+
+                leaf source {
+                    type string {
+                        length "1..45";
+                    }
+                    ze:keyword-only;
+                    description "Authenticated authorization source IP address.";
+                    ze:help "Authenticated authorization source IP address.";
+                }
 
                 leaf transaction {
                     type string {

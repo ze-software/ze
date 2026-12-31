@@ -15,6 +15,7 @@ const (
 	cmdRequestPPPoERate  = "request pppoe rate"
 	wirePPPoERate        = "ze-l2tp:pppoe-rate"
 	leafPPPoETransaction = "transaction"
+	leafPPPoESource      = "source"
 )
 
 // handleRate serves the hidden `request pppoe rate transaction <json>` RPC for
@@ -36,6 +37,11 @@ func handleRate(ctx *plugindispatch.CommandContext, validated command.ValidatedA
 	peer := ""
 	if ctx != nil {
 		peer = ctx.PeerSelector()
+	}
+	if peer == "" {
+		if source, hasSource := validated.Keyed(leafPPPoESource); hasSource {
+			peer = source
+		}
 	}
 	result, err := svc.ExecuteRateTransaction([]string{leafPPPoETransaction, transaction}, peer)
 	if err != nil {

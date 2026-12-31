@@ -192,6 +192,7 @@ func (s *Subsystem) drainForBackendLoss(stop chan struct{}) bool {
 		backendName = s.backend.Name()
 	}
 	reportBackendLost(backendName)
+	s.logger.Warn("pppoe: session data-plane backend lost", "backend", backendName, "code", codeDoctorPPPoEBackendLost)
 
 	s.dispatchMu.Lock()
 	s.discoveryPaused = true

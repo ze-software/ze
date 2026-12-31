@@ -4,9 +4,12 @@
 package pppoe
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -498,5 +501,23 @@ func TestForm1HoldAndAdoptKeepsSessionsAlive(t *testing.T) {
 	framesMu.Unlock()
 	if padsAfterAdopt != 1 || srv.sessions.Count() != 2 {
 		t.Fatalf("after Form 1 Adopt: pads=%d sessions=%d, want 1 and 2", padsAfterAdopt, srv.sessions.Count())
+	}
+}
+
+// Clean Form 2 backend loss drain must emit codeDoctorPPPoEBackendLost to the
+// subsystem log even when session and access closes return no error.
+func TestDrainForBackendLossLogsDoctorCode(t *testing.T) {
+	t.Cleanup(clearBackendLost)
+	var logBuf bytes.Buffer
+	sub := NewSubsystem(Parameters{})
+	sub.logger = slog.New(slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	stop := make(chan struct{})
+	sub.lifecycleStop = stop
+
+	if !sub.drainForBackendLoss(stop) {
+		t.Fatal("drainForBackendLoss returned false for active lifecycle stop")
+	}
+	if !strings.Contains(logBuf.String(), codeDoctorPPPoEBackendLost) {
+		t.Fatalf("clean drainForBackendLoss log missing %q: %s", codeDoctorPPPoEBackendLost, logBuf.String())
 	}
 }
