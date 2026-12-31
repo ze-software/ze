@@ -199,7 +199,6 @@ func runFibVPPWithOpeners(conn net.Conn, openWriter writerOpener, openAdopted ad
 	retiredByTx := make(map[string][]uint32)
 
 	recState := &fibVPPRecoveryState{mu: &fibMu, fib: &fib, stopped: &stopped}
-	activeFibVPPRecovery.Store(recState)
 
 	var vppUnsub func() // VPP reconnect subscription cleanup
 	var restoredFollower *iface.RestoreFollower
@@ -306,6 +305,7 @@ func runFibVPPWithOpeners(conn net.Conn, openWriter writerOpener, openAdopted ad
 	})
 
 	p.OnStarted(func(ctx context.Context) error {
+		activeFibVPPRecovery.Store(recState)
 		// The plugin-lifetime subscription MUST precede restore and survive
 		// replacement. Its callback shares fibMu so an event arriving during
 		// restore reaches the replacement, never a retired writer.
