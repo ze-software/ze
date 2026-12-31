@@ -243,6 +243,16 @@ func TestServerFixLinesStateSource(t *testing.T) {
 			lineContains: "source-address auto",
 			commitLines:  []string{"set environment ntp enabled true", "set environment ntp server t1 address 192.0.2.123", "set environment ntp server t1 source-address auto"},
 		},
+		{
+			fileContains: "internal/core/diagnostic/doctor_probe.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set system name-server 192.0.2.53 source-address auto"},
+		},
+		{
+			fileContains: "internal/core/network/source/refusal.go",
+			lineContains: "set system name-server ",
+			commitLines:  []string{"set system name-server 192.0.2.53 source-address auto"},
+		},
 	}
 
 	root := filepath.Join("..", "..", "..", "..")
