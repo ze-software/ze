@@ -72,6 +72,8 @@ type localFallbackBindingAuthorizer interface {
 // Accountant records entered commands, including commands denied by policy.
 // Implementations MUST NOT deny execution on accounting failure; errors are
 // logged locally. A bounded queue may apply backpressure to retain each record.
+// The dispatcher reports every command, those of Ze's own plugins included. An
+// accountant that sends records to a server MUST skip an IsInternalCaller.
 type Accountant interface {
 	CommandStart(username, remoteAddr, command string) (taskID string)
 	CommandStop(taskID, username, remoteAddr, command string)

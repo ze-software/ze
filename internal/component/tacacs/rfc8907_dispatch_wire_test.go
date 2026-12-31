@@ -181,7 +181,7 @@ func wireArgument(args []string, name string) string {
 	return ""
 }
 
-// RFC requirement: RFC8907-8.3-4 positive -- trusted plugin and shared-token dispatch contexts produce actual START/STOP packets with distinct printable identities; their command is also authorized on the socket.
+// RFC requirement: RFC8907-8.3-4 positive -- trusted fleet-relay and shared-token dispatch contexts, which carry commands an operator entered, produce actual START/STOP packets with distinct printable identities.
 // RFC requirement: RFC8907-3.7-2 positive -- a Unicode command argument reaches the accounting and authorization sockets as reversible printable ASCII, while the handler receives the original argument.
 func TestRFC8907TrustedDispatchIdentitiesReachWire(t *testing.T) {
 	address, records := dispatchWireServer(t)
@@ -200,9 +200,11 @@ func TestRFC8907TrustedDispatchIdentitiesReachWire(t *testing.T) {
 	}, "", wireCommandText()); err != nil {
 		t.Fatal(err)
 	}
-	// These are the trusted contexts injected by plugin dispatch and by the
-	// validated shared-token API boundary. The local names must stay untouched.
-	identities := []string{aaa.ReservedInternalPrefix + "plugin:wire-caller", aaa.ReservedSharedAPIUsername}
+	// These are the trusted contexts that carry the command of an operator: the one
+	// a device gives to a command its fleet hub relays, and the validated shared-token
+	// API boundary. The local names must stay untouched. A device judges a relayed
+	// command with a local profile, so only a test asks the server about it.
+	identities := []string{fleetRelayCaller, aaa.ReservedSharedAPIUsername}
 	for _, identity := range identities {
 		ctx := &plugindispatch.CommandContext{Username: identity}
 		if _, err := d.Dispatch(ctx, "show café"); err != nil {
@@ -284,6 +286,12 @@ func TestTACACSWireIdentityCannotForgeLocalTrust(t *testing.T) {
 			}
 			if identity == lookalike && !errors.Is(err, plugindispatch.ErrUnauthorized) {
 				t.Fatalf("lookalike acquired local trust: %v", err)
+			}
+			if identity == aaa.ReservedInternalPrefix+"plugin:wire-caller" {
+				// Nobody entered a command that a plugin sends, so it leaves no
+				// record. One worker sends the records in order, so a record of
+				// it would come first below and fail as a wrong user.
+				continue
 			}
 			got := receiveDispatchWire(t, records, 2)
 			want := lookalike

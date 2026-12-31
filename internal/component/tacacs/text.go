@@ -43,6 +43,8 @@ const wireIdentityPrefix = "~ze~"
 // Human usernames are prepared first; names entering this wire namespace use
 // the disjoint "u:" branch, including during PAP, so they cannot impersonate a
 // synthetic "r:" identity through Unicode width mapping or a printable lookalike.
+// The authorizer and the accountant send nothing for an aaa.IsInternalCaller, so
+// the synthetic names a server sees are the shared API caller and the fleet relay.
 func prepareWireUsername(value string, allowSynthetic bool) (string, error) {
 	if allowSynthetic && (strings.HasPrefix(value, aaa.ReservedInternalPrefix) || value == aaa.ReservedSharedAPIUsername) {
 		return encodeWireUsername("r:", value)

@@ -13,8 +13,8 @@ TACACS+ AAA is experimental.
 | Function | Behaviour |
 |----------|-----------|
 | Authentication | PAP login followed by shell-session authorization for profile assignment (RFC 8907 sections 5 and 9). |
-| Accounting | `accounting true` enables START and STOP records for every entered command, including denied and unknown commands. |
-| Authorization | `authorization true` enables per-command authorization. ERROR tries configured backups before local fallback. With `strict-fallback true`, Ze denies authorization when all servers are unavailable. |
+| Accounting | `accounting true` enables START and STOP records for every command an operator enters, including denied and unknown commands. Commands of [Ze's own plugins](#zes-own-plugins) leave none. |
+| Authorization | `authorization true` enables authorization of each command an operator gives. ERROR tries configured backups before local fallback. With `strict-fallback true`, Ze denies authorization when all servers are unavailable. |
 
 <!-- source: internal/component/tacacs/authenticator.go -- TacacsAuthenticator.Authenticate -->
 <!-- source: internal/component/tacacs/accounting.go -- TacacsAccountant.CommandStart/Stop -->
@@ -243,14 +243,15 @@ Usernames are width-mapped and NFC-normalized without case folding under the
 RFC 8265 UsernameCasePreserved profile. PAP passwords and other text fields use
 printable US-ASCII; invalid fields are refused without sending them.
 
-Internal plugin/RPC and shared-token API callers keep their trusted local
-identities, but use printable wire usernames of the form
-`~ze~r:<base64url identity bytes>` without padding. Human usernames beginning
+A caller that Ze admits with a shared secret, such as a REST, gRPC or gNMI client with
+the shared token, has no username of its own. The server sees
+`~ze~r:AHplOnNoYXJlZC1hcGk` for each of them, so write the server policy for these
+callers under this name. It has the form `~ze~r:<base64url identity bytes>` without
+padding. Human usernames beginning
 `~ze~` after normalization use the separate form
 `~ze~u:<base64url username bytes>` in authentication, authorization and accounting.
-Configure server policy for these wire names (a router that runs BGP needs
-[these commands](#commands-of-zes-own-plugins)); a human lookalike cannot acquire
-the internal caller's identity. The wire username limit is 255 bytes, so either
+A human lookalike cannot acquire the identity of a shared-secret caller.
+The wire username limit is 255 bytes, so either
 encoded form accepts at most 186 input bytes. Longer names are refused rather
 than hashed or truncated.
 <!-- source: internal/component/tacacs/text.go -- prepareWireUsername -->
@@ -258,73 +259,31 @@ than hashed or truncated.
 <!-- source: internal/component/aaa/aaa.go -- ChainAuthenticator, ErrAuthRejected -->
 <!-- source: internal/component/tacacs/authenticator.go -- handlePass, AuthenStatusFail handling -->
 
-### Commands of Ze's own plugins
+### Ze's own plugins
 
-With `authorization true`, Ze asks the server also about the commands that its own
-plugins send. On a router that runs BGP, the server must allow these:
+Ze never asks the TACACS+ server about a command that one of its plugins gives, and
+sends no accounting record for it. No person or AI entered that command. A plugin here
+is each endpoint of the `bus` block, also an external program that you run there. Your
+server needs no rule for them.
 
-| Plugin | Command | When |
-|--------|---------|------|
-| `bgp-rib`, `bgp-adj-rib-in`, `bgp-watchdog` | `request peer <address> plugin session ready session <number>` | A neighbor comes up |
-| `bgp-rs`, `bgp-rr` | `request bgp adj-rib-in claim-replay` | Ze starts |
-| `bgp-rs`, `bgp-rr` | `request bgp adj-rib-in replay routes <address> ...`, then `request peer <address> plugin session ready session <number>` | A route-server client (`bgp-rs`) or an IBGP neighbor (`bgp-rr`) comes up |
-| `bgp-rpki`, when a cache server is configured | `request bgp adj-rib-in enable-validation refresh timeout <seconds>` | Ze starts |
+What limits a plugin instead is its `send` filter in the `bus` block: it can give only
+the commands that its `cli:` messages allow
+([Enforcement at the Bus](plugins.md#enforcement-at-the-bus)). The route updates of a
+plugin are limited by the messages `bgp:update` and `bgp:refresh`, not by `cli:` messages.
+Ze judges this itself. It does so also when no TACACS+ server answers, and with
+`strict-fallback true`. For a command outside the filter, Ze logs
+`doctor-plugin-request-refused` with the plugin and the command.
 
-The session number changes, so allow any number there. Ze sends each word of the
-command as its own argument.
-<!-- source: internal/component/bgp/plugins/rib/rib_selected_runtime.go -- signalSelectedReady -->
-<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- signalReplayReadyContext -->
-<!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- signalSessionReady -->
-<!-- source: internal/component/bgp/plugins/watchdog/watchdog.go -- runWatchdogPluginObserved -->
-<!-- source: internal/component/bgp/plugins/rs/server_handlers.go -- claimReplayOwnership, replayForPeer, signalSessionReady -->
-<!-- source: internal/component/bgp/plugins/rr/rr.go -- claimReplayOwnership, dispatchSessionReady -->
-<!-- source: internal/component/bgp/plugins/rpki/rpki_reload.go -- changeConfig, validationTimeoutArgs -->
-
-The user name of a plugin is made from the name of its endpoint in the `bus` block,
-or from the name in the table when you declared no endpoint. For `bgp-rib` it is
-`~ze~r:AHplOmludGVybmFsOnBsdWdpbjpiZ3Atcmli`. To get the name of another one, put its
-endpoint name in place of `bgp-rib` in this shell command:
-
-```
-printf '~ze~r:%s\n' "$(printf '\000ze:internal:plugin:bgp-rib' | base64 | tr '+/' '-_' | tr -d '=\n')"
-```
-<!-- source: internal/component/plugin/server/dispatch.go -- internalPluginIdentity -->
-<!-- source: internal/component/tacacs/text.go -- encodeWireUsername -->
-<!-- test: internal/test/mock/tacacs/tacacs_test.go TestAuthorizationPrefixGrant -->
-
-`bgp-rs` and `bgp-rr` also send an End-of-RIB as a command, before they report the
-session. Ze asks about it under the name of its internal caller,
-`~ze~r:AHplOmludGVybmFsOnJwYw`. Allow this name `send bgp <address> update ...`.
-<!-- source: internal/component/plugin/server/dispatch_registry.go -- handleUpdateRoute -->
-<!-- source: internal/component/bgp/plugins/rs/server_handlers.go -- sendEOR -->
-<!-- source: internal/component/bgp/plugins/rr/rr.go -- sendEOR -->
-
-What happens when the server refuses one of these commands:
-
-- The report of `bgp-rib`: each neighbor gets the End-of-RIB, and later route
-  changes, only after 150 seconds. The same is true for the neighbors that `bgp-rs`
-  or `bgp-rr` serves when one of their commands at the start of a session is refused.
-- The report of `bgp-adj-rib-in` or `bgp-watchdog`: Ze logs a warning, and nothing
-  waits.
-- `claim-replay`: a neighbor can get the same routes twice.
-- `enable-validation`: `bgp-rpki` does not connect to the cache servers.
-
-For a refused report, Ze logs `doctor-plugin-request-refused` with the plugin and the
-command. The plugin also reports `doctor-bgp-session-ready-failed`, or, for `bgp-rib`,
-`doctor-bgp-selected-output` in `ze show warnings`. When the 150 seconds end, Ze logs
-`doctor-bgp-replay-fence-released`.
-<!-- source: internal/component/bgp/reactor/replay_progress.go -- defaultReplayFenceTimeout -->
-<!-- source: internal/component/bgp/reactor/peer.go -- expireReplayFence -->
-<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandPeerResponseInInstance -->
-<!-- source: internal/component/bgp/plugins/rib/rib_selected_diagnostic.go -- reportSelectedDestinations -->
-
-One command can be too long for TACACS+. Before a replay, `bgp-rs` and `bgp-rr` send
-one argument that lists the neighbors whose routes they replay. TACACS+ allows 255
-bytes for an argument, which is too short for three neighbors. Ze then refuses the
-command itself, whatever the server allows.
-<!-- source: internal/core/bgp/ribevents/replay_sources.go -- askReplaySourceBatch -->
-<!-- source: internal/component/tacacs/author.go -- AuthorRequest.MarshalBinaryInto -->
-<!-- source: internal/component/tacacs/authorizer.go -- authorize -->
+The plugin debug session (`ze bgp plugin cli`) is different, because a person gives its
+commands. Ze asks the server whether the user may run `plugin protocol`, and then about
+each command of the session, and sends the accounting records under the login name
+([Who may open it](plugins.md#who-may-open-it-and-what-it-may-do)).
+<!-- source: internal/component/plugin/server/operator_session.go -- admitAdHocSession, identifyCommand -->
+<!-- source: internal/component/aaa/reserved.go -- IsInternalCaller -->
+<!-- source: internal/component/tacacs/authorizer.go -- tacacsAuthorizer.authorize -->
+<!-- source: internal/component/tacacs/accounting.go -- TacacsAccountant.commandStart, TacacsAccountant.commandStop -->
+<!-- source: internal/component/authz/authz.go -- authorizePluginIdentity -->
+<!-- test: internal/component/tacacs/internal_caller_test.go TestInternalCallerIsJudgedLocallyAlone, TestInternalCallerLeavesNoAccountingRecord -->
 
 ## Privilege level mapping
 
@@ -389,8 +348,8 @@ for everyone, so it passes whatever the mapping says and proves nothing.
 <!-- source: internal/component/tacacs/authorizer.go -- per-command authorization when `authorization true` -->
 
 Setting `authorization true` moves the per-command decision to the TACACS+ server
-itself: Ze sends an AUTHOR REQUEST per command, and the profiles above apply only
-as the fallback when the server is unreachable, unless `strict-fallback true`
+itself: Ze sends an AUTHOR REQUEST for each command that an operator gives, and the
+profiles above apply only as the fallback when the server is unreachable, unless `strict-fallback true`
 makes that case deny.
 
 A command typed for one [network instance](network-instances.md) is the exception. For
@@ -445,8 +404,9 @@ reply arrives and adds no fields to TACACS+ packets.
 
 ## Accounting
 
-When `accounting true` is set, each command entering dispatch or the API/SSH
-streaming path emits a paired record set:
+When `accounting true` is set, each command that an operator gives, on the API/SSH
+streaming path too, emits a paired record set. A command of
+[Ze's own plugins](#zes-own-plugins) emits none.
 
 | Flag | When | Args |
 |------|------|------|

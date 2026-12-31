@@ -32,8 +32,11 @@ func (a *typedAccountingCapture) CommandStopArgs(_, _, _ string, tokens []string
 	a.stopTokens = append(a.stopTokens, slices.Clone(tokens))
 }
 
-// RFC requirement: RFC8907-8.3-4 positive -- typed inter-plugin dispatch records START and STOP even when authorization refuses the command, without flattening its arguments.
-func TestRFC8907TypedDispatchAccountsDeniedCommand(t *testing.T) {
+// VALIDATES: the dispatcher reports a typed command that one plugin sends to another
+// to the accountant, START and STOP, also when authorization refuses the command, and
+// without flattening its arguments. Whether a record then leaves Ze is the decision of
+// the accountant: the TACACS+ one sends none for such a caller.
+func TestTypedDispatchAccountsDeniedCommand(t *testing.T) {
 	d := dispatch.NewDispatcher()
 	accountant := &typedAccountingCapture{}
 	d.SetAccountingHook(accountant)

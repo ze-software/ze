@@ -25,11 +25,11 @@
     "rid": "RFC8907-8.3-4",
     "polarity": "positive",
     "unit": "internal/component/tacacs/rfc8907_dispatch_wire_test.go::TestRFC8907TrustedDispatchIdentitiesReachWire",
-    "unit-sha": "d78b1f1078b747bf",
-    "claim-sha": "454c899584d9329e",
+    "unit-sha": "c1f758ceceae54bb",
+    "claim-sha": "3ee740ddf4f8282d",
     "route": "mutant",
     "producer": "internal/component/tacacs/accounting.go::commandStart",
-    "producer-sha": "1663a8dbba0f0e70",
-    "break": "line 165: \"if !a.enqueue(req) {\" -\u003e \"if req != nil {\""
+    "producer-sha": "58722edbf28960a8",
+    "break": "line 178: \"if !a.enqueue(req) {\" -\u003e \"if req != nil {\""
   }
 ]

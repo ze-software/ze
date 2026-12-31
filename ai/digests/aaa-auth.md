@@ -125,6 +125,9 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
     and only calls the local fallback on server error or
     unreachability (`strictFallback` flips that to deny). It asks a server
     that is down only when the local fallback may not decide (`serverChoice`).
+    A command of a bus participant or of the internal RPC caller
+    (`aaa.IsInternalCaller`, `aaa/reserved.go`) reaches no server and leaves no
+    accounting record: the local authorizer judges it, with `strictFallback` too.
 16. **Accounting.** `BeginAccounting` (`internal/component/plugin/dispatch/command.go`)
     calls `Accountant.CommandStart`/`CommandStop` around the handler. When TACACS+ accounting is enabled
     (`tacacs/register.go`), `TacacsAccountant.CommandStart`/`CommandStop`

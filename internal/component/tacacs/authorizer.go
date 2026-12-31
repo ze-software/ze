@@ -1,12 +1,13 @@
-// Design: (none -- new TACACS+ component)
+// Design: docs/architecture/aaa-tacacs.md -- whose commands the server judges
 // Overview: client.go -- TACACS+ TCP client
 // Related: authenticator.go -- auth bridge (sibling wrapper around client)
 // Related: accounting.go -- accounting bridge (sibling wrapper around client)
 
 // TacacsAuthorizer implements aaa.Authorizer with TACACS+ per-command
-// authorization (RFC 8907 Section 6). When enabled, each command is sent to
-// the TACACS+ server for approval before execution. On server unreachability,
-// falls back to the local authorizer supplied by the hub.
+// authorization (RFC 8907 Section 6). When enabled, each command of an operator
+// is sent to the TACACS+ server for approval before execution. On server
+// unreachability, falls back to the local authorizer supplied by the hub, which
+// alone judges the commands of Ze's own plugins.
 package tacacs
 
 import (
@@ -44,7 +45,8 @@ func splitTacacsTokens(tokens []string) []string {
 // tacacsAuthorizer wraps a local authorizer with TACACS+ per-command authorization.
 // When a TACACS+ server is reachable, its decision is authoritative. When none
 // answers, or every one is marked down, the default policy falls back to the
-// local authorizer; strictFallback changes that fail mode to deny.
+// local authorizer; strictFallback changes that fail mode to deny. A command that
+// no operator gave (aaa.IsInternalCaller) is the local authorizer's alone.
 type tacacsAuthorizer struct {
 	client         *TacacsClient
 	local          aaa.Authorizer
@@ -127,6 +129,7 @@ func (a *tacacsAuthorizer) AuthorizeLocalScope(username, command string, args []
 //   - true on PASS_ADD or PASS_REPL whose effective arguments can be enforced
 //   - false on FAIL (AC-10)
 //   - Falls back to local authorizer on ERROR or connection failure.
+//   - The local authorizer's answer, with no request, for an aaa.IsInternalCaller.
 func (a *tacacsAuthorizer) Authorize(username, remoteAddr, command string, isReadOnly bool) bool {
 	return a.authorize(username, remoteAddr, command, splitTacacsArgs(command), func() bool {
 		return a.fallback(username, remoteAddr, command, isReadOnly)
@@ -134,8 +137,8 @@ func (a *tacacsAuthorizer) Authorize(username, remoteAddr, command string, isRea
 }
 
 // AuthorizeCommandArgs implements aaa.CommandArgsAuthorizer.
-// It preserves typed arg boundaries and peer scoping when building TACACS+
-// cmd/cmd-arg fields for inter-plugin command dispatch.
+// It preserves typed arg boundaries and peer scoping, both in the TACACS+
+// cmd/cmd-arg fields and in what the local authorizer judges.
 func (a *tacacsAuthorizer) AuthorizeCommandArgs(username, remoteAddr, command string, args []string, peer string, isReadOnly bool) bool {
 	authCommand := aaa.CanonicalCommand(command, args, peer)
 	return a.authorize(username, remoteAddr, authCommand, splitTacacsCommandArgs(command, args, peer), func() bool {
@@ -168,7 +171,15 @@ func (a *tacacsAuthorizer) AuthorizeExplicit(
 	})
 }
 
-func (a *tacacsAuthorizer) authorize(username, remoteAddr, command string, args []string, fallback func() bool) bool {
+// authorize is the one road from the three entry points to the server. local is
+// the local authorizer's judgment of the same command.
+func (a *tacacsAuthorizer) authorize(username, remoteAddr, command string, args []string, local func() bool) bool {
+	// The server judges what operators do. A command that one plugin sends to
+	// another is Ze's own work, and the bus rules of that plugin limit it.
+	// strictFallback does not apply, because no server was to be asked.
+	if aaa.IsInternalCaller(username) {
+		return local()
+	}
 	req := &AuthorRequest{
 		AuthenMethod:  AuthenMethodTACACS,
 		PrivLvl:       1,
@@ -196,7 +207,7 @@ func (a *tacacsAuthorizer) authorize(username, remoteAddr, command string, args 
 		}
 		a.logger.Warn("TACACS+ authorization server unreachable, using local RBAC",
 			"username", username, "command", config.DisplayCommand(command), "error", err)
-		return fallback()
+		return local()
 	}
 
 	if resp.Status == AuthorStatusPassAdd || resp.Status == AuthorStatusPassRepl {

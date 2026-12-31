@@ -329,8 +329,10 @@ text is refused. Other text fields, including PAP passwords, use printable
 US-ASCII. Authentication reply data remains binary. Reply fields own their
 storage, and the client clears wire scratch before returning it to the pool.
 
-Synthetic dispatch actors stay in AAA's NUL-prefixed local namespace. The wire
-codec represents an internal plugin/RPC actor or shared-API actor as
+Synthetic dispatch actors stay in AAA's NUL-prefixed local namespace. Two of them
+carry the command of an operator and reach the server: the shared-API actor, for
+authorization and accounting, and the fleet-relay actor, whose command the granted
+local profile judges and which is accounted. The wire codec represents them as
 `~ze~r:<base64url(raw identity bytes)>`, without padding. Human usernames first
 undergo PRECIS preparation; a resulting name beginning `~ze~` becomes
 `~ze~u:<base64url(prepared username bytes)>` in PAP, AUTHOR and ACCT. These
@@ -340,10 +342,34 @@ Unknown reserved names and NUL-prefixed authentication inputs remain invalid.
 The encoded username must fit 255 bytes: at most 186 input bytes fit either
 encoded branch. Longer identities are refused, never hashed or shortened.
 Local authorization and unreachable-server fallback still receive the original
-local identity. A server that judges commands therefore needs a policy for the
-plugins of a BGP router, or their session-ready reports are refused
-([the commands and the names](../guide/tacacs.md#commands-of-zes-own-plugins)).
+local identity.
 <!-- source: internal/component/tacacs/text.go -- prepareWireUsername -->
+
+The other synthetic actors have no operator behind them: each bus participant
+(`aaa.ReservedInternalPluginPrefix`, one with an empty endpoint name included) and
+the internal RPC caller (`aaa.ReservedInternalRPCIdentity`), under which the route
+updates of a plugin run. `aaa.IsInternalCaller` names them, and nothing about their
+commands goes to a server. `tacacsAuthorizer.authorize`, the one road of the three
+entry points, answers with the local authorizer, whatever `strict-fallback` says and
+whether a server is up or down. The local authorizer is always there: the hub gives
+`liveLocalAuthorizer` to each bundle. It judges a plugin by the command profile that
+its bus rules compile to, also on a router with no operator policy, and refuses an
+empty endpoint name.
+
+A plugin session that a person opened over SSH (`ze bgp plugin cli`) is no such actor.
+Its commands and route updates carry the login name, so the server judges and records
+them like any other command of that person
+([process-protocol.md](api/process-protocol.md), "Whose rights an ad-hoc session has").
+The line that opens it, `plugin protocol`, is a stream: its START is sent before the
+judgment and its STOP when the session ends. An operation that such a session may not use
+is refused with no request to the server, and leaves a START and a STOP for `plugin
+protocol <operation>`.
+<!-- source: internal/component/plugin/server/operator_session.go -- identifyCommand, accountAdHocSession, accountRefusedRequest -->
+<!-- source: internal/component/aaa/reserved.go -- IsInternalCaller -->
+<!-- source: internal/component/tacacs/authorizer.go -- tacacsAuthorizer.authorize -->
+<!-- source: internal/component/authz/authz.go -- authorizePluginIdentity -->
+<!-- source: cmd/ze/hub/infra_setup.go -- buildAAABundle -->
+<!-- test: internal/component/tacacs/internal_caller_test.go TestInternalCallerIsJudgedLocallyAlone, TestOperatorCallersAreStillJudgedByTheServer -->
 
 ## Authorization arguments are enforced
 
@@ -405,8 +431,8 @@ operator typed. Ze runs `REQUEST peer Edge1 PAUSE` as it runs the lower-case
 line, and the server receives `request peer Edge1 pause` for both, so a rule that
 compares letters exactly sees one command. RFC 8907 Section 8.2 says of `cmd`:
 "This indicates the command name of the command that is to be run." Every route
-keeps this: a one-shot line, a monitor stream, a command one plugin runs on
-another, and argument completion.
+keeps this: a one-shot line, a monitor stream and argument completion. The local
+authorizer reads a command that one plugin runs on another in the same way.
 
 A line for one network instance is judged twice. The server, and every other
 authorizer, first judges the bare command: `show network instance red rib` reaches the
@@ -462,6 +488,13 @@ commands therefore produce records as well. Streaming entry points use the
 same accounting hook and retain the STOP callback until the stream finishes.
 Accounting failures are logged and never refuse command execution; a full queue
 waits for capacity instead of discarding commands.
+
+The dispatcher reports every command to the accountant, and `TacacsAccountant` leaves
+out those of an `aaa.IsInternalCaller`. RFC 8907 Section 8.3 asks for a record "for
+every command entered", and nobody entered a command that one plugin sends to another.
+Such a command is not counted in `dropped-records`.
+<!-- source: internal/component/tacacs/accounting.go -- TacacsAccountant.commandStart, TacacsAccountant.commandStop -->
+<!-- test: internal/component/tacacs/internal_caller_test.go TestInternalCallerLeavesNoAccountingRecord -->
 
 Accounting receives the redacted display tokens from dispatch: the line as
 read (the line as typed when the dispatcher refused it while reading it), pipe
@@ -568,3 +601,4 @@ that the deployment meets them.
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | A RADIUS or TACACS+ server that stops answering is handled as Nokia SR OS handles it, with nothing to configure. A server that fails to answer one login is marked down and skipped, Ze checks it in the background every 30 seconds, and a valid answer returns it to use at once. When every server is down, a login goes straight to the next login method, and the servers are still tried when there is no other method. Ze logs each change, and a `show` command lists the servers that are down. Thomas said of that proposal: "Okay, copy Nokia and document it. Yes, for both radius and T+." | Asking a server known to be down before each login; a setting that must be turned on to get this; a memory of silent servers for one protocol only; a login that waits for servers known to be down while another method can judge it | plan/records/ruling-no-unauthenticated-api-and-aaa-failover.md | 2026-12-22 |
+| Nothing goes to a TACACS+ server for a command that no operator gave: neither an authorization request nor an accounting record. Ze judges the commands of its own plugins and of its internal caller by the bus rules. Asked "Shall I change Ze so that it no longer asks the TACACS+ server about commands sent by its own plugins?", Thomas answered: "yes, nothing should go to tacacs in that case, it is for human and AI operator commands (cli, ssh, web, ..) not for internal route commands" | An authorization request or an accounting record for a bus participant or the internal RPC caller, with strict fallback on or off; a server policy that a router needs for Ze's own plugins; keeping the commands of the shared API caller or the fleet relay from the server by the same rule | plan/records/ruling-internal-commands-stay-off-tacacs.md | 2026-12-31 |

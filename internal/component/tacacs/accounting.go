@@ -1,6 +1,7 @@
-// Design: (none -- new TACACS+ component)
+// Design: docs/architecture/aaa-tacacs.md -- which commands leave a record
 // Overview: client.go -- TACACS+ TCP client
 // Related: authenticator.go -- auth bridge (sibling wrapper around client)
+// Related: authorizer.go -- the same line between operators and Ze's own plugins
 
 // TacacsAccountant implements aaa.Accountant for TACACS+ accounting.
 // RFC 8907 Section 7. Sends START/STOP records for command execution.
@@ -13,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -29,6 +31,12 @@ var accountingTaskSeq atomic.Uint64
 // It implements aaa.Accountant.
 // Accounting failures are logged locally and never refuse command execution.
 // A full queue applies backpressure rather than discarding commands.
+//
+// RFC 8907 Section 8.3: "TACACS+ client devices MUST be configured to send an
+// accounting start packet for every command entered, irrespective of how the
+// commands were authorized." A command that one of Ze's plugins sends to another
+// is not entered by anybody, so an aaa.IsInternalCaller leaves no record, and the
+// missing record is not a drop.
 //
 // Safe for concurrent use. The owner MUST call Start before use and Stop
 // before closing the client. Stop drains accepted records and waits for the
@@ -129,7 +137,8 @@ func (a *TacacsAccountant) enqueue(req *AcctRequest) bool {
 	return true
 }
 
-// CommandStart sends an accounting START record. Returns a task ID for correlation.
+// CommandStart sends an accounting START record. Returns a task ID for correlation,
+// or "" for an aaa.IsInternalCaller, whose command has no record to correlate.
 // Waits for queue capacity; it never discards a command because the queue is full.
 func (a *TacacsAccountant) CommandStart(username, remoteAddr, command string) string {
 	return a.commandStart(username, remoteAddr, splitTacacsArgs(command))
@@ -141,6 +150,10 @@ func (a *TacacsAccountant) CommandStartArgs(username, remoteAddr string, tokens 
 }
 
 func (a *TacacsAccountant) commandStart(username, remoteAddr string, commandArgs []string) string {
+	// Nobody entered this command (see TacacsAccountant).
+	if aaa.IsInternalCaller(username) {
+		return ""
+	}
 	taskID := strconv.FormatUint(accountingTaskSeq.Add(1), 10)
 
 	// RFC 8907 Section 8.3: the accounting arguments "MUST precede any
@@ -182,6 +195,10 @@ func (a *TacacsAccountant) CommandStopArgs(taskID, username, remoteAddr string, 
 }
 
 func (a *TacacsAccountant) commandStop(taskID, username, remoteAddr string, commandArgs []string) {
+	// Nobody entered this command, so it has no START either (see TacacsAccountant).
+	if aaa.IsInternalCaller(username) {
+		return
+	}
 	// RFC 8907 Section 8.3: accounting arguments precede the Section 6 ones
 	// (see CommandStart), and Section 7.2 says "The STOP flag MUST NOT be
 	// set in conjunction with the WATCHDOG flag": the record carries

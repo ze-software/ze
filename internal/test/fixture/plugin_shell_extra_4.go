@@ -4,7 +4,6 @@ package fixture
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -15,7 +14,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	tacacsmock "github.com/ze-software/ze/internal/test/mock/tacacs"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -305,15 +303,9 @@ func pluginShellExtra4TacacsDriver(ctx context.Context, name string, args []stri
 	for _, word := range deny {
 		options = append(options, "--author-deny", word)
 	}
-	if name == "tacacs-author" {
-		// Only the configured observer may finish this authorization fixture.
-		// It gets no login credential and no permission for other commands.
-		principal := aaa.ReservedInternalPrefix + "plugin:tacacs-author-test"
-		wireUser := "~ze~r:" + base64.RawURLEncoding.EncodeToString([]byte(principal))
-		for _, command := range []string{"request quiesce", cmdRequestShutdown} {
-			options = append(options, "--author-allow", wireUser+"="+command)
-		}
-	}
+	// The mock gets no rule for the observer's own commands. They are commands of
+	// a plugin, so Ze never asks the server about them, and the mock would refuse
+	// the shutdown that ends the test if Ze did.
 	if name == "tacacs-refusal-invalid-text" {
 		options = append(options, "--authen-fail-msg", "Accès refusé")
 	}

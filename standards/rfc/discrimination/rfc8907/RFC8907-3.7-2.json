@@ -25,7 +25,7 @@
     "rid": "RFC8907-3.7-2",
     "polarity": "positive",
     "unit": "internal/component/tacacs/rfc8907_dispatch_wire_test.go::TestRFC8907TrustedDispatchIdentitiesReachWire",
-    "unit-sha": "d78b1f1078b747bf",
+    "unit-sha": "c1f758ceceae54bb",
     "claim-sha": "cdde0c700f4a2cb0",
     "route": "mutant",
     "producer": "internal/component/tacacs/command_text.go::asciiCommandValue",

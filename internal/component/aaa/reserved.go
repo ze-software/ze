@@ -41,8 +41,8 @@ const ReservedInternalRPCIdentity = ReservedInternalPrefix + "rpc"
 // bus participant (plugin endpoint) dispatching a CLI command. Every identity
 // under this prefix is evaluated against the endpoint's compiled bus command
 // profile (PluginCommandProfile) via authz's prefix matcher and fails closed
-// when no profile allows the command. The endpoint name is preserved for
-// accounting and audit.
+// when no profile allows the command. The endpoint name is preserved for the
+// audit log and the refusal messages.
 const ReservedInternalPluginPrefix = ReservedInternalPrefix + "plugin:"
 
 // ReservedSharedAPIUsername is the identity a transport injects for a caller
@@ -79,6 +79,25 @@ func PluginEndpointFromIdentity(username string) (endpoint string, ok bool) {
 		return "", false
 	}
 	return endpoint, true
+}
+
+// IsInternalCaller reports whether username names Ze itself and no operator: a
+// bus participant (ReservedInternalPluginPrefix) or the internal RPC caller
+// (ReservedInternalRPCIdentity). A backend that asks a remote server MUST judge
+// such a caller with the local policy alone and MUST NOT send a record of its
+// commands, because nobody entered them.
+//
+// The prefix alone decides, so an identity with an empty endpoint name is
+// internal too. The local policy refuses that one.
+//
+// Every other reserved name carries the command of an operator and answers
+// false: ReservedSharedAPIUsername, and the identity a device gives to a command
+// its fleet hub relays (ReservedInternalPrefix + "fleet-relay").
+func IsInternalCaller(username string) bool {
+	if username == ReservedInternalRPCIdentity {
+		return true
+	}
+	return strings.HasPrefix(username, ReservedInternalPluginPrefix)
 }
 
 // FilterReservedNames returns names with every reserved name removed. Apply it to
