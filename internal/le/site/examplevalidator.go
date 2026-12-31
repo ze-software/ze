@@ -51,7 +51,7 @@ func validateSiteExamples(ctx context.Context, repository string, samples, rootS
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 	binary := filepath.Join(dir, "ze")
-	if err := buildcompile.BuildDaemon(ctx, repository, arch, binary, "site-check", "", ""); err != nil {
+	if err := buildcompile.BuildDaemon(ctx, repository, buildcompile.DaemonBuild{Arch: arch, Output: binary, Version: "site-check"}); err != nil {
 		return nil, fmt.Errorf("build Linux Ze to validate the configuration examples: %w", err)
 	}
 

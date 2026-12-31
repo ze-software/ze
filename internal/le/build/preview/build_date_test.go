@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	buildcompile "github.com/ze-software/ze/internal/le/build/compile"
 )
 
 func TestPreviewUsesUTCStartAcrossMidnight(t *testing.T) {
@@ -32,17 +34,18 @@ func TestPreviewUsesUTCStartAcrossMidnight(t *testing.T) {
 			time.Sleep(time.Second)
 			return checkout, nil
 		}
-		deps.build = func(_ context.Context, _, arch, output, version, commit, date string) error {
-			if version != wantVersion {
-				t.Fatalf("%s version = %s, want %s", arch, version, wantVersion)
+		deps.vpp = inputs.vpp
+		deps.build = func(_ context.Context, _ string, build buildcompile.DaemonBuild) error {
+			if build.Version != wantVersion {
+				t.Fatalf("%s version = %s, want %s", build.Arch, build.Version, wantVersion)
 			}
-			if date != wantDate {
-				t.Fatalf("%s build date = %s, want %s", arch, date, wantDate)
+			if build.Date != wantDate {
+				t.Fatalf("%s build date = %s, want %s", build.Arch, build.Date, wantDate)
 			}
-			if commit != checkout.Commit {
-				t.Fatalf("%s commit = %s, want %s", arch, commit, checkout.Commit)
+			if build.Commit != checkout.Commit {
+				t.Fatalf("%s commit = %s, want %s", build.Arch, build.Commit, checkout.Commit)
 			}
-			return os.WriteFile(output, []byte("binary "+arch), 0o755)
+			return os.WriteFile(build.Output, fixtureBinary(build), 0o755)
 		}
 		deps.inspect = inputs.inspect
 		deps.completions = inputs.completions

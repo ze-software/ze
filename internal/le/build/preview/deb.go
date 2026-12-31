@@ -62,7 +62,7 @@ func previewCompletions(ctx context.Context, root, output, version string, sourc
 	return buildrelease.GeneratePackageCompletions(ctx, root, buildrelease.TagMetadata{}, binary)
 }
 
-func writeDebPackages(root, output string, manifest *Manifest, completions buildrelease.PackageCompletions, start time.Time) error {
+func writeDebPackages(root, output string, manifest *Manifest, completions buildrelease.PackageCompletions, start time.Time, licenses []buildrelease.VPPComponentLicense) error {
 	license, err := packageInput(root, licenseName, manifest.Source)
 	if err != nil {
 		return err
@@ -83,6 +83,7 @@ func writeDebPackages(root, output string, manifest *Manifest, completions build
 			Tag: packageVersion(manifest.Version), Target: target, BinaryPath: filepath.Join(output, name),
 			License: license, Readme: []byte(debReadme), ModulesTxt: modules,
 			Launcher: installlayout.LauncherScript, Completions: completions, CommitTime: start,
+			IncludeVPP: true, VPPLicenses: licenses,
 		}); err != nil {
 			return fmt.Errorf("%s: %w", file, err)
 		}

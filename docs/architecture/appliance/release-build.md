@@ -141,7 +141,7 @@ The last check recomputes the bundle cache key (`appliance.VPPBundleCacheKey`)
 from the tag and compares it with the pin's. The key covers the VPP commit and
 the patches, and also the build recipe and the plugin list, which the patch
 digest leaves out. So each change to any of them needs new bundles and a new
-pin before the next release. A target that is not Linux needs no pin.
+pin before the next release, and before the next nightly. A target that is not Linux needs no pin.
 
 `./le build release vpp-pin` writes the pin, so nobody types a digest. It takes
 each bundle from this host's cache, or from a directory copied from the host
@@ -150,21 +150,32 @@ its cache entry: the bundle's manifest records only the commit and the patch
 digest, and the name carries the key of every input. The action copies the
 files to publish into the `assets` directory under names that differ for each
 architecture, and publishes the pin last, by atomic rename. It uploads nothing.
-<!-- source: internal/le/build/release/vpppin.go -- loadVPPBundlePin, checkPinMatchesTree, pinnedBundleFor -->
+<!-- source: internal/le/build/release/vpppin.go -- LoadVPPBundlePin, checkPinMatchesTree, pinnedBundleFor -->
 <!-- source: internal/le/build/release/vpppin_write.go -- WriteVPPBundlePin -->
 <!-- source: internal/le/build/release/vppbundle.go -- StageEmbeddedVPPBundle, CopyPinnedVPPSources -->
 <!-- test: internal/le/build/release/vpppin_test.go TestVPPPinFromBundlesBuildsEveryLinuxTarget, TestLinuxReleaseWithoutAUsableVPPPinIsRefused -->
 
 ### The nightly preview
 
-The nightly preview (`internal/le/build/preview`) does not read the pin, and its
-Linux archives carry no VPP yet. It writes them
+The nightly preview (`internal/le/build/preview`) reads the same pin from the
+checkout it builds (`LoadVPPBundlePin`), with the same refusals, and every
+download it makes carries the pinned VPP. It differs from a release in two ways.
+It embeds the bundle through the overlay of a local build
+([build-artifacts.md](build-artifacts.md#embedding-the-bundle-in-a-local-build)),
+because it compiles the checkout and stages no copy of it. It also builds one
+arm64 binary without VPP, for the website's router lab alone. Its Debian packages
+use `IncludeVPP`, and `CopyPinnedVPPSources` puts the LGPL sources beside them.
+The checks are in
+[preview-artifacts.md](../../contributing/preview-artifacts.md#the-vpp-a-preview-carries).
+
+The preview writes its archives
 with the same `WriteTarGzArchive`, so a nightly unpacks at `/` into the release
 layout, under the numeric release name of its build day. It carries no
 signature and no update statement, so `ze install release` refuses it when a
 version is installed. In an empty prefix nothing can check an archive, so the
 launcher installs a nightly there with a warning.
 <!-- source: internal/le/build/preview/archive.go -- writeArchive, membersOf -->
+<!-- source: internal/le/build/preview/vpp.go -- loadPin, stageVPP, writeVPPOffer -->
 <!-- source: internal/plugins/local/versions.go -- versionRuntime.verifyRelease, readReleaseSidecars -->
 
 `internal/le/site/build.go` (`publishReleaseKey`) stages

@@ -451,11 +451,15 @@ A download fills the same entry. `PinnedVPPBundle` reads the pin of the release
 build, `deploy/release/vpp-bundle.json`, and answers it only when its bundle key
 equals the key of the checkout. `Download` fetches the manifest, the archive and
 the source archives, and checks each SHA-256. It publishes through
-`PublishVPPBundle`, so an entry is whole whichever way it was filled. Only
-`./le setup install` and `./le setup tools` download, on Linux. With no pin, or a
-stale one, they name `./le build vpp bundle` and never start it.
+`PublishVPPBundle`, so an entry is whole whichever way it was filled.
+
+Two commands download. `./le setup install` and `./le setup tools` do on Linux,
+for the host's architecture. `./le build preview run` does on any host, for both
+architectures. With no pin, or a stale one, both name `./le build vpp bundle` and
+never start it: setup goes on without VPP, and the preview is refused.
 <!-- source: internal/appliance/vppdownload.go -- PinnedVPPBundle, PinnedVPPDownload.Download -->
 <!-- source: internal/le/setup/vppbundle.go -- Setup.visitVPPBundle -->
+<!-- source: internal/le/build/preview/vpp.go -- stageVPP -->
 <!-- test: internal/appliance/vppdownload_test.go TestVPPDownloadPublishesThePinnedBundle, TestVPPDownloadRefusesOtherBytes -->
 
 ### Embedding the bundle in a local build
@@ -466,10 +470,13 @@ The launcher asks `internal/le/build/vpp/overlay`, which writes a file for the
 `internal/component/vpp/bundle_embed.go` embeds onto the cache entry. The build
 adds that option and the `ze_vpp_runtime` tag. With no usable bundle the build
 line is the plain one, and standard error says that this ze has no VPP. The
+nightly preview compiles with the same overlay file, in a temporary directory,
+and refuses to go on without a bundle (`BuildDaemon`). The
 release build and the deployment tests still stage a copy of the tree.
 <!-- source: launcher-lib -- launcher_find_vpp, launcher_build -->
 <!-- source: internal/le/build/vpp/overlay/main.go -- noVPPMessage -->
-<!-- source: internal/appliance/vppoverlay.go -- WriteVPPOverlay -->
+<!-- source: internal/appliance/vppoverlay.go -- WriteVPPOverlay, VPPEmbedPaths -->
+<!-- source: internal/le/build/compile/daemon.go -- BuildDaemon, withOverlay -->
 <!-- test: internal/le/build/vpp/overlay/main_test.go TestLauncherEmbedsTheCachedVPP, TestGoEmbedReadsTheOverlay -->
 
 ## Related

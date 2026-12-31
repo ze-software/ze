@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	buildcompile "github.com/ze-software/ze/internal/le/build/compile"
 )
 
 // TestImagePackagingAllowsLaterGoEdits preserves the captured identity after
@@ -26,7 +28,7 @@ func TestImagePackagingAllowsLaterGoEdits(t *testing.T) {
 		if err != nil {
 			return source, err
 		}
-		source.Inputs = []Input{{Path: "cmd/ze/main.go", SHA256: sum}, fixtureModuleInput(t, root), fixtureLicense(t, root)}
+		source.Inputs = []Input{{Path: "cmd/ze/main.go", SHA256: sum}, fixtureModuleInput(t, root), fixtureLicense(t, root), fixturePinInput(t, root)}
 		source.Digest = sourceDigest(inputDigest(source.Inputs), source.Toolchain, source.Tags)
 		return source, nil
 	}
@@ -63,11 +65,11 @@ func TestCompilePhaseDriftRefusesBeforeImagePackaging(t *testing.T) {
 	read := deps.source
 	build := deps.build
 	changed := false
-	deps.build = func(ctx context.Context, root, arch, output, version, commit, date string) error {
-		if err := build(ctx, root, arch, output, version, commit, date); err != nil {
+	deps.build = func(ctx context.Context, root string, target buildcompile.DaemonBuild) error {
+		if err := build(ctx, root, target); err != nil {
 			return err
 		}
-		if arch == "arm64" {
+		if target.Arch == "arm64" {
 			changed = true
 		}
 		return nil

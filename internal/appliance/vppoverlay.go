@@ -14,6 +14,13 @@ import (
 // internal/component/vpp/bundle_embed.go read.
 const vppEmbedRel = "internal/component/vpp/embedded/"
 
+// VPPEmbedPaths answers the checkout-relative paths of the two files a build
+// with VPPRuntimeBuildTag embeds. WriteVPPOverlay puts a bundle at them, and the
+// checkout itself never holds them.
+func VPPEmbedPaths() (manifest, archive string) {
+	return vppEmbedRel + VPPBundleManifestName, vppEmbedRel + VPPBundleArchiveName
+}
+
 // WriteVPPOverlay writes the file `go build -overlay` reads to embed entry in
 // ze, by atomic rename, so concurrent builds of one checkout each read a whole
 // file. The build then sees the two embedded files at their place in the
@@ -23,9 +30,10 @@ const vppEmbedRel = "internal/component/vpp/embedded/"
 // directory, so the build MUST run in the root of the checkout with
 // VPPRuntimeBuildTag among its tags.
 func WriteVPPOverlay(path string, entry VPPBundleEntry) error {
+	manifest, archive := VPPEmbedPaths()
 	body, err := json.Marshal(map[string]map[string]string{"Replace": {
-		vppEmbedRel + VPPBundleManifestName: entry.ManifestPath,
-		vppEmbedRel + VPPBundleArchiveName:  entry.ArchivePath,
+		manifest: entry.ManifestPath,
+		archive:  entry.ArchivePath,
 	}})
 	if err != nil {
 		return fmt.Errorf("encode the VPP overlay: %w", err)

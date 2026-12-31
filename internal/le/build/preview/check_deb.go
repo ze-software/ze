@@ -24,6 +24,9 @@ import (
 type debFile struct {
 	mode int64
 	sum  string
+	// suffix is the text the file must end with, after some other text. It is
+	// for the copyright file, whose end the checker can derive from the VPP pin.
+	suffix string
 }
 
 func debContent(mode int64, body string) debFile {
@@ -31,7 +34,7 @@ func debContent(mode int64, body string) debFile {
 	return debFile{mode: mode, sum: hex.EncodeToString(sum[:])}
 }
 
-func checkDeb(filename, version, arch, binarySum, licenseSum string) error {
+func checkDeb(filename, version, arch, binarySum, licenseSum string, licenses []buildrelease.VPPComponentLicense) error {
 	file, err := os.Open(filename) //nolint:gosec // G304: check confines the canonical filename to the bundle
 	if err != nil {
 		return err
@@ -60,14 +63,17 @@ func checkDeb(filename, version, arch, binarySum, licenseSum string) error {
 		return err
 	}
 	if err := debMember(file, "data.tar.gz", func(r io.Reader) error {
-		return checkDebTar(r, debDataFiles(version, binarySum, licenseSum), "")
+		return checkDebTar(r, debDataFiles(version, binarySum, licenseSum, licenses), "")
 	}); err != nil {
 		return err
 	}
 	return debEnd(file)
 }
 
-func debDataFiles(version, binarySum, licenseSum string) map[string]debFile {
+// debDataFiles answers the exact content of a preview package: the release
+// writer's file list for a package that carries VPP, whose copyright file ends
+// with the licences of the VPP components.
+func debDataFiles(version, binarySum, licenseSum string, licenses []buildrelease.VPPComponentLicense) map[string]debFile {
 	dir := "./usr/" + installlayout.HomeRelPath + "/" + version + "/"
 	data := map[string]debFile{
 		dir + installlayout.BinaryName:                  {mode: 0o755, sum: binarySum},
@@ -75,13 +81,13 @@ func debDataFiles(version, binarySum, licenseSum string) map[string]debFile {
 		dir + "README.md":                               debContent(0o644, debReadme),
 		"./usr/bin/ze":                                  debContent(0o755, string(installlayout.LauncherScript)),
 		"./usr/share/ze/install-method":                 debContent(0o644, installlayout.InstallMethodDeb+"\n"),
-		"./usr/share/doc/ze/copyright":                  {mode: 0o644},
+		"./usr/share/doc/ze/copyright":                  {mode: 0o644, suffix: string(buildrelease.RenderVPPComponentLicenses(licenses))},
 		"./usr/share/bash-completion/completions/ze":    {mode: 0o644},
 		"./usr/share/fish/vendor_completions.d/ze.fish": {mode: 0o644},
 		"./usr/share/zsh/vendor-completions/_ze":        {mode: 0o644},
 	}
-	for name, body := range buildrelease.PackageServiceFiles() {
-		data["."+name] = debContent(0o644, string(body))
+	for name, file := range buildrelease.PackageServiceFilesWithVPP(version) {
+		data["."+name] = debContent(file.Mode, string(file.Body))
 	}
 	for name := range data {
 		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
@@ -89,6 +95,26 @@ func debDataFiles(version, binarySum, licenseSum string) map[string]debFile {
 		}
 	}
 	return data
+}
+
+// debSuffix checks the end of a generated text file. It refuses a file that
+// holds the suffix alone, because the text before it is Ze's own licence.
+func debSuffix(r io.Reader, h *tar.Header, suffix string) error {
+	if h.Size > bundleMetadataLimit {
+		return fmt.Errorf("the Debian package entry %s is larger than %d bytes", h.Name, bundleMetadataLimit)
+	}
+	body, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	before, found := strings.CutSuffix(string(body), suffix)
+	if !found {
+		return fmt.Errorf("the Debian package entry %s does not end with the licences of the VPP components", h.Name)
+	}
+	if before == "" {
+		return fmt.Errorf("the Debian package entry %s does not hold Ze's own licence", h.Name)
+	}
+	return nil
 }
 
 func debLiteral(r io.Reader, want string) error {
@@ -205,6 +231,12 @@ func checkDebTar(r io.Reader, files map[string]debFile, control string) error {
 			if err := debLiteral(archive, control); err != nil {
 				return err
 			}
+		}
+		if want.suffix != "" {
+			if err := debSuffix(archive, h, want.suffix); err != nil {
+				return err
+			}
+			continue
 		}
 		if want.sum == "" {
 			continue

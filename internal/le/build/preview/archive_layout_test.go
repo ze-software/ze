@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/installlayout"
+	buildcompile "github.com/ze-software/ze/internal/le/build/compile"
 )
 
 // extractPreview unpacks a prepared archive under root as `tar -C root -xzf` does.
@@ -62,8 +63,8 @@ func extractPreview(t *testing.T, path, root string) {
 // root, and starts the extracted launcher.
 func TestPreviewArchiveExtractsToAnInstallation(t *testing.T) {
 	root, deps := fixture(t)
-	deps.build = func(_ context.Context, _, arch, output, _, _, _ string) error {
-		return os.WriteFile(output, []byte("#!/bin/sh\necho \""+arch+" $ZE_VERSION $*\"\n"), 0o755)
+	deps.build = func(_ context.Context, _ string, build buildcompile.DaemonBuild) error {
+		return os.WriteFile(build.Output, []byte("#!/bin/sh\necho \""+build.Arch+" $ZE_VERSION $*\"\n"), 0o755)
 	}
 	out := filepath.Join(t.TempDir(), "preview")
 	manifest, err := prepare(t.Context(), root, out, false, 0, deps)

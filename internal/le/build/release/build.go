@@ -378,7 +378,7 @@ func buildArtifacts(
 	vppPin := opts.VPPBundlePin
 	if hasLinuxTarget(targets) {
 		if vppPin == nil {
-			vppPin, err = loadVPPBundlePin(srcDir, targets)
+			vppPin, err = LoadVPPBundlePin(srcDir, targets)
 			if err != nil {
 				return nil, err
 			}

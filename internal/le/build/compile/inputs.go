@@ -8,17 +8,23 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/ze-software/ze/internal/appliance"
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
 	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
-// DaemonInputs asks the activated compiler for both actual target populations.
+// DaemonInputs asks the activated compiler for the population of each daemon a
+// preview builds: both targets with VPP, and the arm64 one without it, which the
+// website's router lab runs. tags are those of a daemon with VPP. The two VPP
+// files a build embeds are not in paths, because the checkout does not hold them:
+// the VPP pin names their digests, and the caller records the pin.
 // Standard-library provenance is the exact toolchain pin and stdpatch inputs;
 // nonstandard dependencies MUST be local vendored source, so no source read
 // from an arbitrary module cache can disappear from the manifest.
@@ -41,9 +47,28 @@ func DaemonInputs(ctx context.Context, root string) (paths, tags []string, pin s
 	for _, path := range yangInputs.Sources {
 		selected[path] = true
 	}
-	for _, arch := range []string{"amd64", "arm64"} {
+	work, err := os.MkdirTemp("", "ze-preview-inputs-*")
+	if err != nil {
+		return nil, nil, "", err
+	}
+	defer os.RemoveAll(work) //nolint:errcheck // disposable overlay outside the checkout
+	overlay, err := listingOverlay(work)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	withVPP := vppTags(tagText)
+	for _, target := range []struct{ arch, tags, overlay string }{
+		{archAMD64, withVPP, overlay},
+		{archARM64, withVPP, overlay},
+		{archARM64, tagText, ""},
+	} {
+		arch := target.arch
+		argv := []string{"go", "list", "-mod=vendor", "-deps", "-json", goTagsFlag, target.tags, "./cmd/ze"}
+		if target.overlay != "" {
+			argv = withOverlay(argv, target.overlay)
+		}
 		environ := previewEnvironment(tc.EnvironmentContext(ctx, gotoolchain.EnvOptions{GOOS: linuxOS, GOARCH: arch}))
-		command := exec.CommandContext(ctx, "go", "list", "-mod=vendor", "-deps", "-json", goTagsFlag, tagText, "./cmd/ze") //nolint:gosec // G204: fixed go list argv; tagText comes from the checkout's feature-gates.txt via repofeaturetags.DaemonBuildTags.
+		command := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // G204: fixed go list argv; the tags come from the checkout's feature-gates.txt via repofeaturetags.DaemonBuildTags.
 		command.Dir, command.Env = root, environ
 		var stderr bytes.Buffer
 		command.Stderr = &stderr
@@ -58,11 +83,34 @@ func DaemonInputs(ctx context.Context, root string) (paths, tags []string, pin s
 	for _, path := range yangInputs.Artifacts {
 		delete(selected, path)
 	}
+	manifest, archive := appliance.VPPEmbedPaths()
+	for _, path := range []string{manifest, archive} {
+		if !selected[path] {
+			return nil, nil, "", fmt.Errorf("a preview daemon with the tag %s does not embed %s, so it would carry no VPP", appliance.VPPRuntimeBuildTag, path)
+		}
+		delete(selected, path)
+	}
 	for path := range selected {
 		paths = append(paths, path)
 	}
 	slices.Sort(paths)
-	return paths, strings.Fields(tagText), tc.GoToolchain, nil
+	return paths, strings.Fields(withVPP), tc.GoToolchain, nil
+}
+
+// listingOverlay writes an overlay that puts an empty file at each path the VPP
+// tag embeds. The listing needs those files to exist and never reads them, so
+// the population can be listed without the bundles.
+func listingOverlay(work string) (string, error) {
+	empty := filepath.Join(work, "empty")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		return "", err
+	}
+	overlay := filepath.Join(work, "overlay.json")
+	entry := appliance.VPPBundleEntry{ManifestPath: empty, ArchivePath: empty}
+	if err := appliance.WriteVPPOverlay(overlay, entry); err != nil {
+		return "", err
+	}
+	return overlay, nil
 }
 
 func selectedInputs(root string, body []byte, selected map[string]bool) error {

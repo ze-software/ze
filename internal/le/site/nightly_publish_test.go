@@ -247,14 +247,15 @@ func nightlyDecode(t *testing.T, path string, value any) {
 }
 
 // nightlyBundle is a preview bundle laid out as ./le build preview run writes
-// one: per-architecture binaries and archives, manifest.json and SHA256SUMS.
-// Its arm64 binary is a real arm64 ELF executable (nightlyArm64ELF), which
-// publish-ze strips for the lab archive.
+// one: per-architecture binaries and archives, the lab's binary, the VPP pin and
+// its source archive, manifest.json and SHA256SUMS. The lab's binary is a real
+// arm64 ELF executable (nightlyArm64ELF), which publish-ze strips for the lab
+// archive. The arm64 binary people install holds other bytes.
 type nightlyBundle struct {
-	dir      string
-	manifest []byte
-	archives map[string]string
-	binaries map[string][]byte
+	dir       string
+	manifest  []byte
+	archives  map[string]string
+	labBinary []byte
 }
 
 // nightlyArm64ELF builds a small Go program for linux/arm64 with the patched
@@ -330,7 +331,8 @@ func writeNightlyBundle(t *testing.T, commit string, dirty bool) nightlyBundle {
 		Digest:    digest,
 		BuildDate: "2026-12-16T01:02:03Z",
 		Toolchain: "go1.27.4",
-		Tags:      []string{"ze_core"},
+		Tags:      []string{"ze_core", "ze_vpp_runtime"},
+		VPP:       &buildpreview.VPP{Version: nightlyVPPVersion},
 		Inputs:    []buildpreview.Input{{Path: "go.mod", SHA256: strings.Repeat("cd", 32)}},
 	}
 	// The name the preview producer gives a clean build of 2026-12-16, the
@@ -340,14 +342,12 @@ func writeNightlyBundle(t *testing.T, commit string, dirty bool) nightlyBundle {
 		version += "-dirty"
 	}
 	manifest := buildpreview.Manifest{Schema: 1, Channel: "preview", Version: version, Source: source}
-	bundle := nightlyBundle{dir: dir, archives: map[string]string{}, binaries: map[string][]byte{
-		// publish-ze copies the amd64 archive and strips only the arm64 binary.
-		"amd64": bytes.Repeat([]byte{'a'}, 3001),
-		"arm64": nightlyArm64ELF(t),
-	}}
+	bundle := nightlyBundle{dir: dir, archives: map[string]string{}, labBinary: nightlyArm64ELF(t)}
+	// publish-ze copies both archives and strips only the lab's binary.
+	binaries := map[string][]byte{"amd64": bytes.Repeat([]byte{'a'}, 3001), "arm64": bytes.Repeat([]byte{'b'}, 3002)}
 	for _, arch := range []string{"amd64", "arm64"} {
 		name := "ze-" + version + "-linux-" + arch
-		program := bundle.binaries[arch]
+		program := binaries[arch]
 		// The preview producer's own layout: the launcher, then the version's files.
 		const versionDir = "usr/local/lib/ze/26.51.30/"
 		archive := nightlyTarGz(t, []string{nightlyLauncher, versionDir + "LICENSE", versionDir + "README.md", versionDir + "ze"}, map[string][]byte{
@@ -360,6 +360,18 @@ func writeNightlyBundle(t *testing.T, commit string, dirty bool) nightlyBundle {
 			buildpreview.Artifact{File: name, Kind: "binary", OS: "linux", Arch: arch, SHA256: nightlySum(program)},
 			buildpreview.Artifact{File: name + ".tar.gz", Kind: "archive", OS: "linux", Arch: arch, SHA256: nightlySum(archive)})
 		bundle.archives[arch] = name + ".tar.gz"
+	}
+	for _, extra := range []struct {
+		artifact buildpreview.Artifact
+		data     []byte
+	}{
+		{buildpreview.Artifact{File: "ze-" + version + "-linux-arm64-lab", Kind: "lab-binary", OS: "linux", Arch: "arm64"}, bundle.labBinary},
+		{buildpreview.Artifact{File: "vpp-bundle.json", Kind: "vpp-pin"}, nightlyVPPPin(t)},
+		{buildpreview.Artifact{File: nightlyVPPSource, Kind: "vpp-source"}, []byte(nightlyVPPSourceBody)},
+	} {
+		nightlyWrite(t, filepath.Join(dir, extra.artifact.File), extra.data)
+		extra.artifact.SHA256 = nightlySum(extra.data)
+		manifest.Artifacts = append(manifest.Artifacts, extra.artifact)
 	}
 	body, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
@@ -390,6 +402,8 @@ type nightlyZeBuild struct {
 	ZeBinaryBytes       int64         `json:"ze-binary-bytes"`
 	LabConfigBytes      int64         `json:"lab-config-bytes"`
 	PreviewManifestNote string        `json:"preview-manifest-note"`
+	VPPVersion          string        `json:"vpp-version"`
+	VPPSources          []nightlyVPP  `json:"vpp-sources"`
 }
 
 // nightlyLabConfigs answers the entries of the lab configs archive: each
@@ -453,7 +467,7 @@ func TestNightlySiteLayout(t *testing.T) {
 	}
 	ze := filepath.Join(site, "ze")
 	want := []string{nightlyChecksums, nightlyBuildJSON, nightlyIndexHTML, "preview-manifest.json",
-		"ze-lab-configs.tar.gz", "ze-linux-amd64.tar.gz", "ze-linux-arm64.tar.gz", nightlyLabArchive}
+		"ze-lab-configs.tar.gz", "ze-linux-amd64.tar.gz", "ze-linux-arm64.tar.gz", nightlyLabArchive, nightlyVPPSource}
 	slices.Sort(want)
 	if got := nightlyFiles(t, ze); !slices.Equal(got, want) {
 		t.Fatalf("ze/ holds %v, want %v", got, want)
@@ -520,9 +534,9 @@ func TestNightlySiteLayout(t *testing.T) {
 			build.Project, build.Version, build.Commit, build.BuildDate, version, commit)
 	}
 	nightlyCheckEntries(t, ze, build.Files, []string{"ze-linux-amd64.tar.gz", "ze-linux-arm64.tar.gz",
-		nightlyLabArchive, "ze-lab-configs.tar.gz", "preview-manifest.json"})
+		nightlyLabArchive, "ze-lab-configs.tar.gz", "preview-manifest.json", nightlyVPPSource})
 	stripped := nightlyCheckLabArchive(t, filepath.Join(bundle.dir, bundle.archives["arm64"]), filepath.Join(ze, nightlyLabArchive))
-	nightlyCheckStripped(t, bundle.binaries["arm64"], stripped)
+	nightlyCheckStripped(t, bundle.labBinary, stripped)
 	if build.ZeBinaryBytes != int64(len(stripped)) {
 		t.Errorf("build.json gives the lab's ze %d bytes, the lab archive's stripped ze has %d", build.ZeBinaryBytes, len(stripped))
 	}
@@ -613,7 +627,7 @@ func nightlyCheckZeDownloads(t *testing.T, page string, files []nightlyFile) {
 			t.Errorf("the download section of ze/index.html holds %q", never)
 		}
 	}
-	if !strings.Contains(page[list:], `href="`+nightlyLabArchive+`">`+nightlyLabArchive+`</a></td><td>The router lab&#x27;s stripped arm64 Ze, not for installing</td>`) {
+	if !strings.Contains(page[list:], `href="`+nightlyLabArchive+`">`+nightlyLabArchive+`</a></td><td>The router lab&#x27;s stripped arm64 Ze, without VPP, not for installing</td>`) {
 		t.Errorf("the file list of ze/index.html does not describe %s as the router lab's", nightlyLabArchive)
 	}
 }
@@ -864,7 +878,7 @@ func TestNightlyZeRefusesWithoutStrip(t *testing.T) {
 // segment loads reaching visitors.
 func TestNightlyZeRefusesAnAlteredStrip(t *testing.T) {
 	bundle := writeNightlyBundle(t, nightlyHead(t), false)
-	checked := bundle.binaries["arm64"]
+	checked := bundle.labBinary
 	file, err := elf.NewFile(bytes.NewReader(checked))
 	if err != nil {
 		t.Fatal(err)

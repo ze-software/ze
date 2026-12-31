@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	buildcompile "github.com/ze-software/ze/internal/le/build/compile"
 	buildrelease "github.com/ze-software/ze/internal/le/build/release"
 )
 
@@ -80,19 +81,21 @@ func fixture(t *testing.T) (string, dependencies) {
 	root := t.TempDir()
 	put(t, root, "LICENSE", "GPL source license")
 	put(t, root, "vendor/modules.txt", fixtureModules)
+	fixturePin(t, root)
 	start := time.Date(2026, time.November, 11, 0, 0, 0, 0, time.UTC)
-	source := Source{Commit: strings.Repeat("a", 40), Dirty: true, BuildDate: start.Format(time.RFC3339), Toolchain: "go1.27.2", Tags: []string{"ze_core", "ze_distro", "ze_bgp"}, Inputs: []Input{{Path: "cmd/ze/main.go", SHA256: strings.Repeat("b", 64)}}}
-	source.Inputs = append(source.Inputs, fixtureModuleInput(t, root), fixtureLicense(t, root))
+	source := Source{Commit: strings.Repeat("a", 40), Dirty: true, BuildDate: start.Format(time.RFC3339), Toolchain: "go1.27.2", Tags: []string{"ze_core", "ze_distro", "ze_bgp", "ze_vpp_runtime"}, VPP: fixtureVPP(t), Inputs: []Input{{Path: "cmd/ze/main.go", SHA256: strings.Repeat("b", 64)}}}
+	source.Inputs = append(source.Inputs, fixtureModuleInput(t, root), fixtureLicense(t, root), fixturePinInput(t, root))
 	source.Digest = sourceDigest(inputDigest(source.Inputs), source.Toolchain, source.Tags)
 	deps := dependencies{
 		now:    func() time.Time { return start },
 		source: func(context.Context, string) (Source, error) { return source, nil },
-		build: func(_ context.Context, _, arch, output, version, commit, date string) error {
+		vpp:    fixtureStage,
+		build: func(_ context.Context, _ string, build buildcompile.DaemonBuild) error {
 			// 2026-11-11 is Wednesday of ISO week 46: the day's first nightly.
-			if version != "nightly-26.46.30-dirty" || commit != source.Commit || date != source.BuildDate {
-				t.Fatalf("wrong identity %s %s %s", version, commit, date)
+			if build.Version != "nightly-26.46.30-dirty" || build.Commit != source.Commit || build.Date != source.BuildDate {
+				t.Fatalf("wrong identity %s %s %s", build.Version, build.Commit, build.Date)
 			}
-			return os.WriteFile(output, []byte("binary "+arch), 0o755)
+			return os.WriteFile(build.Output, fixtureBinary(build), 0o755)
 		},
 		inspect: func(string, string, Source, string) error { return nil },
 		completions: func(context.Context, string, string, string, Source) (buildrelease.PackageCompletions, error) {
@@ -179,8 +182,8 @@ func TestPrepareAndCheckBindBothTargetsAndRejectTampering(t *testing.T) {
 	if manifest.Published {
 		t.Fatal("preview marked as published")
 	}
-	if len(manifest.Artifacts) != 6 {
-		t.Fatalf("manifest contains %d artifacts, want 6", len(manifest.Artifacts))
+	if len(manifest.Artifacts) != fixtureArtifacts {
+		t.Fatalf("manifest contains %d artifacts, want %d", len(manifest.Artifacts), fixtureArtifacts)
 	}
 	if _, err := check(out, deps.inspect); err != nil {
 		t.Fatal(err)
@@ -208,13 +211,13 @@ func TestPrepareAndCheckBindBothTargetsAndRejectTampering(t *testing.T) {
 func TestPreviewRefusesTransientLicenseChange(t *testing.T) {
 	root, deps := fixture(t)
 	build := deps.build
-	deps.build = func(ctx context.Context, root, arch, output, version, commit, date string) error {
+	deps.build = func(ctx context.Context, root string, target buildcompile.DaemonBuild) error {
 		license := "GPL source license"
-		if arch == archAMD64 {
+		if target.Arch == archAMD64 {
 			license = "temporary license"
 		}
 		put(t, root, "LICENSE", license)
-		return build(ctx, root, arch, output, version, commit, date)
+		return build(ctx, root, target)
 	}
 	out := filepath.Join(t.TempDir(), "preview")
 	if _, err := prepare(t.Context(), root, out, false, 0, deps); err == nil || !strings.Contains(err.Error(), "LICENSE") {
@@ -271,11 +274,11 @@ func TestSourceMovementRefusesACompletedBundle(t *testing.T) {
 
 func TestGeneratedOutputDoesNotInvalidateSelectedInputs(t *testing.T) {
 	root, deps := fixture(t)
-	deps.build = func(_ context.Context, _, arch, output, version, _, _ string) error {
-		if strings.HasSuffix(version, "-dirty") {
+	deps.build = func(_ context.Context, _ string, build buildcompile.DaemonBuild) error {
+		if strings.HasSuffix(build.Version, "-dirty") {
 			t.Fatal("clean starting source was labeled dirty")
 		}
-		return os.WriteFile(output, []byte("binary "+arch), 0o755)
+		return os.WriteFile(build.Output, fixtureBinary(build), 0o755)
 	}
 	read := deps.source
 	calls := 0

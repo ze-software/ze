@@ -65,7 +65,8 @@ gh auth status
 Every Linux download carries Ze's own VPP, so `build` and `rebuild` refuse a
 Linux target unless the tagged commit holds a VPP pin,
 `deploy/release/vpp-bundle.json`, written for its VPP patches. The pin names
-files that are already online when the release is built. Write it again after
+files that are already online when the release is built. The nightly build reads
+the pin of `main` in the same way, and fails until a stale one is replaced. Write it again after
 each change to the patches, the build recipe or the plugin list in
 `third_party/vpp-patches-v26.06/`:
 
@@ -92,7 +93,7 @@ each change to the patches, the build recipe or the plugin list in
 5. Commit `deploy/release/vpp-bundle.json`, and wait for `verify.yml` to succeed
    on that commit before you tag it.
 <!-- source: internal/le/build/release/vpppin_write.go -- WriteVPPBundlePin -->
-<!-- source: internal/le/build/release/vpppin.go -- loadVPPBundlePin -->
+<!-- source: internal/le/build/release/vpppin.go -- LoadVPPBundlePin -->
 
 ## Release Tagging Rules
 

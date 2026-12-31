@@ -75,6 +75,7 @@ archives (`ze_archive` and `config_archive`, the names `nightly.py`
 publishes). The Ze archive is the router lab's own,
 `ze-linux-arm64-lab.tar.gz`: the version's files of the preview's arm64
 archive, at the archive's root and without the host launcher, with `ze`
+replaced by the preview's arm64 binary without VPP, which the lab cannot use,
 stripped by `llvm-strip --strip-all` of its debug sections, `.symtab` and
 `.strtab`, which no segment maps (the section-name table `.shstrtab` stays). The
 launcher never downloads the full `ze-linux-arm64.tar.gz`, whose archive and

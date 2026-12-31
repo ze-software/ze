@@ -145,12 +145,21 @@ ZE_DOWNLOADS = {
     arch: {"archive": name, "deb": name.removesuffix(".tar.gz") + ".deb"}
     for arch, name in ZE_ARCHIVES
 }
-# The router lab's Ze: the arm64 archive with its ze stripped of the debug
+# The router lab's Ze: the arm64 archive with its ze replaced by the preview's
+# arm64 binary without VPP, which the lab cannot use, stripped of the debug
 # sections, .symtab and .strtab, which no segment maps (it keeps .shstrtab).
 # Only the guest launcher downloads it.
 ZE_LAB_ARCHIVE = "ze-linux-arm64-lab.tar.gz"
 ZE_LAB_ARCH = "arm64"
 ZE_MEMBER = "ze"
+# The kinds of artifact, and the pin's file name, that the preview producer
+# declares for VPP (internal/le/build/preview/vpp.go): the lab's binary, the VPP
+# pin, and the source archives of the LGPL libraries in the VPP Ze carries.
+ZE_BINARY_KIND = "binary"
+ZE_LAB_BINARY_KIND = "lab-binary"
+VPP_PIN_KIND = "vpp-pin"
+VPP_PIN_FILE = "vpp-bundle.json"
+VPP_SOURCE_KIND = "vpp-source"
 # The installed paths a preview archive stores its files at. The lab archive
 # holds the version's own files at its root, where the launcher of every
 # published lab image unpacks ze from, and leaves the host launcher out.
@@ -577,9 +586,41 @@ def checked_artifact(bundle, sums, artifact, label):
     return name
 
 
+def read_vpp_sources(bundle, sums, artifacts):
+    """Answer (artifact, component, licence) for each checked source archive of
+    the VPP the downloads carry. Refuse a bundle without the VPP pin, or whose
+    source archives are not exactly the ones the pin names."""
+    pins = [artifact for artifact in artifacts if artifact.get("kind") == VPP_PIN_KIND]
+    if len(pins) != 1 or pins[0].get("file") != VPP_PIN_FILE:
+        unchecked_bundle(bundle, f"manifest.json does not list one VPP pin {VPP_PIN_FILE}, and every Linux download of Ze carries VPP")
+    checked_artifact(bundle, sums, pins[0], "VPP pin")
+    pinned = {}
+    try:
+        with open(os.path.join(bundle, VPP_PIN_FILE), encoding="utf-8") as stream:
+            for entry in json.load(stream)["sources"]:
+                pinned[entry["name"]] = (entry["sha256"], entry["component"], entry["license"])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        unchecked_bundle(bundle, f"the source archives in {VPP_PIN_FILE} cannot be read ({error!r})")
+    if not pinned:
+        unchecked_bundle(bundle, f"{VPP_PIN_FILE} names no source archives, which the LGPL libraries in VPP require")
+    sources = []
+    for artifact in artifacts:
+        if artifact.get("kind") != VPP_SOURCE_KIND:
+            continue
+        name = checked_artifact(bundle, sums, artifact, "VPP source archive")
+        digest, component, licence = pinned.pop(name, (None, "", ""))
+        if digest != artifact["sha256"]:
+            unchecked_bundle(bundle, f"{name} is not a source archive that {VPP_PIN_FILE} names, or is listed twice")
+        sources.append((artifact, component, licence))
+    if pinned:
+        unchecked_bundle(bundle, f"manifest.json lacks the VPP source archive {min(pinned)}")
+    return sources
+
+
 def read_bundle(bundle):
-    """Answer the manifest's bytes, its parsed value, the checked downloads
-    by published name and the arm64 binary the lab's copy is stripped from."""
+    """Answer the manifest's bytes, its parsed value, the checked downloads by
+    published name, the arm64 binaries by kind (the one people install, and the
+    one without VPP the lab's copy is stripped from), and the VPP sources."""
     manifest_path = os.path.join(bundle, "manifest.json")
     try:
         with open(manifest_path, "rb") as stream:
@@ -615,19 +656,26 @@ def read_bundle(bundle):
         unchecked_bundle(bundle, f"SHA256SUMS cannot be read ({error.strerror})")
     if sums.get("manifest.json") != hashlib.sha256(body).hexdigest():
         unchecked_bundle(bundle, "SHA256SUMS does not match manifest.json")
+    vpp = source.get("vpp")
+    if not isinstance(vpp, dict) or not isinstance(vpp.get("version"), str) or not vpp["version"]:
+        unchecked_bundle(bundle, "manifest.json records no VPP version, and every Linux download of Ze carries VPP")
+    artifacts = [artifact for artifact in manifest.get("artifacts") or () if isinstance(artifact, dict)]
+    vpp_sources = read_vpp_sources(bundle, sums, artifacts)
     downloads = {}
-    lab_binary = None
-    for artifact in manifest.get("artifacts") or ():
-        if not isinstance(artifact, dict) or artifact.get("os") != "linux":
+    arm64_binaries = {}
+    for artifact in artifacts:
+        if artifact.get("os") != "linux":
             continue
         arch = artifact.get("arch")
-        if artifact.get("kind") == "binary" and arch == ZE_LAB_ARCH:
-            if lab_binary is not None:
-                unchecked_bundle(bundle, f"manifest.json lists two {arch} binaries")
-            lab_binary = artifact
-            checked_artifact(bundle, sums, artifact, f"{arch} binary")
-            continue
         kind = artifact.get("kind")
+        if kind == ZE_LAB_BINARY_KIND and arch != ZE_LAB_ARCH:
+            unchecked_bundle(bundle, f"manifest.json lists a {kind} for the architecture {arch!r}")
+        if kind in (ZE_BINARY_KIND, ZE_LAB_BINARY_KIND) and arch == ZE_LAB_ARCH:
+            if kind in arm64_binaries:
+                unchecked_bundle(bundle, f"manifest.json lists two {arch} files of the kind {kind}")
+            arm64_binaries[kind] = artifact
+            checked_artifact(bundle, sums, artifact, f"{arch} {kind}")
+            continue
         if kind not in ("archive", "deb"):
             continue
         if not isinstance(arch, str) or arch not in ZE_DOWNLOADS:
@@ -650,9 +698,10 @@ def read_bundle(bundle):
             if name not in downloads:
                 unchecked_bundle(bundle, f"manifest.json lists no Linux {arch} {kind}")
             ordered[name] = downloads[name]
-    if lab_binary is None:
-        unchecked_bundle(bundle, f"manifest.json lists no Linux {ZE_LAB_ARCH} binary")
-    return body, manifest, ordered, lab_binary
+    for kind in (ZE_BINARY_KIND, ZE_LAB_BINARY_KIND):
+        if kind not in arm64_binaries:
+            unchecked_bundle(bundle, f"manifest.json lists no Linux {ZE_LAB_ARCH} file of the kind {kind}")
+    return body, manifest, ordered, arm64_binaries, vpp_sources
 
 
 # The lab's stripped Ze. llvm-strip --strip-all removes the sections no
@@ -863,12 +912,13 @@ def check_lab_strip(bundle, binary, stripped):
 def write_lab_archive(source, checked_sha256, stripped, target):
     """Write the lab archive: the version's files of the arm64 archive in their
     order, at the archive's root, every one unchanged but ze, which is the
-    stripped copy."""
+    stripped copy of the lab's binary. checked_sha256 is the digest of the arm64
+    binary people install, which source must hold."""
 
     def unfit(detail):
         refuse(
             f"{source} cannot carry the lab's Ze: {detail}.",
-            f"{ZE_LAB_ARCHIVE} holds the version's files of the {ZE_LAB_ARCH} archive with only its {ZE_MEMBER} replaced by the stripped copy of the checked binary.",
+            f"{ZE_LAB_ARCHIVE} holds the version's files of the {ZE_LAB_ARCH} archive with only its {ZE_MEMBER} replaced by the stripped copy of the checked binary without VPP.",
             f"./le build preview check path {os.path.dirname(source)}",
         )
 
@@ -961,10 +1011,15 @@ def ze_index(build):
     published = {entry["name"] for entry in files}
     installs = []
     purposes = {
-        ZE_LAB_ARCHIVE: "The router lab's stripped arm64 Ze, not for installing",
+        ZE_LAB_ARCHIVE: "The router lab's stripped arm64 Ze, without VPP, not for installing",
         ZE_LAB_CONFIGS: "The router lab's two configs",
         PREVIEW_MANIFEST: "The preview producer's record of this build",
     }
+    offer = []
+    for source in build["vpp-sources"]:
+        name = html.escape(source["name"])
+        purposes[source["name"]] = f"Source of {source['component']}, a library in VPP ({source['license']})"
+        offer.append(f'<li><a href="{name}">{name}</a>: {html.escape(source["component"])}, {html.escape(source["license"])}</li>\n')
     if any(names["deb"] in published for names in ZE_DOWNLOADS.values()):
         choice = "For Debian and Ubuntu, choose the <code>.deb</code> package. For other Linux systems, choose the archive."
     else:
@@ -1024,10 +1079,15 @@ def ze_index(build):
         " Review the initial configuration and set up authentication before you open"
         " management access.</p>\n"
         + "".join(installs)
-        + '<h2 id="router-lab-files">The router lab\'s files</h2>\n'
+        + '<h2 id="vpp">VPP inside Ze</h2>\n'
+        f"<p>Each archive and package carries Ze's own VPP {html.escape(build['vpp-version'])} inside the"
+        f" <code>{ZE_MEMBER}</code> program, so you install no other VPP."
+        " These files are the source of the LGPL libraries in it:</p>\n"
+        "<ul>\n" + "".join(offer) + "</ul>\n"
+        '<h2 id="router-lab-files">The router lab\'s files</h2>\n'
         f"<p><code>{ZE_LAB_ARCHIVE}</code> is the homepage router lab's copy of <code>{ZE_ARCHIVES[1][1]}</code>:"
-        f" the version's files without the launcher, its <code>{ZE_MEMBER}</code> stripped of its symbol table, the symbol names"
-        " and the debug sections, which the program never loads. Only the router lab downloads it; it is not the download to install.</p>\n"
+        f" the version's files without the launcher, its <code>{ZE_MEMBER}</code> built without VPP, which the lab cannot use, and"
+        " stripped of its symbol table, the symbol names and the debug sections, which the program never loads. Only the router lab downloads it; it is not the download to install.</p>\n"
         f"<p><code>{ZE_LAB_CONFIGS}</code> holds the two configs the homepage router lab runs.</p>\n"
         '<h2 id="files">Every file</h2>\n'
         + files_table(files, purposes)
@@ -1041,7 +1101,8 @@ def ze_index(build):
 def publish_ze(bundle, site):
     bundle = os.path.abspath(bundle)
     site = os.path.abspath(site)
-    body, manifest, downloads, lab_binary = read_bundle(bundle)
+    body, manifest, downloads, arm64_binaries, vpp_sources = read_bundle(bundle)
+    lab_binary = arm64_binaries[ZE_LAB_BINARY_KIND]
     strip = find_llvm_strip()
     source = manifest["source"]
     commit = source["commit"]
@@ -1055,7 +1116,9 @@ def publish_ze(bundle, site):
         "The Ze publication writes a new project directory and never replaces files already in it.",
         f"Publish into a new site directory: python3 {SCRIPT} publish-ze {bundle} <new site directory>",
     ) as stage:
-        for name, artifact in downloads.items():
+        # A source archive keeps its own name, as a release publishes it.
+        source_files = [(artifact["file"], artifact) for artifact, _, _ in vpp_sources]
+        for name, artifact in (*downloads.items(), *source_files):
             target = os.path.join(stage, name)
             copy_file(os.path.join(bundle, artifact["file"]), target)
             if sha256_file(target) != artifact["sha256"]:
@@ -1074,14 +1137,14 @@ def publish_ze(bundle, site):
             lab_archive = ZE_DOWNLOADS[ZE_LAB_ARCH]["archive"]
             write_lab_archive(
                 os.path.join(bundle, downloads[lab_archive]["file"]),
-                lab_binary["sha256"],
+                arm64_binaries[ZE_BINARY_KIND]["sha256"],
                 stripped,
                 os.path.join(stage, ZE_LAB_ARCHIVE),
             )
             lab_binary_bytes = os.path.getsize(stripped)
         write_lab_configs(os.path.join(stage, ZE_LAB_CONFIGS), configs)
         write_bytes(os.path.join(stage, PREVIEW_MANIFEST), body)
-        published = (*downloads, ZE_LAB_ARCHIVE, ZE_LAB_CONFIGS, PREVIEW_MANIFEST)
+        published = (*downloads, ZE_LAB_ARCHIVE, ZE_LAB_CONFIGS, PREVIEW_MANIFEST, *(name for name, _ in source_files))
         build = {
             "project": ZE_PROJECT,
             "version": manifest["version"],
@@ -1092,6 +1155,11 @@ def publish_ze(bundle, site):
             # start card shows its size.
             "ze-binary-bytes": lab_binary_bytes,
             "lab-config-bytes": sum(len(data) for _, data in configs),
+            "vpp-version": source["vpp"]["version"],
+            "vpp-sources": [
+                {"name": artifact["file"], "component": component, "license": licence}
+                for artifact, component, licence in vpp_sources
+            ],
             "preview-manifest-note": PREVIEW_MANIFEST_NOTE,
         }
         write_json(os.path.join(stage, BUILD_JSON), build)

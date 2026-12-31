@@ -65,42 +65,98 @@ func inspectBinary(path, arch string, source Source, version string) error {
 			return errors.New("preview binary depends on a dynamic interpreter")
 		}
 	}
-	return nil
+	return inspectVPP(file, arch, source)
 }
 
 func elfString(file *elf.File, name string) (string, error) {
-	symbols, err := file.Symbols()
+	const stringHeader = 16 // address and length
+	value, found, err := elfVariable(file, name, stringHeader)
 	if err != nil {
 		return "", err
 	}
-	read := func(address uint64, size uint64) ([]byte, error) {
-		if size > 1024 {
-			return nil, errors.New("oversized preview identity string")
-		}
-		for _, section := range file.Sections {
-			if address >= section.Addr && address-section.Addr <= section.Size && size <= section.Size-(address-section.Addr) {
-				body := make([]byte, int(size))
-				_, err := section.ReadAt(body, int64(address-section.Addr))
-				return body, err
-			}
-		}
-		return nil, fmt.Errorf("preview identity address %x is absent from ELF", address)
+	if !found {
+		return "", fmt.Errorf("preview identity symbol %s is absent", name)
+	}
+	if value.Size() > 1024 {
+		return "", errors.New("oversized preview identity string")
+	}
+	body, err := io.ReadAll(value)
+	return string(body), err
+}
+
+// elfSliceSum answers the SHA-256 of the bytes that the Go []byte variable name
+// holds when the program starts, and false when the binary has no such variable.
+func elfSliceSum(file *elf.File, name string) (sum string, found bool, err error) {
+	const sliceHeader = 24 // address, length and capacity
+	value, found, err := elfVariable(file, name, sliceHeader)
+	if err != nil {
+		return "", false, err
+	}
+	if !found {
+		return "", false, nil
+	}
+	sum, err = readerSum(value)
+	return sum, true, err
+}
+
+// elfVariable answers the bytes a Go string or slice variable points to, read
+// from the file, and false when the symbol table has no variable of that name.
+// headerSize is the size of the variable itself: its address and length come
+// first in both layouts.
+func elfVariable(file *elf.File, name string, headerSize uint64) (*io.SectionReader, bool, error) {
+	symbols, err := file.Symbols()
+	if err != nil {
+		return nil, false, err
 	}
 	for _, symbol := range symbols {
 		if symbol.Name != name {
 			continue
 		}
-		if file.Class != elf.ELFCLASS64 || symbol.Size != 16 {
-			return "", errors.New("unsupported preview Go string layout")
+		if file.Class != elf.ELFCLASS64 {
+			return nil, false, errors.New("the preview binary is not a 64-bit ELF file")
 		}
-		header, err := read(symbol.Value, 16)
+		if symbol.Size != headerSize {
+			return nil, false, fmt.Errorf("unsupported layout of the Go variable %s in the preview binary", name)
+		}
+		field, err := elfBytes(file, symbol.Value, headerSize)
 		if err != nil {
-			return "", err
+			return nil, false, err
 		}
-		body, err := read(file.ByteOrder.Uint64(header[:8]), file.ByteOrder.Uint64(header[8:]))
-		return string(body), err
+		header, err := io.ReadAll(field)
+		if err != nil {
+			return nil, false, err
+		}
+		value, err := elfBytes(file, file.ByteOrder.Uint64(header[:8]), file.ByteOrder.Uint64(header[8:16]))
+		return value, true, err
 	}
-	return "", fmt.Errorf("preview identity symbol %s is absent", name)
+	return nil, false, nil
+}
+
+// elfBytes answers a reader over size bytes at a virtual address, which must lie
+// in one section that has its bytes in the file.
+func elfBytes(file *elf.File, address, size uint64) (*io.SectionReader, error) {
+	for _, section := range file.Sections {
+		if section.Type == elf.SHT_NOBITS {
+			continue
+		}
+		if section.Flags&elf.SHF_ALLOC == 0 {
+			continue
+		}
+		if address >= section.Addr && address-section.Addr <= section.Size && size <= section.Size-(address-section.Addr) {
+			return io.NewSectionReader(section, int64(address-section.Addr), int64(size)), nil //nolint:gosec // G115: both lie within the section size checked above
+		}
+	}
+	return nil, fmt.Errorf("the address %x of a preview variable is absent from ELF", address)
+}
+
+// platformArtifact reports whether artifact names a platform a preview is built
+// for, or names none and is of a kind that belongs to no platform.
+func platformArtifact(artifact Artifact) bool {
+	switch artifact.Kind {
+	case kindVPPPin, kindVPPSource:
+		return artifact.OS == "" && artifact.Arch == ""
+	}
+	return artifact.OS == targetOS && (artifact.Arch == archAMD64 || artifact.Arch == archARM64)
 }
 
 func check(output string, inspect func(string, string, Source, string) error) (Manifest, error) {
@@ -158,10 +214,18 @@ func check(output string, inspect func(string, string, Source, string) error) (M
 	binaries := map[string]string{}
 	archives := map[string]string{}
 	packages := map[string]string{}
+	var labBinary, vppPin string
+	vppSources := map[string]string{}
 	dockerArtifacts := map[string]Artifact{}
 	for _, artifact := range manifest.Artifacts {
-		if !safeName(artifact.File) || allowed[artifact.File] || artifact.OS != targetOS || (artifact.Arch != archAMD64 && artifact.Arch != archARM64) {
-			return manifest, errors.New("invalid or repeated preview artifact")
+		if !safeName(artifact.File) {
+			return manifest, fmt.Errorf("unsafe preview artifact name %q", artifact.File)
+		}
+		if allowed[artifact.File] {
+			return manifest, fmt.Errorf("repeated preview artifact %s", artifact.File)
+		}
+		if !platformArtifact(artifact) {
+			return manifest, fmt.Errorf("preview artifact %s names the platform %q/%q, which its kind %q cannot have", artifact.File, artifact.OS, artifact.Arch, artifact.Kind)
 		}
 		allowed[artifact.File] = true
 		if expected[artifact.File] != artifact.SHA256 {
@@ -179,7 +243,7 @@ func check(output string, inspect func(string, string, Source, string) error) (M
 			if err := inspect(filepath.Join(output, artifact.File), artifact.Arch, manifest.Source, manifest.Version); err != nil {
 				return manifest, fmt.Errorf("%s: %w", artifact.File, err)
 			}
-		case "archive":
+		case kindArchive:
 			if archives[artifact.Arch] != "" {
 				return manifest, errors.New("repeated archive target")
 			}
@@ -189,6 +253,27 @@ func check(output string, inspect func(string, string, Source, string) error) (M
 				return manifest, fmt.Errorf("unexpected Debian package name %s", artifact.File)
 			}
 			packages[artifact.Arch] = artifact.File
+		case kindLabBinary:
+			if labBinary != "" {
+				return manifest, errors.New("repeated router lab binary")
+			}
+			if artifact.Arch != labArch {
+				return manifest, fmt.Errorf("the router lab binary is for %s, and the lab emulates %s", artifact.Arch, labArch)
+			}
+			if artifact.File != labBinaryName(version) {
+				return manifest, fmt.Errorf("unexpected router lab binary name %s", artifact.File)
+			}
+			labBinary = artifact.File
+			if err := inspect(filepath.Join(output, artifact.File), artifact.Arch, manifest.Source.withoutVPP(), manifest.Version); err != nil {
+				return manifest, fmt.Errorf("%s: %w", artifact.File, err)
+			}
+		case kindVPPPin:
+			if vppPin != "" {
+				return manifest, errors.New("repeated VPP pin")
+			}
+			vppPin = artifact.File
+		case kindVPPSource:
+			vppSources[artifact.File] = artifact.SHA256
 		case "docker":
 			dockerArtifacts[artifact.File] = artifact
 		default:
@@ -201,6 +286,13 @@ func check(output string, inspect func(string, string, Source, string) error) (M
 	if err := verifySum(output, "manifest.json", expected["manifest.json"]); err != nil {
 		return manifest, err
 	}
+	if labBinary == "" {
+		return manifest, errors.New("missing the router lab binary without VPP")
+	}
+	pin, err := checkVPPOffer(output, vppPin, vppSources, manifest.Source)
+	if err != nil {
+		return manifest, err
+	}
 	for _, arch := range []string{archAMD64, archARM64} {
 		if binaries[arch] == "" || archives[arch] == "" {
 			return manifest, fmt.Errorf("incomplete Linux %s preview", arch)
@@ -211,7 +303,7 @@ func check(output string, inspect func(string, string, Source, string) error) (M
 		if packages[arch] == "" {
 			return manifest, fmt.Errorf("missing Linux %s Debian package", arch)
 		}
-		if err := checkDeb(filepath.Join(output, packages[arch]), packageVersion(version), arch, expected[binaries[arch]], licenseSum); err != nil {
+		if err := checkDeb(filepath.Join(output, packages[arch]), packageVersion(version), arch, expected[binaries[arch]], licenseSum, pin.Licenses); err != nil {
 			return manifest, fmt.Errorf("%s: %w", packages[arch], err)
 		}
 	}

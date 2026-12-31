@@ -62,7 +62,7 @@ func TestNightlyDebDownloads(t *testing.T) {
 	var build nightlyZeBuild
 	nightlyDecode(t, filepath.Join(ze, nightlyBuildJSON), &build)
 	nightlyCheckEntries(t, ze, build.Files, []string{"ze-linux-amd64.tar.gz", "ze-linux-amd64.deb",
-		"ze-linux-arm64.tar.gz", "ze-linux-arm64.deb", nightlyLabArchive, "ze-lab-configs.tar.gz", "preview-manifest.json"})
+		"ze-linux-arm64.tar.gz", "ze-linux-arm64.deb", nightlyLabArchive, "ze-lab-configs.tar.gz", "preview-manifest.json", nightlyVPPSource})
 	for dir, prefix := range map[string]string{site: "ze/", ze: ""} {
 		data, err := os.ReadFile(filepath.Join(dir, nightlyIndexHTML)) //nolint:gosec // test output
 		if err != nil {

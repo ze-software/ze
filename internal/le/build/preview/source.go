@@ -15,6 +15,7 @@ import (
 	"time"
 
 	buildcompile "github.com/ze-software/ze/internal/le/build/compile"
+	buildrelease "github.com/ze-software/ze/internal/le/build/release"
 	"github.com/ze-software/ze/internal/le/go/stdpatch/gen"
 )
 
@@ -31,18 +32,27 @@ type Source struct {
 	Digest    string   `json:"digest"`
 	BuildDate string   `json:"build-date"`
 	Toolchain string   `json:"toolchain"`
-	Tags      []string `json:"tags"`
+	Tags      []string `json:"tags"` // of every binary but the router lab's, which leaves out VPPRuntimeBuildTag
 	Inputs    []Input  `json:"inputs"`
+	VPP       *VPP     `json:"vpp,omitempty"`
 }
 
 func captureSource(ctx context.Context, root string) (Source, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
+	vppPin, err := loadPin(root)
+	if err != nil {
+		return Source{}, err
+	}
+	vpp, err := describeVPP(vppPin)
+	if err != nil {
+		return Source{}, err
+	}
 	paths, tags, pin, err := buildcompile.DaemonInputs(ctx, root)
 	if err != nil {
 		return Source{}, err
 	}
-	paths = append(paths, "go.mod", "go.sum", modulesName, "feature-gates.txt", "feature-tags", licenseName, "deploy/docker/Dockerfile", "deploy/docker/Dockerfile.lab", "deploy/docker/Dockerfile.runtime", ".dockerignore")
+	paths = append(paths, "go.mod", "go.sum", modulesName, "feature-gates.txt", "feature-tags", licenseName, buildrelease.VPPBundlePinFile, "deploy/docker/Dockerfile", "deploy/docker/Dockerfile.lab", "deploy/docker/Dockerfile.runtime", ".dockerignore")
 	patches, err := gen.Patches(root)
 	if err != nil {
 		return Source{}, err
@@ -83,7 +93,7 @@ func captureSource(ctx context.Context, root string) (Source, error) {
 	if err != nil {
 		return Source{}, err
 	}
-	return Source{Commit: commit, Dirty: dirty != "", Digest: sourceDigest(digest, pin, tags), Toolchain: pin, Tags: tags, Inputs: inputs}, nil
+	return Source{Commit: commit, Dirty: dirty != "", Digest: sourceDigest(digest, pin, tags), Toolchain: pin, Tags: tags, Inputs: inputs, VPP: vpp}, nil
 }
 
 // Pin and tags influence selection and belong to the same source identity.

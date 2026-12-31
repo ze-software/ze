@@ -23,11 +23,11 @@ func fixtureVersionOutput(version, arch string, source Source) string {
 	commit := source.Commit[:12]
 	return "ze " + version + " " + commit + " (built " + source.BuildDate + ")\n  commit:   " + commit +
 		"\n  go:       " + source.Toolchain + "\n  os/arch:  linux/" + arch + "\n  cgo:      disabled" +
-		"\n  vpp:      none"
+		"\n  vpp:      " + fixtureVPPVersion + " (inside this ze)"
 }
 
 func TestExportImageChecksRuntimeIdentityBeforeSaving(t *testing.T) {
-	for _, wrong := range []string{"", "version", "date", "go", "architecture", "cgo", "dirty", "commit", "commit detail"} {
+	for _, wrong := range []string{"", "version", "date", "go", "architecture", "cgo", "dirty", "commit", "commit detail", "vpp"} {
 		t.Run(wrong, func(t *testing.T) {
 			_, deps := fixture(t)
 			source, err := deps.source(t.Context(), "")
@@ -45,6 +45,8 @@ func TestExportImageChecksRuntimeIdentityBeforeSaving(t *testing.T) {
 				versionOutput = fixtureVersionOutput(version+"-dirty", "arm64", source)
 			case "commit":
 				versionOutput = strings.Replace(versionOutput, source.Commit[:12], "bbbbbbbbbbbb", 1)
+			case "vpp":
+				versionOutput = strings.Replace(versionOutput, fixtureVPPVersion+" (inside this ze)", "none", 1)
 			case "commit detail":
 				versionOutput = strings.Replace(versionOutput, "commit:   "+source.Commit[:12], "commit:   bbbbbbbbbbbb", 1)
 			}

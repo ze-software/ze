@@ -157,18 +157,25 @@ func PackageServiceFiles() map[string][]byte {
 	}
 }
 
-// PackageServiceFilesWithVPP returns all base service files with the dedicated
-// <tag>/vpp unit directive plus every single-source VPP setup file rendered for
-// distribution packages (`AC-36`).
-func PackageServiceFilesWithVPP(tag string) map[string][]byte {
-	files := map[string][]byte{
-		pkgSystemdUnitPath: PackageUnitContentForRelease(tag),
-		pkgSysusersPath:    []byte(pkgSysusersContent),
-		pkgTmpfilesZePath:  []byte(pkgTmpfilesZeContent),
-		pkgTmpfilesPkgPath: []byte(pkgTmpfilesPkgContent),
+// PackageServiceFile is one service file of a package that carries VPP.
+type PackageServiceFile struct {
+	Mode int64
+	Body []byte
+}
+
+// PackageServiceFilesWithVPP returns, by absolute install path, all base service
+// files with the dedicated <tag>/vpp unit directive plus every single-source VPP
+// setup file rendered for distribution packages (`AC-36`). The package writer
+// installs these files, and the preview checker compares a package with them.
+func PackageServiceFilesWithVPP(tag string) map[string]PackageServiceFile {
+	files := map[string]PackageServiceFile{
+		pkgSystemdUnitPath: {Mode: archiveFileMode, Body: PackageUnitContentForRelease(tag)},
+		pkgSysusersPath:    {Mode: archiveFileMode, Body: []byte(pkgSysusersContent)},
+		pkgTmpfilesZePath:  {Mode: archiveFileMode, Body: []byte(pkgTmpfilesZeContent)},
+		pkgTmpfilesPkgPath: {Mode: archiveFileMode, Body: []byte(pkgTmpfilesPkgContent)},
 	}
 	for _, f := range systemd.BuildVPPSetupFiles(systemd.PackageVPPSetupLayout()) {
-		files[f.Path] = []byte(f.Body)
+		files[f.Path] = PackageServiceFile{Mode: int64(f.Mode), Body: []byte(f.Body)}
 	}
 	return files
 }
@@ -208,24 +215,35 @@ func RenderPackageCopyrightWithVPP(license, modulesTxt []byte, vppLicenses []VPP
 			tb.Str(" - ").Str(mod).Byte('\n')
 		}
 	}
-	if len(vppLicenses) > 0 {
-		tb.Str("\nBundled VPP Components:\n")
-		for _, comp := range vppLicenses {
-			tb.Str("\nComponent: ").Str(comp.Component).Byte('\n')
-			if comp.Copyright != "" {
-				tb.Str("Copyright: ").Str(comp.Copyright).Byte('\n')
+	return append([]byte(tb.String()), RenderVPPComponentLicenses(vppLicenses)...)
+}
+
+// RenderVPPComponentLicenses renders the attribution of the bundled VPP
+// components, the last part of a copyright file whose package carries VPP. It
+// answers nothing for no licences. The preview checker compares a package's
+// copyright file with it.
+func RenderVPPComponentLicenses(vppLicenses []VPPComponentLicense) []byte {
+	if len(vppLicenses) == 0 {
+		return nil
+	}
+	var tb textbuf.Buffer
+	tb.Str("\nBundled VPP Components:\n")
+	for _, comp := range vppLicenses {
+		tb.Str("\nComponent: ").Str(comp.Component).Byte('\n')
+		if comp.Copyright != "" {
+			tb.Str("Copyright: ").Str(comp.Copyright).Byte('\n')
+		}
+		tb.Str("License: ").Str(comp.License).Byte('\n')
+		trimmed := strings.TrimSpace(comp.Text)
+		if trimmed == "" {
+			continue
+		}
+		for line := range strings.SplitSeq(trimmed, "\n") {
+			if strings.TrimSpace(line) == "" {
+				tb.Str(" .\n")
+				continue
 			}
-			tb.Str("License: ").Str(comp.License).Byte('\n')
-			trimmed := strings.TrimSpace(comp.Text)
-			if trimmed != "" {
-				for line := range strings.SplitSeq(trimmed, "\n") {
-					if strings.TrimSpace(line) == "" {
-						tb.Str(" .\n")
-						continue
-					}
-					tb.Byte(' ').Str(line).Byte('\n')
-				}
-			}
+			tb.Byte(' ').Str(line).Byte('\n')
 		}
 	}
 	return []byte(tb.String())
@@ -358,14 +376,8 @@ func buildPackagePayload(opts *PackageOptions, method string) ([]packageFile, er
 	}
 	// The final sort by absolute path fixes the order for both package formats.
 	if opts.IncludeVPP {
-		files = append(files,
-			packageFile{absPath: pkgSystemdUnitPath, mode: archiveFileMode, body: PackageUnitContentForRelease(opts.Tag)},
-			packageFile{absPath: pkgSysusersPath, mode: archiveFileMode, body: []byte(pkgSysusersContent)},
-			packageFile{absPath: pkgTmpfilesZePath, mode: archiveFileMode, body: []byte(pkgTmpfilesZeContent)},
-			packageFile{absPath: pkgTmpfilesPkgPath, mode: archiveFileMode, body: []byte(pkgTmpfilesPkgContent)},
-		)
-		for _, setupFile := range systemd.BuildVPPSetupFiles(systemd.PackageVPPSetupLayout()) {
-			files = append(files, packageFile{absPath: setupFile.Path, mode: int64(setupFile.Mode), body: []byte(setupFile.Body)})
+		for name, file := range PackageServiceFilesWithVPP(opts.Tag) {
+			files = append(files, packageFile{absPath: name, mode: file.Mode, body: file.Body})
 		}
 	} else {
 		for name, body := range PackageServiceFiles() {

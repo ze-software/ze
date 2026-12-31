@@ -88,14 +88,23 @@ func prepareImagesWithDocker(ctx context.Context, root, output, version string, 
 	return artifacts, images, nil
 }
 
+// carriedVPPSuffix is what the vpp line of the extended version adds to the VPP
+// version when the bundle is inside the binary. describeCarriedVPP in
+// internal/component/vpp/register_version.go writes it.
+const carriedVPPSuffix = " (inside this ze)"
+
 // The preview daemon is stamped with -buildvcs=false and runs without an
-// appliance manifest. It carries no VPP yet, and its extended output says so.
+// appliance manifest. Its vpp line names the version in the manifest of the
+// bundle it embeds, which must be the pinned one.
 func checkImageVersion(output, version, arch string, source Source) error {
+	if source.VPP == nil {
+		return errors.New("the preview source records no VPP for its images")
+	}
 	commit := source.Commit[:12]
 	title := "ze " + version + " " + commit + " (built " + source.BuildDate + ")"
 	want := zeversion.DrawExtended(title, zeversion.Identity{
 		Commit: commit, Go: source.Toolchain, OS: targetOS, Arch: arch, CGO: "disabled",
-		Programs: map[string]string{"vpp": "none"},
+		Programs: map[string]string{"vpp": source.VPP.Version + carriedVPPSuffix},
 	})
 	if output != want {
 		return fmt.Errorf("image version differs from the preview build: got %q, expected %q", output, want)

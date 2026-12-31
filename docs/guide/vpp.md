@@ -585,9 +585,9 @@ Ze runs only its own patched VPP v26.06 bundle
 - **To see whether a `ze` has VPP**, run `ze version --extended`. Its `vpp` line
   gives the version, and says whether VPP is inside the program or in Ze's
   installation folder. Without VPP it says `none`.
-- **Linux hosts:** The Linux downloads of a Ze release carry the bundle inside `ze`,
-  with the SHA-256 digest of each file. A nightly build does not carry it yet, so VPP
-  does not start from one, and `ze doctor` reports `doctor-vpp-bundle-missing`. When the configuration of such a build enables VPP, Ze unpacks the bundle into `<version-dir>/vpp/runtime` under its
+- **Linux hosts:** The Linux downloads of a Ze release and of a nightly build carry
+  the bundle inside `ze`, with the SHA-256 digest of each file. When the configuration
+  enables VPP, Ze unpacks the bundle into `<version-dir>/vpp/runtime` under its
   installation folder and removes it again when VPP leaves the configuration. If
   one file is damaged or missing, Ze repairs the bundle once before starting
   VPP; a second mismatch refuses startup and reports `doctor-vpp-bundle-damaged`.

@@ -3,6 +3,7 @@ package buildpreview
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -34,6 +35,7 @@ type SourceSummary struct {
 	BuildDate  string `json:"build-date"`
 	Toolchain  string `json:"toolchain"`
 	InputCount int    `json:"input-count"`
+	VPP        string `json:"vpp"` // the VPP version each download carries
 }
 
 // ImageSummary gives the usable local identity and the downloadable filename.
@@ -49,6 +51,9 @@ type ImageSummary struct {
 func summarizePreview(output string, manifest Manifest) Result {
 	result := Result{Directory: output, Manifest: filepath.Join(output, "manifest.json"), Checksums: filepath.Join(output, "SHA256SUMS"), Channel: manifest.Channel, Published: manifest.Published, Version: manifest.Version,
 		Source: SourceSummary{Commit: manifest.Source.Commit, Dirty: manifest.Source.Dirty, Digest: manifest.Source.Digest, BuildDate: manifest.Source.BuildDate, Toolchain: manifest.Source.Toolchain, InputCount: len(manifest.Source.Inputs)}, Artifacts: slices.Clone(manifest.Artifacts)}
+	if manifest.Source.VPP != nil {
+		result.Source.VPP = manifest.Source.VPP.Version
+	}
 	for _, image := range manifest.Images {
 		result.Images = append(result.Images, ImageSummary{Role: image.Role, Tag: image.Tag, ID: image.ID, Platform: image.OS + "/" + image.Arch, File: image.File})
 	}
@@ -66,6 +71,11 @@ func runPreview(ctx context.Context, root, output string, images bool, index int
 		return nil, 1
 	}
 	manifest, err := prepare(ctx, root, directory, images, index, deps)
+	if refusal, ok := errors.AsType[*pinRefusal](err); ok {
+		// Running this command again cannot help until the pin is written.
+		leaction.ReportError(operatorRefusal(refusal))
+		return nil, 1
+	}
 	if err != nil {
 		leaction.ReportError(opererr.Wrap(err, "preview preparation failed for "+directory,
 			"No verified bundle was prepared. Inspect the named path and resolve the reported input or build failure before running this command; choose a new output directory if this one already exists.",

@@ -51,6 +51,8 @@ func fixtureDebOptions(t *testing.T, out, arch string) buildrelease.PackageOptio
 		Launcher:    installlayout.LauncherScript,
 		Completions: fixtureCompletions(),
 		CommitTime:  time.Date(2026, time.November, 11, 0, 0, 0, 0, time.UTC),
+		IncludeVPP:  true,
+		VPPLicenses: fixturePinValue(t).Licenses,
 	}
 }
 
@@ -102,7 +104,7 @@ func TestPreviewDebMatchesReleaseWriter(t *testing.T) {
 func TestCheckRejectsRehashedDebChanges(t *testing.T) {
 	for _, change := range []string{
 		"missing", "duplicate", "architecture", "version", "binary", "license",
-		"launcher", "readme", "truncated", "trailing",
+		"launcher", "readme", "truncated", "trailing", "no VPP files", "no VPP licences",
 	} {
 		t.Run(change, func(t *testing.T) {
 			root, deps := fixture(t)
@@ -156,6 +158,10 @@ func alterDeb(t *testing.T, out, path, change string) {
 		opts.License = []byte("different licence")
 	case "launcher":
 		opts.Launcher = []byte("#!/bin/sh\nexit 1\n")
+	case "no VPP files":
+		opts.IncludeVPP = false
+	case "no VPP licences":
+		opts.VPPLicenses = nil
 	case "readme":
 		opts.Readme = []byte(archiveReadme)
 	case "truncated":
@@ -202,26 +208,28 @@ func TestPreviewRejectsChangedDebModules(t *testing.T) {
 // the release writer's exact bytes, even when their names and modes match.
 // PREVENTS: a modified systemd unit, account or directory policy passing.
 func TestDebServiceFileContents(t *testing.T) {
-	want := debDataFiles("26.46.30", "", "")
-	files := buildrelease.PackageServiceFiles()
-	for _, name := range []string{
-		"/usr/lib/systemd/system/ze.service",
-		"/usr/lib/sysusers.d/ze.conf",
-		"/usr/lib/tmpfiles.d/ze.conf",
-		"/usr/lib/tmpfiles.d/ze-package.conf",
+	want := debDataFiles("26.46.30", "", "", fixturePinValue(t).Licenses)
+	files := buildrelease.PackageServiceFilesWithVPP("26.46.30")
+	for name, mode := range map[string]int64{
+		"/usr/lib/systemd/system/ze.service":      0o644,
+		"/usr/lib/sysusers.d/ze.conf":             0o644,
+		"/usr/lib/tmpfiles.d/ze.conf":             0o644,
+		"/usr/lib/tmpfiles.d/ze-package.conf":     0o644,
+		"/usr/lib/systemd/system/ze-vpp@.service": 0o644,
+		"/usr/lib/ze/vpp-cards":                   0o755,
 	} {
 		t.Run(strings.TrimPrefix(name, "/usr/lib/"), func(t *testing.T) {
 			entry := "." + name
 			checkFile := func(body []byte) error {
 				t.Helper()
-				path := writeLimitArchive(t, []limitArchiveEntry{{name: entry, body: body, mode: 0o644}}, 0)
+				path := writeLimitArchive(t, []limitArchiveEntry{{name: entry, body: body, mode: mode}}, 0)
 				archive, err := os.ReadFile(path)
 				if err != nil {
 					t.Fatal(err)
 				}
 				return checkDebTar(bytes.NewReader(archive), map[string]debFile{entry: want[entry]}, "")
 			}
-			if err := checkFile(files[name]); err != nil {
+			if err := checkFile(files[name].Body); err != nil {
 				t.Fatalf("rejected original %s: %v", name, err)
 			}
 			if err := checkFile([]byte("changed policy\n")); err == nil {

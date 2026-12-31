@@ -34,6 +34,24 @@ func TestDaemonPlanCarriesPreviewIdentityAndStaticTarget(t *testing.T) {
 	}
 }
 
+// VALIDATES: a daemon with VPP is compiled with the tag that embeds the bundle
+// and the overlay that provides it, before the package argument.
+// PREVENTS: the tag without the bundle, which does not compile, and an overlay
+// without the tag, which builds a daemon without VPP.
+func TestDaemonWithVPPNamesItsOverlayAndTag(t *testing.T) {
+	if got, want := vppTags("ze_core ze_distro"), "ze_core ze_distro ze_vpp_runtime"; got != want {
+		t.Errorf("tags = %q, want %q", got, want)
+	}
+	plain := daemonPlan(parityToolchain(t.TempDir()), "arm64", "ze", vppTags("ze_core")).command
+	command := withOverlay(plain, "/work/overlay.json")
+	if got, want := command[2:4], []string{"-overlay", "/work/overlay.json"}; !slices.Equal(got, want) {
+		t.Errorf("the option after the verb is %v, want %v", got, want)
+	}
+	if !slices.Equal(slices.Delete(slices.Clone(command), 2, 4), plain) {
+		t.Errorf("the overlay changed the rest of the command: %v, want %v", command, plain)
+	}
+}
+
 func TestPreviewEnvironmentRefusesAmbientOverlaysAndISATuning(t *testing.T) {
 	got := previewEnvironment([]string{"PATH=/compiler", "GOFLAGS=-overlay=private.json", "GOAMD64=v4", "GOWORK=/private/go.work", "GOEXPERIMENT=rangefunc", "CGO_ENABLED=0"})
 	for _, setting := range []string{"PATH=/compiler", "CGO_ENABLED=0", "GOFLAGS=-trimpath", "GOAMD64=v1", "GOWORK=off", "GOENV=off", "GOEXPERIMENT="} {

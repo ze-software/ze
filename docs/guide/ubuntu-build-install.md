@@ -121,8 +121,10 @@ commands, which install the default build.
 Build an installable archive from the checkout, then extract it at `/`. It holds
 the launcher `/usr/local/bin/ze` and this version's directory under
 `/usr/local/lib/ze/`. The output directory must not exist yet. The command
-builds both architectures, and the second command picks yours.
+builds both architectures, and the second command picks yours. Each one carries
+Ze's own VPP, which the first run downloads (about 55 MB with its sources).
 <!-- source: internal/le/build/preview/preview.go -- prepare -->
+<!-- source: internal/le/build/preview/vpp.go -- stageVPP -->
 <!-- source: internal/le/build/preview/archive.go -- writeArchive, membersOf -->
 
 ```bash

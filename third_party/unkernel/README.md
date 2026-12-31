@@ -79,7 +79,8 @@ name or address. The launcher declares that host name and Ze's directory
 `SHA256SUMS`, `ze-linux-arm64-lab.tar.gz` and `ze-lab-configs.tar.gz` from
 `http://nightly.ze-software.net/ze/` with BusyBox `wget`. The Ze archive is
 the router lab's own: the version's files of the preview's arm64 archive, at
-the archive's root and without the host launcher, with `ze` stripped of
+the archive's root and without the host launcher, with `ze` replaced by the
+preview's arm64 binary without VPP, which the lab cannot use, stripped of
 the symbol table (`.symtab`), its string table (`.strtab`) and the debug
 sections, which the program never loads (the section-name table `.shstrtab`
 stays), by `publish-ze` ("Publish the nightly site", below). The
@@ -361,8 +362,9 @@ directory behind. A command refuses a site that already holds its project.
 | `index.html`, `index.json` | One Projects row per project from its `build.json`. The HTML page links to each Linux archive and Debian package and to `ze/#verify-and-install`. It shows a day-based `nightly-YY.WW.D` version for `router-lab` and 10-character short commit links. The JSON keeps the raw `build.json` `version` and full 40-character `commit` |
 | `ze/ze-linux-amd64.tar.gz`, `ze/ze-linux-arm64.tar.gz` | The preview bundle's archives, byte for byte, under fixed names |
 | `ze/ze-linux-amd64.deb`, `ze/ze-linux-arm64.deb` | The preview bundle's unsigned Debian and Ubuntu packages, byte for byte, under fixed names |
-| `ze/ze-linux-arm64-lab.tar.gz` | The router lab's Ze: the version's files of the arm64 archive (`LICENSE`, `README.md`, `ze`), at the archive's root and without the launcher, each byte for byte but `ze`, which is the bundle's checked arm64 binary stripped by `llvm-strip --strip-all`. Only the router lab downloads it; it is not the download to install |
+| `ze/ze-linux-arm64-lab.tar.gz` | The router lab's Ze: the version's files of the arm64 archive (`LICENSE`, `README.md`, `ze`), at the archive's root and without the launcher, each byte for byte but `ze`, which is the bundle's checked arm64 binary without VPP (kind `lab-binary`) stripped by `llvm-strip --strip-all`. Only the router lab downloads it; it is not the download to install |
 | `ze/ze-lab-configs.tar.gz` | The two lab configs, `etc/ze-lab/Ze1/ze.conf` and `etc/ze-lab/Ze2/ze.conf` (mode 600, owner root), for the launcher to unpack at the guest's root |
+| `ze/<source archive>` | The source of each LGPL library in the VPP that the archives and packages carry, byte for byte, under the name the VPP pin gives it (`glibc_2.39.orig.tar.xz` and others) |
 | `ze/preview-manifest.json` | The bundle's `manifest.json`, byte for byte, `"published": false` included |
 | `router-lab/<build12>/` | The SDK (`web.mjs`, `web/`, `core/`), `unkernel-base.wasm`, `LICENSE`, `LICENSE-MIT`, `THIRD-PARTY.md`, `LICENSE-BusyBox`, `LICENSE-strace`, `NOTICE-strace` and `SOURCE.md`. `<build12>` is the first twelve digits of the lab build identity |
 | `<project>/build.json`, `<project>/index.html`, `<project>/SHA256SUMS` | The descriptor, a page generated from it, and the checksums of every other file under the project, in `sha256sum`'s format |
@@ -399,7 +401,9 @@ archive,
 `lab-config-bytes`, the size of both lab configs, and
 `preview-manifest-note`, which says that the preview manifest's
 `"published": false` is the preview producer's own flag and that neither
-the bundle nor these files are a signed release. In `router-lab/build.json`,
+the bundle nor these files are a signed release. `vpp-version` is the VPP the
+archives and packages carry, and `vpp-sources` gives the `name`, `component` and
+`license` of each source archive. In `router-lab/build.json`,
 `version` is the lab build identity, and the file also carries
 `build-directory`, `toolchain` (the `llvm`, `zig`, `binaryen` and `node`
 versions), `image` (`path`, `sha256`, `image-bytes`, `kernel-bytes`,
@@ -423,7 +427,9 @@ python3 third_party/unkernel/nightly.py index ../gh-pages/tmp/nightly
 
 `publish-ze` checks the bundle's archives and packages against both
 `manifest.json` and `SHA256SUMS`. It refuses a mismatch or a package for
-only one architecture. It can still publish older archive-only previews.
+only one architecture. It refuses a bundle whose manifest records no VPP, and
+one whose source archives are not exactly those of the bundle's VPP pin,
+`vpp-bundle.json`. A bundle without Debian packages is still published.
 It derives the lab configs from `examples/quickstart/r1.conf` and
 `r2.conf` at the bundle's
 commit, which it reads with `git show`, so that commit must be in this
@@ -433,8 +439,8 @@ while each working-tree config is byte for byte the commit's own, since
 other sessions move HEAD in a shared checkout. Otherwise it refuses and
 names the config that differs.
 
-`publish-ze` writes the lab archive from the bundle's arm64 binary, which the
-manifest lists with its SHA-256, after the preview checker accepted the
+`publish-ze` writes the lab archive from the bundle's `lab-binary`, the arm64
+binary without VPP, which the manifest lists with its SHA-256, after the preview checker accepted the
 bundle; the bundle and its archives are not touched. It finds `llvm-strip`
 in the `--bindir` of the `llvm-config` that `LLVM_CONFIG` names, or of the
 `llvm-config` on `PATH` when `LLVM_CONFIG` is unset, and refuses, naming
@@ -448,7 +454,7 @@ smaller, whose program header table differs, that changes a loaded byte
 other than the ELF header's `e_shoff`, `e_shnum` and `e_shstrndx`, or that
 changes or drops a section carrying the alloc flag that has bytes in the file
 (`.bss` and `.noptrbss` are `SHT_NOBITS` and have none). It refuses an arm64
-archive whose `ze` is not that binary, or that holds anything other than the
+archive whose `ze` is not the arm64 binary the manifest lists for installation, or that holds anything other than the
 launcher and the version's files. A refusal writes no `ze/` directory.
 
 `publish-router-lab` reads the lab build's `dist/`: the SDK, the image and
@@ -517,7 +523,7 @@ date against a temporary checkout's tags.
 `TestNightlyRouterLabRefusesMismatch`, `TestNightlyRouterLabImageSizeBoundary`,
 `TestNightlyCarryForwardCopiesTheLiveProject`, `TestNightlySiteIndex` and
 `TestNightlyPagesWearTheWebsite` run these commands on fixtures. The Ze tests build a small arm64 Go program for
-the bundle's arm64 binary and strip it with the real `llvm-strip`, found as
+the bundle's `lab-binary` and strip it with the real `llvm-strip`, found as
 `publish-ze` finds it, so they fail rather than skip on a host without LLVM;
 the `verify` workflow installs Ubuntu's `llvm` package for them.
 <!-- source: third_party/unkernel/nightly.py -- publish_ze, publish_router_lab, carry_forward, site_index -->
@@ -525,6 +531,8 @@ the `verify` workflow installs Ubuntu's `llvm` package for them.
 <!-- source: internal/le/site/nightly_publish_test.go -- TestNightlySiteLayout, TestNightlyZeRefusesWithoutStrip, TestNightlyZeRefusesAnAlteredStrip, TestNightlyRouterLabLayout, TestNightlyRouterLabRefusesMismatch -->
 <!-- source: third_party/unkernel/nightly.py -- page, page_hero, megabytes, commit_link, day_version, project_display_version, ze_download_cards, ze_index, ZE_PLATFORMS -->
 <!-- source: internal/le/site/nightly_pages_test.go -- TestNightlyPagesWearTheWebsite, nightlyCheckWebsiteDesign -->
+<!-- source: third_party/unkernel/nightly.py -- read_bundle, read_vpp_sources -->
+<!-- source: internal/le/site/nightly_vpp_test.go -- TestNightlyOffersTheSourceOfItsVPP, TestNightlyZeRefusesABundleWithoutItsVPPFiles -->
 
 ## Test the lab end to end
 

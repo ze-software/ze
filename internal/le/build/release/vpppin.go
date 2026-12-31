@@ -21,8 +21,9 @@ import (
 // build and the CI rebuild embed the same VPP.
 const VPPBundlePinFile = "deploy/release/vpp-bundle.json"
 
-const vppPinWhy = "Every Linux build of Ze carries Ze's own VPP, so a Linux release target is refused without a pin that matches its source. " +
-	"Build the bundle of each architecture on a host of that architecture, write the pin with './le build release vpp-pin', commit it and tag that commit"
+const vppPinWhy = "Every Linux build of Ze carries Ze's own VPP, so a release target or a nightly preview is refused without a pin that matches its source. " +
+	"Build the bundle of each architecture on a host of that architecture, write the pin with './le build release vpp-pin', commit it, and build that commit. " +
+	"The steps are in docs/contributing/releasing.md, section 'The VPP pin'"
 
 // vppPinRefusal refuses a pin for arch. The fix builds the bundle, or finds it
 // in the cache, which is the first step of writing a pin.
@@ -30,19 +31,20 @@ func vppPinRefusal(cause error, problem, arch string) error {
 	return opererr.Wrap(cause, problem, vppPinWhy, appliance.VPPBundleBuildCommand(arch, ""))
 }
 
-// loadVPPBundlePin reads the pin committed in srcDir, the extracted tree of the
-// tag being built, and refuses one that is absent, malformed, or written for
-// other VPP build inputs than srcDir holds. targets are the release targets
-// requested; each Linux one MUST have an entry.
-func loadVPPBundlePin(srcDir string, targets []Target) (*VPPBundlePin, error) {
+// LoadVPPBundlePin reads the pin in srcDir, and refuses one that is absent,
+// malformed, or written for other VPP build inputs than srcDir holds. srcDir is
+// the extracted tree of the tag for a release, and the checkout for a nightly
+// preview. targets are the targets requested; each Linux one MUST have an entry.
+// Each refusal is an opererr.Error whose fix is the command to run.
+func LoadVPPBundlePin(srcDir string, targets []Target) (*VPPBundlePin, error) {
 	body, err := os.ReadFile(filepath.Join(srcDir, filepath.FromSlash(VPPBundlePinFile))) //nolint:gosec // G304: fixed repository path inside the extracted tag
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, vppPinRefusal(nil, "the tag being built has no VPP pin at "+VPPBundlePinFile, archAMD64)
+		return nil, vppPinRefusal(nil, "the source being built has no VPP pin at "+VPPBundlePinFile, archAMD64)
 	}
 	if err != nil {
 		return nil, vppPinRefusal(err, "cannot read the VPP pin "+VPPBundlePinFile, archAMD64)
 	}
-	pin, err := parseVPPBundlePin(body)
+	pin, err := ParseVPPBundlePin(body)
 	if err != nil {
 		return nil, vppPinRefusal(err, "the VPP pin "+VPPBundlePinFile+" is not usable", archAMD64)
 	}
@@ -61,11 +63,11 @@ func loadVPPBundlePin(srcDir string, targets []Target) (*VPPBundlePin, error) {
 // a target it does not name: a Linux build never goes out without VPP.
 func pinnedBundleFor(pin *VPPBundlePin, target Target) (VPPPinnedBundle, error) {
 	if pin == nil {
-		return VPPPinnedBundle{}, vppPinRefusal(nil, "no VPP pin was given for release target "+target.Pair(), target.Arch)
+		return VPPPinnedBundle{}, vppPinRefusal(nil, "no VPP pin was given for "+target.Pair(), target.Arch)
 	}
 	pinned, ok := pin.Bundles[target.Pair()]
 	if !ok {
-		return VPPPinnedBundle{}, vppPinRefusal(nil, "the VPP pin has no bundle for release target "+target.Pair(), target.Arch)
+		return VPPPinnedBundle{}, vppPinRefusal(nil, "the VPP pin has no bundle for "+target.Pair(), target.Arch)
 	}
 	return pinned, nil
 }
@@ -80,7 +82,7 @@ func checkPinMatchesTree(srcDir string, pin *VPPBundlePin, target Target) error 
 	}
 	key, err := appliance.VPPBundleCacheKey(srcDir, target.Arch, "")
 	if err != nil {
-		return vppPinRefusal(err, "cannot read the VPP source pin and patches of the tag being built", target.Arch)
+		return vppPinRefusal(err, "cannot read the VPP source pin and patches of the source being built", target.Arch)
 	}
 	if pin.SourceCommit != key.Commit {
 		return stalePinRefusal(target, "VPP commit", pin.SourceCommit, key.Commit)
@@ -102,9 +104,9 @@ func stalePinRefusal(target Target, what, pinned, tree string) error {
 	)
 }
 
-// parseVPPBundlePin decodes a pin file. It refuses an unknown key, so a
+// ParseVPPBundlePin decodes a pin file. It refuses an unknown key, so a
 // misspelled field is never read as an absent one.
-func parseVPPBundlePin(body []byte) (*VPPBundlePin, error) {
+func ParseVPPBundlePin(body []byte) (*VPPBundlePin, error) {
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	var pin VPPBundlePin

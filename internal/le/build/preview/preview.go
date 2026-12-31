@@ -4,6 +4,7 @@ package buildpreview
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,12 +25,16 @@ const (
 	archARM64 = "arm64"
 )
 
-// Artifact is one independently checksummed, downloadable file.
+// kindArchive is a tar archive of the installed layout.
+const kindArchive = "archive"
+
+// Artifact is one independently checksummed, downloadable file. OS and Arch are
+// empty for a file that belongs to no platform: the VPP pin and a source archive.
 type Artifact struct {
 	File   string `json:"file"`
 	Kind   string `json:"kind"`
-	OS     string `json:"os"`
-	Arch   string `json:"arch"`
+	OS     string `json:"os,omitempty"`
+	Arch   string `json:"arch,omitempty"`
 	SHA256 string `json:"sha256"`
 }
 
@@ -47,7 +52,8 @@ type Manifest struct {
 type dependencies struct {
 	now         func() time.Time
 	source      func(context.Context, string) (Source, error)
-	build       func(context.Context, string, string, string, string, string, string) error
+	vpp         func(ctx context.Context, root, work string) (stagedVPP, error)
+	build       func(context.Context, string, buildcompile.DaemonBuild) error
 	inspect     func(string, string, Source, string) error
 	completions func(context.Context, string, string, string, Source) (buildrelease.PackageCompletions, error)
 	images      func(context.Context, string, string, string, Source) ([]Artifact, []Image, error)
@@ -55,7 +61,7 @@ type dependencies struct {
 
 func realDependencies() dependencies {
 	return dependencies{
-		now: time.Now, source: captureSource, build: buildcompile.BuildDaemon,
+		now: time.Now, source: captureSource, vpp: stageVPP, build: buildcompile.BuildDaemon,
 		inspect: inspectBinary, completions: previewCompletions, images: prepareImages,
 	}
 }
@@ -121,6 +127,17 @@ func prepare(ctx context.Context, root, output string, images bool, index int, d
 	if _, err := os.Lstat(output); !os.IsNotExist(err) {
 		return manifest, fmt.Errorf("preview output must be a new directory: %s", output)
 	}
+	// The VPP pin comes before everything else: a preview without VPP is never
+	// built, so a missing or stale pin costs no compilation.
+	work, err := os.MkdirTemp("", "ze-preview-vpp-*")
+	if err != nil {
+		return manifest, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(work)) }()
+	staged, err := deps.vpp(ctx, root, work)
+	if err != nil {
+		return manifest, err
+	}
 	source, err := deps.source(ctx, root)
 	if err != nil {
 		return manifest, err
@@ -149,7 +166,10 @@ func prepare(ctx context.Context, root, output string, images bool, index int, d
 	for _, arch := range []string{archAMD64, archARM64} {
 		name := binaryName(version, arch)
 		binary := filepath.Join(output, name)
-		if err := deps.build(ctx, root, arch, binary, version, source.Commit, source.BuildDate); err != nil {
+		if err := deps.build(ctx, root, buildcompile.DaemonBuild{
+			Arch: arch, Overlay: staged.overlays[arch], Output: binary,
+			Version: version, Commit: source.Commit, Date: source.BuildDate,
+		}); err != nil {
 			return manifest, err
 		}
 		if err := deps.inspect(binary, arch, source, version); err != nil {
@@ -159,7 +179,7 @@ func prepare(ctx context.Context, root, output string, images bool, index int, d
 		if err := writeArchive(root, binary, filepath.Join(output, archive), version, arch, source); err != nil {
 			return manifest, err
 		}
-		for _, entry := range []struct{ name, kind string }{{name, "binary"}, {archive, "archive"}} {
+		for _, entry := range []struct{ name, kind string }{{name, "binary"}, {archive, kindArchive}} {
 			sum, err := fileSum(filepath.Join(output, entry.name))
 			if err != nil {
 				return manifest, err
@@ -171,7 +191,13 @@ func prepare(ctx context.Context, root, output string, images bool, index int, d
 	if err != nil {
 		return manifest, err
 	}
-	if err := writeDebPackages(root, output, &manifest, completions, start); err != nil {
+	if err := writeDebPackages(root, output, &manifest, completions, start, staged.pin.Licenses); err != nil {
+		return manifest, err
+	}
+	if err := buildLabBinary(ctx, root, output, &manifest, deps); err != nil {
+		return manifest, err
+	}
+	if err := writeVPPOffer(ctx, root, output, staged, &manifest); err != nil {
 		return manifest, err
 	}
 	after, err := deps.source(ctx, root)
@@ -240,6 +266,33 @@ func prepare(ctx context.Context, root, output string, images bool, index int, d
 	}
 	complete = true
 	return manifest, nil
+}
+
+// labBinaryName names the router lab's binary of a preview.
+func labBinaryName(version string) string { return binaryName(version, labArch) + "-lab" }
+
+// buildLabBinary builds the daemon the website's router lab downloads into a
+// visitor's browser. The guest there has no use for VPP, which would add its
+// whole bundle to the download, so this binary leaves it out and says so.
+func buildLabBinary(ctx context.Context, root, output string, manifest *Manifest, deps dependencies) error {
+	source := manifest.Source.withoutVPP()
+	name := labBinaryName(manifest.Version)
+	binary := filepath.Join(output, name)
+	if err := deps.build(ctx, root, buildcompile.DaemonBuild{
+		Arch: labArch, Output: binary,
+		Version: manifest.Version, Commit: source.Commit, Date: source.BuildDate,
+	}); err != nil {
+		return err
+	}
+	if err := deps.inspect(binary, labArch, source, manifest.Version); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	sum, err := fileSum(binary)
+	if err != nil {
+		return err
+	}
+	manifest.Artifacts = append(manifest.Artifacts, Artifact{File: name, Kind: kindLabBinary, OS: targetOS, Arch: labArch, SHA256: sum})
+	return nil
 }
 
 func joinCleanup(cause, cleanup error) error {

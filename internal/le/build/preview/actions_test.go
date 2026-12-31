@@ -32,7 +32,7 @@ func TestPreviewCommandAnswersSummarizeInsteadOfDumpingInputs(t *testing.T) {
 	for index := range initial.Inputs {
 		initial.Inputs[index] = Input{Path: fmt.Sprintf("runtime-population/file-%05d.go", index), SHA256: strings.Repeat("a", 64)}
 	}
-	initial.Inputs = append(initial.Inputs, fixtureModuleInput(t, root), fixtureLicense(t, root))
+	initial.Inputs = append(initial.Inputs, fixtureModuleInput(t, root), fixtureLicense(t, root), fixturePinInput(t, root))
 	initial.Digest = sourceDigest(inputDigest(initial.Inputs), initial.Toolchain, initial.Tags)
 	deps.source = func(context.Context, string) (Source, error) { return initial, nil }
 	output := filepath.Join(t.TempDir(), "preview")
@@ -78,8 +78,8 @@ func TestPreviewCommandAnswersSummarizeInsteadOfDumpingInputs(t *testing.T) {
 			if !ok {
 				t.Fatalf("command omitted artifact inventory: %s", body)
 			}
-			if len(artifacts) != 6 {
-				t.Fatalf("command returned %d artifacts, want 6", len(artifacts))
+			if len(artifacts) != fixtureArtifacts {
+				t.Fatalf("command returned %d artifacts, want %d", len(artifacts), fixtureArtifacts)
 			}
 			names := make(map[string]bool)
 			for _, raw := range artifacts {
@@ -100,6 +100,14 @@ func TestPreviewCommandAnswersSummarizeInsteadOfDumpingInputs(t *testing.T) {
 						t.Errorf("command omitted %s from its inventory", name)
 					}
 				}
+			}
+			for _, name := range []string{"ze-" + versionOf(t, initial) + "-linux-arm64-lab", "vpp-bundle.json", fixtureSourceName} {
+				if !names[name] {
+					t.Errorf("command omitted %s from its inventory", name)
+				}
+			}
+			if source["vpp"] != fixtureVPPVersion {
+				t.Errorf("command names VPP %v, want %s", source["vpp"], fixtureVPPVersion)
 			}
 			line, message := command.ReadLocalLine(leroot.CommandPath(area)+" "+action.name, "table")
 			if message != "" {
