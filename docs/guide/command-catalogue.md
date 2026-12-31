@@ -12,11 +12,11 @@
 - [help](#help) (3)
 - [monitor](#monitor) (10)
 - [plugin](#plugin) (9)
-- [request](#request) (119)
+- [request](#request) (121)
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (296)
+- [show](#show) (297)
 - [system](#system) (7)
 - [thanks](#thanks) (2)
 - [update](#update) (21)
@@ -1369,7 +1369,7 @@ This command runs offline.
 | `monitor bgp` | read-only | Live BGP peer dashboard that refreshes automatically. |
 | `monitor container log` | read-only | Stream live stdout and stderr rows from a container. |
 | `monitor event` | read-only | Stream live events as they happen. |
-| `monitor fleet command <command> device <name> run` | read-only | Stream a monitor command on a managed device. |
+| `monitor fleet command device <name> run <line>` | read-only | Stream a monitor command on a managed device. |
 | `monitor interface rate` | read-only | Stream per-second traffic rates for your interfaces. |
 | `monitor ping <destination>` | read-only, offline | Continuous ping with live loss and RTT statistics. |
 | `monitor system netlink` | read-only | Watch kernel networking changes in real time. |
@@ -1438,7 +1438,7 @@ Command-specific:
 Stream one read-only monitor command from the named managed device until stopped.
 
 Mode: read-only | Wire: `ze-managed:monitor-fleet-command-device-run`
-Usage: `monitor fleet command <command> device <name> run`
+Usage: `monitor fleet command device <name> run <line>`
 Answer shape: `blob`
 **Task support:** required
 
@@ -1447,7 +1447,7 @@ Answer shape: `blob`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `name` | `string` | yes |  | Managed device name | A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it. |
-| `command` | `string` | yes |  | Command line to run on the device. | The command line to run on the managed device, as typed. Quote the line when it carries a pipe that should run on the device. |
+| `line` | `string` | yes |  | Command line to run on the device. | The command line to run on the managed device, passed as one argument. Quote multi-word lines or pipes so they are sent to the device. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -1762,13 +1762,15 @@ Usage: `plugin session ready`
 | `request data config rollback <name> <revision>` | daemon | Restore one stored revision through the configuration owner. |
 | `request data repair <path>` | daemon | Write a salvage copy of the store to a new path on the daemon's host. |
 | `request data restore <path>` | daemon | Restore a configuration now or accept full-store recovery after shutdown. |
-| `request fleet command <command> device <name> help` | daemon | Show command help from a managed device. |
-| `request fleet command <command> device <name> operate` | daemon | Run an operational command on a managed device. |
-| `request fleet command <command> device <name> run` | daemon | Run a read-only command on a managed device. |
-| `request fleet command <command> label <label> run` | daemon | Run a read-only command on a labeled group of devices. |
+| `request fleet command device <name> help` | daemon | Show command help from a managed device. |
+| `request fleet command device <name> operate <line>` | daemon | Run an operational command on a managed device. |
+| `request fleet command device <name> run <line>` | daemon | Run a read-only command on a managed device. |
+| `request fleet command label <label> run <line>` | daemon | Run a read-only command on a labeled group of devices. |
 | `request fleet disable` | daemon, offline | Leave the fleet: end the hub connection and stop following the hub. |
 | `request fleet divergence name <name> revert <version> <hub-version>` | daemon, offline | Make a client that holds take the hub's configuration. |
 | `request fleet enable` | daemon, offline | Rejoin the fleet: follow the hub again. |
+| `request fleet task id <id> cancel` | daemon | Cancel outstanding work for a fleet task. |
+| `request fleet task id <id> retry` | daemon | Retry failed targets of a fleet task. |
 | `request halt` | daemon | Dump goroutine stacks to stderr, then shut down as 'request shutdown' does. |
 | `request l2tp outgoing-call remote <remote> called <called>` | daemon | Place an LNS-side outgoing call (RFC 2661 S10.4). |
 | `request log level <logger> <disabled\|debug\|info\|warn\|err>` | daemon | Change a subsystem's log level without restarting. |
@@ -3312,14 +3314,14 @@ Usage: `request data restore <path> [config] [full] [name <name>] [client <clien
 Return the managed device's own help for an optional command prefix or command path. Answers its caller at once and opens no task.
 
 Mode: daemon | Wire: `ze-managed:fleet-command-device-help`
-Usage: `request fleet command <command> device <name> help`
+Usage: `request fleet command device <name> help [line <line>]`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `name` | `string` | yes |  | Managed device name | A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it. |
-| `command` | `string` |  |  | Optional command line on the device. | The command prefix or path on the managed device to describe. Omit to list top-level commands. |
+| `line` | `string` |  |  | Optional command line on the device. | The optional command prefix or path on the managed device to describe, passed as one argument. Omit to list top-level commands. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3328,14 +3330,14 @@ Usage: `request fleet command <command> device <name> help`
 Run one state-changing command on the named managed device under the profile that device grants. Answers its caller at once and opens no task.
 
 Mode: daemon | Wire: `ze-managed:fleet-command-device-operate`
-Usage: `request fleet command <command> device <name> operate`
+Usage: `request fleet command device <name> operate <line>`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `name` | `string` | yes |  | Managed device name | A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it. |
-| `command` | `string` | yes |  | Command line to run on the device. | The command line to run on the managed device, as typed. Quote the line when it carries a pipe that should run on the device. |
+| `line` | `string` | yes |  | Command line to run on the device. | The command line to run on the managed device, passed as one argument. Quote multi-word lines or pipes so they are sent to the device. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3344,14 +3346,14 @@ Usage: `request fleet command <command> device <name> operate`
 Run one read-only command on the named managed device and return its typed data. Answers its caller at once and opens no task.
 
 Mode: daemon | Wire: `ze-managed:fleet-command-device-run`
-Usage: `request fleet command <command> device <name> run`
+Usage: `request fleet command device <name> run <line>`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `name` | `string` | yes |  | Managed device name | A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it. |
-| `command` | `string` | yes |  | Command line to run on the device. | The command line to run on the managed device, as typed. Quote the line when it carries a pipe that should run on the device. |
+| `line` | `string` | yes |  | Command line to run on the device. | The command line to run on the managed device, passed as one argument. Quote multi-word lines or pipes so they are sent to the device. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3360,14 +3362,14 @@ Usage: `request fleet command <command> device <name> run`
 Run one read-only command on each authorized managed device carrying the named label and return one result per device.
 
 Mode: daemon | Wire: `ze-managed:fleet-command-label-run`
-Usage: `request fleet command <command> label <label> run`
+Usage: `request fleet command label <label> run <line>`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `label` | `string` | yes |  | Device label selector (key=value). | A label selector (key=value) matching declared managed devices on this hub. |
-| `command` | `string` | yes |  | Command line to run on the device. | The command line to run on the managed device, as typed. Quote the line when it carries a pipe that should run on the device. |
+| `line` | `string` | yes |  | Command line to run on the device. | The command line to run on the managed device, passed as one argument. Quote multi-word lines or pipes so they are sent to the device. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3424,6 +3426,40 @@ Mode: daemon, offline | Wire: `ze-managed:fleet-enable`
 Usage: `request fleet enable`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `request fleet task id cancel`
+
+Stops outstanding active work for a cancellable fleet task across authorized devices while keeping completed targets' results.
+
+Mode: daemon | Wire: `ze-managed:fleet-task-cancel`
+Usage: `request fleet task id <id> cancel`
+Answer shape: `doc`
+Column orders: `id`, `state`, `canceled`, `devices`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `id` | `string` | yes |  | Fleet task identifier. | Fleet task identifier (task-\<n\> or task-x\<32 hex\>). |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `request fleet task id retry`
+
+Starts a linked retry task over the original failed or unknown targets after checking per-device rights and preconditions.
+
+Mode: daemon | Wire: `ze-managed:fleet-task-retry`
+Usage: `request fleet task id <id> retry`
+Answer shape: `doc`
+Column orders: `id`, `retry-of`, `state`, `retried`, `devices`, `left-out`, `covered-by`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `id` | `string` | yes |  | Fleet task identifier. | Fleet task identifier (task-\<n\> or task-x\<32 hex\>). |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `request halt`
 
@@ -4568,6 +4604,7 @@ Usage: `set system file-descriptors <limit|max>`
 | `show fleet sample latest` | read-only | Show the latest metric observations reported by managed devices. |
 | `show fleet sample series` | read-only | Show metric history time series for managed devices. |
 | `show fleet sample storage` | read-only | Show hub metric history storage usage and retention. |
+| `show fleet task` | read-only | Show centralized fleet tasks and per-device target results. |
 | `show flow export` | read-only | Show flow export (NetFlow/IPFIX) collector status. |
 | `show flow recent` | read-only | Show recent conntrack flow records from the bounded recent-flow ring. |
 | `show geodns` | read-only | Show the GeoDNS server status. |
@@ -6926,7 +6963,7 @@ Command-specific:
 - `status` -- Show full local fleet status document
 - `summary` -- Show compact local fleet status overview
 
-**Subcommands:** `alarm`, `audit`, `device`, `devices`, `divergence`, `health`, `sample`
+**Subcommands:** `alarm`, `audit`, `device`, `devices`, `divergence`, `health`, `sample`, `task`
 
 ### `show fleet alarm`
 
@@ -6962,7 +6999,7 @@ Command-specific:
 
 ### `show fleet audit`
 
-Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with \| limit actor/device/outcome/since/type/until, page with \| first \<N\> and \| limit cursor \<cursor\>, and count every match with \| count.
+Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with \| limit actor/device/outcome/since/task/type/until, page with \| first \<N\> and \| limit cursor \<cursor\>, and count every match with \| count.
 
 Mode: read-only | Wire: `ze-managed:show-fleet-audit`
 Usage: `show fleet audit`
@@ -6974,7 +7011,7 @@ Column orders: `has-more`, `cursor`, `entries`; `seq`, `event-time`, `receipt-ti
 Command-specific:
 - `count` -- Count every matching fleet audit entry, not one page of them
 - `first` `<value>` -- Limit fleet audit entries returned per page (1 to 1000)
-- `limit` `<actor|cursor|device|outcome|since|type|until>` `<value>` -- Narrow fleet audit entries by actor, cursor, device, outcome, since, type, or until
+- `limit` `<actor|cursor|device|outcome|since|task|type|until>` `<value>` -- Narrow fleet audit entries by actor, cursor, device, outcome, since, type, or until
 
 ### `show fleet device`
 
@@ -7121,6 +7158,20 @@ Answer shape: `doc`
 Column orders: `interval-seconds`, `configured-retention-days`, `effective-retention-seconds`, `used-bytes`, `hub-budget-bytes`, `device-budget-bytes`, `capacity-pressure`, `oldest-sample`, `device-count`, `last-checkpoint-at`, `last-checkpoint-age-seconds`, `checkpoint-failed`, `last-checkpoint-error`, `corrupt-shards`, `rejected-reports`, `rate-limited-reports`, `devices`; `device`, `used-bytes`, `latest-bytes`, `shard-bytes`, `oldest-sample`, `newest-sample`, `capacity-pressure`, `effective-retention-seconds`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `show fleet task`
+
+Show hub fleet tasks newest first across authorized managed devices, with per-state counts and progress, or select one task to inspect per-device targets, bounded answers, writers, and audit links. Narrow tasks with \| limit actor/device/id/kind/state and page a task's targets with \| limit cursor \<token\>.
+
+Mode: read-only | Wire: `ze-managed:show-fleet-task`
+Usage: `show fleet task`
+Answer shape: `tab`
+Column orders: `total`, `running`, `counts`, `truncated`, `degraded`, `degraded-reason`, `tasks`; `id`, `kind`, `kind-label`, `state`, `actor`, `node`, `summary`, `reason`, `tool-id`, `command`, `command-note`, `label-masked`, `label-truncated`, `can-cancel`, `can-retry`, `devices`, `retry-of`, `partial`, `queued`, `counts`, `started-at`, `updated-at`, `ended-at`, `not-saved`; `id`, `kind`, `kind-label`, `state`, `actor`, `node`, `summary`, `reason`, `tool-id`, `command`, `command-note`, `label-masked`, `label-truncated`, `can-cancel`, `can-retry`, `devices`, `retry-of`, `partial`, `queued`, `counts`, `started-at`, `updated-at`, `ended-at`, `not-saved`, `truncated`, `degraded`, `degraded-reason`, `results-total`, `has-more`, `cursor`, `results`; `device`, `state`, `reason`, `answer`, `answer-note`, `answer-truncated`, `answer-dropped`, `wanted-version`, `ack-version`, `writer`, `replaced-by-task`, `duration-ms`, `started-at`, `updated-at`, `ended-at`, `not-saved`, `audit-ids`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `<actor|cursor|device|id|kind|state>` `<value>` -- Narrow fleet tasks by actor, cursor, device, id, kind, or state
 
 ### `show flow export`
 
@@ -10509,7 +10560,7 @@ Usage: `update system firmware rollback`
 
 ---
 
-*562 commands total.*
+*565 commands total.*
 
 ## Hidden commands
 

@@ -638,7 +638,10 @@ a second descriptor that it makes after the attach. Closing a session ends the
 read, closes that descriptor and then closes the original file, so the kernel
 releases the channel or unit at the close that Ze records.
 When many lines end at the same moment, at most 64 of their disconnects run in
-the kernel at once and the others wait without a thread.
+the kernel at once and the others wait without a thread. On Ze's own kernel, Ze also
+removes their `pppN` interfaces in groups of up to 64. On a kernel without that
+request, it removes them one at a time.
+<!-- source: internal/component/l2tp/ppp/kernel/unit_release.go -- unitReleaser, maxUnitsPerRelease -->
 <!-- source: internal/component/l2tp/ppp/kernel/relay_reader_linux.go -- interruptibleFDFile, openPolledReader -->
 <!-- source: internal/component/l2tp/ppp/kernel/kernel_call_slots.go -- withKernelCallSlot -->
 
@@ -2026,6 +2029,12 @@ original `tunnel-id`.
 - Echo count and loss ratio
 - Session state (established, negotiating, down)
 - Retention: 24h by default (864 buckets)
+
+Ze takes the memory of both rings in blocks of about 1 MiB, when sessions and logins
+need it. It keeps the blocks for reuse, so the memory follows the highest number of
+sessions, and an idle router takes none.
+<!-- source: internal/core/blockpool/blockpool.go -- Pool -->
+<!-- source: internal/component/l2tp/observer.go -- Observer -->
 
 CQM data feeds:
 - LCP echo probes measure RTT; lost echoes contribute to loss ratio

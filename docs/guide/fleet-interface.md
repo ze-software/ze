@@ -243,9 +243,10 @@ charts.
 
 ## Tasks and Notifications
 
-Live notifications appear as toast banners over the **Fleet** pages for critical
-or unmasked alarms, task failures, rollout pauses and failures, and hub store
-warnings on devices you are authorized to view. Dismissing a toast keeps its
+Live notifications appear as toast banners over the **Fleet** pages for each new
+critical alarm of a device you are authorized to view, unless another alarm hides
+it, and for the end of a task that you started. Critical alarms of the hub itself
+show on the estate pages. Dismissing a toast keeps its
 record on the **Alarms** or **Tasks** tabs; after a dropped notification stream or
 hub restart outside normal deduplication, a notice with links to **Alarms** and
 **Tasks** warns that notifications may have been missed.
@@ -254,19 +255,44 @@ Open the **Tasks** drawer from the header or visit the **Tasks** tab of an
 estate, group, or device (or **All tasks** at `/fleet/tasks/`) to inspect
 running, queued, waiting, and finished tasks. Expanding any task row loads its
 per-device answers on demand; long device lists paginate inside the row. Open a
-task's side panel to **Cancel** an active task (when your profile permits the
-kind) or **Retry** only the failed or canceled devices of a finished task (when
-not already superseded by a newer queued task). A task dot in the header marks
+task's side panel to **Cancel** an active task or **Retry** a task that failed or
+partly failed, when your profile permits it. A retry covers only the devices that
+failed or whose result is not known, and leaves out a device that a newer retry
+already covers. A configuration push and a divergence decision cannot be canceled,
+and the retry of a relayed command sends nothing yet: see
+[Fleet Tasks](fleet-config.md#fleet-tasks). A task dot in the header marks
 whether any task ended failed or partly failed since you last opened the **Tasks**
 drawer on this hub; an incomplete or trimmed task store shows a warning banner at
 every task view even when zero tasks are listed.
-<!-- source: internal/component/web/fleetui/handler_live_notifications.go -- notificationsFragment -->
+<!-- source: internal/component/web/fleetui/handler_live_notifications.go -- notificationsFragment, notificationInPageScope -->
+<!-- source: internal/component/managed/hub/managed_changes.go -- RecordAlarmChange, RecordTaskEnded, transitionVisible -->
+<!-- source: internal/component/managed/hub/managed_tasks.go -- defaultTaskKinds, IsRetryable -->
 <!-- source: internal/component/web/fleetui/handler_tasks.go -- tasksContent, taskResultsFragment, taskActionAnswer, activityTaskRow -->
 <!-- source: internal/component/web/fleetui/shell_view.go -- headerTasksView -->
 <!-- source: internal/component/web/fleetui/assets/fleet.js -- startNotifications, syncTasksDot -->
 <!-- test: internal/component/web/fleetui/activity_live_test.go TestNotificationsFollowTheCursor, TestDegradedListSaysSoAtEveryCount -->
 <!-- test: test/web/fleet-task-progress.wb -->
 <!-- test: test/web/fleet-task-live.wb -->
+
+### Limit the Live Updates
+
+Each open fleet page holds one stream, which tells it what changed. The hub serves at
+most 64 streams at once, and one account at most 16. A page over the limit still works:
+reload it to see new values. To lower the first limit, or to turn live updates off
+with `0`, set `live-streams` (0 to 64) in the hub's configuration:
+
+```conf
+bus {
+    hub {
+        live-streams 32;
+    }
+}
+```
+
+A build without the fleet interface refuses this setting as unknown.
+<!-- source: internal/component/web/fleetui/yang/ze-fleet-ui-conf.yang -- leaf live-streams -->
+<!-- source: internal/component/web/fleetui/source_events.go -- EventAccountSubscriptionsMax -->
+<!-- source: internal/component/web/fleetui/handler_events.go -- eventStream.ServeHTTP -->
 
 ## When the Pages Are Not Served
 

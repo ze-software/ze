@@ -2126,6 +2126,9 @@ The wait stays bounded three ways: a repeated stage completion is ignored, so a 
 <!-- source: internal/component/plugin/startup_coordinator.go -- WaitForStageProgress -->
 <!-- source: internal/component/plugin/stage1/early_stage1.go -- ze.plugin.stage.timeout -->
 
+The `timeout` of an `external` endpoint takes the place of `ze.plugin.stage.timeout` for that endpoint. When an external plugin connects and sends no declaration in that time, Ze stops it. The message names the setting that gave the limit, so a plugin that is only slow to start needs a longer value there. When the endpoint has its own `timeout`, a change of `ze.plugin.stage.timeout` has no effect on it.
+<!-- source: internal/component/plugin/stage1/early_stage1.go -- earlyDeclarationBound, silentRefusal -->
+
 ## Debugging Plugins
 
 The plugin debug shell runs Ze commands over the plugin protocol. Use it when you debug plugin code, to see the answer that a plugin gets for a command.

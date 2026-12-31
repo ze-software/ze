@@ -766,7 +766,9 @@ notifications when its monitor starts (`StartMonitor`). Newly added unicast IPv6
 addresses are pre-marked tentative until VPP reports `PREFERRED` or `DUPLICATE`.
 On conflict, the VPP backend marks the address `DADFailed`, logs an error, and
 removes the duplicate address from VPP (RFC 4862 Section 5.4.5) on a dedicated
-monitor worker so VPP does not leave it configured, while the DHCPv6 client binds
+monitor worker so VPP does not leave it configured. A conflict that VPP reports on a
+loopback, which is what a `dummy` interface and the address of a `bridge` are in VPP,
+is ignored and the address stays. The DHCPv6 client binds
 its socket on the interface's settled LCP TAP via `iface.ResolveLinuxControl` and
 declines the conflicting address (RFC 9915 Section 18.2.10.1 & 18.2.8). While DAD
 monitoring is inactive or if VPP refuses `ip6_dad` setup, `DADReported` stays

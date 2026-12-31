@@ -1428,6 +1428,16 @@ configuration and is removed from the inbox, and the previous configuration is i
 the history. A commit made afterwards stays. To go back, use `ze config rollback`:
 Ze does not undo a pushed configuration by itself.
 
+Ze judges the file as it judges a commit, and refuses all of it for one fault. A
+BGP peer with no remote AS, two services on one port, or a listener that takes a
+password off loopback without TLS is such a fault. So is a container on a Ze that
+is not root, or a feature that the kernel lacks. Before you copy the file, run
+`ze config validate <file>`, which finds the faults that do not depend on the
+appliance. One case is different: when an MCP, REST or gRPC listener has no
+credential in the file, Ze uses the file, leaves that listener down and reports it.
+<!-- source: internal/component/config/infra/store_text.go -- ReadConfigToStore, refuseOpenListeners -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+
 When the start does not get that far, Ze runs the configuration it already had
 and keeps your file, unchanged, as `/perm/ze/config-pushed.conf.refused`. A bad
 file therefore costs one start. So does a valid file whose first start is cut by a
@@ -1440,6 +1450,12 @@ ze config validate /perm/ze/config-pushed.conf.refused
 mv /perm/ze/config-pushed.conf.refused /perm/ze/config-pushed.conf
 ze signal restart
 ```
+
+If `/perm/ze/config-pushed.conf.taken` stays there, Ze could not remove or rename the
+file, and takes no new file from the inbox. `ze show doctor` reports
+`doctor-config-push-not-cleared`. Correct the cause that the log gives, then remove
+that file.
+<!-- source: cmd/ze/pushed_inbox_report.go -- pushedInbox.notCleared -->
 
 A managed appliance does not read the inbox. To change a running appliance, use
 `config-push`.

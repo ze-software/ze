@@ -175,7 +175,7 @@ from stdin (`ze -`) is unaffected.
 | `-f <file>` | Start from an explicit config file |
 | `--plugin <name>` | Load plugin before starting a YANG/native config (repeatable). Hub/orchestrator configs reject this; use `bus { endpoint ... }` in the config instead. |
 | `--pprof <addr:port>` | Start pprof HTTP server |
-| `-V`, `--version` | Show version (also available as `ze show version`; `ze version` rejects unknown words and directs to `ze show version list`) |
+| `-V`, `--version` | Show version (also available as `ze show version`; `ze version` rejects unknown words and directs to `ze show version list`). `ze version --extended` adds the build details, with a `vpp` line that says whether this `ze` has VPP <!-- source: internal/component/vpp/register_version.go -- describeCarriedVPP --> |
 
 ### Installed Version and Removal Commands
 
@@ -2065,6 +2065,41 @@ or `help` cannot be addressed by relay commands until renamed.
 <!-- source: internal/component/managed/hub/managed_relay.go -- ManagedServer.RelayExecute, ManagedServer.RelayHelp, ManagedServer.RelayComplete -->
 <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container command -->
 <!-- test: test/managed/fleet-command-relay.ci -->
+
+### show fleet task
+
+On a hub: list the tasks it keeps, or open one. A task is a configuration push, a
+divergence decision, or a command run on a label.
+
+```
+ze show fleet task
+ze show fleet task task-12
+ze show fleet task '|' limit state failed
+ze show fleet task '|' limit id task-12 '|' limit cursor <cursor>
+```
+
+One task answers `results`, with the `state`, `reason` and times of each device that you
+may read, and `audit-ids`, the entries of `show fleet audit` that belong to it.
+`degraded` is true when the hub could not read all of its saved tasks, and `not-saved`
+marks a task it could not save. See
+[Fleet Tasks](fleet-config.md#fleet-tasks).
+<!-- source: internal/component/managed/cmd_tasks.go -- handleFleetTask, handleFleetTaskDetail, fleetTaskTargetRow -->
+<!-- test: test/managed/fleet-task-show.ci -->
+
+### request fleet task
+
+On a hub: retry the failed devices of a finished task, or cancel an active one.
+
+```
+ze cli -c 'request fleet task id task-12 retry'
+ze cli -c 'request fleet task id task-12 cancel'
+```
+
+A retry needs the right to do the same work on each device. It answers the new task's
+`id`, `retry-of`, the `devices` it covers, and `left-out` with a reason for each device
+it did not take. Do not retry a `relayed-command` task: the new task sends no command
+and stays `pending`. Both commands write a fleet audit entry for each device.
+<!-- source: internal/component/managed/cmd_tasks_actions.go -- fleetTaskRetryDoc, handleFleetTaskRetry, handleFleetTaskCancel, executeRetrySideEffect -->
 
 ### monitor fleet command
 
@@ -6335,6 +6370,14 @@ kernel route, whoever installed it, use `show route`.
 <!-- source: internal/plugins/fib/kernel/cmd_show.go -- forwardShowKernel -->
 <!-- source: internal/plugins/fib/p4/cmd_show.go -- forwardShowP4 -->
 
+### VPP Commands
+
+| Command | Access | Purpose |
+|---------|--------|---------|
+| `show vpp` | read-only | How Ze runs VPP (`enabled`, `start-method`, `connected`, `api-socket`), and the state of its statistics under `telemetry`. `show vpp \| telemetry` shows the second part only <!-- source: internal/component/vpp/show_status.go -- handleShowVPP --> |
+| `show vpp runtime` | read-only | Statistics of each VPP graph node, as text in `output` <!-- source: internal/plugins/iface/vpp/cmd_show.go -- handleVPPRuntime --> |
+| `show vpp trace start [node <node>] [packets <n>]`, `show vpp trace show`, `show vpp trace clear` | read-only | Trace the next packets that enter at a node, show them, and discard them ([VPP guide](vpp.md#observing-what-vpp-is-doing)) <!-- source: internal/plugins/iface/vpp/cmd_show.go -- handleVPPTraceStart, handleVPPTraceShow, handleVPPTraceClear --> |
+
 ### Watchdog Commands
 
 A watchdog is a named group of routes that you announce and withdraw together.
@@ -6806,7 +6849,10 @@ active after enabling debug or applying a profile.
 | `show fleet sample storage` | read-only | Hub-wide metric history budgets, effective retention, checkpoint health, and caller-scoped per-device byte usage <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container storage --> |
 | `show fleet alarm` | read-only | Open hub-derived fleet alarms visible to the caller, with derived `hidden-behind` cause IDs, complete authorized counts, and continuation pagination (`\| limit severity`, `\| limit kind`, `\| limit device`, `\| limit hidden true\|false`, `\| limit cursor`, `\| first`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container alarm --> |
 | `show fleet alarm history \| limit name <name>` | read-only | Retained alarm openings and clearings for one authorized managed device, with derived cause-overlap fields (`hidden`, `hidden-behind`, `hidden-unknown`), `retained-since`, `truncated`, and pagination (`\| limit cursor`, `\| first`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container history --> |
-| `show fleet audit` | read-only | Centralized hub fleet audit log entries visible to the caller, newest first, recording connect/disconnect, config delivery, hold, divergence resolution, and offline mode-change receipts (`\| limit device`, `\| limit type`, `\| limit actor`, `\| limit outcome`, `\| limit since`, `\| limit until`), at most 1,000 entries a page (`\| limit cursor`, `\| first`), with `\| count` over every match <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container audit --> |
+| `show fleet audit` | read-only | Centralized hub fleet audit log entries visible to the caller, newest first, recording connect/disconnect, config delivery, hold, divergence resolution, and offline mode-change receipts (`\| limit device`, `\| limit type`, `\| limit actor`, `\| limit outcome`, `\| limit since`, `\| limit until`, `\| limit task`), at most 1,000 entries a page (`\| limit cursor`, `\| first`), with `\| count` over every match <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container audit --> |
+| `show fleet task [<id>]` | read-only | The tasks a hub keeps, newest first, or one task with its result for each device that you may read, 128 a page (`\| limit id`, `\| limit state`, `\| limit kind`, `\| limit device`, `\| limit actor`, `\| limit cursor`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container task --> |
+| `request fleet task id <id> retry` | write | Open a new task for the devices that failed, or whose result is not known, in a finished task <!-- source: internal/component/managed/cmd_tasks_actions.go -- handleFleetTaskRetry --> |
+| `request fleet task id <id> cancel` | write | End the outstanding work of a task that can be stopped. A configuration push and a divergence decision cannot <!-- source: internal/component/managed/cmd_tasks_actions.go -- handleFleetTaskCancel --> |
 | `show event list` | read-only | List available event types <!-- source: internal/plugins/meta/yang/ze-command-meta-cmd.yang -- module ze-command-meta-cmd --> |
 | `show event delivery` | read-only | Show which peers feed which attached processes <!-- source: internal/component/cmd/show/yang/ze-cli-show-cmd.yang -- container delivery --> |
 | `show event namespaces` | read-only | Each namespace in the recent event ring, with the number of its events the ring holds now. Give the name to `show event recent \| limit namespace <name>` <!-- source: internal/component/cmd/show/show.go -- handleShowEventNamespaces; internal/component/plugin/server/event_ring.go -- EventRing.NamespaceCounts --> |

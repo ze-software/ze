@@ -1095,6 +1095,8 @@ read:
   or the user name of an operator.
 - `| limit outcome <outcome>` selects entries by outcome: `success`, `error`,
   `denied`, `holding` or `rejected`.
+- `| limit task <task-id>` selects the entries of one [fleet task](#fleet-tasks),
+  such as `task-12`.
 
 One answer holds at most 1,000 entries, or fewer with `| first <n>`. When older
 entries match, the answer has `has-more` true and a `cursor`. Repeat the command
@@ -1111,7 +1113,7 @@ includes them.
 <!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit, pageFleetAudit, countFleetAudit -->
 <!-- source: internal/component/managed/hub/audit.go -- FleetAuditOutcomes -->
 
-The hub records thirteen built-in fleet audit event types:
+The hub records fifteen built-in fleet audit event types:
 
 | Event type | Meaning |
 |------------|---------|
@@ -1128,6 +1130,8 @@ The hub records thirteen built-in fleet audit event types:
 | `fleet.enable` | Device rejoined the fleet (`request fleet enable`), delivered via receipt outbox |
 | `fleet.receipt.gap` | Device reported an overflow gap in its offline receipt outbox |
 | `command.relay` | Hub command relay attempt (allowed, failed, or denied), plus counted summary entries past the 24/hour pre-dispatch refusal limit |
+| `task.cancel` | Operator canceled a fleet task, one entry for each device it stopped |
+| `task.retry` | Operator retried a fleet task, one entry for each device of the new task |
 
 Offline `request fleet disable` and `request fleet enable` transitions are
 recorded locally in the device's bounded receipt outbox
@@ -1139,9 +1143,86 @@ the device reports the sequence gap (`fleet.receipt.gap`) on reconnect.
 
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container audit -->
 <!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit, parseAuditPipeQuery -->
-<!-- source: internal/component/managed/hub/audit.go -- ManagedAuditStore, FleetAuditEntry, FleetAuditDeviceConnect, FleetAuditReceiptGap, FleetAuditCommandRelay -->
+<!-- source: internal/component/managed/hub/audit.go -- ManagedAuditStore, FleetAuditEntry, FleetAuditDeviceConnect, FleetAuditReceiptGap, FleetAuditCommandRelay, FleetAuditTaskCancel, FleetAuditTaskRetry -->
 <!-- source: internal/component/managed/audit_receipts.go -- executeManagedModeChange, drainAuditReceipts, auditReceiptOutboxHealth -->
 <!-- source: pkg/fleet/envelope.go -- FleetAuditReceiptsOutboxMax, FleetAuditReceiptsBatchMax, VerbFleetAuditReceipts -->
+
+### Fleet Tasks
+
+The hub keeps a task for each piece of work it does on its devices, with one
+result for each device. Three kinds of work open a task:
+
+| Kind | Opened by |
+|------|-----------|
+| `config-push` | A new version of a device's configuration on the hub. Changes to several devices within five minutes can share one task |
+| `divergence-resolution` | `update fleet divergence name <client> adopt` and `request fleet divergence name <client> revert` |
+| `relayed-command` | `request fleet command label <key=value> run`, recorded when the devices have answered |
+
+List the tasks, newest first, or open one to read its result for each device:
+
+```
+show fleet task
+show fleet task | limit state waiting
+show fleet task | limit id task-12
+```
+
+`show fleet task task-12` is the short form of the last line. The `| limit` keys are
+`actor`, `cursor`, `device`, `id`, `kind` and `state`. One answer holds the results of
+at most 128 devices. When `has-more` is true, repeat the command with `| limit id` and
+`| limit cursor <cursor>`. You see a task only when you may read one of its devices,
+and its counts cover only the devices you may read. The answers of a
+`relayed-command` task also need the right to run read commands on the device.
+
+A task is `pending`, `running`, `waiting`, `succeeded`, `failed`, `partly-failed` or
+`canceled`. A configuration push to a device that is not connected is `waiting`: the
+device takes the version when it connects. A connected device that gives no answer
+within 120 seconds makes its result `failed`.
+<!-- source: internal/component/managed/cmd_tasks.go -- handleFleetTask, handleFleetTaskDetail, parseTaskPipeQuery -->
+<!-- source: internal/component/managed/hub/managed_tasks.go -- DeriveTaskState, defaultTaskKinds -->
+<!-- source: internal/component/managed/hub/managed_tasks_push.go -- FleetPushTaskOpenWindow, FleetPushAnswerTimeout -->
+<!-- source: internal/component/managed/hub/managed_tasks_divergence.go -- StartDivergenceDecisionTask -->
+<!-- source: internal/component/managed/cmd_tasks_actions.go -- startRelayedLabelTask -->
+<!-- test: test/managed/fleet-task-show.ci -->
+
+To repeat the work on the devices that failed, or whose result is not known, retry the
+task. Ze opens a new task that names the first one in `retry-of`:
+
+```
+request fleet task id task-12 retry
+```
+
+You need the right to do the same work on each device again. The answer lists the
+devices it left out and why. A device that a newer retry already covers is not tried
+twice. A divergence is retried only while the device and the hub still hold the
+versions that the decision named.
+
+Do not retry a `relayed-command` task: Ze opens the new task and sends no command, so it
+stays `pending`. That part is not built yet. Type the `request fleet command label` line
+again. `request fleet task id <id> cancel` ends such a task. It does not stop a
+configuration push or a divergence decision.
+<!-- source: internal/component/managed/cmd_tasks_actions.go -- handleFleetTaskRetry, handleFleetTaskCancel, checkRetryDeviceRightAndPrecondition, executeRetrySideEffect -->
+<!-- source: internal/component/managed/hub/managed_tasks.go -- RetryTask, CancelTaskForDevices, IsRetryable -->
+
+The hub saves its tasks in its store. Set how many finished tasks it keeps under
+`bus { hub { tasks { ... } } }`. A reload applies the value, and removes the oldest
+finished tasks above it:
+
+```ze
+bus {
+    hub {
+        tasks {
+            max-finished 200;
+        }
+    }
+}
+```
+
+| Leaf | Range | Default | Description |
+|------|-------|---------|-------------|
+| `max-finished` | `1..384` | `200` | Finished fleet tasks the hub keeps |
+
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container tasks -->
+<!-- source: internal/component/plugin/types.go -- HubTasksConfig, ValidateHubTasksConfig -->
 
 ### Fleet Alarm Settings
 

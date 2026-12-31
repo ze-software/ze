@@ -184,6 +184,8 @@ the log.
 | `fleet.enable` | A managed device records `request fleet enable` and delivers its receipt on reconnect |
 | `fleet.receipt.gap` | A managed device reports that its offline receipt outbox overflowed before it reconnected |
 | `command.relay` | A hub relays a command attempt to a device, or refuses a known relay command attempt before dispatch |
+| `task.cancel` | An operator cancels a fleet task, one entry for each device it stopped |
+| `task.retry` | An operator retries a fleet task, one entry for each device of the new task |
 
 ### Querying Fleet Audit Entries
 
@@ -199,6 +201,7 @@ these command-specific pipe operations:
 | `limit until <RFC3339>` | Keep only entries with `event-time` at or before this RFC 3339 instant |
 | `limit actor <name>` | Keep only entries of one exact actor: `service:managed-hub`, `device:<name>`, or the user name of an operator |
 | `limit outcome <outcome>` | Keep only entries with this outcome: `success`, `error`, `holding`, `rejected`, or `denied` |
+| `limit task <task-id>` | Keep only the entries of one [fleet task](fleet-config.md#fleet-tasks), such as `task-12` |
 | `limit cursor <cursor>` | Continue an earlier answer below its last entry |
 | `first <n>` | Return at most this many entries, 1 to 1,000 |
 | `count` | Return how many entries match, in place of the entries |
@@ -244,7 +247,7 @@ a `count` after one of them counts within that page.
 The log keeps a bounded number of entries (see "Retention Configuration"
 below). An entry the hub has pruned is in no page and in no count.
 <!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, pageFleetAudit, countFleetAudit -->
-<!-- source: internal/component/managed/hub/audit.go -- CheckCursor, FleetAuditOutcomes -->
+<!-- source: internal/component/managed/hub/audit.go -- CheckCursor, FleetAuditOutcomes, FleetAuditTaskCancel, FleetAuditTaskRetry -->
 
 ### Per-Device Authorization
 

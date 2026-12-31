@@ -344,7 +344,10 @@ delay) and subscribes to `ip6_dad_event` notifications. Newly installed unicast
 IPv6 addresses are pre-marked tentative until VPP reports `PREFERRED` or
 `DUPLICATE`. On conflict, Ze marks the address `DADFailed`, logs an error, and
 removes the duplicate address from VPP (RFC 4862 Section 5.4.5) on a dedicated
-monitor worker so VPP does not leave a conflicting address configured. While DAD
+monitor worker so VPP does not leave a conflicting address configured. On a `dummy`
+interface and on the address of a `bridge`, both loopbacks in VPP, Ze ignores a
+reported conflict and keeps the address: a loopback needs no detection, and the
+Linux device of one echoes the probes that VPP sends. While DAD
 monitoring is inactive or if VPP refuses `ip6_dad` setup, `DADReported` remains
 false so the DHCPv6 client never treats unverified addresses as unique, and
 while VPP is connected and monitoring, `ze show doctor` warns under
@@ -364,7 +367,7 @@ The DHCPv6 client binds its UDP socket on the settled LCP TAP returned by
 `iface.ResolveLinuxControl`, registers live leases with `iface.RegisterLeasedAddresses`
 so commits spare zero-lifetime VPP leases, refreshes existing leases idempotently
 on VPP, and sends an RFC 9915 Decline when VPP reports a duplicate address.
-<!-- source: internal/plugins/iface/vpp/dad.go -- dadTracker, startDAD, handleDADEvent, runDuplicateRemoval -->
+<!-- source: internal/plugins/iface/vpp/dad.go -- dadTracker, startDAD, handleDADEvent, runDuplicateRemoval, isLoopbackInterfaceLocked -->
 <!-- source: internal/plugins/iface/vpp/doctor_runtime.go -- checkIfaceVPPDAD -->
 <!-- source: internal/plugins/iface/vpp/register_doctor_codes.go -- codeDoctorIfaceVPPDADInactive -->
 <!-- source: internal/plugins/iface/vpp/monitor.go -- startMonitor, stop -->
@@ -395,7 +398,7 @@ behind those of Linux until then, and the Linux devices stay where they are. Whe
 starts VPP as its own child process, VPP stops and starts with Ze. On a systemd host
 `ze-vpp@<release>.service` keeps VPP running while Ze restarts, and Ze replaces it only
 when the new release ships another VPP. If an earlier VPP process remained running,
-restart it so it forwards with Ze's route priority. While the restart is owed,
+[restart it](#restarting-vpp-by-hand) so it forwards with Ze's route priority. While the restart is owed,
 `ze show doctor` reports `doctor-fib-vpp-source-priority`.
 <!-- source: internal/component/vpp/config.go -- LCPNetnsDefault -->
 <!-- source: internal/component/vpp/lifecycle.go -- stopAndCleanupActive, stopOtherReleaseUnit -->
@@ -433,7 +436,7 @@ traffic it forwards for that prefix.
 | Code | What it reports | Fix |
 |------|-----------------|-----|
 | `doctor-fib-vpp-linux-route` | a route typed by hand in Linux that hides a route of Ze in VPP | `ip route del <prefix>`. Remove the route from netplan or systemd-networkd too when one of them writes it |
-| `doctor-fib-vpp-source-priority` | a VPP that kept running while Ze was upgraded, so routes that Linux learned still hide Ze's | restart VPP, which stops its forwarding until it is ready again |
+| `doctor-fib-vpp-source-priority` | a VPP that kept running while Ze was upgraded, so routes that Linux learned still hide Ze's | [restart VPP](#restarting-vpp-by-hand), which stops its forwarding until it is ready again |
 <!-- source: internal/plugins/fib/vpp/doctor_source_order.go -- sourcePriorityDoctorFindings, linuxRouteDoctorFindings -->
 
 ## What ze does for you
@@ -484,6 +487,29 @@ neighbor. Ze then logs a warning.
 <!-- source: internal/component/sysrib/stalesweep/schedule.go -- Schedule, ReplayWait -->
 <!-- test: internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go TestVPPStaleRouteOutlivesTheSelectionDeferral, TestVPPStaleSweepIsBounded, TestVPPSweepsEachInstanceAlone, TestVPPFirstReplayIsAskedUntilAnswered -->
 
+### Restarting VPP by hand
+
+Ze has no command made for restarting VPP alone. What to run depends on [how Ze starts
+VPP](#how-ze-starts-vpp-exec-vs-systemd), which `ze show vpp` answers as
+`start-method`:
+
+| `start-method` | Command |
+|----------------|---------|
+| `systemd` | `sudo systemctl restart ze-vpp@<release>.service`. `systemctl list-units 'ze-vpp@*'` shows the release |
+| `exec` | `ze request restart`. It restarts Ze too, because VPP is a child process of Ze. A Ze that you started in the foreground stops, and you start it again |
+
+VPP forwards nothing until it is ready again, and Ze then puts back what it had
+configured ([After VPP restarts](#after-vpp-restarts)).
+
+**Do not use the command `restart` of VPP's own CLI**, such as `vppctl restart`. It
+closes the sockets of VPP, those Ze uses among them, and then starts nothing
+([facts about VPP v26.06](../architecture/vpp-direct-start.md#facts), read in its
+source).
+<!-- source: internal/component/vpp/process_identity.go -- formatOutsideUnitDiagnostic -->
+<!-- source: internal/component/vpp/unit_restart.go -- decideUnitRestartAction -->
+<!-- source: internal/component/vpp/lifecycle.go -- stopAndCleanupActive -->
+<!-- source: internal/component/plugin/server/daemon_restart.go -- handleDaemonRestart -->
+
 ### After VPP restarts
 
 A new VPP process starts empty. Ze puts back what it had configured, in this
@@ -507,7 +533,7 @@ While VPP leaves a firewall apply or link raise unanswered, the waiting links
 stay down, Ze tries again every 30 seconds, `doctor-firewall-reapply` reports
 the unanswered try and the waiting links, and routing protocols are not told so
 their routes stay in place during recovery. When the finding stays because VPP
-never answers the firewall again, restart VPP. If VPP refuses the rules (or
+never answers the firewall again, [restart VPP](#restarting-vpp-by-hand). If VPP refuses the rules (or
 refuses to raise a filtered link), Ze stops retrying on a timer, publishes
 `interface/down` for those links, and `ze show doctor` names the part that is
 missing and the fix:
@@ -604,7 +630,9 @@ Ze runs only its own patched VPP v26.06 bundle
   one, and `./le build vpp bundle` compiles it.
 - **To see whether a `ze` has VPP**, run `ze version --extended`. Its `vpp` line
   gives the version, and says whether VPP is inside the program or in Ze's
-  installation folder. Without VPP it says `none`.
+  installation folder. Without VPP it says `none`. When the configuration of such a
+  `ze` enables VPP, VPP does not start, and `ze doctor` reports
+  `doctor-vpp-bundle-missing`.
 - **Linux hosts:** The Linux downloads of a Ze release and of a nightly build carry
   the bundle inside `ze`, with the SHA-256 digest of each file. When the configuration
   enables VPP, Ze unpacks the bundle into `<version-dir>/vpp/runtime` under its
@@ -665,11 +693,13 @@ recovery journal.
 
 Ze reads `driver_override_raw` when the kernel provides it. Only its absence
 permits the legacy getter; a legacy `(null)` is ambiguous and is refused by both
-Ze and the root card helper before changing the NIC. Stock Ubuntu 24.04 (Linux
-6.8) and Debian 13 (Linux 6.12) do not expose `driver_override_raw`, so unset
-devices report `(null)` and are refused; on those kernels, pre-bind the NIC to
+Ze and the root card helper before changing the NIC. Debian 13 (Linux 6.12) does
+not expose `driver_override_raw`, so unset devices report `(null)` and are refused.
+On such a kernel, pre-bind the NIC to
 `vfio-pci`, set an explicit `driver_override` value matching its kernel driver,
-or run a kernel that provides `driver_override_raw`. Captured spaces, tabs and
+or run a kernel that provides `driver_override_raw`. The stock kernel of Ubuntu
+24.04 (Linux 6.8) does not expose it either, and is [too old for
+VPP](#system-prerequisites) in any case. Captured spaces, tabs and
 carriage returns are preserved; only the final framing newline is removed, and
 nonempty restoration writes gain no extra newline.
 <!-- source: internal/component/vpp/dpdk.go -- readDriverOverrideAt, setDriverOverrideAt, readSysfsValue -->
@@ -768,6 +798,8 @@ Ze detects the start method automatically from the host at commit and startup:
   `systemctl`), Ze verifies at commit that `ze-vpp@.service`, the polkit rule
   `50-ze-vpp.rules`, and `polkitd >= 0.106` are installed (`sudo ze install
   systemd`), then starts and supervises VPP through `ze-vpp@<release>.service`.
+  `ze doctor` reports a missing unit as `doctor-vpp-unit-missing`, and a missing
+  rule or an older `polkitd` as `doctor-vpp-unit-control`.
 - **`exec`:** On the gokrazy appliance, inside containers, or on Linux hosts
   without systemd, Ze verifies `CAP_NET_ADMIN` and `CAP_NET_RAW`, binds DPDK
   NICs, and spawns VPP directly as a child process.
@@ -954,12 +986,13 @@ defaults do not fit the workload.
 | `vpp.recovery.alive-time` | uint16 seconds, 2..300 | `10` | Silence on `control_ping` / API socket before declaring `vpp/lost` (`alive-test`). Must leave room under `deadline` (`alive-time + verify-time < deadline`) and not exceed `long-read-time`. <!-- source: internal/component/vpp/config.go -- RecoverySettings, parseRecovery, VPPSettings.Validate --> |
 | `vpp.recovery.verify-time` | uint16 seconds, 1..300 | `20` | Reconnect-and-verify window to adopt the same pidfd-proven VPP (`vpp/adopted`) before killing and restarting. |
 | `vpp.recovery.deadline` | uint16 seconds, 30..3600 | `120` | Total recovery time before declaring `vpp/withdrawn` (`recovery-deadline`) and withdrawing VPP interfaces. Must exceed `alive-time + verify-time`. |
-| `vpp.recovery.long-read-time` | uint16 seconds, 10..3600 | `60` | Alive-test bound while an owner declares a blocking VPP read (such as a FIB mark dump); must be `>= alive-time`. |
+| `vpp.recovery.long-read-time` | uint16 seconds, 10..3600 | `60` | Alive-test bound while an owner declares a blocking VPP read (such as a FIB mark dump), and while VPP runs the `startup-cli-file`; must be `>= alive-time`. <!-- source: internal/component/vpp/startup_cli.go -- ExecuteStartupCLI --> |
 | `vpp.recovery.crash-loop.count` | uint16, 2..20 | `3` | Restarts inside `crash-loop.window` that trigger immediate `vpp/withdrawn` (`crash-loop`) and crash-loop stability hold (`60s` doubling to `600s`, reset after 10 min up) on return. |
 | `vpp.recovery.crash-loop.window` | uint32 seconds, 60..86400 | `600` | Sliding window over which restarts count toward `crash-loop.count` and exponential retry backoff (capped at `60s`). |
 | `vpp.plugins.dpdk` | boolean | `true` | Load DPDK. Explicit false is refused with configured DPDK interfaces. An absent installed plugin never changes this selection. <!-- source: internal/component/vpp/managed_startup.go -- startupPluginChoice, VPPSettings.managedStartupPlugins --> |
 | `vpp.plugins.af-packet` | boolean | `false` | Load AF_PACKET for an explicitly configured host-interface access path. It does not create interfaces or their LCP pairs. uRPF remains enabled independently. <!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf --> |
 | `vpp.plugins.wireguard` | boolean | `false` | Load `wireguard_plugin.so` so the vpp interface backend can program WireGuard tunnels (`interface { backend vpp; wireguard ...; }`). `ze doctor` warns (`doctor-vpp-wireguard`) if a wireguard interface is configured under vpp with this off. <!-- source: internal/component/vpp/yang/ze-vpp-conf.yang -- every leaf above --> <!-- source: internal/component/vpp/config.go -- defaults and validation --> <!-- source: internal/plugins/iface/vpp/doctor.go -- doctor-vpp-lcp-netns, doctor-vpp-lcp-plugin, doctor-vpp-wireguard --> |
+| `vpp.plugins.lacp` | boolean | `false` | Load `lacp_plugin.so`, which an `802.3ad` bond under `interface backend vpp` needs. The other bond modes do not need it. A commit refuses an `802.3ad` bond with this off, and `ze doctor` reports `doctor-vpp-lacp`. <!-- source: internal/plugins/iface/vpp/verify_lacp.go -- verifyLACPPluginTree --> |
 
 ### Enabling FIB programming
 
@@ -1136,7 +1169,7 @@ VPP can also make a loopback or a tunnel after Ze stopped waiting for it. Ze doe
 know that interface and does not remove it. It stays under VPP's own name, such as
 `loop0` or `gre0`, until VPP restarts, and VPP then refuses a second tunnel with the
 same endpoints. `vppctl show interface` lists it. When a commit is refused for it,
-restart VPP: Ze then applies its own configuration to the new process.
+[restart VPP](#restarting-vpp-by-hand): Ze then applies its own configuration to the new process.
 <!-- source: internal/plugins/iface/vpp/kept.go -- finishCreateLocked -->
 <!-- source: internal/component/iface/config_apply.go -- reconcileOnVPPEvent -->
 <!-- source: internal/component/iface/commit_step.go -- missingAnswerError, oweUndo, settleOwedUndo, reportUndoOwed -->
@@ -1299,6 +1332,16 @@ the full capability matrix.
 <!-- source: internal/component/ike/dataplane/register_vpp.go -- RegisterProduction, RegisterCapabilities -->
 
 ## System prerequisites
+
+**Ze can manage VPP only on Linux 6.9 or later**, with DPDK or without it, and
+whichever way VPP starts. Ze recognizes the VPP process through pidfs, which that
+version of Linux added. On an older kernel Ze makes no connection to VPP, and
+`ze doctor` reports the error `doctor-vpp-process`, before the first start too. The
+stock kernel of Ubuntu 24.04 (Linux 6.8) is too old. Install a newer kernel there
+before you enable VPP. The appliance image has a kernel that is new enough.
+<!-- source: internal/component/vpp/process_peer_linux.go -- captureProcessWitness, processWitnessForPIDFD, probePhysicalProcessCapability -->
+<!-- source: internal/component/vpp/process_peer_doctor.go -- checkProcessPeerWithProbe -->
+<!-- source: internal/component/vpp/process_managed_linux.go -- startManagedProcess -->
 
 VPP is not a user-space toy; DPDK needs real kernel cooperation. On a
 general-purpose host Ze cannot set kernel boot parameters, so you reserve
