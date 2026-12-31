@@ -103,8 +103,8 @@ func TestDockerLabCidataPassesTheGuestParser(t *testing.T) {
 	for _, file := range guest.cidataFiles() {
 		if file.name == "boot.sh" {
 			foundBoot = true
-			if !strings.Contains(string(file.body), "printf '67108864\\n' > /proc/sys/net/core/rmem_max") {
-				t.Errorf("boot.sh does not raise init_net rmem_max floor for managed VPP containers:\n%s", file.body)
+			if !strings.Contains(string(file.body), "[ ! -w /proc/sys/net/core/rmem_max ] || printf '67108864\\n' > /proc/sys/net/core/rmem_max") {
+				t.Errorf("boot.sh does not guard and raise init_net rmem_max floor for managed VPP containers:\n%s", file.body)
 			}
 		}
 	}
