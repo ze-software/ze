@@ -148,24 +148,32 @@ func TestMPReachWireMultiplePrefixes(t *testing.T) {
 // PREVENTS: Index out of bounds.
 func TestMPReachWireEmpty(t *testing.T) {
 	tests := []struct {
-		name string
-		data []byte
+		name    string
+		data    []byte
+		wantAFI uint16
 	}{
-		{"nil", nil},
-		{"empty", []byte{}},
-		{"too short", []byte{0x00}},
-		{"just AFI", []byte{0x00, 0x02}},
+		{"nil", nil, 0},
+		{"empty", []byte{}, 0},
+		{"too short", []byte{0x00}, 0},
+		{"just AFI", []byte{0x00, 0x02}, 2},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			wire := MPReachWire(tt.data)
 
-			// Should not panic
-			_ = wire.AFI()
-			_ = wire.SAFI()
-			_ = wire.NextHop()
-			_ = wire.Prefixes()
+			if got := wire.AFI(); got != tt.wantAFI {
+				t.Errorf("AFI() = %d, want %d", got, tt.wantAFI)
+			}
+			if got := wire.SAFI(); got != 0 {
+				t.Errorf("SAFI() = %d, want 0", got)
+			}
+			if nh := wire.NextHop(); nh.IsValid() {
+				t.Errorf("NextHop() = %s, want invalid", nh)
+			}
+			if prefixes := wire.Prefixes(); len(prefixes) != 0 {
+				t.Errorf("Prefixes() = %v, want empty", prefixes)
+			}
 		})
 	}
 }
