@@ -415,9 +415,13 @@ a stray or foreign handle returns `ErrWrongPool`/`ErrSlotOutOfBounds` instead of
 out of range (a fixed `[16]shard` array gave this for free; a variable-length slice does not).
 
 **Concurrency.** Each shard owns its own `RWMutex`, dedup index, slot table and double
-buffer, so writes to different shards proceed in parallel and each shard's reader-count
-word sits on its own cache line. `Metrics()` sums per-shard counters; `IsIdle` is true
-only when every shard is idle; `Touch` marks all shards.
+buffer, so writes to different shards proceed in parallel, and each shard has its own
+reader-count word. A shard is not padded to a cache line, so that word can share a line with
+the metrics counters of the shard before it. That sharing costs nothing measurable: with 128
+bytes of padding between shards, none of the seven concurrent benchmarks changed (geometric
+mean -0.17%, every p above 0.08, eight alternated runs of each build on 2026-12-31, a
+16-core AMD EPYC 7351 with nothing else running). `Metrics()` sums per-shard counters;
+`IsIdle` is true only when every shard is idle; `Touch` marks all shards.
 
 **Compaction is decided per shard, gated per pool.** The `Scheduler` round-robins over
 `(pool, shard)` units, not whole pools, and compacts one shard at a time. *Which* shard is

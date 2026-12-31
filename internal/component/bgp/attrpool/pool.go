@@ -48,8 +48,10 @@ const MaxDataLength = 65535
 
 // numShards is the maximum (and default) number of independent sub-pools per
 // logical Pool. Each shard owns its own lock, dedup index, slot table and double
-// buffer, so concurrent Intern/Get to different shards proceed in parallel and
-// each shard's RWMutex reader-count word lives on its own cache line.
+// buffer, so concurrent Intern/Get to different shards proceed in parallel.
+// Each shard also has its own RWMutex reader-count word. A shard is not padded,
+// so that word can share a cache line with the metrics counters of the shard
+// before it: 128 bytes of padding changed no concurrent benchmark measurably.
 //
 // The per-pool shard count is chosen at construction (NewWithShards) and may be
 // any power of two in 1..numShards. numShards is the ceiling because the shard

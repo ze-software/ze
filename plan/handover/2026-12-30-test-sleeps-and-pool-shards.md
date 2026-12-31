@@ -1,36 +1,19 @@
-# The pool shards and the nightly performance check
+# The nightly performance check
 
 Thomas reviewed the Blood language repository's advice on 2026-12-30 and ordered:
 "do improve what you have found and do that sleep analysis". The detectors and
 the fixes of their review, the tests that slept, the FlowSpec drain, the
-review-round rule and the parked profile-guided build spec have landed. This page
-holds the two items that need a quiet Mac. No spec owns them: each is a small
-direct fix.
+review-round rule and the parked profile-guided build spec have landed. So has
+item 3, the attribute pool shards: padding them gained nothing measurable on the
+idle Linux server (2026-12-31), so the comment and the page were corrected and
+the layout stays. This page holds the one item left, which needs a quiet Mac. No
+spec owns it: it is a small direct fix.
 
 ## RESUME HERE
 
-Work in the main checkout. Commit each item on its own with
-`./le commit create`. Do not push. Remove this page when items 3 and 4 have
-landed. Do not start Docker: item 4 waits until Thomas has it running.
-
-On 2026-12-30 both were left again: the load was 27, other sessions had test runs
-in the queue, and Docker was not running.
-
-### 3. The attribute pool shards
-
-A `shard` in `internal/component/bgp/attrpool/pool.go` was 232 bytes when its
-layout was computed for a 64-bit build on 2026-12-30. Its last fields are
-counters that `intern` writes on every call, and the next shard's lock follows
-them. With 64-byte cache lines, 14 of the 15 neighboring pairs share a line; with
-128-byte lines, all 15 do. The page and the comment say that each lock's reader
-count has its own line, which holds between locks and not between a lock and its
-neighbor's counters.
-
-No cost has been measured. On a quiet Mac, alternate the concurrent benchmarks of
-`internal/component/bgp/attrpool/benchmark_test.go` with and without padding, at
-least five times each. Keep the padding only if the gain is larger than the
-spread. Correct the comment and
-`docs/architecture/pool-architecture.md`, "Sharding", either way.
+Work in the main checkout. Commit with `./le commit create`. Do not push. Remove
+this page when item 4 has landed. Do not start Docker: item 4 waits until Thomas
+has it running.
 
 ### 4. The nightly performance check
 
