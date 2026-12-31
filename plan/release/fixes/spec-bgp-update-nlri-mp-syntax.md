@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | ready |
 | Scope | cli |
 | Priority | P1 |
 | Subsystem | bgp |
@@ -15,10 +15,10 @@
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-A skeleton with completed design and choices pending Thomas. The Task,
-reconciled HEAD inventory across all four surfaces, Data Flow, Wiring Test,
-Acceptance Criteria, TDD Test Plan, and numbered Choices (`C-1`..`C-5`) are
-ready for review. No product code is changed yet.
+Updated against HEAD with Thomas's 2026-12-29 Option A ruling and
+2026-12-31 choices (`C-1(a)` through `C-5(a)`). All design rows, checklists,
+Changed-Wire Census, Acceptance Criteria, TDD Test Plan, and Public Pages are
+ready for implementation. No product code is changed yet.
 
 ## Task
 
@@ -348,6 +348,7 @@ Reconciled against HEAD on 2026-12-31: `update text` (`internal/component/bgp/pl
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-24 | "A commit that removes an address BGP uses is refused. When the address goes away in another way, Ze handles it, on every backend. In Thomas's words (voice-transcribed)" | agrees | Orthogonal to BGP `nlri`/`mp` syntax and RFC 8950 capability-5 interop; existing `interface-event-reactions.md` design decisions remain preserved unchanged. |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-24 | "The loss of its local address does not stop an established session. When the session leaves Established while the address is gone, the peer is dormant and Ze does not try to establish it. Each time an interface is added or moved, Ze checks the dormant peers and brings back each one whose address is there again. In Thomas's words (voice-transcribed)" | agrees | Orthogonal to BGP `nlri`/`mp` syntax and RFC 8950 capability-5 interop; existing `interface-event-reactions.md` design decisions remain preserved unchanged. |
 | `docs/architecture/appliance/device-config.md` | Design decisions | decision of 2026-12-31 | "A valid pushed file runs once and is removed, so a later commit on the device stays." | agrees | Orthogonal to BGP `nlri`/`mp` syntax and RFC 8950 capability-5 interop; existing `device-config.md` design decisions remain preserved unchanged. |
+| `docs/architecture/appliance/device-config.md` | Design decisions | decision of 2026-12-31 | "Ze runs with a fault only when it has nothing better to run. A pushed file with one faulty service is refused whole, and the stored configuration runs." | agrees | Orthogonal to BGP `nlri`/`mp` syntax and RFC 8950 capability-5 interop; existing `device-config.md` design decisions remain preserved unchanged. |
 | `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-08 | "The token-position rule for operational commands stays unchanged. BGP family selection folds from `show bgp family <afi> <safi>` into `show bgp \| limit family <afi/safi>`, and `show bgp` exposes `\| summary` across both views" | agrees | Orthogonal to BGP `nlri`/`mp` syntax and RFC 8950 capability-5 interop; existing `command-namespacing.md` design decisions remain preserved unchanged. |
 | `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-01 | "The BGP Egress Peer Engineering and link-state exporter configuration paths are `bgp epe` and `bgp ls-export`." | agrees | Orthogonal to BGP `nlri`/`mp` syntax and RFC 8950 capability-5 interop; existing `command-namespacing.md` design decisions remain preserved unchanged. |
 | `docs/architecture/behavior/peer-lifecycle.md` | Design decisions | decision of 2026-09-18 | ""we should treat process creating routes like peers when looking at the EOR marker. We will not wait for peers to have sent us EOR for sending ours."" | agrees | Orthogonal to BGP `nlri`/`mp` syntax and RFC 8950 capability-5 interop; existing `peer-lifecycle.md` design decisions remain preserved unchanged. |
@@ -409,7 +410,7 @@ Reconciled against HEAD on 2026-12-31: `update text` (`internal/component/bgp/pl
 | `docs/architecture/cli/command-completion.md` | Design decisions | decision of 2026-12-10 | "A keyed `\| limit` key that declares a value check completes its value from that declaration: the check is the type of the command's key (`docs/architecture/api/commands.md`, the row on per-command `\| limit` key types), and Tab in the value position offers the values that type accepts, enumerated from the registry its check reads and filtered by the typed prefix (`show bgp \| limit family ipv4<TAB>` offers the registered `ipv4/*` families). The BGP address family, the type of the `family` key of `show bgp` and `show bgp rib`, enumerates the registered families. A key that declares no value check, or whose type no registry enumerates (an IP prefix, an AS number), offers nothing there. Asked whether `show bgp \| limit family ipv4` should newly read as `ipv4/unicast`, Thomas answered (voice-transcribed)" | agrees | Orthogonal to BGP `nlri`/`mp` syntax and RFC 8950 capability-5 interop; existing `command-completion.md` design decisions remain preserved unchanged. |
 | `docs/research/l2tpv2-ze-integration.md` | Design decisions | decision of 2026-12-24 | "The rate of a subscriber has one setting for every backend. In Thomas's words (voice-transcribed)" | agrees | Orthogonal to BGP `nlri`/`mp` syntax and RFC 8950 capability-5 interop; existing `l2tpv2-ze-integration.md` design decisions remain preserved unchanged. |
 | `docs/research/l2tpv2-ze-integration.md` | Design decisions | decision of 2026-12-30 | "Subscriber shaping is configured as named policies under `policy shaper <name> { mode tbf \| htb \| policer; download-rate <rate>; upload-rate <rate>; }` (default `mode tbf`; `download-rate` mandatory, router -> subscriber; `upload-rate` optional, subscriber -> router, defaulting to `download-rate`), replacing singleton `l2tp shaper { qdisc-type; default-rate; upload-rate; }` with no pre-release compatibility shim. Transports reference a policy by name: `l2tp { shaper <name>; }` and `pppoe { shaper <name>; interface <if> { shaper <name> \| none; } }`, and commit verification checks each consumer's referenced mode against its own backend (VPP accepts `policer` today and refuses `tbf`/`htb` until VPP subscriber shaping lands; kernel accepts `tbf`, `htb`, and `policer`)" | agrees | Orthogonal to BGP `nlri`/`mp` syntax and RFC 8950 capability-5 interop; existing `l2tpv2-ze-integration.md` design decisions remain preserved unchanged. |
-| `docs/contributing/running-commands.md` | Design decisions | decision of 2026-12-07 | "Every Go command le starts, a test run included, keeps its temp dirs in one directory on the drive that holds the per-user cache: `<cache home>/zt`, where the cache home is `$XDG_CACHE_HOME` when it is set and `<home>/.cache` otherwise. The move of 2026-10-16 to `~/.zt` on the home device is reversed: on the Linux server `/` is too small to hold the go command's work directories, and `~/.cache` is a drive of its own. The known cost is the slower `fsync` measured on that drive (`plan/journal/full-disk-false-red.md`, 2026-10-16). In Thomas's words (voice-transcribed)" | agrees | Orthogonal to BGP `nlri`/`mp` syntax and RFC 8950 capability-5 interop; existing `running-commands.md` design decisions remain preserved unchanged. |
+| `docs/contributing/running-commands.md` | Design decisions | decision of 2026-12-07 | "Every Go command le starts, a test run included, keeps its temp dirs in one directory on the drive that holds the per-user cache" | agrees | Orthogonal to BGP `nlri`/`mp` syntax and RFC 8950 capability-5 interop; existing `running-commands.md` design decisions remain preserved unchanged. |
 | `docs/contributing/running-commands.md` | Design decisions | decision of 2026-12-07 | "The age floor below which the store trim and `./le scratch clean` never remove a build cache entry, whatever the budget, is 90 minutes. It replaces owner decision D-3's three hours. Go refreshes an entry's mtime when it uses one, but at most once an hour (`mtimeInterval`), so an entry older than 90 minutes was last looked up at least 30 minutes ago; at three hours a busy machine wrote 25-45G that no trim could touch, and the 20G Go cache budget could not hold. The known cost: a single go command that opens an entry more than about 30 minutes after it looked it up can fail once with a missing cache file, and needs a rerun. Thomas was asked to approve shortening the floor to 90 minutes, and answered (voice-transcribed)" | agrees | Orthogonal to BGP `nlri`/`mp` syntax and RFC 8950 capability-5 interop; existing `running-commands.md` design decisions remain preserved unchanged. |
 | `docs/contributing/running-commands.md` | Design decisions | decision of 2026-12-21 | "The Go build cache budget (`ze.le.store.go-cache-budget`) is 40G by default, replacing 20G. On 2026-12-21 sessions wrote 28G to 68G within the 90-minute floor, so at 20G each hourly trim removed every entry past the floor and the next build compiled those packages again. Thomas left the balance of the build-load changes to the main session" | agrees | Orthogonal to BGP `nlri`/`mp` syntax and RFC 8950 capability-5 interop; existing `running-commands.md` design decisions remain preserved unchanged. |
 | `docs/architecture/config/system-update.md` | Design decisions | decision of 2026-12-09 | "A Ze release is named YY.WW.DR: the two-digit ISO 8601 week-numbering year, the two-digit ISO week, the ISO weekday D (1 for Monday through 7 for Sunday), and R, the build's number within that day, always exactly 8 characters and 2 dots; the row of 2026-12-17 rules how a build takes R. The year is the ISO week's own year, so Friday 1 January 2027 is 26.53.5R, and names sort in date order as plain text. Go's module version rules do not constrain the name. In Thomas's words (voice-transcribed)" | agrees | Orthogonal to BGP `nlri`/`mp` syntax and RFC 8950 capability-5 interop; existing `system-update.md` design decisions remain preserved unchanged. |
@@ -479,12 +480,18 @@ Reconciled against HEAD on 2026-12-31: `update text` (`internal/component/bgp/pl
 
 ### Changed-Wire Census
 
-| Plane | Change |
-|-------|--------|
-| Wire BGP TCP | No wire-protocol format change for existing families; new end-to-end wire test + FRR interop exercise RFC 8950 Capability 5 (`<1, 1, 2>`) and IPv4 `MP_REACH_NLRI` with IPv6 next hop (`nlri add` + `nhop self`). |
-| Internal `update hex`/`b64` syntax | Breaking Option A change across `ParseUpdateWire` and 6 internal emitters (`nlri [addpath] add\|del <hex>` for IPv4 unicast vs `mp <fam> ...` otherwise, refusing `nlri <fam>`). |
-| Static YANG config syntax | Breaking Option A split of `update/nlri` into `update/nlri` (IPv4 unicast) and `update/mp` (all other families + RFC 8950 IPv4/unicast); all 48 NLRI plugin augments and in-repo configs updated directly. |
-| Internal received UPDATE text event | Breaking Option A split of `nlri <fam>` into `nlri [info <id>] add\|del` and `mp <fam> [info <id>] add\|del`; `nlri-error <fam>` preserved (`C-5(a)`). ExaBGP runtime bridge uses JSON events and is unaffected. |
+**Search evidence:** Searched `internal/component/bgp/`, `internal/component/doctor/`, `internal/exabgp/`, `internal/plugins/exabgp/`, and `internal/test/fixture/` for `nlri <family>`, `update hex`, `update b64`, `list nlri`, `// enumeration: yang ze-bgp-conf/bgp/update/nlri`, and `topLevelKeywords` (`textparse`). Positive controls: `update_wire.go::ParseUpdateWire`, `text_human.go::appendFilterResultText`, `ze-bgp-conf.yang::list nlri`, `nlriconfig/row.go::Register`, and `format.go::FormatAnnounceCommand`.
+
+| Wire | Role (writer / reader) | Carrier | Source evidence | Migration or preservation disposition |
+|------|------------------------|---------|-----------------|----------------------------------------|
+| `update hex` / `update b64` internal command syntax | writer | `internal/component/bgp/format.go`, `ls_export/export_state.go`, `rs/server_handlers.go`, `rr/rr.go`, `rib/rib_l3vpn_import.go`, `rib/rib_replay_pending.go`, `internal/test/fixture/policy_final.go` | Currently format `" nlri " + fam`; update text paths already call `textparse.LegacyNLRISection` | Switch all 7 callers to `textparse.LegacyNLRISection` (`nlri` vs `mp <fam>`) |
+| `update hex` / `update b64` internal command syntax | reader | `internal/component/bgp/plugins/cmd/update/update_wire.go::ParseUpdateWire` | Previously dispatched only `kwNLRI` and always consumed `<family>` | Split into `nlri` (IPv4 unicast shortcut) and `mp <family>` matching `update_text_nlri.go`, refusing `nlri <family>` |
+| Static YANG config `update { nlri / mp }` | writer | CLI editor (`ze:ordered` + `ze:row-codec`), `nlriconfig/row.go::Format`, `internal/exabgp/migration/` | Emits `nlri { <fam> add ...; }` single list | Split into `nlri { add ...; }` (`bgp-nlri`, key `operation`) and `mp { <fam> add ...; }` (`bgp-mp`, key `name`); update ~318 in-repo configs |
+| Static YANG config `update { nlri / mp }` | reader | `nlriconfig/row.go::Parse`/`Read`, `bgp/config/bgp_routes.go::extractRoutesFromUpdateBlock`, `watchdog/config.go::readWatchdogNLRI`, `watchdog/doctor.go::watchdogUpdateMapRouteFindings`, `doctor/checks_as112_coordination.go::updateCarriesAS112CoveringPrefix` | Walk `nlri` list only and expect `<family>` key | Read both `nlri` (IPv4 unicast) and `mp` (family-keyed) lists uniformly under `C-2(a)` |
+| Received UPDATE text event | writer | `internal/component/bgp/format/text_human.go::appendFilterResultText`, `appendTextFamilyNLRIs` | Formats `nlri <fam> [info <id>] add\|del` for every family | Emit `nlri` vs `mp <fam>` via `LegacyNLRISection` (`C-4(a)`), keeping `nlri-error <fam>` (`C-5(a)`) |
+| Received UPDATE text event | reader | `internal/component/bgp/textparse/keywords.go::topLevelKeywords`, `rs/server_text.go`, `rs/retained_membership.go`, `rr/withdrawal.go`, `rr/stored_membership.go` | `topLevelKeywords` lists `"nlri"` only (`textNoLLGR` and `parseTextNLRIOps` stop on top-level keywords) | Register `KWMPSection` (`"mp"`) in `topLevelKeywords`; parse `nlri` and `mp <fam>` cleanly in `rs`/`rr` (ExaBGP bridge uses JSON `upd` events) |
+| BGP TCP UPDATE wire (RFC 4271 / 4760 / 8950) | writer | `internal/component/bgp/reactor/session_write.go`, `peer_static_wire.go`, `reactor_api_batch.go` | Encodes RFC 4271 NLRI/`NEXT_HOP` or `MP_REACH_NLRI` under Capability 5 `<1, 1, 2>` | Wire encoding preserved unchanged; add `TestRFC8950NLRISelfEndToEndWire` |
+| BGP TCP UPDATE wire (RFC 4271 / 4760 / 8950) | reader | Remote BGP peer (FRR 10.7.1) and `internal/component/bgp/reactor/session_read.go` | Decodes Capability 5 and IPv4 `MP_REACH_NLRI` with IPv6 next hop | Wire decoding preserved; newly proven bidirectionally by `bgp-extended-nexthop-frr` |
 
 ### Integration Points
 - `internal/component/bgp/plugins/cmd/update` (`update_wire.go`, sharing error style and section rules with `update_text_nlri.go`)
@@ -495,23 +502,34 @@ Reconciled against HEAD on 2026-12-31: `update text` (`internal/component/bgp/pl
 - `internal/component/bgp/reactor` (`rfc8950_nlri_self_wire_test.go`), `test/interop/scenarios/`, `internal/le/interoplab/bgp/`
 
 ### Architectural Verification
-- `./le arch enumeration check` must pass with 0 stale `// enumeration: yang` paths across all 7 annotations in 6 files (`bridge_attribute.go`, `textparse/keywords.go`, `mvpn`, `evpn`, `mup`, `route`).
-- `./le arch tier check` and `go test -tags '!ze_vpp'` pass on affected packages with zero new gated or upward imports.
-- `ze:row-codec` invariants (keyed `list`, `ordered-by user`, `ze:ordered`) remain satisfied in `internal/component/config` with zero parser special cases (`C-1(a)`).
+
+| Check | Holds? | Evidence |
+|-------|--------|----------|
+| No bypassed layers (data flows through the intended path) | Yes | `update` commands go through `ParseUpdateWire` -> `DispatchNLRIGroups` -> reactor; static routes go through `"bgp-nlri"`/`"bgp-mp"` row codecs -> `extractRoutesFromUpdateBlock`; text events share `textparse.LegacyNLRISection` and `IsTopLevelKeyword` |
+| No unintended coupling (components stay isolated) | Yes | `nlriconfig`, `watchdog`, `doctor`, `exabgp`, and `rs`/`rr` keep existing package boundaries; `./le arch tier check` and `!ze_vpp` builds stay clean |
+| No duplicated functionality (extends existing, does not recreate) | Yes | All internal hex emitters and `text_human.go` converge on `textparse.LegacyNLRISection`; `update_wire.go` mirrors `update_text_nlri.go` rules (`checkMPIPv4Unicast`) |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | `format/text_human.go` and buffer-first wire writers keep existing append-into-buffer semantics; static config codecs only parse at config load/edit time |
+| Registration over hardcoding, outbound (`ai/rules/plugins.md`) | Yes | `"bgp-nlri"` and `"bgp-mp"` register via `config.RegisterRowCodec`; all 48 NLRI plugin YANG augments target `update/mp/payload` via standard YANG augment registration |
+| Registration over hardcoding, inbound (`ai/rules/principles.md`) | Yes | Searched `// enumeration: yang ze-bgp-conf/bgp/update/nlri`: all 7 annotations in 6 files update to match schema; `topLevelKeywords` adds `KWMPSection`; zero hardcoded parser branches in `internal/component/config` |
 
 ## Risks & Assumptions
 
-| ID | Assumption / Risk | Basis / Early signal | Validation / Mitigation | Status |
-|----|-------------------|----------------------|-------------------------|--------|
-| A-1 | `ze:ordered` + `ze:row-codec` supports repeated rows under `list nlri { key "operation"; }` (`nlri { add 10.0.0.0/24; add 10.1.0.0/24; del 10.2.0.0/24; eor; }`) without changing `internal/component/config` | `internal/component/config/row_codec.go` (`RegisterRowCodec` stores repeat keys via `ze:ordered`) | Add explicit multi-row `nlri { add ...; add ...; del ...; }` parse/format/insert/compare tests alongside `bgp-nlri-row-codec-compare.et` | unvalidated |
-| A-2 | Adding `KWMPSection` (`"mp"`) to `textparse.topLevelKeywords` cleanly bounds both `nlri` and `mp` sections in multi-family received text events | `server_text.go`, `retained_membership.go`, `withdrawal.go`, `stored_membership.go` all break on `textparse.IsTopLevelKeyword` | Test multi-family received UPDATE (`nlri` followed by `mp`, and `mp` followed by attribute/nlri) across `rs`, `rr`, and `textNoLLGR` | unvalidated |
-| A-3 | All 48 augment blocks across the 6 NLRI plugins (`evpn`, `flowspec`, `mup`, `mvpn`, `srpolicy`, `vpls`) and all 7 `// enumeration: yang` annotations across 6 files (`bridge_attribute.go`, two in `textparse/keywords.go`, `mvpn/encode.go`, `evpn/overlay_index.go`, `mup/config.go`, `route/route_mup.go`) are the complete YANG/enumeration surface for `update/nlri` | `rg` across `internal/` found 48 augments and 7 enumeration annotations | Verify after edit with `./le arch enumeration check`, `./le yang` compile check, and `rg 'update/nlri/payload\|bgp:nlri/bgp:payload'` | unvalidated |
-| A-4 | ExaBGP runtime bridge reads JSON/`base64` `upd` events rather than native received UPDATE text events | `docs/architecture/exabgp-bridge.md` + `rg` over `internal/exabgp/bridge/` | Keep runtime event/command logic in `internal/exabgp/bridge/` unchanged while updating `bridge_attribute.go`'s MUP `// enumeration: yang` annotation and all static `nlri { ... }` emitters in `internal/exabgp/migration/` | validated |
-| A-5 | `update text` Option A implementation (`update_text_nlri.go`) and reactor `next-hop self` over IPv6 RFC 8950 (`item 8`) already behave as designed | `ruling-2026-12-29-handover-decisions.md` + `format.go` + `update_text_nlri.go` inspection | Prove with an end-to-end wire test routing `update text`/`hex`/`b64` through reactor into real wire bytes | unvalidated |
-| A-6 | FRR 10.7.1 accepts IPv4 unicast `MP_REACH_NLRI` with 16-byte/32-byte IPv6 next hop when `capability extended-nexthop` is negotiated, and suppresses exchange when omitted | `docs/architecture/testing/interop.md` + `rfc8950.md` | Spawn a read-only `research` agent to inspect FRR 10.7.1 `bgpd/` before authoring the AC-1 scenario | unvalidated |
-| R-1 | Missing one internal `update hex` emitter (such as `ls_export` or `rib_replay_pending`) causes silent runtime rejection once `update_wire.go` drops `nlri <fam>` | `rg` identified 6 production emitters + `policy_final.go` | Refuse `nlri <fam>` loudly in `ParseUpdateWire`, update all 6 emitters in Phase 1, and grep zero remaining `update (hex\|b64).*nlri ` callers | open |
-| R-2 | ~318 in-repo config/test/doc files use `nlri {` and 24 files use `update hex/b64 ... nlri <fam>` | Live `rg` counts at HEAD | Bulk-update in-repo `.conf`/`.ci`/`.et`/test fixtures deterministically by surface phase, then run unit, parser, editor, and functional suites | open |
-| R-3 | `mp ipv4/unicast` policy mismatch between `update hex`, static config, and received text confuses users or breaks RFC 8950 | `update_text_nlri.go` (`checkMPIPv4Unicast`) already enforces RFC 8950 rules on `update text` | Apply identical rule consistently via `C-2(a)` and `C-4(a)` so all surfaces match `LegacyNLRISection` | open |
+### Assumptions
+| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
+|----|-----------|--------------------------------|----------|--------------|--------|
+| A-1 | `ze:ordered` + `ze:row-codec` supports repeated rows under `list nlri { key "operation"; }` (`nlri { add 10.0.0.0/24; add 10.1.0.0/24; del 10.2.0.0/24; eor; }`) without changing `internal/component/config` | `internal/component/config/row_codec.go` (`RegisterRowCodec` stores repeat keys via `ze:ordered`) | Row codec could reject multiple `add` rows in one block | Multi-row `nlri { add ...; add ...; del ...; }` unit tests + `test/editor/bgp-nlri-row-codec-compare.et` + `model_commands_insert_test.go` | pending implementation |
+| A-2 | Adding `KWMPSection` (`"mp"`) to `textparse.topLevelKeywords` cleanly bounds both `nlri` and `mp` sections in multi-family received text events | `server_text.go`, `retained_membership.go`, `withdrawal.go`, `stored_membership.go` break on `textparse.IsTopLevelKeyword` | Multi-family `nlri` + `mp` events could bleed across sections | Multi-family received UPDATE tests (`nlri` + `mp` + `nlri-error`) across `rs`, `rr`, and `textNoLLGR` | pending implementation |
+| A-3 | All 48 augment blocks across the 6 NLRI plugins (`evpn`, `flowspec`, `mup`, `mvpn`, `srpolicy`, `vpls`) and all 7 `// enumeration: yang` annotations across 6 files are the complete YANG/enumeration surface | `rg` across `internal/` found 48 augments and 7 enumeration annotations | Missed augment or enum path breaks YANG build or `./le arch enumeration check` | `./le arch enumeration check`, `./le yang` compile check, and `rg 'update/nlri/payload\|bgp:nlri/bgp:payload'` | pending implementation |
+| A-4 | ExaBGP runtime bridge reads JSON/`base64` `upd` events rather than native received UPDATE text events | `docs/architecture/exabgp-bridge.md` + `rg` over `internal/exabgp/bridge/` | Bridge could fail to decode received `mp` routes | Inspected `internal/exabgp/bridge/`; `bridge_attribute.go` MUP enum updated alongside `internal/exabgp/migration/` | validated |
+| A-5 | `update text` Option A implementation (`update_text_nlri.go`) and reactor `next-hop self` over IPv6 RFC 8950 (`item 8`) already behave as designed | `ruling-2026-12-29-handover-decisions.md` + `format.go` + `update_text_nlri.go` | Real session wire bytes could miss `MP_REACH_NLRI` | `TestRFC8950NLRISelfEndToEndWire` routing `update text`/`hex`/`b64` through reactor into wire bytes | pending implementation |
+| A-6 | FRR 10.7.1 accepts IPv4 unicast `MP_REACH_NLRI` with 16-byte/32-byte IPv6 next hop when `capability extended-nexthop` is negotiated, and suppresses exchange when omitted | `docs/architecture/testing/interop.md` + `rfc8950.md` | FRR scenario setup or assertions could mismatch FRR behavior | Read-only `research` agent inspection of FRR 10.7.1 `bgpd/` + `bgp-extended-nexthop-frr` run | pending implementation |
+
+### Risks
+| ID | Risk | Early signal | Mitigation / fallback |
+|----|------|--------------|----------------------|
+| R-1 | Missing one internal `update hex` emitter (such as `ls_export` or `rib_replay_pending`) causes runtime rejection once `update_wire.go` drops `nlri <fam>` | `rg` identified 6 production emitters + `policy_final.go` | Refuse `nlri <fam>` loudly in `ParseUpdateWire`, update all 6 emitters in Phase 1, and grep zero remaining `update (hex\|b64).*nlri ` callers |
+| R-2 | ~318 in-repo config/test/doc files use `nlri {` and 24 files use `update hex/b64 ... nlri <fam>` | Live `rg` counts at HEAD | Bulk-update in-repo `.conf`/`.ci`/`.et`/test fixtures deterministically by surface phase, then run unit, parser, editor, and functional suites |
+| R-3 | `mp ipv4/unicast` policy mismatch between `update hex`, static config, and received text confuses users or breaks RFC 8950 | `update_text_nlri.go` (`checkMPIPv4Unicast`) already enforces RFC 8950 rules on `update text` | Apply identical rule consistently via `C-2(a)` and `C-4(a)` so all surfaces match `LegacyNLRISection` |
 
 ## Blast Radius
 
@@ -568,7 +586,7 @@ Reconciled against HEAD on 2026-12-31: `update text` (`internal/component/bgp/pl
 ### Boundary & CLI Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `bgp-nlri-row-codec-compare.et`, `cli-bgp-nlri-row-codec.ci`, `model_commands_insert_test.go`, `check_export_policy_reload_test.go`, `check_refresh_rib_from_disable_test.go`, `check_route_refresh_prepend_test.go`, `migration_supplied_test.go` | `test/editor/`, `test/parse/`, `internal/component/cli/`, `internal/le/interoplab/bgp/`, `internal/plugins/exabgp/` | Multi-row `nlri` / `mp` diff comparison, `insert ... before ...`, compact config parsing, interop helper config checks (`"ipv4/unicast"` under `nlri`), and ExaBGP dry-run config error fixture | pending |
+| `test/editor/bgp-nlri-row-codec-compare.et`, `test/parse/cli-bgp-nlri-row-codec.ci`, `model_commands_insert_test.go`, `check_export_policy_reload_test.go`, `check_refresh_rib_from_disable_test.go`, `check_route_refresh_prepend_test.go`, `migration_supplied_test.go` | `test/editor/`, `test/parse/`, `internal/component/cli/`, `internal/le/interoplab/bgp/`, `internal/plugins/exabgp/` | Multi-row `nlri` / `mp` diff comparison, `insert ... before ...`, compact config parsing, interop helper config checks (`"ipv4/unicast"` under `nlri`), and ExaBGP dry-run config error fixture | pending |
 | `rs_fast_receipt_integration_test.go` & `.ci` plugin/BGP suites using `update hex` or `nlri {` | `internal/component/plugin/process/`, `test/` | Multi-family received text receipt, route-server departure withdrawals, and static `update` configs | pending |
 
 ### Interop Tests (Scope: protocol)
@@ -604,22 +622,53 @@ Reconciled against HEAD on 2026-12-31: `update text` (`internal/component/bgp/pl
 
 ## Integration Checklist
 
-- [ ] `./le arch enumeration check` passes after retargeting all 7 `// enumeration: yang` annotations across 6 files (`bridge_attribute.go`, `textparse/keywords.go`, `nlri`, and `route`)
-- [ ] All 6 internal `update hex` emitters round-trip through `update.ParseUpdateWire`
-- [ ] Both `bgp-rs` and `bgp-rr` received-text consumers parse multi-family `nlri` + `mp` UPDATEs without bleeding across section boundaries (`KWMPSection` in `topLevelKeywords`)
-- [ ] ExaBGP migration round-trips static routes into `nlri` and `mp` blocks cleanly (`internal/exabgp/migration`)
+| Integration Point | Applies? | File / reason |
+|-------------------|----------|---------------|
+| YANG schema (new RPCs/config) | Yes | `internal/component/bgp/yang/ze-bgp-conf.yang` (`list nlri` + `list mp`) and 48 augments across `internal/component/bgp/plugins/nlri/*/yang/*.yang` |
+| YANG validation constraints | Yes | `zt:address-family` key on `list mp`; `operation` enumeration (`add`, `del`, `eor`) on `list nlri`; `C-2(a)` `mp ipv4/unicast` check |
+| YANG custom validators | Yes | Retarget all 7 `// enumeration: yang` annotations across 6 files and pass `./le arch enumeration check` |
+| CLI commands/flags | Yes | `internal/component/bgp/plugins/cmd/update/update_wire.go` (`update hex` / `update b64` Option A grammar) |
+| CLI grammar (keyword before value) | Yes | `nlri` (no family token) vs `mp <family>` matches `update text` and `ai/rules/cli.md` |
+| Editor autocomplete | Yes | `ze:ordered` + `ze:row-codec` (`"bgp-nlri"` / `"bgp-mp"`) preserve editor `insert` / compare / completion on both lists |
+| Functional test for new RPC/API | Yes | `test/editor/bgp-nlri-row-codec-compare.et`, `test/parse/cli-bgp-nlri-row-codec.ci`, and `test/interop/scenarios/bgp-extended-nexthop-frr/` |
+| Pipe completeness | N-A | `update` injection and received event text formats are not `show` pipe subjects |
+| Env var registration | N-A | No new environment variable introduced |
+| Doctor check for runtime dependencies | No | Reuses existing watchdog (`doctor.go`) and AS112 (`checks_as112_coordination.go`) checks updated to walk both `nlri` and `mp` |
+| Doctor code per problem class | No | Uses existing doctor codes in `watchdog` and `doctor` packages |
+| Prometheus counters/metrics | No | No new metric names or labels added |
+| BGP family surface (new SAFI / capability / attribute) | N-A | Existing address families and RFC 8950 capability 5; only command/config/event NLRI section syntax changes |
 
 ## Documentation Update Checklist
 
-- [ ] Update `docs/architecture/api/update-syntax.md` (`update hex` and `update b64` examples and Option A notes)
-- [ ] Update `docs/architecture/api/text-format.md` (received UPDATE event text `nlri` vs `mp <family>`)
-- [ ] Update `docs/architecture/config/syntax.md` and `docs/architecture/config/exabgp-syntax.md` (`update { nlri { ... } mp { ... } }` blocks)
-- [ ] Update `docs/architecture/wire/nlri-evpn.md`, `docs/architecture/core-design.md`, `docs/architecture/plugin/rib-storage-design.md`, `docs/architecture/testing/ci-format.md`, and `docs/architecture/testing/interop.md`
-- [ ] Update `docs/guide/route-injection.md`, `docs/guide/bgp-peering.md`, `docs/guide/as112.md`, `docs/guide/configuration.md`, `docs/guide/healthcheck.md`, `docs/guide/quickstart.md`, `docs/features/bgp-protocol.md`, `docs/functional-tests.md`, and `docs/DESIGN.md`
+| # | Question | Applies? | File to update |
+|---|----------|----------|---------------|
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | Verify `docs/features/bgp-protocol.md` (`features/bgp-protocol.md` already states Option A grammar) |
+| 2 | Config syntax changed? | Yes | `docs/architecture/config/syntax.md`, `docs/architecture/config/exabgp-syntax.md`, `docs/guide/configuration.md`, `docs/guide/bgp-peering.md`, `docs/guide/as112.md`, `docs/guide/healthcheck.md`, `docs/guide/quickstart.md` |
+| 3 | CLI command added/changed? | Yes | `docs/architecture/api/update-syntax.md`, `docs/guide/route-injection.md` (`update hex` / `b64` examples) |
+| 4 | API/RPC added/changed? | Yes | `docs/architecture/api/text-format.md` (received UPDATE event text `nlri` vs `mp <family>`) |
+| 5 | Plugin added/changed? | No | No plugin added or removed |
+| 6 | Has a user guide page? | Yes | `docs/guide/route-injection.md`, `docs/guide/bgp-peering.md`, `docs/guide/as112.md`, `docs/guide/configuration.md`, `docs/guide/healthcheck.md`, `docs/guide/quickstart.md` |
+| 7 | Wire format changed? | No | RFC 4271/4760/8950 TCP wire encoding is unchanged |
+| 8 | Plugin SDK/protocol changed? | No | Event bus transport unchanged (text event representation updated in `text-format.md`) |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | Record `TestRFC8950NLRISelfEndToEndWire` and `bgp-extended-nexthop-frr` in `standards/rfc/short/rfc8950.md` and `docs/features/rfc-status.md` in Phase 5 |
+| 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/ci-format.md`, `docs/architecture/testing/interop.md`, `docs/functional-tests.md` |
+| 11 | Adds, completes or removes something a comparison with other router software lists? | No | Checked `docs/comparison.md` and `website/compare/`: neither documents `update hex`/`nlri {` syntax |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/wire/nlri-evpn.md`, `docs/architecture/core-design.md`, `docs/architecture/plugin/rib-storage-design.md`, `docs/DESIGN.md` |
+| 13 | Route metadata keys added/changed? | No | Metadata keys unchanged |
+| 14 | Prometheus counters added/changed? | No | Metric names unchanged |
+| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | Existing commands, capabilities, and row-codec split (`bgp-nlri` / `bgp-mp`) match existing inventories |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Checked `./le spec citation anchors`: `221 document(s)` reference files under `## Subsystems changed`; the affected docs listed above are updated in Phase 5, and the remaining advisory pages (e.g., `fsm*.md`, `capability-contract.md`, `ipc_protocol.md`, `birdwatcher-compat.md`) reference unchanged interfaces and remain unaffected |
+| 17 | Existing docs show config/CLI/API examples for this area? | Yes | All 19 listed architecture, guide, and test docs updated in Phases 1-5 to Option A |
 
-## Public Pages
+### Public Pages
 
-`docs/guide/route-injection.md`, `docs/guide/bgp-peering.md`, `docs/guide/as112.md`, `docs/guide/configuration.md`, `docs/guide/healthcheck.md`, `docs/guide/quickstart.md`, `docs/features/bgp-protocol.md`
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
+|---------|-------------------------------|----------------------------------------|-------|
+| Feature declaration (`features/`) | `features/typed-family-nlri-discard.md` (unaffected; searched `nlri.*add\|update hex\|update b64\|extended next hop\|capability nexthop`) | Describes RFC 7606 Section 5.4 typed-NLRI validation only; carries no `update hex` or static `nlri {` syntax | none needed |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/route-injection.md`, `docs/guide/bgp-peering.md`, `docs/guide/as112.md`, `docs/guide/configuration.md`, `docs/guide/healthcheck.md`, `docs/guide/quickstart.md`, `docs/features/bgp-protocol.md` | Examples use retired `nlri <family>` syntax for `update hex`/`b64` and static `update { nlri { <fam> ... } }` config blocks | Phase 5 |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: rg -il "nlri.*add\|update hex\|update b64\|extended next hop\|capability nexthop" website/use-cases/ website/faq/ website/labs/ website/guides/` | No matching pages | none needed |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: rg -il "nlri.*add\|update hex\|update b64\|extended next hop\|capability nexthop" docs/comparison.md website/compare/` | No comparison page carries old `nlri <family>` syntax | none needed |
+| Wiki (`../wiki/*.md`) | `none: rg -il "nlri.*add\|update hex\|update b64" ../wiki/` | `../wiki/` holds no matching pages | wiki sync |
 
 ## Design presentation
 
@@ -645,19 +694,19 @@ Every command, static config block, and received text event that carries BGP NLR
 
 ### Documents departed from
 
-- `docs/architecture/api/update-syntax.md`: currently states that `update hex` / `b64` require `<family>` after `nlri`; departs per Thomas's 2026-12-29 Option A ruling and updated in this spec.
-- `docs/architecture/api/text-format.md`: currently shows `nlri <family>` on all received UPDATE event examples; departs per Thomas's 2026-12-29 Option A ruling and updated in this spec.
-- `docs/architecture/config/syntax.md`: currently documents `nlri { <family> add ... }` on static `update` blocks; departs per Thomas's 2026-12-29 Option A ruling and updated in this spec.
+- `docs/architecture/api/update-syntax.md` (`Core Syntax`): Before: `update hex` / `b64` require `<family>` after `nlri`. After: `(nlri | mp <family>)` matching `update text` under Thomas's 2026-12-29 Option A ruling; doc updated in Phase 5.
+- `docs/architecture/api/text-format.md` (`NLRI String Formats`): Before: all received UPDATE event examples emit `nlri <family>`. After: legacy IPv4 unicast emits `nlri [info <id>] add|del` and MP-BGP / RFC 8950 IPv4-over-IPv6 emits `mp <family> [info <id>] add|del`; doc updated in Phase 5.
+- `docs/architecture/config/syntax.md` (`Update Block (Ze-Native Routes)`): Before: static `update` blocks place all families inside `nlri { <family> ... }`. After: static `update` splits into `nlri { add ...; }` (`bgp-nlri`) and `mp { <family> add ...; }` (`bgp-mp`) under `C-1(a)`; doc updated in Phase 5.
 
 ### Choices for Thomas
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | Static config YANG shape for `nlri` and `mp` inside `update { ... }` | `(a) (Recommended)` Two sibling `ze:ordered` + `ze:row-codec` lists directly under `container update` (`list nlri` with `key "operation"`, codec `bgp-nlri`, giving `nlri { add 10.0.0.0/24; del 10.0.1.0/24; eor; }` and one-line `nlri add 10.0.0.0/24;`; `list mp` with `key "name"` (`zt:address-family`), codec `bgp-mp`, `choice payload`, giving `mp { ipv6/unicast add 2001:db8::/32; }` and one-line `mp ipv6/unicast add 2001:db8::/32;`), moving all 48 NLRI plugin augments from `update/nlri/payload` to `update/mp/payload` with zero changes to `internal/component/config`; `(b)` Nested block grammar `mp ipv6/unicast { add 2001:db8::/32; }` via a child list under `list mp`, trading away one-line `mp <family> add ...;` parity and requiring deeper editor/parser work; `(c)` `container nlri` with separate `leaf-list add`, `leaf-list del`, `leaf eor` (drops `ze:ordered` sequence and `ze:row-codec` symmetry with `mp`) | pending Thomas |
-| C-2 | `mp ipv4/unicast` policy in static config `update` blocks | `(a) (Recommended)` Mirror `update text` (`checkMPIPv4Unicast`): allow `mp ipv4/unicast add` in `list mp` only when the enclosing `update` block carries an explicit IPv6 `next-hop` (RFC 8950), and refuse `mp ipv4/unicast` with IPv4/`self` `next-hop` or `del`/`eor` (directing to `nlri`); `(b)` Allow `mp ipv4/unicast` in config blocks unconditionally regardless of `next-hop` family | pending Thomas |
-| C-3 | `eor` keyword in `update hex` and `update b64` | `(a) (Recommended)` Keep `update hex`/`b64` scoped to `add`/`del` wire NLRI bytes (`eor` carries zero wire NLRI bytes and already lives on `update text nlri eor` and `mp <family> eor`); `(b)` Also accept `nlri eor` and `mp <family> eor` on `update hex`/`b64` | pending Thomas |
-| C-4 | Received UPDATE event text for RFC 8950 IPv4 unicast carried with an IPv6 next hop | `(a) (Recommended)` Emit `next <ipv6> mp ipv4/unicast add <prefix>` (reflecting the actual `MP_REACH_NLRI` wire section and matching `textparse.LegacyNLRISection`), keeping `next <ipv4> nlri add <prefix>` and `nlri del <prefix>` for legacy IPv4 unicast; `(b)` Always emit `nlri add <prefix>` for IPv4 unicast regardless of next-hop family | pending Thomas |
-| C-5 | Received UPDATE `nlri-error` section keyword | `(a) (Recommended)` Keep `nlri-error <family> add\|del <reason> raw <hex>` unchanged across all families (diagnostic error marker that always requires `<family>`); `(b)` Split into `nlri-error` (IPv4 unicast) and `mp-error <family>` | pending Thomas |
+| C-1 | Static config YANG shape for `nlri` and `mp` inside `update { ... }` | `(a)` Two sibling `ze:ordered` + `ze:row-codec` lists directly under `container update` (`list nlri` with `key "operation"`, codec `bgp-nlri`, giving `nlri { add 10.0.0.0/24; del 10.0.1.0/24; eor; }` and one-line `nlri add 10.0.0.0/24;`; `list mp` with `key "name"` (`zt:address-family`), codec `bgp-mp`, `choice payload`, giving `mp { ipv6/unicast add 2001:db8::/32; }` and one-line `mp ipv6/unicast add 2001:db8::/32;`), moving all 48 NLRI plugin augments from `update/nlri/payload` to `update/mp/payload` with zero changes to `internal/component/config`; `(b)` Nested block grammar `mp ipv6/unicast { add 2001:db8::/32; }` via a child list under `list mp`, trading away one-line `mp <family> add ...;` parity and requiring deeper editor/parser work; `(c)` `container nlri` with separate `leaf-list add`, `leaf-list del`, `leaf eor` (drops `ze:ordered` sequence and `ze:row-codec` symmetry with `mp`) | **Option (a) chosen** (Thomas approval, 2026-12-31) |
+| C-2 | `mp ipv4/unicast` policy in static config `update` blocks | `(a)` Mirror `update text` (`checkMPIPv4Unicast`): allow `mp ipv4/unicast add` in `list mp` only when the enclosing `update` block carries an explicit IPv6 `next-hop` (RFC 8950), and refuse `mp ipv4/unicast` with IPv4/`self` `next-hop` or `del`/`eor` (directing to `nlri`); `(b)` Allow `mp ipv4/unicast` in config blocks unconditionally regardless of `next-hop` family | **Option (a) chosen** (Thomas approval, 2026-12-31) |
+| C-3 | `eor` keyword in `update hex` and `update b64` | `(a)` Keep `update hex`/`b64` scoped to `add`/`del` wire NLRI bytes (`eor` carries zero wire NLRI bytes and already lives on `update text nlri eor` and `mp <family> eor`); `(b)` Also accept `nlri eor` and `mp <family> eor` on `update hex`/`b64` | **Option (a) chosen** (Thomas approval, 2026-12-31) |
+| C-4 | Received UPDATE event text for RFC 8950 IPv4 unicast carried with an IPv6 next hop | `(a)` Emit `next <ipv6> mp ipv4/unicast add <prefix>` (reflecting the actual `MP_REACH_NLRI` wire section and matching `textparse.LegacyNLRISection`), keeping `next <ipv4> nlri add <prefix>` and `nlri del <prefix>` for legacy IPv4 unicast; `(b)` Always emit `nlri add <prefix>` for IPv4 unicast regardless of next-hop family | **Option (a) chosen** (Thomas approval, 2026-12-31) |
+| C-5 | Received UPDATE `nlri-error` section keyword | `(a)` Keep `nlri-error <family> add\|del <reason> raw <hex>` unchanged across all families (diagnostic error marker that always requires `<family>`); `(b)` Split into `nlri-error` (IPv4 unicast) and `mp-error <family>` | **Option (a) chosen** (Thomas approval, 2026-12-31) |
 
 ## Implementation Steps
 
@@ -706,7 +755,12 @@ Every command, static config block, and received text event that carries BGP NLR
 
 ## Key Design Decisions
 
-- Pending Thomas (`C-1`..`C-5` above).
+- **Option A baseline (Thomas, 2026-12-29):** All BGP NLRI surfaces (`update hex`/`b64`, static config `update`, and received UPDATE text events) converge on `(nlri | mp <family>)` with no backward-compatibility aliases.
+- **`C-1(a)` (Thomas approval, 2026-12-31):** Static `container update` holds sibling `ze:ordered` + `ze:row-codec` lists `list nlri` (`key "operation"`, `"bgp-nlri"`) and `list mp` (`key "name"`, `"bgp-mp"`, `choice payload`), with all 48 NLRI plugin augments moved to `update/mp/payload`.
+- **`C-2(a)` (Thomas approval, 2026-12-31):** Static `list mp` allows `mp ipv4/unicast add` only with explicit IPv6 `next-hop` (RFC 8950) and refuses IPv4/`self`/`del`/`eor` on `mp ipv4/unicast`.
+- **`C-3(a)` (Thomas approval, 2026-12-31):** `update hex`/`b64` stay scoped to `add`/`del` wire NLRI bytes (`eor` stays on `update text`).
+- **`C-4(a)` (Thomas approval, 2026-12-31):** Received UPDATE event text emits `next <ipv6> mp ipv4/unicast add <prefix>` for RFC 8950 IPv4-over-IPv6 routes matching `textparse.LegacyNLRISection`.
+- **`C-5(a)` (Thomas approval, 2026-12-31):** `nlri-error <family> add|del <reason> raw <hex>` stays unchanged across all families.
 
 ## Known Limitations
 
