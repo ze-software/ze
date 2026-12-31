@@ -14,7 +14,7 @@
 | Docs | docs/architecture/hub-architecture.md, docs/guide/configuration.md, docs/guide/operations.md |
 | Doc review | 2026-12-24: Initial feature declaration for starting from the last accepted configuration that ran on the router when startup refuses the current configuration text. Level is experimental under the first-release ruling. |
 | Defect review | 2026-12-24: no open spec or journal row found |
-| Extra criteria | supported: functional tests proving startup recovery, commit refusal, reload exit, and stored rollback = none yet |
+| Extra criteria | supported: a refused configuration at start runs the earlier version = test/ui/config-rescue-refused-value.ci; supported: commits are refused meanwhile = test/plugin/config-rescue-refuses-commits.ci; supported: a corrected file and a reload end the rescue = test/ui/config-rescue-correct-and-reload.ci; supported: a stored rollback ends the rescue = test/ui/config-rescue-stored-rollback.ci |
 
 ## Description
 

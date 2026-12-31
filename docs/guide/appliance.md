@@ -514,12 +514,14 @@ Ze's environment is set in `deploy/appliance/ze/config.json` under `PackageConfi
 | Variable | Value | Purpose |
 |----------|-------|---------|
 | `ze.config.dir` | `/perm/ze` | Configuration folder containing the live `database/` tree |
-| `ze.bgp.api.socketpath` | `/tmp/ze.socket` | API socket location |
-| `ze.bgp.daemon.drop` | `false` | No privilege dropping (no `zeuser` on gokrazy) |
 | `ze.log` | `info` | Log level |
 | `ze.system.log.kmsg.enabled` | `true` | Mirror logs to `/dev/kmsg` (serial console) |
 | `ze.system.log.stderr.enabled` | `true` | Mirror logs to stderr (gokrazy ring buffers) |
 | `ze.gokrazy.enabled` | `true` | Enables appliance auto-init fallback and the `/gokrazy/` management proxy |
+
+The file also sets `ze.bgp.api.socketpath` and `ze.bgp.daemon.drop`. Ze reads neither
+one, so they have no effect.
+<!-- source: internal/component/config/environment.go -- the registered ze.bgp keys -->
 
 ### Kernel crash capture
 

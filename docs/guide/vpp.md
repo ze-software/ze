@@ -1238,7 +1238,7 @@ VPP](../features/interfaces.md#routes-to-the-peers-on-vpp) lists the routes.
 
 ### IPsec on VPP
 
-In a `ze_vpp` build (post-release), select VPP's IPsec dataplane with
+In a `ze_vpp` build, select VPP's IPsec dataplane with
 `vpn ipsec backend vpp` alongside `interface backend vpp`. Leaving
 `vpn ipsec backend` at its `kernel` default under `interface backend vpp` is
 refused at `ze config validate`, commit, and reload with the fix

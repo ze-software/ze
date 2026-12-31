@@ -139,11 +139,12 @@ also punts subscriber IPv6 control traffic. VPP access also loads
 
 Subscriber rates are configured under named `policy shaper <name>` policies and
 attached with `pppoe { shaper <name>; }` or per-interface
-`pppoe interface <if> { shaper <name> | none; }`. On the VPP provider today,
-commit verification accepts `mode policer` and refuses `mode tbf` or `htb`
-until VPP subscriber shaping lands, while co-configured L2TP server listeners
-keep kernel L2TP `mode tbf`/`htb` policies accepted (AC-26). Initial
-subscriber rates supplied via RADIUS (`Filter-Id` `"shaper:<name>"` or rate
+`pppoe interface <if> { shaper <name> | none; }`. Ze limits the rate of VPP
+subscribers with VPP policers, so only `mode policer` works there: a commit
+refuses `mode tbf` or `htb` for PPPoE on VPP. L2TP listeners in the same
+configuration can still use `tbf` and `htb`. A session with no rate from RADIUS
+and no `shaper` has no limit. The initial rates, from the named policy or from
+RADIUS (`Filter-Id` `"shaper:<name>"` or rate
 values, `Mikrotik-Rate-Limit`, or `WISPr-Bandwidth-Max-Up`/`WISPr-Bandwidth-Max-Down`
 VSAs) are installed via per-session VPP policers (`policer-input` and `policer-output`)
 before subscriber IP forwarding is acknowledged.

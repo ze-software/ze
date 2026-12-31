@@ -21,7 +21,7 @@ VyOS builds FRR from commit `9d7b378b80fed` on the `stable/10.7` branch (`vyos-b
 | Main idea | One command line and one configuration in front of established Linux software | One program that implements the protocols itself |
 | Languages | Python, XML definitions and Jinja2 templates, with some C and OCaml | Go, with YANG models |
 | Routing | FRR | Ze's own BGP, OSPF, IS-IS, LDP and RSVP-TE |
-| Forwarding | Linux kernel, with VPP as an option | Linux kernel. VPP works but is outside the first release |
+| Forwarding | Linux kernel, with VPP as an option | Linux kernel (default) or VPP |
 | Firewall | nftables, from generated rule files | nftables, over netlink |
 | Configuration model | XML definitions checked by a Relax NG schema | YANG |
 | Installed system | Debian-based image, several images side by side | gokrazy-based image with two root slots, or a program on another Linux system |
@@ -216,7 +216,7 @@ VyOS configures a broad set of services through other projects: OpenVPN, WireGua
 
 Ze has its own code for a smaller set. That includes DHCP, VRRP, L2TP, PPPoE and IKEv2. It supports WireGuard through the kernel, and it has no OpenVPN.
 
-For VPP, VyOS has a large configuration tree and its own interface types, such as bridges, bonds, VXLAN, GRE and cross-connects (`interface-definitions/vpp.xml.in`, `interface-definitions/vpp_interface_*.xml.in`). It drives network cards through DPDK. Older versions also had an XDP driver setting, which an upgrade script removes (`src/migration-scripts/vpp/4-to-5`). Ze can start VPP and program it, but does not support it in its first release (`docs/guide/vpp.md`).
+For VPP, VyOS has a large configuration tree and its own interface types, such as bridges, bonds, VXLAN, GRE and cross-connects (`interface-definitions/vpp.xml.in`, `interface-definitions/vpp_interface_*.xml.in`). It drives network cards through DPDK. Older versions also had an XDP driver setting, which an upgrade script removes (`src/migration-scripts/vpp/4-to-5`). Ze can start VPP and program it too, and supports it in its first release (`docs/guide/vpp.md`).
 
 An operator who needs a wide choice of VPN types or a web proxy finds them in VyOS. An operator with a smaller set of needs gets one consistent configuration from Ze, and should check the feature list first.
 

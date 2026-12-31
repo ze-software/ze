@@ -94,7 +94,7 @@ or [ask for help](../faq/#help).
             <a href="../architecture/route-selection/">Route selection <span>how Ze picks the best path, step by step</span></a>
             <a href="../compare/">Compare <span>Ze against BIRD, FRR, GoBGP, and others</span></a>
             <a href="../performance/">Performance <span>measured BGP benchmarks and methodology</span></a>
-            <a href="../architecture/vpp-deployment/">VPP deployment reference <span>startup.conf, NIC and LCP. VPP is experimental and unsupported in the first release.</span></a>
+            <a href="../architecture/vpp-deployment/">VPP deployment reference <span>startup.conf, NIC and LCP</span></a>
             <a href="../labs/">Labs and usage examples <span>tests with other routers and deployment examples</span></a>
             <a href="../guides/chaos-testing/">Chaos testing <span>deterministic faults, properties, replay, and shrink</span></a>
             <a href="../use-cases/route-server/">IXP route server <span>member policy, validation, and replay checks</span></a>

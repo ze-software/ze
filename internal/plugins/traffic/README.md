@@ -27,4 +27,4 @@ Implements the concrete dataplane backends for `internal/component/traffic`: Lin
 ## Packages here
 
 - `internal/plugins/traffic/netlink` -- Linux `"kernel"` backend over rtnetlink: qdisc/class/filter and ingress policer translation, original root-qdisc snapshot and restore, commit-time verifier, kernelcap checks, and non-Linux stub.
-- `vpp` -- `ze_vpp`-gated VPP `"vpp"` backend (post-release): policer and classify-table lowering, commit-time verifier, GoVPP ops seam/timeouts, binapi blank-import anchor, and non-Linux stub.
+- `vpp` -- `ze_vpp`-gated VPP `"vpp"` backend: policer and classify-table lowering, commit-time verifier, GoVPP ops seam/timeouts, binapi blank-import anchor, and non-Linux stub.

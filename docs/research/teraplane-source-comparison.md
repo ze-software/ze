@@ -24,7 +24,7 @@ Teraplane became public on 7 December 2026 and changes daily. Some limits below 
 | Structure | One program and a command-line client | One program |
 | Language | Go. Optional drivers and nDPI use C libraries | Go |
 | Routing | BGP inside, from a fork of GoBGP. FRR or BIRD beside it for other protocols | Ze's own BGP, OSPF, IS-IS, LDP and RSVP-TE |
-| Forwarding | Its own packet engine in user space | Linux kernel. VPP works but is outside the first release |
+| Forwarding | Its own packet engine in user space | Linux kernel (default) or VPP |
 | Configuration model | Text file with its own checks | YANG |
 | Management | Command-line client, REST API on a local socket, read-only web page | SSH command line, web, REST, gRPC, gNMI and MCP |
 | Installed system | Built from source on a Linux system | gokrazy-based image, or a program on another Linux system |
@@ -56,7 +56,7 @@ The project publishes its own speed measurements. Its page about VPP says that V
 
 ### Ze
 
-Ze installs its routes in the Linux kernel, and the kernel forwards. The nftables firewall, NAT, IPsec and WireGuard also run in the kernel. Ze can program VPP instead (`docs/guide/vpp.md`), but the first release does not support that.
+Ze installs its routes in the Linux kernel, and the kernel forwards. The nftables firewall, NAT, IPsec and WireGuard also run in the kernel. Ze can program VPP instead (`docs/guide/vpp.md`), and the first release supports both.
 
 ### What it means for an operator
 

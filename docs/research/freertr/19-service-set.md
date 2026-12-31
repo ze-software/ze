@@ -95,7 +95,7 @@ server dns dns
 
 | Service | freeRtr | Ze |
 |---------|---------|-----|
-| P4, OpenFlow | `servP4lang` exports forwarding to external dataplanes, `servOpenflow` | None. Ze programs the Linux kernel, or VPP (unsupported in the first release) |
+| P4, OpenFlow | `servP4lang` exports forwarding to external dataplanes, `servOpenflow` | None. Ze programs the Linux kernel, or VPP |
 | PCEP | `servPcep` | None |
 | SD-WAN | `servSdwan` | None |
 | Stacking | `servStack` | None |

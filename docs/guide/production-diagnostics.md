@@ -1393,7 +1393,7 @@ show firewall trace table <name> chain input protocol udp source-port 53000 dest
 
 Supported arguments are `table` (required), `chain`, `protocol` (`tcp`, `udp`, `icmp`, `icmpv6`), `source-address`, `destination-address`, `source-port`, `destination-port`, `input-interface`, `output-interface`, and `connection-state` (`new`, `established`, `related`, `invalid`).
 
-Predicates that require live kernel packet state (such as `tcp-flags`, `icmp-type`, or `ipsec-transform`) are not guessed. They are marked `unevaluated: true` on the step and `incomplete: true` on the result. The kernel nftables dataplane ships in the first release. VPP dataplane support is post-release.
+Predicates that require live kernel packet state (such as `tcp-flags`, `icmp-type`, or `ipsec-transform`) are not guessed. They are marked `unevaluated: true` on the step and `incomplete: true` on the result.
 <!-- source: internal/component/firewall/cmd_trace.go -- handleShowFirewallTrace, parseTraceQuery -->
 <!-- source: internal/component/firewall/explain.go -- EvaluatePacket, evalMatch -->
 

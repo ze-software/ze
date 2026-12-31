@@ -24,7 +24,8 @@ New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistan
 - [Self-update](self-update/) <!-- feature-guide -->
 - [Install Ze](ze-install/) covers installation on an existing host.
 - [Build on Ubuntu](ubuntu-build-install/) walks through compilation, installation and SSH setup.
-- [Containers](containers/) and [container shells](container-shell/) describe work in development for running workloads on a router.
+- [Containers on the router](containers/) <!-- feature-guide -->
+- [Container shells](container-shell/) covers sessions and commands inside a running container.
 
 ## Configure and maintain Ze
 
@@ -35,6 +36,7 @@ New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistan
 - [Configuration reload](config-reload/) <!-- feature-guide -->
 - [Configuration archives](config-archive/) <!-- feature-guide -->
 - [Backup and restore](operations/#offline-data-access) <!-- feature-guide -->
+- [Configuration rescue](operations/#daemon-wont-start) <!-- feature-guide -->
 - [Shutdown drain](operations/#draining-before-stop) <!-- feature-guide -->
 - [Environment variables](environment-variables/) <!-- feature-guide -->
 - [Kernel tunables](configuration-model/#sysctl-configuration) <!-- feature-guide -->
@@ -59,7 +61,7 @@ New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistan
 - [MPLS and LDP](mpls/) <!-- feature-guide -->
 - [SRv6](bgp-peering/#exchange-srv6-routes) <!-- feature-guide -->
 - [Policy routing](policy-routing/) <!-- feature-guide -->
-- [Network instances (VRF)](network-instances/) gives interfaces a routing table of their own on Linux and VPP (experimental, post-release).
+- [Network instances (VRF)](network-instances/) <!-- feature-guide -->
 - [RSVP-TE](rsvp-te/) sets up explicit paths through an MPLS network.
 
 ## Run BGP
@@ -104,6 +106,7 @@ New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistan
 - [Firewall](firewall/) <!-- feature-guide -->
 - [Control plane policing](firewall/#control-plane-protection-copp) <!-- feature-guide -->
 - [Anomaly detection](anomaly/) <!-- feature-guide -->
+- [Address groups](configuration-model/#address-groups) <!-- feature-guide -->
 - [Service access lists](source-access-lists/) <!-- feature-guide -->
 - [Named listeners](configuration-model/#named-listeners) <!-- feature-guide -->
 - [PKI certificates](configuration-model/#pki-certificate-store) <!-- feature-guide -->

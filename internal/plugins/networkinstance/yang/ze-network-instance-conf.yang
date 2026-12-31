@@ -8,7 +8,7 @@ module ze-network-instance-conf {
     description
         "Network instances (VRFs) under network { instance <name> { ... } }. The
          default instance always exists and is not configured. This module owns the
-         name, the kernel table and the interfaces of an instance. A module that adds
+         name, the routing table and the interfaces of an instance. A module that adds
          a block to an instance augments /network/instance, and a module with a leaf
          that names an instance uses network-instance-name from ze-types.";
 
@@ -23,18 +23,20 @@ module ze-network-instance-conf {
     container network {
         description
             "A router with no network block runs one network instance, default, in the
-             kernel main table. Each entry here adds one more instance. Ze makes it with
-             a Linux VRF device, so it needs Linux, a kernel with VRF support and the
-             kernel data plane, and Ze refuses it elsewhere.";
+             main table. Each entry here adds one more instance. On the kernel data plane
+             Ze makes it with a Linux VRF device, which needs a kernel with VRF support.
+             On the vpp data plane Ze makes it with an IPv4 and an IPv6 table of VPP. Ze
+             refuses a named instance on a system that is not Linux.";
         ze:help "Network instances (VRFs) of this router.";
 
         list instance {
             key "name";
             description
                 "One entry gives a set of interfaces a routing table of its own, apart
-                 from the default instance. SSH can listen in it. Routing protocols and
-                 the other services of Ze run in the default instance only, so Ze refuses
-                 one that uses an interface of a named instance.";
+                 from the default instance. Static routes, IS-IS, OSPF and unicast BGP can
+                 run in it, and the remote management services, such as SSH, can listen in
+                 it. LDP, RSVP-TE, VRRP, DHCP and TFTP run in the default instance only.
+                 Ze refuses one of these that uses an interface of a named instance.";
             ze:help "Named network instance (VRF).";
 
             leaf name {
@@ -54,10 +56,10 @@ module ze-network-instance-conf {
                 }
                 mandatory true;
                 description
-                    "The kernel routing table that holds the routes of this instance. Ze
-                     holds the range for network instances, and two instances cannot use
-                     one table.";
-                ze:help "Kernel routing table ID (1000-1999, unique per instance).";
+                    "The routing table that holds the routes of this instance: a table of the
+                     Linux kernel, or of VPP on the vpp data plane. Ze holds the range for
+                     network instances, and two instances cannot use one table.";
+                ze:help "Routing table ID (1000-1999, unique per instance).";
             }
 
             leaf-list interface {

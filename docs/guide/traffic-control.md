@@ -14,8 +14,7 @@ the operator chooses one via the `backend` leaf.
 | `kernel` | Linux | yes | vishvananda/netlink traffic-control calls (HTB, HFSC, FQ, TBF, netem, ...) |
 | `vpp` | Linux with VPP | no | GoVPP binary API (policers, classify tables and their sessions) |
 
-The VPP backend works but is not supported in the first release. Ze loads VPP's
-policer plugin for it, so the commit that selects `backend vpp` can restart a
+Ze loads VPP's policer plugin for the VPP backend, so the commit that selects `backend vpp` can restart a
 VPP that Ze started, and VPP forwards nothing until it is ready again
 ([VPP guide](vpp.md#plugins-loaded-for-the-firewall-and-tunnels)).
 <!-- source: internal/plugins/traffic/vpp/register_startup.go -- policerPluginRequired -->
@@ -307,10 +306,6 @@ ze traffic control show interface eth0       # Offline human-readable QoS + stat
 <!-- source: internal/plugins/traffic/vpp/backend_linux.go -- ListQdiscs, ListAllQdiscs -->
 
 ## VPP Backend: Compatibility Matrix
-
-VPP works, but it is not supported in the first release, which supports only
-the `kernel` backend. This section and the next describe the VPP backend for
-those who try it.
 
 When you run `commit now` in the configuration editor, the traffic plugin
 checks the candidate before the daemon applies it. The VPP backend rejects

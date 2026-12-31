@@ -20,7 +20,7 @@ These 25 reports compare how the two are built, one area at a time. The question
 | Scope | Router OS, control and data plane | Router OS, control plane over Linux or VPP forwarding |
 | Main source | 977 Java files, about 452,000 lines | 11,385 Go files outside tests, about 2.9 million lines, development tooling included |
 | Scenario tests | 4,530 `cfg/*.tst` | 4,350 `test/**/*.ci`, 261 `.et`, plus multi-node labs |
-| Forwarding | Its own Java forwarder, with DPDK, XDP, P4 and others outside the process | Linux kernel; VPP works but is outside the first release |
+| Forwarding | Its own Java forwarder, with DPDK, XDP, P4 and others outside the process | Linux kernel or VPP |
 | Maturity | Long history, 19,000-line changelog | Pre-release |
 
 Line and file counts measure size, not quality, and the test formats differ too much for the counts to be compared.

@@ -528,6 +528,55 @@ with exit 1 and directs you to `ze show version list`.
 For configuration rollback and checks before and after a software change, see
 [Lifecycle](lifecycle.md#software-updates).
 
+### Settings and commands renamed in December 2026
+
+A build made after 7 December 2026 refuses the old names in these tables. Before you
+install one, run `ze config validate <file>` with the new build. It names each refused
+setting. An `ssh` block starts the service only with `enabled true`, so add
+`set environment ssh enabled true` before you upgrade a router that you reach over SSH.
+<!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- environment ssh enabled, default false -->
+
+| Old setting | New setting |
+|-------------|-------------|
+| `from { ... }` in a firewall term or a policy route rule | `when { ... }` |
+| `tcp-mss-set` | `tcp-mss` |
+| `firewall domain-group <name>`, and `set` in a firewall table | `policy address-group <name>`, used as `@<name>` |
+| `order` in a policy route rule | Removed. The rules run in the order you write them |
+| `routing-table <name>` | `routing { table <name> { ... } }` |
+| `l2tp { shaper { ... } }` with rates | `policy shaper <name>`, then `l2tp { shaper <name>; }` |
+| `shared-key` of an L2TP RADIUS server | `key` |
+| `environment log` | `system log` |
+| OSPF `timers` leaves ending in `-ms` | The same names without `-ms`, still in milliseconds |
+| OSPF `enable` | `enabled` |
+| BFD profile leaves ending in `-us` | The same names without `-us`, still in microseconds |
+| `bfd-profile <name>` on a static next hop | `bfd { profile <name>; }` |
+| IS-IS `auth-key-chain` | `key-chain` |
+| `private { key ...; }` of a PKI certificate | `private-key` |
+| BGP `session irr enable` | `session irr enabled` |
+| `--mcp-token`, `ze.mcp.token` | `--mcp-secret`, `ze.mcp.secret` |
+| BGP `connection md5 ip`, `vpp external`, `ntp persist-path`, and `auth-mode none` for MCP and gNMI | Removed |
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- when, tcp-mss -->
+<!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- rule -->
+<!-- source: internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-conf.yang -- list shaper, leaf shaper -->
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- container timers, leaf enabled -->
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- leaf key-chain -->
+
+| Old command | New command |
+|-------------|-------------|
+| `show bgp rib` | `show rib bgp` |
+| `show bgp rib best` | `show rib bgp \| best` |
+| `show bgp health` | `show bgp \| status` |
+| `show ospf route`, `show isis route`, `show static` | `show rib ospf`, `show rib isis`, `show rib static` |
+| `show nexthop-table` | `show rib nexthop` |
+| `show ecmp-groups` | `show rib \| ecmp` |
+| `show interface brief` | `show interface \| summary` |
+| `show l2tp sessions`, `show l2tp tunnels`, `show pppoe sessions` | `show l2tp session`, `show l2tp tunnel`, `show pppoe session` |
+| `show system triage` | `show system diagnostics` |
+| `\| display <fields>` | `\| select <fields>` |
+<!-- source: internal/component/command/tail_judgment.go -- CanonicalLine -->
+
+The [command reference](command-reference.md) lists every command.
+
 ## Uninstalling
 
 Bare `ze uninstall` is refused. Choose explicitly between removing one release

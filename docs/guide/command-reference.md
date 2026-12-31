@@ -973,7 +973,7 @@ local `ze` process runs a program path, so the `plugin` keyword takes a name.
 
 The `pcap` keyword precedes the path, so the first word after `decode` is always
 a keyword or a hex payload and never an ambiguous file name. A capture may be
-one `show capture-raw dump bgp pcap` wrote or one from tcpdump: the reader takes
+one `show capture raw dump bgp pcap` wrote or one from tcpdump: the reader takes
 either byte order and the Ethernet, raw IP and Linux cooked link types, reads
 only TCP flows with port 179 at either end, and reassembles each direction
 before it frames messages. A hole in the capture is reported and never read
@@ -2492,8 +2492,7 @@ ze show traffic control '|' limit name <ifname>  # Detail for one interface (wit
 One word after the command is the interface: `ze show traffic control eth0`
 runs as `ze show traffic control '|' limit name eth0`. A name the backend cannot
 read is refused, listing the interfaces traffic control holds. Under
-`backend vpp`, which works but is not supported in the first release, the
-same refusal answers a name no applied traffic control config covers.
+`backend vpp`, the same refusal answers a name no applied traffic control config covers.
 
 Each summary row reports `interface`, `qdisc` (the real kernel qdisc kind such as
 `htb`, `tbf`, `fq_codel`, `pfifo_fast`, or `noqueue`), `handle`, `rate-bps`,

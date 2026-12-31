@@ -68,8 +68,8 @@ IPsec is configured under `vpn { ipsec { } }`. Named `ike-group` and `esp-group`
 
 `vpn ipsec backend` selects which IPsec dataplane backend Ze programs:
 
-- `kernel` (the default): programs Linux kernel XFRM states and policies via netlink. This is the first-release production dataplane.
-- `vpp` (post-release, compiled in only with the `ze_vpp` build tag): programs VPP's IPsec SPD and SAD through GoVPP. VPP works, but it is not supported in the first release.
+- `kernel` (the default): programs Linux kernel XFRM states and policies via netlink.
+- `vpp` (compiled in only with the `ze_vpp` build tag): programs VPP's IPsec SPD and SAD through GoVPP.
 
 `vpn ipsec backend` must match `interface backend`. Under `interface backend vpp`, leaving `vpn ipsec backend` at `kernel` fails validate, commit, and reload with `set vpn ipsec backend vpp`. At daemon start, Ze leaves `vpn` off in memory and reports `doctor-dataplane-mismatch`. Under `interface backend kernel`, selecting `vpn ipsec backend vpp` is refused with `set vpn ipsec backend kernel`. Retired names such as `xfrm` and test-only backends such as `noop` are refused at validate, commit, reload, and start. In a build without `ze_vpp`, `vpn ipsec backend vpp` is refused as an absent optional provider. See [Features by Data Plane](dataplane-features.md).
 
@@ -1380,7 +1380,7 @@ Rekeying is make-before-break: the replacement SA is installed before the old on
 
 ## Child SA and dataplane
 
-Child SAs define traffic selectors and the ESP proposal. By default (`vpn ipsec backend kernel`), Ze programs Linux kernel XFRM policies and states through netlink, and route-based IPsec uses XFRM interfaces. Under `vpn ipsec backend vpp` (`ze_vpp` builds, post-release), Ze programs VPP's IPsec SPD and SAD through GoVPP.
+Child SAs define traffic selectors and the ESP proposal. By default (`vpn ipsec backend kernel`), Ze programs Linux kernel XFRM policies and states through netlink, and route-based IPsec uses XFRM interfaces. Under `vpn ipsec backend vpp` (`ze_vpp` builds), Ze programs VPP's IPsec SPD and SAD through GoVPP.
 
 | Feature | Detail |
 |---|---|
@@ -3437,10 +3437,10 @@ success. The SA path and the policy path each refuse it on their own.
 <!-- source: internal/component/ike/dataplane/vpp.go -- vppUnsupportedSA -->
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppProtectMode -->
 
-**Selecting the VPP dataplane backend (post-release, `ze_vpp`).**
+**Selecting the VPP dataplane backend (`ze_vpp`).**
 Set `vpn ipsec backend vpp` alongside `interface backend vpp` in a `ze_vpp`
 build to program VPP's IPsec SPD and SAD instead of Linux kernel XFRM (`kernel`
-is the default and the first-release production path). VPP has no node-wide
+is the default). VPP has no node-wide
 policy database: Ze binds its single VPP SPD to the interface `vpn ipsec
 interface` names and installs the `catch-all` disposition (`unmatched discard`
 by default, or `unmatched bypass`), Child SA policies, and operator `vpn ipsec

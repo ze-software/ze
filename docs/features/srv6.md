@@ -16,8 +16,6 @@ Ze receives BGP routes carrying SRv6 Prefix-SID attributes (RFC 8669, RFC 9252),
 extracts SRv6 SIDs, validates them, and programs Linux or VPP ingress
 encapsulation. VPP creates an encapsulation policy before prefix steering,
 using a distinct local binding SID (BSID), not the advertised egress Service SID.
-VPP works, but it is not supported in the first release, which programs Linux
-only.
 Static route configuration and `update text` can advertise an explicit Service
 SID. Ze does not allocate egress Service SIDs or install endpoint behaviors.
 <!-- source: internal/plugins/fib/vpp/srv6.go -- acquirePolicy, addSRv6Steer -->
@@ -306,7 +304,6 @@ FIB backend:
   Linux: netlink.SEG6Encap{Mode: encap, Segments: [SID]}
   VPP:   sr.SrPolicyAdd{BsidAddr: local BSID, segment list: [SID]}
          sr.SrSteeringAddDel{BsidAddr: local BSID, TrafficType: IPv4/IPv6}
-         (works, but is not supported in the first release)
 ```
 
 The egress side is a separate decision, taken once per destination peer:
@@ -445,8 +442,6 @@ prefix, the missing option, and `ze doctor`.
 <!-- source: internal/plugins/fib/kernel/register_doctor_codes.go -- doctorDiagnosticCodes -->
 
 ### VPP
-
-VPP works, but it is not supported in the first release.
 
 Routes with an SRv6 SID use VPP's SR policies. Ze creates one encapsulation
 policy for each service SID, under a deterministic local binding SID (BSID)

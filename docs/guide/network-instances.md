@@ -15,7 +15,7 @@ routes, IS-IS, OSPF, and unicast BGP can run inside named instances. Default-onl
 (REST, `bus hub`, `as112`, `geodns`, `dns-resolver` listeners, `l2tp`, BMP receiver, DHCP,
 and TFTP) still run in `default`.
 
-Network instances run on Linux with the `kernel` backend, and on VPP with `interface backend vpp` (`ze_vpp`, post-release).
+Network instances run on Linux with the `kernel` backend, and on VPP with `interface backend vpp` (`ze_vpp`).
 <!-- source: internal/core/networkinstance/registry.go -- NewRegistry, DefaultName -->
 <!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree, systemRefusal -->
 <!-- source: internal/plugins/networkinstance/dataplane.go -- networkInstanceDataPlane -->
@@ -553,6 +553,7 @@ management service you use has a listener in the target instance:
 
 ```ze
 set network instance red table 1001
+set environment ssh enabled true
 set environment ssh server mgmt ip 0.0.0.0
 set environment ssh server mgmt port 22
 set environment ssh server mgmt network-instance red

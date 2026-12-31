@@ -66,7 +66,7 @@ to end your session and return to `/login`.
 The menu above the tree chooses how the devices are grouped. To add a choice of
 your own, declare a tree view in the hub's configuration and commit:
 
-```
+```conf
 bus {
     hub {
         tree-view customer {

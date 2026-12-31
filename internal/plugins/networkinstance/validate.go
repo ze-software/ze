@@ -42,8 +42,9 @@ const codeConfigOtherSystem = diagnostic.CodeConfigHostBackend
 //
 // Two checks are not here. The kernel gate (the iface-vrf capability of
 // internal/plugins/iface/netlink, asked by internal/component/kernelcap)
-// refuses an instance on a kernel without VRF devices, and the data-plane check
-// refuses one on VPP (dataplane.go).
+// refuses an instance on a kernel without VRF devices when the kernel data plane
+// is in use, and the data-plane check (dataplane.go) refuses one on a data plane
+// other than kernel and vpp.
 //
 // The name a listener entry gives is judged here too, with no `network` block as
 // well. The reference walk refuses the same name, but a start takes a failure of

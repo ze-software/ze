@@ -3128,7 +3128,7 @@ capability enrolments (`conntrackHelperKernelCapabilities`) rather than an ad-ho
 `modprobe` call in `applyConntrackConfig`: on Ze's `-ze` kernel every helper is
 built in, and on vendor kernels `internal/component/kernelcap/loader` loads any
 missing helper modules before the capability start gate runs. `LoadedConntrackModules`
-continues to inspect `/proc/modules` for `show firewall conntrack`.
+continues to inspect `/proc/modules` for `show system conntrack`.
 
 <!-- source: internal/component/config/system/kernelcap_linux.go -- conntrackHelperKernelCapabilities, conntrackHelperCapability -->
 <!-- source: internal/component/config/system/conntrack_linux.go -- LoadedConntrackModules -->

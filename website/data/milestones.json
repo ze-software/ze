@@ -104,7 +104,7 @@
       "title": "VPP dataplane",
       "category": "platform",
       "blog": "2026-04-13",
-      "blurb": "A VPP dataplane backend for high-performance forwarding: connection management, DPDK binding, and FIB programming via GoVPP. It works, but it is not supported in the first release."
+      "blurb": "A VPP dataplane backend for high-performance forwarding: connection management, DPDK binding, and FIB programming via GoVPP."
     },
     {
       "date": "2026-04-13",
@@ -245,6 +245,34 @@
       "category": "routing",
       "blog": "2026-11-30",
       "blurb": "Opt-in pre-stop routing drain across BGP (`GRACEFUL_SHUTDOWN`, RFC 8326), OSPF/OSPFv3 (`MaxLinkMetric`, RFC 6987, and planned Graceful Restart on restart), and IS-IS (overload bit, RFC 3787), coordinated by the hub under a 60-second ceiling and verified against FRR."
+    },
+    {
+      "date": "2026-12-07",
+      "title": "Network instances (VRF)",
+      "category": "routing",
+      "blog": "2026-12-07",
+      "blurb": "`network { instance <name> { ... } }` gives a set of interfaces its own routing table, with static routes, unicast BGP, OSPF, IS-IS and BFD running inside it. Experimental: LDP, RSVP-TE, VRRP and IPsec still run only in the default instance."
+    },
+    {
+      "date": "2026-12-07",
+      "title": "MPLS L3VPN provider edge",
+      "category": "routing",
+      "blog": "2026-12-07",
+      "blurb": "A network instance with a `route-distinguisher` and a `route-target` exchanges customer IPv4 and IPv6 routes with other edge routers over an MPLS backbone (RFC 4364, RFC 4659), tested against FRR. Experimental: inter-AS connections are not built."
+    },
+    {
+      "date": "2026-12-07",
+      "title": "Containers on the router",
+      "category": "platform",
+      "blog": "2026-12-07",
+      "blurb": "Ze runs OCI container images itself, without Docker, with resource limits, networks, published ports, volumes, health checks and a shell. Experimental: Linux only, and it needs root and cgroup v2."
+    },
+    {
+      "date": "2026-12-07",
+      "title": "AI assistant over SSH",
+      "category": "automate",
+      "blog": "2026-12-07",
+      "blurb": "`request ai` answers questions and prepares configuration changes inside a `ze cli` session, reaching the model through the operator's computer, so the router needs no Internet access and holds no API key. Experimental: it never commits a change."
     }
   ]
 }

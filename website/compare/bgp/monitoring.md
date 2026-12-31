@@ -15,7 +15,7 @@ unexpectedly down peer makes the overall result unhealthy.
 <!-- source: internal/component/bgp/plugins/cmd/peer/health.go -- buildBgpStatusResponse, buildStatusPeerRow -->
 
 Ze can [record inbound messages][ze-replay] for replay in the test harness.
-`show capture-raw dump bgp pcap` exports a capture and [`ze bgp decode pcap`][ze-pcap]
+`show capture raw dump bgp pcap` exports a capture and [`ze bgp decode pcap`][ze-pcap]
 reassembles TCP streams. An MRT route dump and a byte capture answer different questions.
 <!-- source: internal/component/bgp/reactor/capture_replay.go -- sessionCapture, teeCapture -->
 <!-- source: internal/test/cli/cmd_replay.go -- runReplay -->

@@ -234,7 +234,7 @@ refuses every other subcommand of that root.
 
 The `network-instance` plugin owns the `network` block and `show network
 instance`, which lists the interfaces of each instance. A named instance runs on
-Linux with the `kernel` data plane, or on `vpp` (`ze_vpp`, post-release). The
+Linux with the `kernel` data plane, or on `vpp` (`ze_vpp`). The
 check of the block refuses a correct one on a non-Linux system, as its last
 step, and `networkInstanceDataPlane` allows `kernel` and `vpp`.
 <!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree, systemRefusal -->

@@ -24,7 +24,7 @@ osvbng 1.0.0 was a new code base, released on 8 December 2026. Articles about re
 | Structure | A control plane and one or more user planes, as separate programs | One program |
 | Languages | Go, with VPP plugins in C | Go |
 | Routing | FRR on each user plane | Ze's own BGP, OSPF, IS-IS, LDP and RSVP-TE |
-| Forwarding | VPP | Linux kernel. VPP works but is outside the first release |
+| Forwarding | VPP | Linux kernel (default) or VPP |
 | Configuration model | YANG | YANG |
 | Management | gNMI, NETCONF and a command-line client | SSH command line, web, REST, gRPC, gNMI and MCP |
 | Installed system | Containers, a virtual machine image or Debian 13 packages | gokrazy-based image, or a program on another Linux system |

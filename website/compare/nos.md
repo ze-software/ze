@@ -11,7 +11,7 @@ running the routers for this comparison.
 
 | Project | Source snapshot | What we checked |
 | --- | --- | --- |
-| Ze | [3451913435](https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/) · 21 December 2026 | Configuration, protocol implementations and appliance tools |
+| Ze | [3451913435](https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/) · 21 December 2026 | Configuration, protocol implementations and appliance tools. Some answers with a later date cite a newer commit in their source link |
 | VyOS | [vyos-1x db29bdc8](https://github.com/vyos/vyos-1x/tree/db29bdc899e4b4c27569d3c5705839b924393fe6/) · 17 October 2026 and [vyos-build 92fd6f15](https://github.com/vyos/vyos-build/tree/92fd6f152629c8f0708c56c7de5529dbb8af80dd) | Commands, templates, services and image builds. Answers dated 2026-12-28 cite [vyos-1x ef64e150](https://github.com/vyos/vyos-1x/tree/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/) and [vyos-build a25e1fed](https://github.com/vyos/vyos-build/tree/a25e1fed462e9cefa78d578c390c883a8e6b6a30/) of that day |
 | freeRtr | [1b428214](https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/) · 28 December 2026, for answers of that date, and [ceb9f05b](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/) · 25 March 2026 for the others | Router classes, configuration, image recipes and test cases |
 | osvbng | [v1.2.0, 4d972156](https://github.com/veesix-networks/osvbng/tree/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/) · 28 December 2026 | Manual, configuration models, control plane, user plane agent, packages and tests |
@@ -45,7 +45,7 @@ the VyOS rolling manual describe the online documentation at review time.
 **Unclear** means the evidence is incomplete. **Not checked** means the review did not cover that combination.
 **N/A** means the operation does not apply to the product's role. In the evidence tables, “Present” means we found the named mechanism. “Not found” records an inconclusive search.
 
-Ze is pre-release. A **Yes** for Ze means the feature is implemented. Unless the [feature status page](../../reference/feature-status/) lists it as Supported, it is experimental, including where a cell does not say so. The first release excludes the VPP data plane and guest containers. A documented implementation alone does not establish production readiness.
+Ze is pre-release. A **Yes** for Ze means the feature is implemented. Unless the [feature status page](../../reference/feature-status/) lists it as Supported, it is experimental, including where a cell does not say so. The first release supports two data planes, the Linux kernel and VPP. It excludes guest containers. A documented implementation alone does not establish production readiness.
 
 ## How the routers are managed
 

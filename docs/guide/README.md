@@ -88,7 +88,7 @@ Parent: [Ze Documentation](../README.md)
 
 | Guide | When to use | Description |
 |-------|-------------|-------------|
-| [Firewall](firewall.md) | Packet filter and NAT | nftables backend (VPP works, not supported in the first release), FlowSpec bridge |
+| [Firewall](firewall.md) | Packet filter and NAT | nftables and VPP backends, FlowSpec bridge |
 | [Policy Routing](policy-routing.md) | Steer traffic by L3/L4 match | Alternate routing tables and next-hops for PBR and split tunneling |
 | [FlowSpec Protected Router](flowspec-protected-router.md) | Mitigate floods on an edge router | Lower BGP FlowSpec rules to nftables and protect BGP TCP/179 |
 | [FlowSpec Route Reflector](flowspec-route-reflector.md) | Distribute FlowSpec rules | Reflect FlowSpec routes from mitigation systems to iBGP clients |
@@ -104,7 +104,7 @@ Parent: [Ze Documentation](../README.md)
 | [LAN DNS Resolver](dns-resolver.md) | Serve recursive DNS to LAN hosts | Caching recursive forwarder with prefix access lists |
 | [Service Source Access Lists](source-access-lists.md) | Restrict service clients by prefix | Network groups and exclusions for service access lists |
 | [Healthcheck](healthcheck.md) | Tie BGP announcements to probes | Run shell checks and drive BGP watchdog groups |
-| [VPP Data Plane](vpp.md) | High-throughput forwarding (not supported in first release) | Ze manages VPP lifecycle and programs its FIB directly through GoVPP |
+| [VPP Data Plane](vpp.md) | High-throughput forwarding | Ze manages VPP lifecycle and programs its FIB directly through GoVPP |
 | [Features by Data Plane](dataplane-features.md) | Compare kernel and VPP support | Forwarding features on the Linux kernel and on VPP, with limits |
 
 ## Operations

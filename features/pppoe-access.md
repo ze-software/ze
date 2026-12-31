@@ -9,7 +9,7 @@
 | Kind | protocol |
 | Subsystem | subscriber |
 | Scope | partial |
-| Scope gaps | PADI rate limiting and Service-Name filtering have unit coverage only, subscribers on the VPP provider are not rate limited: traffic-vpp refuses the shaper's upload policer and a CoA rate change is answered with a CoA-NAK |
+| Scope gaps | PADI rate limiting and Service-Name filtering have unit coverage only |
 | Level | experimental |
 | Components | internal/component/l2tp/pppoe |
 | Real-path tests | test/pppoe/pppoe-basic.ci, test/pppoe/pppoe-concurrent-l2tp.ci, test/pppoe/pppoe-padr-flood.ci, test/pppoe/pppoe-per-mac-cap.ci, test/pppoe/pppoe-service-name.ci, test/pppoe/pppoe-vlan.ci, test/pppoe/pool-release-cycle.ci, test/pppoe/accounting-lifecycle.ci, test/pppoe/coa-rate-change.ci, test/pppoe/coa-disconnect.ci |
@@ -22,7 +22,7 @@
 
 ## Description
 
-RFC 2516 PPPoE access concentrator: discovery state machine (PADI/PADO/PADR/PADS/PADT), HMAC-SHA256 AC-Cookie for DoS protection, per-interface session tables with bitmap SID allocation (1-65535), per-source-MAC PADI rate limiting, Service-Name filtering, kernel PPPoE sessions via AF_PPPOX + PX_PROTO_OE, and integration with the transport-agnostic PPP Driver (same auth/pool/shaper plugins as L2TP). Subscriber authentication is per-AC: `auth-method` selects `none`, `pap`, `chap-md5` (the default) or `ms-chap-v2`, and the AC advertises it in its own LCP Configure-Request; `allow-no-auth` is the explicit opt-in that `auth-method none` requires, so an unauthenticated concentrator is never the default. The credential is verified by the same `l2tp-auth-local` or `l2tp-auth-radius` handler L2TP uses. <!-- source: internal/component/l2tp/yang/ze-l2tp-conf.yang -- leaf auth-method, leaf allow-no-auth --> YANG config (`pppoe {}`) with per-interface settings. CLI commands: `show pppoe`, `show pppoe session`, `show pppoe \| statistics`, `show pppoe interfaces`. Runs concurrently with L2TP on the same daemon. Functional tests (`test/pppoe/`, `./le test qemu pppoe`) drive a real client over a veth pair inside a per-test network namespace on ze's runtime kernel: PADI to PADO carrying AC-Name and AC-Cookie, PADR to PADS with a kernel AF_PPPOX session and a non-zero session id, a forged AC-Cookie earning no PADS, the same exchange on an 802.1Q sub-interface, and an L2TP SCCRP answered while the AC is bound. Both roles are now interop-tested in `test/interop-pppoe/`: scenario 01 runs Ze as a client against accel-ppp, and scenario 02 runs Ze as the access concentrator with pppd 2.5.1 and the rp-pppoe plugin as the client, asserting discovery, LCP, CHAP-MD5 accept and reject, IPCP address assignment from the pool, ICMP across the session, and a PADT teardown that empties Ze's session table read over its own REST API. `Partial` because PADI rate limiting and Service-Name filtering still have unit coverage only, and because subscribers on the VPP provider are not rate limited yet. <!-- source: internal/le/interoplab/pppoe/check_ac.go -- checkZeAccessConcentrator --> The `access-reconnect` topology scenario redials through Ze's AC on a LAC that relays the PPPoE session to an L2TP LNS: once the LNS clears the session, the CPE's fresh discovery is answered and the CPE comes back with the new address RADIUS hands out. <!-- source: internal/le/interoplab/topology/check_vpn.go -- checkAccessReconnect --> <!-- source: test/interop-topology/access-chain/ze-lac.conf -- pppoe and relay blocks --> <!-- source: internal/component/l2tp/pppoe/subsystem.go -- PPPoE subsystem lifecycle --> <!-- source: internal/component/l2tp/pppoe/server.go -- per-interface discovery dispatch --> <!-- source: internal/component/l2tp/pppoe/discovery.go -- RFC 2516 wire format --> <!-- source: test/pppoe/pppoe-basic.ci -- discovery, cookie rejection --> PPPoE ships inside the `ze_l2tp` build tag (the BNG gate); a stripped build rejects a `pppoe {}` block as unknown. <!-- source: feature-gates.txt -- ze_l2tp -->
+RFC 2516 PPPoE access concentrator: discovery state machine (PADI/PADO/PADR/PADS/PADT), HMAC-SHA256 AC-Cookie for DoS protection, per-interface session tables with bitmap SID allocation (1-65535), per-source-MAC PADI rate limiting, Service-Name filtering, kernel PPPoE sessions via AF_PPPOX + PX_PROTO_OE, and integration with the transport-agnostic PPP Driver (same auth/pool/shaper plugins as L2TP). Subscriber authentication is per-AC: `auth-method` selects `none`, `pap`, `chap-md5` (the default) or `ms-chap-v2`, and the AC advertises it in its own LCP Configure-Request; `allow-no-auth` is the explicit opt-in that `auth-method none` requires, so an unauthenticated concentrator is never the default. The credential is verified by the same `l2tp-auth-local` or `l2tp-auth-radius` handler L2TP uses. <!-- source: internal/component/l2tp/yang/ze-l2tp-conf.yang -- leaf auth-method, leaf allow-no-auth --> YANG config (`pppoe {}`) with per-interface settings. CLI commands: `show pppoe`, `show pppoe session`, `show pppoe \| statistics`, `show pppoe interfaces`. Runs concurrently with L2TP on the same daemon. Functional tests (`test/pppoe/`, `./le test qemu pppoe`) drive a real client over a veth pair inside a per-test network namespace on ze's runtime kernel: PADI to PADO carrying AC-Name and AC-Cookie, PADR to PADS with a kernel AF_PPPOX session and a non-zero session id, a forged AC-Cookie earning no PADS, the same exchange on an 802.1Q sub-interface, and an L2TP SCCRP answered while the AC is bound. Both roles are now interop-tested in `test/interop-pppoe/`: scenario 01 runs Ze as a client against accel-ppp, and scenario 02 runs Ze as the access concentrator with pppd 2.5.1 and the rp-pppoe plugin as the client, asserting discovery, LCP, CHAP-MD5 accept and reject, IPCP address assignment from the pool, ICMP across the session, and a PADT teardown that empties Ze's session table read over its own REST API. `Partial` because PADI rate limiting and Service-Name filtering still have unit coverage only. <!-- source: internal/le/interoplab/pppoe/check_ac.go -- checkZeAccessConcentrator --> The `access-reconnect` topology scenario redials through Ze's AC on a LAC that relays the PPPoE session to an L2TP LNS: once the LNS clears the session, the CPE's fresh discovery is answered and the CPE comes back with the new address RADIUS hands out. <!-- source: internal/le/interoplab/topology/check_vpn.go -- checkAccessReconnect --> <!-- source: test/interop-topology/access-chain/ze-lac.conf -- pppoe and relay blocks --> <!-- source: internal/component/l2tp/pppoe/subsystem.go -- PPPoE subsystem lifecycle --> <!-- source: internal/component/l2tp/pppoe/server.go -- per-interface discovery dispatch --> <!-- source: internal/component/l2tp/pppoe/discovery.go -- RFC 2516 wire format --> <!-- source: test/pppoe/pppoe-basic.ci -- discovery, cookie rejection --> PPPoE ships inside the `ze_l2tp` build tag (the BNG gate); a stripped build rejects a `pppoe {}` block as unknown. <!-- source: feature-gates.txt -- ze_l2tp -->
 
 The access concentrator can also terminate its sessions on VPP instead of
 kernel PPP. `interface backend vpp` selects the VPP session provider
@@ -35,20 +35,21 @@ setting that fixes it. The `vpp-pppoe` deployment lab runs the staged daemon
 as the access concentrator over native VPP against an independent pppd
 client: `./le test deployment vpp-pppoe product` covers plain,
 named-namespace, VLAN and hundred-client topologies, and `product-framed` a
-RADIUS Framed-Route through a session. Subscribers on the VPP provider are not
-rate limited yet. Session-up hands each session to the subscriber shaper,
-whose upload policer the VPP traffic backend refuses, so neither the default nor
-the RADIUS rate is enforced. `ze doctor` lists each such session under
-`doctor-l2tp-shaper-not-applied`. A CoA rate change for it is answered with a
-CoA-NAK, because the backend refuses the upload policer of the new rate too.
+RADIUS Framed-Route through a session. Ze limits the rate
+of a subscriber on the VPP provider with one VPP policer in each direction. It
+installs them before it lets the subscriber's traffic through, and keeps the
+session closed when it cannot. The rate comes from RADIUS or from the
+`policy shaper` that PPPoE names. A session with neither has no limit. Only
+`mode policer` works on VPP: a commit refuses `tbf` and `htb`, and a CoA that
+names such a policy is answered with a CoA-NAK.
 <!-- source: internal/component/l2tp/plugins/pppoe-vpp/register.go -- init -->
 <!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- validateControlPlane, startupRequired -->
 <!-- source: internal/component/l2tp/pppoe/backend_gate.go -- ConfiguredSessionBackendName -->
 <!-- source: feature-gates.txt -- ze_vpp -->
 <!-- source: internal/le/test/deployment/vpppppoe/register.go -- the product and product-framed actions -->
-<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp, applyTC -->
-<!-- source: internal/plugins/traffic/vpp/backend_linux.go -- applyInterface -->
-<!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- prepareRate, applyRate -->
+<!-- source: internal/component/l2tp/pppoe/subsystem.go -- installLocalRateForSession, onSessionIPAssigned -->
+<!-- source: internal/component/l2tp/pppoe/backend_gate.go -- validateRateSupportGate, validatePPPoEPolicyMode -->
+<!-- source: internal/component/l2tp/plugins/authradius/coa.go -- validateCoAShaperMode -->
 
 Subscriber PPP policy uses the flat ordered-set leaf `pppoe authentication-allow`.
 Absent or empty lists derive `[chap-md5]` for `auth-method chap-md5`,

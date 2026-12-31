@@ -234,7 +234,7 @@ The `lab` branch selects and validates the appliance's own runtime kernel.
 The separate `command`/`harness` branch starts no Docker daemon and is not this
 carrier. Source image compilation on Colima establishes artifact buildability;
 it does not establish these kernel-dependent packet results. This proof is
-manually invoked while the post-release feature is developed. On 2026-11-16,
+manually invoked. On 2026-11-16,
 plain, named-namespace and VLAN access all passed on baseline image
 `sha256:a0aac6ad351b37311384caa5fab112630d3a733875777faffc5689a61a6085bc`.
 This uses the scratch control helper, not Ze's subscriber authentication and

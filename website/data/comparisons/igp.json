@@ -1,5 +1,5 @@
 {
-  "reviewed": "2026-12-28",
+  "reviewed": "2026-12-31",
   "products": {
     "ze": {"name": "Ze", "version": "34519134359a71a8b4d85c478826937d778cc93b", "reference": "ze-tree"},
     "frr": {"name": "FRR", "version": "10.7.1", "reference": "frr-tree"},
@@ -375,6 +375,7 @@
     "free-rtrospf4-java-l337": "https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrOspf4.java#L337",
     "free-rtrospf6-java-l350": "https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrOspf6.java#L350",
     "ze-ospf-md-l650": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/ospf.md#L650",
+    "ze-ospf-md-l707": "https://github.com/ze-software/ze/blob/1a69af30d69c986be0f196c406bb4cd30827da2f/docs/guide/ospf.md#L707",
     "frr-ospfd-rst-l1321": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst#L1321",
     "frr-about-rst-l172": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/about.rst#L172",
     "ze-ospf-md-l671": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/ospf.md#L671",
@@ -1203,7 +1204,7 @@
           "group": "Backup paths",
           "feature": "Loop-free alternate, LFA (RFC 5286)",
           "cells": {
-            "ze": {"status": "Partial", "qualification": "(computed and shown, not used for traffic)", "explanation": "Ze sends nothing extra on the wire, which is correct. It shows the backup in show rib ospf | fast-reroute. The Linux kernel gets the main path only.", "source": "ze-backup-report-go-l6-l12", "references": ["ze-ospf-md-l650"], "version": "11481de3ea, 3451913435", "reviewed": "2026-12-26"},
+            "ze": {"status": "Partial", "qualification": "(used for traffic on VPP only)", "explanation": "Ze sends nothing extra on the wire, which is correct. It shows the backup in show rib ospf | fast-reroute. Ze installs the backup in VPP. The Linux kernel gets the main path only.", "source": "ze-ospf-md-l707", "references": ["ze-backup-report-go-l6-l12", "ze-ospf-md-l650"], "version": "1a69af30d6, 11481de3ea, 3451913435", "reviewed": "2026-12-31"},
             "frr": {"status": "No", "qualification": "(TI-LFA only)", "explanation": "The only fast-reroute command of ospfd is the TI-LFA one.", "source": "frr-src-ospf-vty-c-l2597-l2617-2026-12-28", "references": ["frr-ospfd-rst-l1313-l1321"], "reviewed": "2026-12-28"},
             "bird": {"status": "No", "explanation": "The route calculation drops longer paths, merges equal ones and installs that list. It has no separate repair path. See proto/ospf/rt.c in 2.20.1 L1910-1970 and L2067-2115, in 3.4.1 L1885-1940 and L2046-2106.", "source": "bird-bird-2-20-1-tar-gz", "references": ["bird-bird-3-4-1-tar-gz"], "reviewed": "2026-12-26"},
             "free": {"status": "No", "explanation": "We searched the source for LFA, loop-free and fast reroute and found nothing.", "source": "free-rtrospf4-java-l284", "reviewed": "2026-12-26"},
@@ -1215,7 +1216,7 @@
           "group": "Backup paths",
           "feature": "TI-LFA with segment routing",
           "cells": {
-            "ze": {"status": "Partial", "qualification": "(computed and shown, not used for traffic)", "explanation": "Repair labels exist for IPv4 only. The Linux kernel gets the main path only.", "source": "ze-ospf-md-l650", "references": ["ze-backup-report-go-l6-l12"], "version": "3451913435, 11481de3ea", "reviewed": "2026-12-26"},
+            "ze": {"status": "Partial", "qualification": "(used for traffic on VPP only)", "explanation": "Repair labels exist for IPv4 only. Ze installs the backup in VPP. The Linux kernel gets the main path only.", "source": "ze-ospf-md-l707", "references": ["ze-ospf-md-l650", "ze-backup-report-go-l6-l12"], "version": "1a69af30d6, 3451913435, 11481de3ea", "reviewed": "2026-12-31"},
             "frr": {"status": "Partial", "qualification": "(experimental; point-to-point links only)", "explanation": "Command: fast-reroute ti-lfa. It needs segment routing. The platform table of FRR says that no platform supports backup next hops in the kernel.", "source": "frr-ospfd-rst-l1313-l1321", "references": ["frr-ospfd-rst-l1321", "frr-about-rst-l172"], "reviewed": "2026-12-26"},
             "bird": {"status": "No", "explanation": "The route calculation has no separate repair path.", "source": "bird-bird-2-20-1-tar-gz", "references": ["bird-bird-3-4-1-tar-gz"], "reviewed": "2026-12-26"},
             "free": {"status": "No", "explanation": "We searched the source for LFA, loop-free and fast reroute and found nothing.", "source": "free-rtrospf4-java-l284", "reviewed": "2026-12-26"},
@@ -2003,7 +2004,7 @@
           "group": "How it is built",
           "feature": "Forwarding plane",
           "cells": {
-            "ze": {"status": "Detail", "qualification": "Linux kernel; VPP works, but the first release does not support it", "source": "github-com-ze-software-ze-blob-34519134359a71a8b4d85c478826937d778cc93b-features-route-installation-md-l19-l21", "reviewed": "2026-12-26"},
+            "ze": {"status": "Detail", "qualification": "Linux kernel (default) or VPP", "source": "github-com-ze-software-ze-blob-34519134359a71a8b4d85c478826937d778cc93b-features-route-installation-md-l19-l21", "reviewed": "2026-12-26"},
             "frr": {"status": "Detail", "qualification": "The kernel; the kernel features differ between Linux and the BSDs", "source": "frr-about-rst-l105", "reviewed": "2026-12-26"},
             "bird": {"status": "Detail", "qualification": "The kernel of the host", "explanation": "The kernel protocol of BIRD writes routes to it.", "source": "bird2-krt", "references": ["bird3-krt"], "reviewed": "2026-12-26"},
             "free": {"status": "Detail", "qualification": "Its own Java forwarding; can send its tables to other data planes", "source": "codeberg-org-mc36-freertr-src-commit-ceb9f05b35775dcb6e147fe2e05380e874031e2a-readme-md-l5", "reviewed": "2026-12-26"},

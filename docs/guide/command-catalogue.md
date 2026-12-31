@@ -4449,7 +4449,7 @@ Usage: `set system file-descriptors <limit|max>`
 | `show mpls forwarding` | read-only | Show MPLS forwarding entries installed in the data plane. |
 | `show mtu` | read-only | Measure path MTU and size IPsec and non-IPsec tunnels. |
 | `show neighbor` | read-only | Show the ARP and neighbor discovery table. |
-| `show network instance` | read-only | Show the network instances with their kernel tables and interfaces. |
+| `show network instance` | read-only | Show the network instances with their routing tables and interfaces. |
 | `show ospf` | read-only | Show the OSPFv2 process summary (RFC 2328). |
 | `show ospf border-routers` | read-only | Show routes to OSPF area-border and AS-boundary routers. |
 | `show ospf database` | read-only | Show the OSPF link-state database. |

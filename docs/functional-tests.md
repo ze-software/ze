@@ -6382,10 +6382,8 @@ kernel check" in [testing/interop.md](architecture/testing/interop.md)).
 The L2TP peer actions require `xl2tpd`, `pppd`, `/dev/ppp`, `iproute2`, and
 PPPoL2TP kernel support.
 
-The real-VPP runs, `./le test deployment vpp` and `./le test deployment
-vpp-iface`, are not first-release evidence: VPP works, but it is not supported
-in the first release, which supports only the Linux kernel data plane. They join the release evidence with the
-release that ships Ze's VPP.
+`./le test deployment vpp` and `./le test deployment vpp-iface` run Ze against a
+real VPP. The first release supports VPP beside the Linux kernel data plane.
 
 ### Build Tag
 

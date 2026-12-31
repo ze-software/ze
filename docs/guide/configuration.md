@@ -3250,7 +3250,7 @@ refused at validation and commit. Host offset `0` is reserved, and `/127` or
 `/128` prefixes are refused because make-before-break binding SID replacement
 holds two local binding SIDs simultaneously.
 
-On VPP deployments (post-release, built with `ze_vpp`), `fib { vpp { srv6 { locator <name>; } } }`
+On VPP deployments (built with `ze_vpp`), `fib { vpp { srv6 { locator <name>; } } }`
 optionally selects which configured locator `fib-vpp` uses when more than one
 locator is defined:
 
@@ -3739,7 +3739,7 @@ and reload. Confirm that `service0` is absent from `ze show interface`.
 A `cross-connect` is a cable inside the router: a packet that enters one port leaves the
 other. Each port is an interface with its own units. Put one port in each of two network
 instances, and the two instances have a link between them. It works on Linux with the
-`kernel` backend (`veth` pair) and on `vpp` (`ze_vpp`, post-release, via `pipe_create`/`pipe_delete`);
+`kernel` backend (`veth` pair) and on `vpp` (`ze_vpp`, via `pipe_create`/`pipe_delete`);
 on `vpp`, `vlan-id` units lower to dedicated per-VLAN `pipe` pairs, ports from distinct
 `cross-connect` entries can join a VPP `bridge` (with MAC learning), and unbridged ports and
 VLAN units receive BVI-wrapped LCP TAPs for BGP and host listeners when `vpp lcp enabled true`
@@ -3908,7 +3908,7 @@ the NIC it was written for. Discovery writes no override on an ethernet for this
 
 Deleting `mac { address }`, removing the `ethernet` entry, or releasing a bond member
 restores the device's permanent hardware MAC (`IFLA_PERM_ADDRESS`). On virtual interfaces
-(and post-release VPP interfaces) that report no permanent address, Ze records the
+(and VPP interfaces) that report no permanent address, Ze records the
 pre-override MAC in ZeFS under `meta/iface/original-mac` scoped to the current kernel boot ID
 (`/proc/sys/kernel/random/boot_id`), and restores it on removal (including across daemon
 restarts within the same boot). Snapshots from a previous kernel boot are discarded without
@@ -4083,7 +4083,7 @@ is part of the `interface-l2` YANG grouping, not `interface-common`).
 Define link aggregation interfaces under `interface bond <name>`. The Linux
 kernel backend, verification rules, reload logic, doctor checks, and Prometheus
 gauges are implemented, and QEMU tests prove them on Ze's runtime kernel. Bonds
-on VPP (`backend vpp`) work too, but VPP is not supported in the first release.
+on VPP (`backend vpp`) work too.
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list bond -->
 <!-- source: internal/plugins/iface/netlink/bond_linux.go -- CreateBond, UpdateBond, BondAddMember, BondDelMember -->
 
@@ -4825,7 +4825,7 @@ for the send loop, the counters, and the RFC references.
 ## Network instances
 
 A network instance, also called a VRF, is a set of interfaces with a routing table of its
-own. It runs on Linux with the `kernel` backend, and on `vpp` (`ze_vpp`, post-release):
+own. It runs on Linux with the `kernel` backend, and on `vpp` (`ze_vpp`):
 
 ```ze
 interface {
@@ -4848,8 +4848,8 @@ network {
 `table` is a number from 1000 to 1999 that no other instance uses. Each interface has to be in
 this configuration, and can be in one instance only. An instance can hold static routes, BGP
 (`ipv4/unicast` and `ipv6/unicast`), IS-IS, and OSPF (each with per-instance redistribution and
-`filter export`), policy routing, and BFD sessions, and SSH can also
-[listen in another instance](#network-instance-of-a-listener).
+`filter export`), policy routing, and BFD sessions. SSH, the web interface, the looking glass,
+gRPC, gNMI, MCP and Prometheus can also [listen in an instance](#network-instance-of-a-listener).
 An external plugin or ExaBGP script can be pinned to a declared instance with
 `bus { endpoint <name> { network-instance <vrf>; external { ... } } }` (refused
 on `internal` endpoints and undeclared VRFs), and `network { instance <vrf> {
@@ -4858,7 +4858,14 @@ per-VRF sub-plugin settings) inside the single multi-VRF BGP engine and its
 built-in plugins (sharing one RPKI RTR cache and IRR datasets), while
 router-global settings (`as-notation`, `drain-on-shutdown`, RPKI RTR servers,
 BMP, `ls-export`, `epe`, `healthcheck`, and `route-server`) stay under top-level
-`bgp`. Firewall rules and the other services of the router still run in `default`.
+`bgp`.
+
+One top-level `firewall` block covers every instance. A rule selects an instance with
+`input-network-instance` or `output-network-instance`
+([Firewall](firewall.md#network-instances-and-enslaved-interfaces)). Some services run
+[in the default instance only](network-instances.md#what-runs-in-the-default-instance-only).
+<!-- source: internal/component/firewall/config.go -- the input-network-instance match -->
+<!-- source: internal/component/firewall/validate.go -- validateNetworkInstanceMatch -->
 
 [Network instances](network-instances.md) has a full example, what a commit does to the traffic
 of an interface that moves, what runs in the default instance only, and what Ze refuses.

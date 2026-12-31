@@ -22,4 +22,4 @@ Implements the concrete dataplane backends for `internal/component/firewall`: Li
 ## Packages here
 
 - `internal/plugins/firewall/nft` -- Linux nftables `"kernel"` backend (`google/nftables` lowering, atomic flush, deadlines, host-netns safety guard, readback, restore, `show firewall`, health and kernelcap checks)
-- `vpp` -- VPP `"vpp"` backend (post-release, `ze_vpp`-gated: ACL, NAT44-ED, and classify lowering, commit-time verifier, and GoVPP reply timeout)
+- `vpp` -- VPP `"vpp"` backend (`ze_vpp`-gated: ACL, NAT44-ED, and classify lowering, commit-time verifier, and GoVPP reply timeout)

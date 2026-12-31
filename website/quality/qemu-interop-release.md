@@ -59,7 +59,7 @@ The [BGP benchmarks](../../performance/) run each router separately and also inc
 <tr><td>BGP interop</td><td><code>./le test integration interop</code></td><td>Ze exchanges real protocol messages with third-party BGP daemons.</td></tr>
 <tr><td>IPsec interop</td><td><code>./le test integration interop-ipsec</code></td><td>strongSwan and Ze agree on the deployed behavior.</td></tr>
 <tr><td>L2TP and PPPoE</td><td><code>./le test deployment docker-l2tp-ppp</code>, <code>./le test deployment docker-pppoe-accel</code></td><td>Access protocol behavior works against real peers.</td></tr>
-<tr><td>Deployment evidence</td><td><code>./le test deployment l2tp</code></td><td>Exercises the deployment scripts with the services they configure. VPP works but is not supported in the first release, so its deployment check, <code>./le test deployment vpp</code>, is evidence for the later release that supports VPP.</td></tr>
+<tr><td>Deployment evidence</td><td><code>./le test deployment l2tp</code></td><td>Exercises the deployment scripts with the services they configure. For the VPP data plane, <code>./le test deployment vpp</code> runs Ze against a real VPP.</td></tr>
 </tbody>
 </table>
 

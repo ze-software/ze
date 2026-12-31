@@ -30,7 +30,7 @@ type modprobeExecHit struct {
 // TestNoModprobeOutsideTheLoader walks every non-test Go source file under
 // internal/ and cmd/ and parses its AST to ensure no code invokes modprobe
 // outside the unified vendor-kernel loader, dev tooling (internal/le/), or the
-// deferred post-release VPP package (internal/component/vpp/).
+// VPP package (internal/component/vpp/).
 //
 // VALIDATES: AC-21 zero kernel-dataplane modprobe exec calls remain outside
 // internal/component/kernelcap/loader/, and the scanner itself positively

@@ -104,7 +104,7 @@ Ze does not forward packets itself. It programs one of two data planes:
 | Interfaces | `internal/plugins/iface/netlink` | `internal/plugins/iface/vpp` |
 | Firewall | `internal/plugins/firewall/nft` | `internal/plugins/firewall/vpp` |
 | Traffic control | `internal/plugins/traffic/netlink` | `internal/plugins/traffic/vpp` |
-| Release status | Supported in the first release | Works, not supported in the first release |
+| Release status | Supported in the first release | Supported in the first release |
 
 Two more FIB plugins exist: `fib-dummy`, which programs nothing by design, and `fib-p4`, whose back end only logs.
 

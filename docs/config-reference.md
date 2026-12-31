@@ -977,11 +977,10 @@ Route-based IPsec. The `if-id` must match the IPsec SA's interface ID.
 ### Bond Interfaces
 
 Configure link aggregation and IEEE 802.3ad LACP interfaces under
-`interface bond <name>` (`ze:os "linux"`, `ze:backend "kernel vpp"`). The Linux
-kernel backend is implemented with unit tests and
-`test/plugin/iface-bond-member-refused.ci`. QEMU runtime verification on the
-rebuilt runtime kernel with `CONFIG_BONDING=y` remains pending, and VPP bond
-support is planned post-release and is not implemented yet.
+`interface bond <name>` (`ze:os "linux"`, `ze:backend "kernel vpp"`). Bonds work
+on the Linux kernel and on VPP. See
+[Bond Interfaces](guide/configuration.md#bond-interfaces-link-aggregation-and-lacp).
+<!-- source: internal/plugins/iface/vpp/bond.go -- CreateBond -->
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list bond -->
 
 | Leaf / container | Type / values | Default | Backend |

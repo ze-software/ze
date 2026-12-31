@@ -33,7 +33,7 @@ and repeat both traces.
 | Backend | Platform | Default | Mechanism |
 |---------|----------|---------|-----------|
 | `kernel` | Linux | yes | google/nftables netlink library |
-| `vpp` | Linux with VPP: works, not supported in the first release | no | GoVPP ACL classify pipeline and per-instance NAT44-ED ([compatibility and limits](#vpp-backend-compatibility-and-limits)) <!-- source: internal/plugins/firewall/nft/register.go -- RegisterBackend("kernel") --> <!-- source: internal/plugins/firewall/vpp/register.go -- RegisterBackend("vpp") --> |
+| `vpp` | Linux with VPP | no | GoVPP ACL classify pipeline and per-instance NAT44-ED ([compatibility and limits](#vpp-backend-compatibility-and-limits)) <!-- source: internal/plugins/firewall/nft/register.go -- RegisterBackend("kernel") --> <!-- source: internal/plugins/firewall/vpp/register.go -- RegisterBackend("vpp") --> |
 
 ```ze
 firewall {
@@ -2432,10 +2432,6 @@ To match flows where source and destination must satisfy specific pairs, write s
 <!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallGroup, handleShowFirewallRuleset -->
 
 ## VPP Backend: Compatibility and Limits
-
-VPP works, but it is not supported in the first release, which supports only
-the `kernel` backend. This section describes the VPP backend for those who try
-it.
 
 With `firewall backend vpp` (paired with `interface backend vpp`), Ze translates
 filter chains to VPP ACL rules. It also lowers `limit-rate` terms to VPP
