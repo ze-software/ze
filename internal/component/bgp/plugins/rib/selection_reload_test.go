@@ -107,9 +107,11 @@ func withoutBGP(t *testing.T, defaultSpec deferralSpec) []sdk.ConfigSection {
 		sdk.ConfigSection{Root: instanceRootBGP, NetworkInstance: "blue", Data: "{}"})
 }
 
-func convergePeer(mgr *RIBManager, peer netip.Addr) {
+func convergePeer(t *testing.T, mgr *RIBManager, peer netip.Addr) {
+	t.Helper()
 	mgr.selectionDefer.onPeerNegotiated(1, peer, true, false, []family.Family{family.IPv4Unicast})
 	mgr.selectionDefer.onPeerEOR(1, peer, family.IPv4Unicast)
+	awaitReleases(t, &mgr.selectionDefer)
 }
 
 // countReselections counts the families that the running hold of mgr reselects from
@@ -158,7 +160,7 @@ func TestReloadDropsRemovedPeerFromDeferral(t *testing.T) {
 		log := newSelectionLog(t)
 		rig := newReloadRig(t, both, nil)
 		main := deferralManager(t, rig.rp, "")
-		convergePeer(main, peerA)
+		convergePeer(t, main, peerA)
 		require.True(t, main.selectionDefer.isHolding(), "peer B is awaited")
 		log.take()
 		return rig, main, log
@@ -195,7 +197,7 @@ func TestReloadDropsRemovedPeerFromDeferral(t *testing.T) {
 		rig.apply(t, deferralSections(t, with(map[string]any{"b": changed}), nil))
 		rig.complete(t, true)
 		require.True(t, main.selectionDefer.isHolding())
-		convergePeer(main, peerB)
+		convergePeer(t, main, peerB)
 		assert.False(t, main.selectionDefer.isHolding())
 	})
 	t.Run("removed, then added again", func(t *testing.T) {
@@ -206,9 +208,9 @@ func TestReloadDropsRemovedPeerFromDeferral(t *testing.T) {
 		require.True(t, main.selectionDefer.isHolding(), "peer A is down again")
 		rig.apply(t, deferralSections(t, both, nil))
 		rig.complete(t, true)
-		convergePeer(main, peerA)
+		convergePeer(t, main, peerA)
 		require.True(t, main.selectionDefer.isHolding(), "peer B is configured again")
-		convergePeer(main, peerB)
+		convergePeer(t, main, peerB)
 		assert.False(t, main.selectionDefer.isHolding())
 	})
 	t.Run("refused", func(t *testing.T) {
@@ -217,7 +219,7 @@ func TestReloadDropsRemovedPeerFromDeferral(t *testing.T) {
 		rig.refuse(t)
 		require.True(t, main.selectionDefer.isHolding())
 		assert.Empty(t, log.take())
-		convergePeer(main, peerB)
+		convergePeer(t, main, peerB)
 		assert.False(t, main.selectionDefer.isHolding())
 	})
 	t.Run("another one added", func(t *testing.T) {
@@ -227,7 +229,7 @@ func TestReloadDropsRemovedPeerFromDeferral(t *testing.T) {
 		}), nil))
 		rig.complete(t, true)
 		require.True(t, main.selectionDefer.isHolding())
-		convergePeer(main, peerB)
+		convergePeer(t, main, peerB)
 		assert.False(t, main.selectionDefer.isHolding(), "peer C is new, so nothing waits for it")
 	})
 }
@@ -334,7 +336,7 @@ func TestSecondReloadBeforeReleaseRuns(t *testing.T) {
 		log := newSelectionLog(t)
 		rig := newReloadRig(t, both, nil)
 		main := deferralManager(t, rig.rp, "")
-		convergePeer(main, peerA)
+		convergePeer(t, main, peerA)
 		log.take()
 
 		reload(t, rig, alone)
@@ -351,6 +353,7 @@ func TestSecondReloadBeforeReleaseRuns(t *testing.T) {
 		families := []family.Family{family.IPv4Unicast, family.IPv6Unicast}
 		main.selectionDefer.onPeerNegotiated(1, peerA, true, false, families)
 		main.selectionDefer.onPeerEOR(1, peerA, family.IPv4Unicast)
+		awaitReleases(t, &main.selectionDefer)
 		log.take()
 
 		reload(t, rig, alone)
@@ -360,10 +363,12 @@ func TestSecondReloadBeforeReleaseRuns(t *testing.T) {
 		require.Equal(t, []string{"family default ipv4/unicast"}, log.take())
 
 		main.selectionDefer.onPeerEOR(1, peerA, family.IPv6Unicast)
+		awaitReleases(t, &main.selectionDefer)
 		require.True(t, main.selectionDefer.isHolding(), "ipv6/unicast waits for peer B again")
 		main.selectionDefer.onPeerNegotiated(1, peerB, true, false, families)
 		require.Empty(t, log.take())
 		main.selectionDefer.onPeerEOR(1, peerB, family.IPv6Unicast)
+		awaitReleases(t, &main.selectionDefer)
 		assert.Equal(t, []string{"family default ipv6/unicast", "complete default"}, log.take())
 	})
 }
@@ -527,7 +532,7 @@ func TestInstanceAddedAgainDefersForWhatIsLeft(t *testing.T) {
 			t.Helper()
 			rig := newReloadRig(t, main, map[string]deferralSpec{"blue": blue})
 			first := deferralManager(t, rig.rp, "blue")
-			convergePeer(first, peerA)
+			convergePeer(t, first, peerA)
 			rig.clk.Add(50 * time.Second)
 			way.away(t, rig)
 			rig.clk.Add(10 * time.Second)
@@ -549,9 +554,9 @@ func TestInstanceAddedAgainDefersForWhatIsLeft(t *testing.T) {
 			log := newSelectionLog(t)
 			_, again := interrupted(t)
 			log.take()
-			convergePeer(again, peerB)
+			convergePeer(t, again, peerB)
 			require.True(t, again.selectionDefer.isHolding(), "peer A has a new session, so it owes a new marker")
-			convergePeer(again, peerA)
+			convergePeer(t, again, peerA)
 			assert.False(t, again.selectionDefer.isHolding())
 			assert.Equal(t, []string{"family blue ipv4/unicast", "complete blue"}, log.take())
 		})
@@ -607,7 +612,7 @@ func TestResumedHoldElectsNothingBeforeItIsArmed(t *testing.T) {
 	deferralPeerUp(rig.rp, "blue", 1, peer)
 	rig.rp.dispatchStructured(vrfLeakUpdateEvent(t, "blue", 1, 1, peer, hop, prefix))
 	require.False(t, hasIPv4Route(loc, prefix))
-	convergePeer(deferralManager(t, rig.rp, "blue"), peer)
+	convergePeer(t, deferralManager(t, rig.rp, "blue"), peer)
 	assert.True(t, hasIPv4Route(loc, prefix), "the release elects what was stored")
 }
 
@@ -632,7 +637,7 @@ func TestInstanceAddedAfterItsHoldEndedDefersNothing(t *testing.T) {
 			newSelectionLog(t)
 			rig := newReloadRig(t, main, map[string]deferralSpec{"blue": blue})
 			if test.converged {
-				convergePeer(deferralManager(t, rig.rp, "blue"), peer)
+				convergePeer(t, deferralManager(t, rig.rp, "blue"), peer)
 			}
 			rig.clk.Add(50 * time.Second)
 			rig.apply(t, withoutBGP(t, main))
@@ -740,7 +745,7 @@ func TestInstanceBackWithoutItsHoldIsComplete(t *testing.T) {
 	})
 	t.Run("the hold had ended", func(t *testing.T) {
 		rig, log := start(t)
-		convergePeer(deferralManager(t, rig.rp, "blue"), old)
+		convergePeer(t, deferralManager(t, rig.rp, "blue"), old)
 		require.Equal(t, []string{"family blue ipv4/unicast", "complete blue"}, log.take())
 		rig.retire(t)
 		back(t, rig, log, blue)
@@ -759,7 +764,7 @@ func TestInstanceBackWithoutItsHoldIsComplete(t *testing.T) {
 	t.Run("no RIB at the start", func(t *testing.T) {
 		rig, log := start(t)
 		// End the hold of blue, so that no instance defers at the next start.
-		convergePeer(deferralManager(t, rig.rp, "blue"), old)
+		convergePeer(t, deferralManager(t, rig.rp, "blue"), old)
 		log.take()
 		startDeferralBGP(t, rig.rp, main, map[string]deferralSpec{"green": {maxDelay: "120"}})
 		assert.Equal(t, []string{"complete green"}, log.take())
@@ -805,7 +810,7 @@ func TestDeferralThatDoesNotStartEndsTheWait(t *testing.T) {
 	log.onFamily = func(*ribevents.FamilySelectionCompleteEvent) {
 		duringRelease = main.armSelectionDeferral(bound)
 	}
-	convergePeer(main, peer)
+	convergePeer(t, main, peer)
 	assert.True(t, duringRelease, "the hold still publishes")
 	require.Equal(t, []string{"deferred default 2m30s", "family default ipv4/unicast", "complete default"}, log.take())
 
@@ -859,6 +864,6 @@ func TestNeighborKeptDownIsNotAwaited(t *testing.T) {
 	}}, nil)
 	main := deferralManager(t, rig.rp, ni.DefaultName)
 	require.True(t, main.selectionDefer.isHolding())
-	convergePeer(main, peer)
+	convergePeer(t, main, peer)
 	assert.False(t, main.selectionDefer.isHolding())
 }

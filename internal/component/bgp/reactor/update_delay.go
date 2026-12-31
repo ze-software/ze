@@ -385,7 +385,8 @@ func (h *updateDelayHold) endableLocked() bool {
 }
 
 // forgetLocked drops what the hold keeps of one peer object: the initial routing
-// update it owes, with its open peer-up delivery, and its convergence. The
+// update it owes, with its open peer-up delivery, and its convergence. The hold
+// never delivers that peer-up then: the end of the session settles it (settlePeerUp). The
 // caller MUST hold h.mu.
 func (h *updateDelayHold) forgetLocked(p *Peer) {
 	if prev, ok := h.held[p]; ok {
@@ -712,7 +713,9 @@ func (h *updateDelayHold) peerEndOfRIB(p *Peer, fam family.Family) {
 // that came up and dropped again would keep counting toward convergence while
 // the wire it was counted for is gone. Its initial routing update is dropped
 // too: the ended session's start latch would refuse it anyway, and holding a
-// dead peer in the release set makes the log line's peer count a lie.
+// dead peer in the release set makes the log line's peer count a lie. The peer-up
+// that the hold kept is not lost: the end of the session delivers it before the
+// down, because the plugins got the UPDATEs of this session (settlePeerUp).
 func (h *updateDelayHold) peerDown(p *Peer) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -895,7 +898,8 @@ func (h *updateDelayHold) stoppingLocked() bool {
 //
 // A session that ended while it was held is refused by its start latch
 // (Session.endInitialSync moved it to ended): neither its sync nor its
-// deferred peer-up notification runs.
+// deferred peer-up notification runs here. The end of the session settles that
+// notification (Peer.settlePeerUp).
 func runHeldInitialUpdates(held []heldInitialUpdate) {
 	for _, update := range held {
 		if update.delivery == nil {
@@ -914,23 +918,21 @@ func runHeldInitialUpdates(held []heldInitialUpdate) {
 // runHeldPeerUpDelivery delivers a held session's peer-up notification once the
 // startup convergence hold has released and the session's initial sync is
 // running. Finishing delivery unblocks sendInitialRoutes' End-of-RIB phase.
+//
+// The session can end at any moment here, and this asks nothing about it: a check
+// is out of date when the delivery starts. The claim decides instead
+// (deliverPeerUp). When it is won, the end of the session waits for this delivery
+// before it tells the plugins down. When it is lost, the end of the session
+// settled the up itself.
 func runHeldPeerUpDelivery(p *Peer, session *Session, delivery *peerUpDelivery) {
-	defer delivery.finish()
-	select {
-	case <-session.Done():
-		return
-	default:
-	}
-	if p.currentSession() != session {
-		return
-	}
 	p.mu.RLock()
 	reactor := p.reactor
 	p.mu.RUnlock()
 	if reactor == nil {
+		delivery.finish()
 		return
 	}
-	p.announceEstablished(reactor, session)
+	p.deliverPeerUp(reactor, session, delivery)
 }
 
 // UpdateDelayStatus reports the startup convergence hold for `show bgp

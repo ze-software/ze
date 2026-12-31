@@ -1806,8 +1806,8 @@ incarnation's pending Begin.
 For a peer whose compiled bus filter sets `rib from disable` (including a
 route-server client with `rib from disable`), `bgp-rib` does not feed the peer,
 so the reactor answers both received normal ROUTE-REFRESH (`handleRouteRefresh`)
-and locally initiated `clear bgp rib out` (`ResendRIBFromDisabledPeers` /
-`ResendRIBFromDisabledPeersFamily`) directly through
+and locally initiated `clear bgp rib out` in the network instance of the command
+(`ResendRIBFromDisabledPeersInInstance`) directly through
 `ResendDirectAndConfiguredForPeer`. When Enhanced Route Refresh is negotiated,
 `Session.sendEngineRefreshMarker` emits BoRR before and EoRR after the resend
 under the internal `engineRefreshHolder` sentinel, which no plugin can overwrite

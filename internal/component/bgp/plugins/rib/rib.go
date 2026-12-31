@@ -1276,6 +1276,7 @@ func (r *RIBManager) dispatch(event *Event) {
 // Stores routes in ribOut for replay on reconnect.
 func (r *RIBManager) handleSent(event *Event) {
 	r.noteEndOfRIBBody(event.PeerOwner, event.DestinationSession, event.GetRawUpdateBytes())
+	defer r.noteSentApplied(event.PeerOwner, event.DestinationSession, event.GetMsgID())
 	if _, lifecycle := event.RouteMeta["rib-lifecycle"]; lifecycle {
 		return
 	}

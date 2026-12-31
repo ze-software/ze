@@ -1396,6 +1396,7 @@ func (s *Session) writeUpdateBodyWithOptions(body []byte, raw, allowASSet bool, 
 		_ = s.onMessageReceived(s, s.settings.Address, msgtype.TypeUPDATE, body, &s.sentReceipt, s.sendCtxID, rpc.DirectionSent, BufHandle{}, s.sentMeta, sourcePeer, s.sentSourceMessageID)
 		s.sentReceipt.SetSentOrigin(nil)
 		s.sentOrigin = wireu.SentOrigin{}
+		s.noteUpdatePublishedHeld(s.sentReceipt.MessageID())
 	}
 
 	if s.onWrite != nil {

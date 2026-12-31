@@ -3,23 +3,23 @@
     "rid": "RFC4724-4.1-8",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer",
-    "unit-sha": "91a27472d75a49fc",
+    "unit-sha": "00ef27a08b20d74e",
     "claim-sha": "7c55854971e49eeb",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/selection_deferral.go::resume",
-    "producer-sha": "2b71698b915dddea",
-    "break": "line 184: \"left\" -\u003e \"left*2\""
+    "producer-sha": "4d96b2fd69ebff23",
+    "break": "line 185: \"left\" -\u003e \"left*2\""
   },
   {
     "rid": "RFC4724-4.1-8",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer",
-    "unit-sha": "91a27472d75a49fc",
+    "unit-sha": "00ef27a08b20d74e",
     "claim-sha": "ad065af5f3e8b1bb",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/selection_deferral.go::arm",
     "producer-sha": "9f6b722abe8ce57f",
-    "break": "line 138: \"if maxDelay \u003c= 0 {\" -\u003e \"if maxDelay == 0 { maxDelay = time.Minute }; if maxDelay \u003c 0 {\""
+    "break": "line 141: \"if maxDelay \u003c= 0 {\" -\u003e \"if maxDelay == 0 { maxDelay = time.Minute }; if maxDelay \u003c 0 {\""
   },
   {
     "rid": "RFC4724-4.1-8",

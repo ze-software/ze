@@ -84,18 +84,18 @@ func (r *RIBManager) replayDestinationHeldLocked(target replayDestination) bool 
 //
 // A failure of the engine is reported here. A caller that offers a refused route
 // again uses sendReplayResult and reports only the failures that stay.
-func (r *RIBManager) sendReplay(ctx context.Context, target replayDestination, input rpc.UpdateRouteInput) error {
-	_, err := r.sendReplayResult(ctx, target, input)
+func (r *RIBManager) sendReplay(ctx context.Context, target replayDestination, input rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+	output, err := r.sendReplayResult(ctx, target, input)
 	if err == nil {
-		return nil
+		return output, nil
 	}
 	if errors.Is(err, errReplayDestinationEnded) {
-		return err
+		return output, err
 	}
 	if reportsForwardRefusal(input, err) {
 		r.reportForwardRefused(forwardOpUpdateRoute, target.peer.String(), "", err)
 	}
-	return err
+	return output, err
 }
 
 // sendReplayResult is sendReplay with the engine's whole answer, and it reports
@@ -140,13 +140,27 @@ func isReplaySessionEnded(err error) bool {
 // marker onto a replacement Session or same-address sibling. Only the
 // uncaptured form (session == 0) falls back to the unbound dispatchPeerAction.
 func (r *RIBManager) sendRefreshMarker(target replayDestination, marker string, fam family.Family) error {
+	_, err := r.sendRefreshMarkerAnswer(target, marker, fam)
+	return err
+}
+
+// sendRefreshMarkerAnswer is sendRefreshMarker with rpc.UpdateRouteOutput.LastUpdateID,
+// which only a BoRR has. It is zero for the unbound form: nothing answers that one.
+func (r *RIBManager) sendRefreshMarkerAnswer(target replayDestination, marker string, fam family.Family) (lastUpdate uint64, err error) {
 	if target.session == 0 {
 		var tb textbuf.Buffer
 		r.dispatchPeerAction(target.peer.String(), tb.Str(marker).Byte(' ').Str(fam.String()).String())
-		return nil
+		return 0, nil
 	}
-	return r.sendReplay(context.Background(), target, rpc.UpdateRouteInput{
+	output, err := r.sendReplay(context.Background(), target, rpc.UpdateRouteInput{
 		PeerMarker:   marker,
 		MarkerFamily: fam.String(),
 	})
+	if err != nil {
+		return 0, err
+	}
+	if output == nil {
+		return 0, nil
+	}
+	return output.LastUpdateID, nil
 }

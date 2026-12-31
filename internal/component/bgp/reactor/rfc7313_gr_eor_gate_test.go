@@ -157,13 +157,13 @@ func TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported(t *testing.T) {
 		marker := &message.RouteRefresh{AFI: family.AFIIPv4, SAFI: family.SAFIUnicast, Subtype: message.RouteRefreshBoRR}
 
 		// Positive: blocked before IPv4 EoR.
-		err := fixture.peer.session.sendBoundMarker(t.Context(), marker, input.DestinationSession, fixture.owner, fixture.peer)
+		_, err := fixture.peer.session.sendBoundMarker(t.Context(), marker, input.DestinationSession, fixture.owner, fixture.peer)
 		require.ErrorIs(t, err, errBoRRBeforeEOR)
 		require.Empty(t, fixture.conn.written())
 
 		// Negative: unlocked after IPv4 EoR reaches the wire.
 		require.NoError(t, fixture.peer.session.SendUpdate(message.BuildEOR(family.IPv4Unicast)))
-		err = fixture.peer.session.sendBoundMarker(t.Context(), marker, input.DestinationSession, fixture.owner, fixture.peer)
+		_, err = fixture.peer.session.sendBoundMarker(t.Context(), marker, input.DestinationSession, fixture.owner, fixture.peer)
 		require.NoError(t, err)
 		require.Equal(t, []string{"eor", "borr"}, refreshWireLabels(t, fixture.conn.written()))
 	})

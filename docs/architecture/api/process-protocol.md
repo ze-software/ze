@@ -1698,7 +1698,9 @@ End-of-RIB behind a plugin's peer-up replay
 (`docs/architecture/plugin/plugin-system.md`, "Session-ready reports"). An external
 plugin opts into the same hold with `fences-live-forwards: true`, alongside
 `signals-session-ready: true`. Without that field its report holds nothing, and Ze
-sends its marker without waiting for the plugin (owner ruling, 2026-09-18). Stage 1 refuses a fence with no ready report.
+sends its marker without waiting for the plugin (owner ruling, 2026-09-18;
+[what the marker orders](../behavior/peer-lifecycle.md#what-the-end-of-rib-marker-orders-and-what-it-does-not)).
+Stage 1 refuses a fence with no ready report.
 The declaration grants no receive or send permission.
 <!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateReplayFenceDeclaration -->
 <!-- source: internal/component/plugin/server/replay_fence.go -- declaresReplayFence -->
@@ -4060,6 +4062,16 @@ overwrite or complete an older Begin on the same connection.
 Retirement joins the first captured socket close's completion claim. Calling
 `net.Conn.Close` again is not proof that an earlier close has finished.
 
+The receipt of a written Begin can carry `last-update-id`. It names the last UPDATE with a
+sent event that left on that connection before the BoRR and was not written for
+`select-routes`. On a bound BoRR ([below](#update-route-command-and-admission-results)) the
+member names the last UPDATE of any kind. The selecting owner has the final receipt of each
+selected announcement and withdrawal, so it waits for no sent event of those. A selecting
+owner that replays other routes, which it learns from sent events, applies that event before
+it reads them, and sends no End when it does not come.
+<!-- source: internal/component/bgp/reactor/session_wire.go -- noteUpdatePublishedHeld, lastUnselectedHeld -->
+<!-- test: internal/component/bgp/reactor/bound_marker_last_update_test.go TestSelectedBoRRNamesTheLastUpdate, TestSelectedBoRRLeavesOutSelectedOutput -->
+
 The selecting worker MUST await Begin, then all replay route receipts, then
 End. The marker operation does not enumerate routes or settle a queued replay.
 When our own connection OPEN advertised GR, Begin refuses until this connection has actually emitted that
@@ -4718,6 +4730,20 @@ PATHS-LIMIT kept off the wire has no cause.
 <!-- test: internal/component/bgp/reactor/route_left_alone_rails_test.go TestCommitOverOccupiedKeyStaysPrepared, TestRenewalOfRetiredOriginRouteNamesTheSource -->
 <!-- test: internal/component/plugin/server/update_route_later_causes_test.go TestRouteLeftAloneCrossesRPC -->
 <!-- test: internal/component/bgp/reactor/route_left_alone_test.go TestOfferOfOwedRouteNamesTheElection -->
+
+The answer to an accepted BoRR that is bound to one destination session can carry
+`last-update-id`, a number. It is the message ID of the last UPDATE with a sent event
+that left on that connection before the BoRR, whoever wrote it. The peer marked every route sent before the
+BoRR, and it removes at the EoRR each one that it was not sent again. A process that
+builds its Adj-RIB-Out from sent events can still have such an event in its queue when the
+answer arrives. So it reads the routes of the refresh only after it applied the sent event
+with that ID or a higher one of that session. It does not wait in the handler of an event,
+because the awaited event comes after that one. When the event never comes, it sends no
+EoRR. The member is absent when no such UPDATE left, when the peer did not negotiate
+Enhanced Route Refresh, and on the answer to an EoRR.
+<!-- source: internal/component/bgp/reactor/destination_marker.go -- sendBoundMarker -->
+<!-- source: pkg/plugin/rpc/types.go -- UpdateRouteOutput -->
+<!-- test: internal/component/bgp/reactor/bound_marker_last_update_test.go TestBoRRNamesTheLastUpdateOfItsSession -->
 
 A refresh is a series of offers, and it waits once for a filter that does not
 answer in time (5 seconds, `rpc.FilterUpdateTimeout`). Two values carry that:

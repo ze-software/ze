@@ -986,6 +986,16 @@ A peer that leaves Established is dropped from both sets by
 `updateDelayPeerDown`, so the condition reads "is Established and has
 finished" rather than "has been Established".
 
+The plugins get the UPDATEs of a held session when they arrive, and its peer-up only at
+the release. When the session ends first, its end delivers the kept peer-up and then the
+down, so `bgp-rib` removes or retains the routes of that session. When the release is
+delivering the peer-up at that moment, the down waits for it
+([the order at the end of a session](fsm.md#reactor-notification)). When the neighbor is
+removed, the kept peer-up is dropped. The down of the removal alone removes
+the routes.
+<!-- source: internal/component/bgp/reactor/peer_up_delivery.go -- settlePeerUp, deliverPeerUp -->
+<!-- test: internal/component/bgp/reactor/peer_up_before_down_test.go TestHeldSessionThatEndsHearsItsUpBeforeItsDown, TestSessionEndWaitsForTheUpBeingDelivered, TestKeptUpOfARemovedPeerIsNeverDelivered -->
+
 The hold itself defers the initial routing update and the End-of-RIB
 marker that closes it. Best-path selection is deferred beside it: when
 the reactor tells it a bound above zero, `bgp-rib` holds selection for each

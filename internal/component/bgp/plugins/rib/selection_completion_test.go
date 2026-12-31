@@ -303,14 +303,17 @@ func TestSelectionDeferralEmitsFamilyCompleteBeforeAllComplete(t *testing.T) {
 		r, log, _, freshAtEvent := start(t)
 
 		r.selectionDefer.onPeerEOR(1, peer, family.IPv4Unicast)
+		awaitReleases(t, &r.selectionDefer)
 		assert.Equal(t, []string{"family default ipv4/unicast"}, log.take())
 		assert.True(t, *freshAtEvent, "the selected route must be in the Loc-RIB when its family is announced")
 
 		r.selectionDefer.onPeerEOR(1, peer, family.IPv4Multicast)
+		awaitReleases(t, &r.selectionDefer)
 		assert.Equal(t, []string{"family default ipv4/multicast"}, log.take(),
 			"a family with no route is announced while IPv6 is still deferred")
 
 		r.selectionDefer.onPeerEOR(1, peer, family.IPv6Unicast)
+		awaitReleases(t, &r.selectionDefer)
 		assert.Equal(t, []string{"family default ipv6/unicast", "complete default"}, log.take())
 	})
 
@@ -353,10 +356,11 @@ func TestSelectionCompleteWaitsForEveryRunningReselection(t *testing.T) {
 	d.onPeerNegotiated(1, peer, true, false, []family.Family{family.IPv4Unicast, family.IPv6Unicast})
 	require.True(t, d.isDeferred(family.IPv4Unicast))
 
+	d.onPeerEOR(1, peer, family.IPv4Unicast)
 	released := make(chan struct{})
 	go func() {
 		defer close(released)
-		d.onPeerEOR(1, peer, family.IPv4Unicast)
+		clk.Add(time.Nanosecond) // Runs the release of the End-of-RIB (settleOwed).
 	}()
 	<-reselecting
 
@@ -426,6 +430,7 @@ func TestNoElectionWhileFamilyIsDeferred(t *testing.T) {
 	assert.False(t, hasIPv4Route(locBlue, leaked), "(d) a cost change elected an import in a deferred family")
 
 	blue.selectionDefer.onPeerEOR(1, peerBlue, family.IPv4Unicast)
+	awaitReleases(t, &blue.selectionDefer)
 	assert.True(t, hasIPv4Route(locBlue, own), "the release must elect the routes of the peers")
 	assert.True(t, hasIPv4Route(locBlue, leaked), "the release must elect the routes imported from an instance")
 	assert.True(t, hasIPv4Route(locBlue, imported), "the release must elect the routes imported by route target")
@@ -469,14 +474,17 @@ func TestFedInstanceCompletesAfterItsFeeders(t *testing.T) {
 		rp.dispatchStructured(vrfLeakUpdateEvent(t, "", 1, 1, peerDefault, hop, prefix))
 
 		blue.selectionDefer.onPeerEOR(1, peerBlue, family.IPv4Unicast)
+		awaitReleases(t, &blue.selectionDefer)
 		require.False(t, blue.selectionDefer.isHolding())
 		assert.Empty(t, log.take(), "blue must wait for the default instance")
 
 		main.selectionDefer.onPeerEOR(1, peerDefault, family.IPv4Unicast)
+		awaitReleases(t, &main.selectionDefer)
 		assert.ElementsMatch(t, []string{"family default ipv4/unicast", "family blue ipv4/unicast"}, log.take())
 		assert.True(t, freshAtEvent, "the imported route must be in the table of blue when its family is announced")
 
 		main.selectionDefer.onPeerEOR(1, peerDefault, family.IPv6Unicast)
+		awaitReleases(t, &main.selectionDefer)
 		lines := log.take()
 		require.Len(t, lines, 3)
 		assert.Equal(t, "family default ipv6/unicast", lines[0])
@@ -495,8 +503,10 @@ func TestFedInstanceCompletesAfterItsFeeders(t *testing.T) {
 		blue.selectionDefer.onPeerNegotiated(1, peerBlue, true, false, []family.Family{family.IPv4Unicast})
 
 		blue.selectionDefer.onPeerEOR(1, peerBlue, family.IPv4Unicast)
+		awaitReleases(t, &blue.selectionDefer)
 		assert.Empty(t, log.take())
 		main.selectionDefer.onPeerEOR(1, peerDefault, family.IPv4Unicast)
+		awaitReleases(t, &main.selectionDefer)
 		assert.ElementsMatch(t, []string{
 			"family default ipv4/unicast", "family blue ipv4/unicast", "complete default", "complete blue",
 		}, log.take())
@@ -525,6 +535,7 @@ func TestFedInstanceCompletesAfterItsFeeders(t *testing.T) {
 		assert.Empty(t, log.take(), "green must wait for the VPN family of the default instance")
 
 		main.selectionDefer.onPeerEOR(1, peerDefault, ipv4VPN)
+		awaitReleases(t, &main.selectionDefer)
 		lines := log.take()
 		assert.ElementsMatch(t, []string{
 			"family default " + ipv4VPN.String(), "family green ipv4/unicast", "complete default", "complete green",
@@ -561,6 +572,7 @@ func TestFedInstanceCompletesAfterItsFeeders(t *testing.T) {
 		assert.Empty(t, log.take(), "green must wait for the VPN family of the default instance")
 
 		main.selectionDefer.onPeerEOR(1, peerDefault, ipv4VPN)
+		awaitReleases(t, &main.selectionDefer)
 		assert.Contains(t, log.take(), "family green ipv4/unicast")
 		assert.True(t, freshAtEvent, "the route passed on by blue must be in the table of green when its family is announced")
 	})
@@ -612,6 +624,7 @@ func TestSelectionDeferralArmsAgainWhenBGPReturns(t *testing.T) {
 		t.Helper()
 		main.selectionDefer.onPeerNegotiated(1, peer, true, false, []family.Family{family.IPv4Unicast})
 		main.selectionDefer.onPeerEOR(1, peer, family.IPv4Unicast)
+		awaitReleases(t, &main.selectionDefer)
 	}
 	whole := []string{"deferred default 2m30s", "family default ipv4/unicast", "complete default"}
 	converge()

@@ -2,6 +2,17 @@
   {
     "rid": "RFC7313-4-1",
     "polarity": "positive",
+    "unit": "internal/component/bgp/message/routerefresh_test.go::TestRouteRefreshSubtypes",
+    "unit-sha": "c116f5f016d91338",
+    "claim-sha": "07a088c8cefe4411",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/routerefresh.go::WriteTo",
+    "producer-sha": "e2969d3958ef57f0",
+    "break": "line 74: \"byte(r.Subtype)\" -\u003e \"byte(r.Subtype \u0026^ RouteRefreshBoRR)\""
+  },
+  {
+    "rid": "RFC7313-4-1",
+    "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go::TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt",
     "unit-sha": "997594d8bd489fa3",
     "claim-sha": "0c6b15a6b8966532",
@@ -64,5 +75,17 @@
     "producer": "internal/component/bgp/reactor/selected_refresh.go::sendEngineRefreshMarker",
     "producer-sha": "9a7aa5a5223b6d62",
     "break": "line 185: \"negotiated.EnhancedRouteRefresh\" -\u003e \"negotiated.RouteRefresh\""
+  },
+  {
+    "rid": "RFC7313-4-1",
+    "polarity": "positive",
+    "unit": "test/plugin/refresh-on-peer-rib-does-not-feed.ci",
+    "unit-sha": "ebe0a33e1035c6b4",
+    "claim-sha": "c84bf6ab518b7f11",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_rib_refresh.go::ResendDirectAndConfiguredForPeer",
+    "producer-sha": "4b4f32d2dca392ca",
+    "break": "line 83: \"session.sendEngineRefreshMarker(ctx, peer, fam, rpc.SelectedRefreshBegin)\" -\u003e \"true, error(nil)\"",
+    "citation": "expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101"
   }
 ]

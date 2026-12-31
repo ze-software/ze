@@ -1481,7 +1481,14 @@ other routes, and send no EoRR for the family before each route is settled.
 some of them, and `announced` does not say which. Offer all of them again: Ze sends a
 route again only while the peer still holds the version you name.
 
-The answer to such an offer can also carry `filter-timed-out`, with or without a
+The answer to a BoRR that you send with `peer-marker` can carry `last-update-id`. It is the
+message ID of the last UPDATE that left on that session before the BoRR. If you build your
+list of sent routes from sent events, apply the event with that ID, or a later one of the
+session, before you read the routes for the refresh. Do not wait for it inside an event
+handler. If it does not come, send no EoRR: the peer would remove the routes that you do
+not know.
+
+The answer to the offer of a held route can also carry `filter-timed-out`, with or without a
 failure. It says that Ze waited 5 seconds for a filter that did not answer. Put
 `skip-plugin-filters` with the boolean `true` in the `meta` of each later offer of the
 same refresh. Ze then asks no plugin's filter for it, and each filter's own `on-error`
@@ -1501,6 +1508,11 @@ identities and action; outcome `1` means the marker was written, while `2`
 means enhanced markers were not negotiated. Outcome `3` means the session did
 not negotiate the family: drop the refresh, send none of its routes and no End,
 and do not retry it. A zero or missing receipt fails.
+The receipt of Begin can carry `last-update-id`. It names the last UPDATE before the BoRR
+that Ze did not write for your `SelectRoutes`, because you have the receipts of those. In
+the answer to a `peer-marker` BoRR the member names the last UPDATE of any kind.
+If you replay routes that you learn from sent events, apply that event first, and send no
+End when it does not come.
 This uses the effective selecting role and its existing update send grant;
 it grants no right to send a normal refresh request. If our own OPEN advertised GR, Begin
 requires this connection's actual completed EOR for that family.

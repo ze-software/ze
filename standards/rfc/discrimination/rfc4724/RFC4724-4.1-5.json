@@ -25,7 +25,7 @@
     "rid": "RFC4724-4.1-5",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rib/rfc4724_flowspec_deferral_test.go::TestFlowSpecRuleIsNotPublishedWhileItsFamilyIsDeferred",
-    "unit-sha": "2b5d4e5f425fc197",
+    "unit-sha": "d50ba4c9b25cc5b8",
     "claim-sha": "8d4394effb717e53",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::reconcileFlowSpecs",
@@ -36,7 +36,7 @@
     "rid": "RFC4724-4.1-5",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc4724_flowspec_deferral_test.go::TestFlowSpecRuleIsNotPublishedWhileItsFamilyIsDeferred",
-    "unit-sha": "2b5d4e5f425fc197",
+    "unit-sha": "d50ba4c9b25cc5b8",
     "claim-sha": "e8be58cf41146232",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::reconcileFlowSpecs",
@@ -45,25 +45,25 @@
   },
   {
     "rid": "RFC4724-4.1-5",
-    "polarity": "negative",
-    "unit": "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer",
-    "unit-sha": "91a27472d75a49fc",
-    "claim-sha": "a4be717602760ffe",
-    "route": "mutant",
-    "producer": "internal/component/bgp/plugins/rib/selection_deferral.go::onPeerEOR",
-    "producer-sha": "3e45dcc171c562f3",
-    "break": "line 405: \"delete(owed, fam)\" -\u003e \"for _, every := range d.peerOwed { delete(every, fam) }\""
-  },
-  {
-    "rid": "RFC4724-4.1-5",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer",
-    "unit-sha": "91a27472d75a49fc",
+    "unit-sha": "00ef27a08b20d74e",
     "claim-sha": "762836ee650947e8",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/selection_deferral.go::onPeerNegotiated",
-    "producer-sha": "70219f78eb9d6cd0",
-    "break": "line 352: \"!hasGR || restartState\" -\u003e \"(!hasGR || restartState) \u0026\u0026 false\""
+    "producer-sha": "7f11b50fb883e2a6",
+    "break": "line 369: \"!hasGR || restartState\" -\u003e \"(!hasGR || restartState) \u0026\u0026 false\""
+  },
+  {
+    "rid": "RFC4724-4.1-5",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer",
+    "unit-sha": "00ef27a08b20d74e",
+    "claim-sha": "a4be717602760ffe",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/selection_deferral.go::onPeerEOR",
+    "producer-sha": "89dd023fdd94ca52",
+    "break": "line 412: \"delete(owed, fam)\" -\u003e \"for _, every := range d.peerOwed { delete(every, fam) }\""
   },
   {
     "rid": "RFC4724-4.1-5",

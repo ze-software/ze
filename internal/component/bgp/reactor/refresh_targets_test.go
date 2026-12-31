@@ -420,7 +420,8 @@ func TestBoundMarkerNeverFollowsTheNextConnection(t *testing.T) {
 			peer.establishedSession.Store(session)
 			send := func(subtype message.RouteRefreshSubtype) error {
 				marker := &message.RouteRefresh{AFI: family.AFIIPv4, SAFI: family.SAFIUnicast, Subtype: subtype}
-				return session.sendBoundMarker(t.Context(), marker, input.DestinationSession, fixture.owner, peer)
+				_, err := session.sendBoundMarker(t.Context(), marker, input.DestinationSession, fixture.owner, peer)
+				return err
 			}
 			// The same token and owner are good until the connection changes.
 			require.NoError(t, send(message.RouteRefreshEoRR))

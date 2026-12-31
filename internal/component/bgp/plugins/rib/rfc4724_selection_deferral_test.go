@@ -259,6 +259,7 @@ func TestRFC4724RIBSelectionDeferralPerFamilyAndTimer(t *testing.T) {
 		if !r.selectionDefer.isDeferred(family.IPv4Unicast) {
 			t.Fatal("IPv4Unicast released after only 1 of 2 GR peers sent EoR")
 		}
+		awaitReleases(t, &r.selectionDefer) // An early election would show below.
 		if _, found := loc.Best(family.IPv4Unicast, v4Prefix); found {
 			t.Fatal("IPv4 route installed in Loc-RIB before 2nd GR peer sent EoR")
 		}
@@ -275,6 +276,7 @@ func TestRFC4724RIBSelectionDeferralPerFamilyAndTimer(t *testing.T) {
 		if r.selectionDefer.isDeferred(family.IPv4Unicast) {
 			t.Fatal("IPv4Unicast stayed deferred after ALL non-excluded GR peers sent EoR")
 		}
+		awaitReleases(t, &r.selectionDefer)
 		if _, found := loc.Best(family.IPv4Unicast, v4Prefix); !found {
 			t.Fatal("IPv4 route was not selected into Loc-RIB after all GR peers sent IPv4 EoR")
 		}
@@ -287,6 +289,7 @@ func TestRFC4724RIBSelectionDeferralPerFamilyAndTimer(t *testing.T) {
 		if r.selectionDefer.isDeferred(family.IPv4Multicast) {
 			t.Fatal("route-less converged family IPv4Multicast remained deferred after all GR peers sent EoR")
 		}
+		awaitReleases(t, &r.selectionDefer) // An early election would show below.
 		if _, found := loc.Best(family.IPv6Unicast, v6Prefix); found {
 			t.Fatal("IPv6 route installed in Loc-RIB before IPv6 EoR or Selection_Deferral_Timer expiry")
 		}

@@ -2,6 +2,7 @@
 // Related: peer_run.go -- runOnce registers the down and the leave arm
 // Related: receive_publication.go -- the failed fact the delivery worker sets
 // Related: peer_bfd.go -- the BFD release the leave arm cannot wait on
+// Related: peer_up_delivery.go -- settlePeerUp, the up that comes before the down
 package reactor
 
 import (
@@ -208,13 +209,15 @@ func (p *Peer) leaveSession(session *Session, leave *sessionLeave, from, to fsm.
 //     for the BFD subscriber the arm released, which is never this goroutine.
 //  4. It derives the close, now that every failure of the session's receive
 //     publication has happened (sessionLeave.close), raises session-dropped
-//     when nothing else reported the close, tells the plugins down, logs
-//     "session closed" and appends the history row. A session refused before
-//     its peer-up (sessionLeave.unannounced) owes neither the event nor the
-//     down.
+//     when nothing else reported the close, delivers the up that a startup hold
+//     still kept or waits for the one being delivered (settlePeerUp), tells the
+//     plugins down, logs "session closed" and appends the history row. A session
+//     refused before its peer-up (sessionLeave.unannounced) owes neither the
+//     event, nor the up, nor the down. The kept up of a removed peer is
+//     dropped (deliverPeerUp).
 //
-// So a plugin hears every UPDATE of a session before its down, and the down
-// follows PeerStateConnecting.
+// So a plugin hears every UPDATE of a session before its down, never hears its up
+// after its down, and the down follows PeerStateConnecting.
 func (p *Peer) sessionDown(session *Session, publication *receivePublication, deliverChan chan deliveryItem, deliveryDone <-chan struct{}, leave *sessionLeave) {
 	// A deciding process may acquire retention while applying its queued DOWN.
 	// Close only after that synchronous publication returns, even on a panic.
@@ -275,6 +278,7 @@ func (p *Peer) sessionDown(session *Session, publication *receivePublication, de
 		// The departed session's released receipts can never be restored.
 		reactor.dropReleasedSource(p)
 		if !leave.unannounced {
+			p.settlePeerUp(reactor, session)
 			p.announceDown(reactor, closed)
 		}
 	}

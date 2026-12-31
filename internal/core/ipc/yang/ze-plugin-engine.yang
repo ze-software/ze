@@ -1898,6 +1898,11 @@ module ze-plugin-engine {
             description "True when a plugin's export filter did not answer in time while the engine judged the routes of a refresh offer. Present with and without a failure, because a filter whose on-error is accept lets the route out. The caller then puts skip-plugin-filters, the value true, in the metadata of the later offers of that refresh, and the engine asks no plugin's filter for them.";
             ze:help "Whether an export filter did not answer in time.";
         }
+        leaf last-update-id {
+            type uint64;
+            description "Present on the answer to an accepted BoRR that is bound to one destination session: the message ID of the last UPDATE with a sent event that left on that connection before the BoRR, whoever wrote it. A caller that builds its Adj-RIB-Out from sent events reads the routes of the refresh once it applied that event; before that it can miss a route that the BoRR marked, and the peer would remove the route at the EoRR. Absent when no such UPDATE left, and when the peer was owed no BoRR.";
+            ze:help "Last UPDATE sent before the BoRR.";
+        }
         container replay-result {
             presence "A session-bound replay control carries typed transaction settlement facts.";
             description "Self-contained replay transaction phase and settlement result on update-route. Absent on ordinary route commands and refused beside every failure-cause but 0.";
@@ -2705,6 +2710,11 @@ matching namespace and event-type.";
                 type uint8 { range "0..2"; }
                 description "Why the marker has no outcome. 1: no established session carries the requested destination and session token any more, so nothing was delivered and the destination is owed nothing. 2: the action was a begin and the End-of-RIB of the family has not been sent on that session; the session lives, nothing was sent, and the caller asks again later. 0 or absent: the outcome stands.";
                 ze:help "Failure classification: 1 ended destination session, 2 End-of-RIB unsent.";
+            }
+            leaf last-update-id {
+                type uint64;
+                description "Present on the answer to a written begin: the message ID of the last UPDATE with a sent event that left on that connection before the BoRR and was not written for select-routes. The caller has the final receipt of each route it selected, so it waits for no sent event of those. A caller that learns other routes from sent events reads them for the refresh once it applied that event, and sends no end when the event does not come. Absent when no such UPDATE left.";
+                ze:help "Last UPDATE before the BoRR, selected output left out.";
             }
         }
     }

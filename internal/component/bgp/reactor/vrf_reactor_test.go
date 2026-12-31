@@ -764,7 +764,7 @@ func TestReactorAPIAdapterInstanceIsolation(t *testing.T) {
 		SendRefreshInInstance(networkInstance string, sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender) error
 		SendBoRRInInstance(networkInstance string, sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender) error
 		SendEoRRInInstance(networkInstance string, sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender) error
-		SendBoundRefreshInInstance(ctx context.Context, networkInstance string, sel *selector.Selector, afi uint16, safi uint8, action rpc.SelectedRefreshAction, sender plugin.Sender) error
+		SendBoundRefreshInInstance(ctx context.Context, networkInstance string, sel *selector.Selector, afi uint16, safi uint8, action rpc.SelectedRefreshAction, sender plugin.Sender) (lastUpdate uint64, err error)
 		SoftClearPeerInInstance(networkInstance string, sel *selector.Selector, sender plugin.Sender) ([]string, error)
 	}
 	cli, ok := iface.(cliInstanceSurface)

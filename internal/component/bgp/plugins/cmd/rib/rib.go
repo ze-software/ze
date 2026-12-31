@@ -539,6 +539,9 @@ func ribClearMissingSelector(path string) *plugin.Response {
 	}
 }
 
+// selectorEveryPeer is the selector of every peer of the network instance.
+const selectorEveryPeer = "*"
+
 // restrictRibClearSelector enforces the sender's compiled bus send > to target
 // scope on the bound peer selector before forwarding clear bgp rib in/out to
 // bgp-rib (Q-T5, AC-33).
@@ -546,7 +549,7 @@ func restrictRibClearSelector(ctx *plugindispatch.CommandContext, rawSel string)
 	if plugindispatch.SenderCLIToAll(ctx) {
 		return rawSel, nil, nil
 	}
-	if rawSel == "*" {
+	if rawSel == selectorEveryPeer {
 		r := ctx.Reactor()
 		if r == nil {
 			errResp, err := plugindispatch.RefuseSenderAllPeers(ctx)
@@ -613,16 +616,19 @@ const (
 
 // ribFromDisabledResender is the narrow optional reactor capability satisfied
 // by *reactorAPIAdapter to re-advertise Adj-RIB-Out for peers with `rib from
-// disable` during `clear bgp rib out` (C-14, AC-20).
+// disable` during `clear bgp rib out` (C-14, AC-20). instance is the network
+// instance of the command, "" for the default one.
 type ribFromDisabledResender interface {
-	ResendRIBFromDisabledPeers(ctx context.Context, rawSel string) (resent, refused, peers int, err error)
-	ResendRIBFromDisabledPeersFamily(ctx context.Context, rawSel string, filterFam family.Family) (resent, refused, peers int, err error)
+	ResendRIBFromDisabledPeers(ctx context.Context, instance, rawSel string) (resent, refused, peers int, err error)
+	ResendRIBFromDisabledPeersFamily(ctx context.Context, instance, rawSel string, filterFam family.Family) (resent, refused, peers int, err error)
 }
 
 // forwardRibClearOut hands the bgp-rib plugin the bound selector, then
 // `family <name>` when a family was given, the words the plugin reads, and
 // also asks the reactor to re-advertise matching peers with `rib from disable`
-// (C-14, AC-20), summing resent, refused, and peers counts across both.
+// (C-14, AC-20), summing resent, refused, and peers counts across both. A
+// selector that names no peer of the network instance is refused, except
+// selectorEveryPeer, which answers zero counts.
 func forwardRibClearOut(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args, refusal := ribClearArgs(ctx, validated, cmdRibClearOut)
 	if refusal != nil {
@@ -640,7 +646,44 @@ func forwardRibClearOut(ctx *plugindispatch.CommandContext, validated command.Va
 		return fwdResp, fwdErr
 	}
 	reactorResent, reactorRefused, reactorPeers, reactorErr := resendRIBFromDisabledForClearOut(ctx, resender, args)
-	return combineClearOutResults(fwdResp, fwdErr, reactorResent, reactorRefused, reactorPeers, reactorErr)
+	resp, err := combineClearOutResults(fwdResp, fwdErr, reactorResent, reactorRefused, reactorPeers, reactorErr)
+	if err != nil {
+		return resp, err
+	}
+	if resp.Status != plugin.StatusDone {
+		return resp, nil
+	}
+	if reactorPeers > 0 {
+		return resp, nil
+	}
+	// Every peer can be none: an instance that has only dynamic groups has no peer
+	// until a member connects. No name was mistyped then.
+	if args[0] == selectorEveryPeer {
+		return resp, nil
+	}
+	// bgp-rib resends to configured peers alone, so a selector that names none of
+	// them matched nothing there either.
+	if len(plugindispatch.PeersMatching(ctx, peersel.ParseDefault(args[0]))) > 0 {
+		return resp, nil
+	}
+	fault := clearOutNoPeer(effectiveInstance(ctx), args[0])
+	return plugin.OperatorErrorResponse(fault), fault
+}
+
+// clearOutNoPeer is the refusal of a clear bgp rib out whose selector names no
+// peer of the network instance it ran in.
+func clearOutNoPeer(instance, rawSel string) *opererr.Error {
+	var problem, why, fix textbuf.Buffer
+	problem.Str(instanceCommand(cmdRibClearOut, instance)).Str(": no peer matches ").Str(rawSel)
+	why.Str("no peer of the ")
+	if instance == "" {
+		why.Str("default network instance")
+	} else {
+		why.Str("network instance ").Str(instance)
+	}
+	why.Str(" has that address, name or AS, so nothing was resent")
+	fix.Str("ze ").Str(instanceCommand("show bgp peer", instance))
+	return opererr.New(problem.String(), why.String(), fix.String())
 }
 
 func resendRIBFromDisabledForClearOut(
@@ -652,21 +695,22 @@ func resendRIBFromDisabledForClearOut(
 	if reqCtx == nil {
 		reqCtx = context.Background()
 	}
+	instance := effectiveInstance(ctx)
 	// args is the selector, then `family <name>` when one was given
 	// (ribClearArgs), so the family name is the third word.
 	if len(args) == 3 {
 		filterFam, ok := family.LookupFamily(args[2])
 		if !ok {
-			cmdName := instanceCommand(cmdRibClearOut, effectiveInstance(ctx))
+			cmdName := instanceCommand(cmdRibClearOut, instance)
 			var problem, why, fix textbuf.Buffer
 			problem.Str(cmdName).Str(": unknown address family ").Quoted(args[2])
 			why.Str("the family argument must name a registered BGP address family")
 			fix.Str(cmdName).Byte(' ').Str(args[0]).Str(" family ipv4/unicast")
 			return 0, 0, 0, opererr.New(problem.String(), why.String(), fix.String())
 		}
-		return resender.ResendRIBFromDisabledPeersFamily(reqCtx, args[0], filterFam)
+		return resender.ResendRIBFromDisabledPeersFamily(reqCtx, instance, args[0], filterFam)
 	}
-	return resender.ResendRIBFromDisabledPeers(reqCtx, args[0])
+	return resender.ResendRIBFromDisabledPeers(reqCtx, instance, args[0])
 }
 
 func isRIBPluginAbsentError(err error) bool {

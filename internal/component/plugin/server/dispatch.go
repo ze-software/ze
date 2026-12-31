@@ -903,6 +903,11 @@ func extractUpdateRouteOutput(resp *plugin.Response, dispatchErr error) *rpc.Upd
 				output.FilterTimedOut = result.FilterTimedOut
 			}
 		}
+		if marker, ok := resp.Data.(plugin.Map); ok {
+			if last, named := marker[plugin.MarkerLastUpdateKey].(uint64); named {
+				output.LastUpdateID = last
+			}
+		}
 		output.Warnings = append(output.Warnings, resp.Warnings...)
 		if resp.Status == plugin.StatusWarning {
 			if data, ok := resp.Data.(plugin.Map); ok {

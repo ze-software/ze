@@ -108,6 +108,8 @@ func newBoundLegacyWireRIBFixture(t *testing.T, socket, holdSecondClose, withRIB
 		peer.session.negotiated.EnhancedRouteRefresh = true
 		peer.session.negotiated.RouteRefresh = true
 		fixture.wires[index] = selectedRefreshCleanupPeerWire(t, peer.session, holdSecondClose && index == 1)
+		// connectionEstablished gives each connection such a writer: it keeps the last UPDATE.
+		peer.session.wireWriter = &observedBGPWriter{writer: peer.session.conn, session: peer.session}
 	}
 	declaration := []rpc.DisseminationDecl{{Namespace: "bgp", Role: SelectedDisseminationRole,
 		SourceReceive:      []string{"update-received", "state"},
@@ -456,7 +458,7 @@ func TestBoundFinalWriterRefusesRetiredOpenSession(t *testing.T) {
 					} else {
 						owner, ownerErr := fixture.process.SelectedOwner()
 						require.NoError(t, ownerErr)
-						err = original.sendBoundMarker(fixture.work, &message.RouteRefresh{AFI: 1, SAFI: 1, Subtype: message.RouteRefreshBoRR},
+						_, err = original.sendBoundMarker(fixture.work, &message.RouteRefresh{AFI: 1, SAFI: 1, Subtype: message.RouteRefreshBoRR},
 							target.destinationSession, owner, peer)
 					}
 					require.ErrorIs(t, err, errAdjOutSession)

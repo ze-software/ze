@@ -174,7 +174,8 @@ func TestBoundRefreshMarkersArePublishedOnce(t *testing.T) {
 			sent := recordSentEvents(fixture.api.r, peer, peer.session, fixture.conn)
 			marker := &message.RouteRefresh{AFI: family.AFIIPv4, SAFI: family.SAFIUnicast, Subtype: subtype}
 
-			require.NoError(t, peer.session.sendBoundMarker(t.Context(), marker, input.DestinationSession, fixture.owner, peer))
+			_, err := peer.session.sendBoundMarker(t.Context(), marker, input.DestinationSession, fixture.owner, peer)
+			require.NoError(t, err)
 
 			require.Len(t, *sent, 1)
 			requireSentRefresh(t, &(*sent)[0], peer, subtype)
@@ -184,7 +185,7 @@ func TestBoundRefreshMarkersArePublishedOnce(t *testing.T) {
 			peer.session.conn = refusing
 			peer.session.bufWriter.Reset(refusing)
 			peer.session.mu.Unlock()
-			err := peer.session.sendBoundMarker(t.Context(), marker, input.DestinationSession, fixture.owner, peer)
+			_, err = peer.session.sendBoundMarker(t.Context(), marker, input.DestinationSession, fixture.owner, peer)
 			require.ErrorIs(t, err, errRefusingConn)
 			require.Len(t, *sent, 1, "a marker whose write failed was published")
 		})

@@ -169,6 +169,27 @@ func TestUpdateRouteRequestResultNativeAndSocketParity(t *testing.T) {
 			},
 		},
 		{
+			name: "bound borr names the last UPDATE before it",
+			input: rpc.UpdateRouteInput{
+				PeerSelector:       testPeer,
+				PeerMarker:         "borr",
+				MarkerFamily:       "ipv4/unicast",
+				DestinationOwner:   17,
+				DestinationSession: 71,
+				DeadlineMS:         deadline,
+			},
+			// Above 2^53, where a float64 cannot hold every ID.
+			response:  &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{plugin.MarkerLastUpdateKey: uint64(1<<53 + 1)}},
+			wantOut:   &rpc.UpdateRouteOutput{LastUpdateID: 1<<53 + 1},
+			wantCalls: 1,
+			wantObs: observedDispatch{
+				peer:        testPeer,
+				args:        []string{testPeer, "borr", "ipv4/unicast"},
+				destOwner:   17,
+				destSession: 71,
+			},
+		},
+		{
 			name: "disallowed subcommand refused before dispatch",
 			input: rpc.UpdateRouteInput{
 				PeerSelector: testPeer,

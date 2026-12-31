@@ -168,8 +168,13 @@ func nextRefresh(destination *selectedDestination) int {
 type selectedRefreshWait struct {
 	// begun is true once the neighbor was sent the BoRR. It is sent no second one.
 	begun bool
-	// until ends the wait of a begun refresh for the sent event of the End-of-RIB.
+	// until ends the wait of a begun refresh for its sent events.
 	until time.Time
+	// endOfRIB says that the refresh waits for the sent event of the End-of-RIB.
+	endOfRIB bool
+	// lastUpdate is rpc.SelectRefreshOutput.LastUpdateID of the BoRR. The refresh
+	// waits for its sent event, and gets no EoRR without it (configuredRecorded).
+	lastUpdate uint64
 }
 
 // noteAttached records that the RIB joined the Session of peer while it ran, so the
@@ -198,14 +203,16 @@ func startingLocked(destination *selectedDestination, now time.Time) bool {
 	return now.Before(destination.readyAt.Add(postponedRefreshProbeDelay))
 }
 
-// noteBegin follows an accepted Begin of fam. It makes the refresh wait for the sent
-// event of the End-of-RIB (sentEventOwed) at the start of a Session, and after a BoRR
-// that was refused, because the End-of-RIB has then just left. At any other time an
-// event that did not come yet never comes, so the refresh goes on at once. A neighbor
-// that gets no markers removes nothing at the end, so its refresh goes on too.
+// noteBegin follows begun, the answer to an accepted Begin of fam. It makes the refresh
+// wait for the sent event of the last UPDATE that left before the BoRR (sentEventOwed):
+// a reload can write a configured route just before a refresh, at any time. It waits for
+// the sent event of the End-of-RIB too at the start of a Session, and after a BoRR that
+// was refused, because the End-of-RIB has then just left. At any other time an
+// End-of-RIB event that did not come yet never comes. A neighbor that gets no markers
+// removes nothing at the end, so its refresh goes on at once.
 // Caller MUST NOT hold d.mu.
-func (d *selectedDispatch) noteBegin(destination *selectedDestination, fam family.Family, outcome rpc.SelectedRefreshOutcome) {
-	if outcome != rpc.SelectedRefreshWritten {
+func (d *selectedDispatch) noteBegin(destination *selectedDestination, fam family.Family, begun *rpc.SelectRefreshOutput) {
+	if begun.Outcome != rpc.SelectedRefreshWritten {
 		return
 	}
 	d.mu.Lock()
@@ -214,15 +221,15 @@ func (d *selectedDispatch) noteBegin(destination *selectedDestination, fam famil
 		return
 	}
 	now := time.Now()
-	if _, refused := destination.refreshWaits[fam]; !refused {
-		if !startingLocked(destination, now) {
-			return
-		}
+	wait := selectedRefreshWait{begun: true, until: now.Add(postponedRefreshProbeDelay), lastUpdate: begun.LastUpdateID}
+	_, wait.endOfRIB = destination.refreshWaits[fam] // The BoRR was refused before.
+	if !wait.endOfRIB {
+		wait.endOfRIB = startingLocked(destination, now)
 	}
 	if destination.refreshWaits == nil {
 		destination.refreshWaits = make(map[family.Family]selectedRefreshWait)
 	}
-	destination.refreshWaits[fam] = selectedRefreshWait{begun: true, until: now.Add(postponedRefreshProbeDelay)}
+	destination.refreshWaits[fam] = wait
 }
 
 // refreshBegun answers whether the neighbor has the BoRR of a postponed refresh of fam.
@@ -234,19 +241,20 @@ func (d *selectedDispatch) refreshBegun(destination *selectedDestination, fam fa
 }
 
 // sentEventOwed answers whether a refresh of fam that has begun still waits for the sent
-// event of the End-of-RIB. The reactor writes the configured and direct routes, and the
-// RIB learns of each from its sent event. Those events are applied in the order of the
-// writes, beside this worker. So before the event of the End-of-RIB the RIB can miss a
-// route that left ahead of the BoRR, and the neighbor would remove it at the EoRR.
+// event of the last UPDATE before its BoRR, or of the End-of-RIB. The reactor writes the
+// configured and direct routes, and the RIB learns of each from its sent event. Those
+// events are applied in the order of the writes, beside this worker. So before them the
+// RIB can miss a route that left ahead of the BoRR, and the neighbor would remove it at
+// the EoRR. The routes of the selection need no event: this worker wrote each of them
+// itself, between its refreshes, and has the receipt.
 //
-// The wait has an end, because an End-of-RIB can publish no event (a raw packet) or
-// never leave (manual-eor without graceful restart). By then the events of the routes
-// that left ahead of the BoRR have had postponedRefreshProbeDelay to be applied.
-// Caller MUST NOT hold d.mu, because endOfRIBApplied takes peerMu.
+// The wait has an end. An End-of-RIB can publish no event (a raw packet) or never leave
+// (manual-eor without graceful restart), and the refresh then goes on. Without the event
+// of the UPDATE it goes on too, and gets no EoRR (configuredRecorded).
+// Caller MUST NOT hold d.mu, because endOfRIBApplied and sentUpdateApplied take peerMu.
 func (d *selectedDispatch) sentEventOwed(destination *selectedDestination, fam family.Family) bool {
 	d.mu.Lock()
 	wait := destination.refreshWaits[fam]
-	applied := d.endOfRIBApplied
 	d.mu.Unlock()
 	if !wait.begun {
 		return false
@@ -254,7 +262,68 @@ func (d *selectedDispatch) sentEventOwed(destination *selectedDestination, fam f
 	if !time.Now().Before(wait.until) {
 		return false
 	}
-	return !applied(destination.owner, destination.session, fam)
+	if !d.configuredRecorded(destination, wait.lastUpdate) {
+		return true
+	}
+	if !wait.endOfRIB {
+		return false
+	}
+	return !d.endOfRIBApplied(destination.owner, destination.session, fam)
+}
+
+// configuredRecorded answers whether the RIB recorded every route that left on the
+// Session of destination up to UPDATE lastUpdate. A dispatcher that nothing told how to
+// ask records no sent route, so it has none to miss. Caller MUST NOT hold d.mu.
+func (d *selectedDispatch) configuredRecorded(destination *selectedDestination, lastUpdate uint64) bool {
+	if d.sentUpdateApplied == nil {
+		return true
+	}
+	return d.sentUpdateApplied(destination.owner, destination.session, lastUpdate)
+}
+
+// endUnrecordedRefresh ends a refresh with no EoRR, because the wait for the sent event of
+// a route ahead of its BoRR ran out. The neighbor keeps what it was not sent again. The
+// log names the repair, and a command that asked reads the failure (unrecordedRefresh).
+// The RIB owes the family a whole refresh once that event is applied (oweRefresh), except
+// on a Session that it joined while it ran (oweRefreshLocked). This worker waits for
+// nothing meanwhile. MUST be called by the destination's own worker, with d.mu released.
+//
+// RFC 7313 Section 4: "After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer, it MUST send an EoRR message."
+func (d *selectedDispatch) endUnrecordedRefresh(destination *selectedDestination, refresh *selectedRefreshRun) {
+	d.mu.Lock()
+	if destination.ctx.Err() != nil {
+		d.mu.Unlock()
+		return
+	}
+	if destination.refreshUnrecorded == nil {
+		destination.refreshUnrecorded = make(map[family.Family]struct{})
+	}
+	destination.refreshUnrecorded[refresh.family] = struct{}{}
+	destination.refreshActive = nil
+	destination.failure = nil
+	attached := destination.attached
+	d.signalChangeLocked()
+	d.signalReportLocked()
+	d.mu.Unlock()
+	target := replayDestination{peer: destination.peer, owner: destination.owner, session: destination.session}
+	logRefreshFailure(target, refresh.family, newRefreshFailure(destination.peer, refresh.family, errSentRoutesUnrecorded))
+	if attached {
+		return
+	}
+	d.oweRefresh(target, refresh.family, refresh.lastUpdate)
+}
+
+// unrecordedRefresh answers the first of families whose last refresh ended with no EoRR
+// (endUnrecordedRefresh). It answers false when none did. Caller MUST NOT hold d.mu.
+func (d *selectedDispatch) unrecordedRefresh(destination *selectedDestination, families []family.Family) (family.Family, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, fam := range families {
+		if _, unrecorded := destination.refreshUnrecorded[fam]; unrecorded {
+			return fam, true
+		}
+	}
+	return family.Family{}, false
 }
 
 // barrierKeys joins destination for a caller that asked for a write of some keys
@@ -285,8 +354,7 @@ func failsOutput(failure error) bool {
 
 // postponeRefreshLocked puts a refresh back in its queue, and answers whether it did. It
 // does so for a BoRR that the engine refused because the End-of-RIB has not left, and for
-// a refresh whose BoRR left and that waits for the sent event of the End-of-RIB
-// (sentEventOwed). Neither has sent a route or captured a key, so it holds back no route:
+// a refresh whose BoRR left and that waits for a sent event (sentEventOwed). Neither has sent a route or captured a key, so it holds back no route:
 // the worker goes on with the ordinary batches.
 //
 // Before the readiness report the refresh waits for it. The End-of-RIB waits for the

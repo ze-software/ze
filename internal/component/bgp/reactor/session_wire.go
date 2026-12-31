@@ -57,6 +57,46 @@ type observedBGPWriter struct {
 	// their End-of-RIB is written. Protected by Session.writeMu; it ends with this
 	// connection and MUST NOT be copied into a replacement writer.
 	postponedRefresh map[family.Family]bool
+	// lastUpdate is the message ID of the last UPDATE of this connection that was
+	// published to the subscribers of sent messages. The answer to a bound BoRR names
+	// it (SendBoundRefresh). Protected by Session.writeMu.
+	lastUpdate uint64
+	// lastUnselected is lastUpdate without the output of SelectRoutes, its withdrawals
+	// included. The answer to the selecting owner names it (SelectRefresh): that owner
+	// has the receipt of each of those writes, so it waits for no sent event of them.
+	// Protected by Session.writeMu.
+	lastUnselected uint64
+}
+
+// noteUpdatePublishedHeld records that the UPDATE with message ID id was published to
+// the subscribers of sent messages. An opaque packet publishes no event, so it MUST NOT
+// be noted. Caller MUST hold s.writeMu, with s.sentForward still that of the write.
+func (s *Session) noteUpdatePublishedHeld(id uint64) {
+	if s.wireWriter == nil {
+		return
+	}
+	s.wireWriter.lastUpdate = id
+	if item := s.sentForward; item == nil || item.authority != adjOutSelected {
+		s.wireWriter.lastUnselected = id
+	}
+}
+
+// lastUpdateHeld answers the message ID of the last UPDATE of this connection that
+// has a sent event, and zero when none has. Caller MUST hold s.writeMu.
+func (s *Session) lastUpdateHeld() uint64 {
+	if s.wireWriter == nil {
+		return 0
+	}
+	return s.wireWriter.lastUpdate
+}
+
+// lastUnselectedHeld is lastUpdateHeld without the selected output (lastUnselected).
+// Caller MUST hold s.writeMu.
+func (s *Session) lastUnselectedHeld() uint64 {
+	if s.wireWriter == nil {
+		return 0
+	}
+	return s.wireWriter.lastUnselected
 }
 
 // Write offers data to the socket, then to the observers. Called only under

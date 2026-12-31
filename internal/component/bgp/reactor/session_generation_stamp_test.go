@@ -139,8 +139,8 @@ func TestSessionRefusedASourceReceiptSaysNegotiatedOnly(t *testing.T) {
 // TestDownOfAnUpdateDelayedSessionIsNotNegotiatedOnly ends an Established session
 // whose up the startup convergence hold still keeps back.
 //
-// VALIDATES: the state subscriber hears the down without negotiated-only, although
-// it heard no up.
+// VALIDATES: the hold keeps the up back while the session is Established. The state
+// subscriber then hears one up and one down, both without negotiated-only.
 // PREVENTS: bgp-gr retaining nothing for a session that delivers routes.
 func TestDownOfAnUpdateDelayedSessionIsNotNegotiatedOnly(t *testing.T) {
 	p, log, observer := newNegotiatedLifetimePeer(t, lowLiveSettings("192.0.2.1", 65000, 65002))
@@ -151,10 +151,19 @@ func TestDownOfAnUpdateDelayedSessionIsNotNegotiatedOnly(t *testing.T) {
 	connectThenClose(t, p, func(v *lowLivePeer) {
 		v.send(t, message.PackTo(&message.Keepalive{}, nil))
 		lowEventually(t, func() bool { return p.State() == PeerStateEstablished }, "Established session")
+		// The Established callback writes this row last, so an up that it delivered
+		// itself was heard by now.
+		lowEventually(t, func() bool {
+			row, recorded := p.history.newest()
+			return recorded && row.To == fsm.StateEstablished.String()
+		}, "end of the Established callback")
+		require.True(t, p.reactor.updateDelay.holds(p), "the hold owns the session")
+		require.Zero(t, observer.establishedCount(), "the hold keeps the up back")
+		require.Empty(t, heardStates(t, log), "the process hears no state while the hold runs")
 	})
-	require.Zero(t, observer.establishedCount(), "precondition: the up was held back")
+	require.Equal(t, 1, observer.establishedCount())
 	require.Equal(t, 1, observer.closedCount())
-	require.Equal(t, []heardState{{"down", false}}, heardStates(t, log))
+	require.Equal(t, []heardState{{"up", false}, {"down", false}}, heardStates(t, log))
 }
 
 // heardState is one state event a process received.

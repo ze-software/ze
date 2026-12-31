@@ -32,17 +32,27 @@ type mockClearOutResender struct {
 	gotFam  family.Family
 	usedFam bool
 	callCnt int
+
+	gotInstance string
+	// configured holds the peers of each network instance, "" for the default one.
+	configured map[string][]plugin.PeerInfo
 }
 
-func (m *mockClearOutResender) ResendRIBFromDisabledPeers(_ context.Context, rawSel string) (resent, refused, peers int, err error) {
+func (m *mockClearOutResender) PeersInInstance(instance string) []plugin.PeerInfo {
+	return m.configured[instance]
+}
+
+func (m *mockClearOutResender) ResendRIBFromDisabledPeers(_ context.Context, instance, rawSel string) (resent, refused, peers int, err error) {
 	m.callCnt++
+	m.gotInstance = instance
 	m.gotSel = rawSel
 	m.usedFam = false
 	return m.resent, m.refused, m.peers, m.err
 }
 
-func (m *mockClearOutResender) ResendRIBFromDisabledPeersFamily(_ context.Context, rawSel string, filterFam family.Family) (resent, refused, peers int, err error) {
+func (m *mockClearOutResender) ResendRIBFromDisabledPeersFamily(_ context.Context, instance, rawSel string, filterFam family.Family) (resent, refused, peers int, err error) {
 	m.callCnt++
+	m.gotInstance = instance
 	m.gotSel = rawSel
 	m.gotFam = filterFam
 	m.usedFam = true
@@ -77,9 +87,20 @@ func attachMockRIBClearOut(t *testing.T, srv *pluginserver.Server, payloadJSON s
 			req.Result <- rpc.ExecuteCommandResult{Output: out, Err: err}
 		}
 	}()
+	// A command that names a network instance takes the generic callback path, because
+	// the typed slot has no place for the instance (ipc bridgeAnswer).
+	callbacks := make(chan struct{})
+	go func() {
+		defer close(callbacks)
+		for callback := range bridge.CallbackCh() {
+			out, err := json.Marshal(&rpc.ExecuteCommandOutput{Status: rpc.StatusDone, Data: json.RawMessage(payloadJSON)})
+			callback.Result <- rpc.BridgeCallbackResult{Data: out, Err: err}
+		}
+	}()
 	t.Cleanup(func() {
 		bridge.CloseCallbacks()
 		<-done
+		<-callbacks
 	})
 
 	proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})

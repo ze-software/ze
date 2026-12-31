@@ -34,9 +34,10 @@ import (
 // PREVENTS: a hold that ends, and an End-of-RIB that leaves, before the last selected
 // routes are owed to the neighbors.
 //
-// METHOD: the End-of-RIB of IPv4 releases that family on another goroutine, which is
-// kept inside the election of one route, before its publication. The End-of-RIB of
-// IPv6 then ends the hold on this goroutine. The clock never moves.
+// METHOD: the End-of-RIB of IPv4 releases that family, and a nanosecond of the clock
+// elects it on another goroutine, which is kept inside the election of one route,
+// before its publication. The End-of-RIB of IPv6 then ends the hold, and that goroutine
+// elects IPv6 after IPv4. The bound is never reached.
 func TestSelectionCompleteFollowsEveryKeyToTheWorkers(t *testing.T) {
 	const (
 		sourceOwner, receipt = uint64(701), uint64(31)
@@ -59,7 +60,8 @@ func TestSelectionCompleteFollowsEveryKeyToTheWorkers(t *testing.T) {
 	log := newSelectionLog(t)
 	ctx := selectedDispatchContext(t)
 	r, _ := sourceLeaseTestRIB(t, true)
-	r.deferClk = sim.NewFakeClock(time.Unix(1_700_000_000, 0))
+	clk := sim.NewFakeClock(time.Unix(1_700_000_000, 0))
+	r.deferClk = clk
 	loc := electionFixtureLocRIB(t, r, hop4, hop6)
 	d, err := newSelectedDispatch(ctx, func(work context.Context, input rpc.SelectRoutesInput) (*rpc.SelectRoutesOutput, error) {
 		if input.Destination == stuck.peer.String() {
@@ -148,10 +150,11 @@ func TestSelectionCompleteFollowsEveryKeyToTheWorkers(t *testing.T) {
 			<-resume
 		})
 	}))
+	r.selectionDefer.onPeerEOR(sourceOwner, source, family.IPv4Unicast)
 	released := make(chan struct{})
 	go func() {
 		defer close(released)
-		r.selectionDefer.onPeerEOR(sourceOwner, source, family.IPv4Unicast)
+		clk.Add(time.Nanosecond) // Runs the releases, one after the other (settleOwed).
 	}()
 	t.Cleanup(func() {
 		goOn()
@@ -162,13 +165,14 @@ func TestSelectionCompleteFollowsEveryKeyToTheWorkers(t *testing.T) {
 	require.Contains(t, missing(), quick.peer.String()+" lacks "+late.String(), "control: the late route is not with a worker yet")
 
 	r.selectionDefer.onPeerEOR(sourceOwner, source, family.IPv6Unicast)
+	require.Equal(t, []string{"deferred default 1m30s"}, log.snapshot(), "nothing is announced while the election is stopped")
 	goOn()
 	selectedDispatchAwait(t, ctx, released)
 
 	require.Len(t, atEvent, 1, "the instance is complete once")
 	require.Empty(t, <-atEvent, "selection-complete was sent before these keys were with their workers")
 	require.Equal(t, []string{
-		"deferred default 1m30s", "family default ipv6/unicast", "family default ipv4/unicast", "complete default",
+		"deferred default 1m30s", "family default ipv4/unicast", "family default ipv6/unicast", "complete default",
 	}, log.snapshot())
 	routes, err := r.advertiseSnapshot()
 	require.NoError(t, err)

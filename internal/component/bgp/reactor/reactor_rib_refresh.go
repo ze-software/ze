@@ -15,6 +15,7 @@ import (
 	"slices"
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -136,19 +137,21 @@ func (r *Reactor) ResendDirectAndConfiguredForPeer(ctx context.Context, peer *Pe
 	return resent, refused, errors.Join(errs...)
 }
 
-// ResendRIBFromDisabledPeers re-advertises all negotiated families for every
-// established peer matching rawSel whose compiled bus filter sets `rib from
-// disable` (used by `clear bgp rib out`, C-14). Safe for concurrent use.
+// ResendRIBFromDisabledPeers is ResendRIBFromDisabledPeersInInstance for every
+// negotiated family of the default instance. Safe for concurrent use.
 func (r *Reactor) ResendRIBFromDisabledPeers(ctx context.Context, rawSel string) (resent, refused, peers int, err error) {
-	return r.ResendRIBFromDisabledPeersFamily(ctx, rawSel, family.Family{})
+	return r.ResendRIBFromDisabledPeersInInstance(ctx, "", rawSel, family.Family{})
 }
 
-// ResendRIBFromDisabledPeersFamily re-advertises filterFam (or every negotiated
-// family when filterFam is zero) for every established peer matching rawSel
-// whose compiled bus filter sets `rib from disable` (C-14). When a family waits
-// for its End-of-RIB, the error is a *ribevents.PostponedRefreshError that names
-// it, and the counts are those of the other families. Safe for concurrent use.
-func (r *Reactor) ResendRIBFromDisabledPeersFamily(ctx context.Context, rawSel string, filterFam family.Family) (resent, refused, peers int, err error) {
+// ResendRIBFromDisabledPeersInInstance re-advertises filterFam (or every negotiated
+// family when filterFam is zero) for every established peer of instance ("" or
+// "default" = default instance) that rawSel names by address, name or AS, and
+// whose compiled bus filter sets `rib from disable` (`clear bgp rib out`, C-14).
+// The caller MUST have judged whether the sender of the command can reach those
+// peers. When a family waits for its End-of-RIB, the error is a
+// *ribevents.PostponedRefreshError that names it, and the counts are those of the
+// other families. Safe for concurrent use.
+func (r *Reactor) ResendRIBFromDisabledPeersInInstance(ctx context.Context, instance, rawSel string, filterFam family.Family) (resent, refused, peers int, err error) {
 	if r == nil {
 		return 0, 0, 0, nil
 	}
@@ -168,12 +171,14 @@ func (r *Reactor) ResendRIBFromDisabledPeersFamily(ctx context.Context, rawSel s
 	}
 
 	r.mu.RLock()
-	matched := make([]*Peer, 0, len(r.peers))
-	for _, peer := range r.peers {
+	named, err := (&reactorAPIAdapter{r: r}).getMatchingPeersSelInInstance(instance, sel, announceOrigin(plugin.OperatorSender()))
+	if err != nil {
+		r.mu.RUnlock()
+		return 0, 0, 0, err
+	}
+	matched := make([]*Peer, 0, len(named))
+	for _, peer := range named {
 		if peer.State() != PeerStateEstablished {
-			continue
-		}
-		if !sel.Matches(peer.Settings().Address) {
 			continue
 		}
 		if !graph.PeerRIBFromDisabledAddrInInstance(peer.networkInstance(), peer.addrString) {
@@ -243,27 +248,21 @@ func (r *Reactor) ResendRIBFromDisabledPeersFamily(ctx context.Context, rawSel s
 	return resent, refused, peers, errors.Join(errs...)
 }
 
-// ResendRIBFromDisabledPeers delegates `clear bgp rib out` resends for `rib
-// from disable` peers from the plugin command front to the reactor.
-func (a *reactorAPIAdapter) ResendRIBFromDisabledPeers(ctx context.Context, rawSel string) (resent, refused, peers int, err error) {
-	if a == nil {
-		return 0, 0, 0, nil
-	}
-	if a.r == nil {
-		return 0, 0, 0, nil
-	}
-	return a.r.ResendRIBFromDisabledPeers(ctx, rawSel)
+// ResendRIBFromDisabledPeers delegates the resends of `clear bgp rib out` in the
+// network instance named instance ("" = default) for `rib from disable` peers from
+// the plugin command front to the reactor.
+func (a *reactorAPIAdapter) ResendRIBFromDisabledPeers(ctx context.Context, instance, rawSel string) (resent, refused, peers int, err error) {
+	return a.ResendRIBFromDisabledPeersFamily(ctx, instance, rawSel, family.Family{})
 }
 
-// ResendRIBFromDisabledPeersFamily delegates family-filtered `clear bgp rib
-// out` resends for `rib from disable` peers from the plugin command front to
-// the reactor.
-func (a *reactorAPIAdapter) ResendRIBFromDisabledPeersFamily(ctx context.Context, rawSel string, filterFam family.Family) (resent, refused, peers int, err error) {
+// ResendRIBFromDisabledPeersFamily is ResendRIBFromDisabledPeers for one family, or
+// for every negotiated one when filterFam is zero.
+func (a *reactorAPIAdapter) ResendRIBFromDisabledPeersFamily(ctx context.Context, instance, rawSel string, filterFam family.Family) (resent, refused, peers int, err error) {
 	if a == nil {
 		return 0, 0, 0, nil
 	}
 	if a.r == nil {
 		return 0, 0, 0, nil
 	}
-	return a.r.ResendRIBFromDisabledPeersFamily(ctx, rawSel, filterFam)
+	return a.r.ResendRIBFromDisabledPeersInInstance(ctx, instance, rawSel, filterFam)
 }

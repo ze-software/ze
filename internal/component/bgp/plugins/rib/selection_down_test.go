@@ -93,6 +93,7 @@ func TestRoutesOfTheNeighborThatWentDownAreNotSelected(t *testing.T) {
 			down(t, r)
 
 			require.False(t, r.selectionDefer.isHolding(), "nobody is left to wait for")
+			awaitReleases(t, &r.selectionDefer)
 			require.Equal(t, 1, completed)
 			published := make(map[netip.Prefix][]netip.Addr)
 			bus.mu.Lock()

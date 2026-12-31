@@ -72,6 +72,10 @@ type refreshBracket struct {
 type refreshTurn struct {
 	bracket    *refreshBracket
 	generation uint64
+	// lastUpdate is rpc.UpdateRouteOutput.LastUpdateID of the BoRR. The routes MUST
+	// NOT be read as the whole Adj-RIB-Out before its sent event is applied
+	// (refreshReadable).
+	lastUpdate uint64
 }
 
 // refreshBracketOf answers the bracket of fam on target's session. A session that
@@ -116,7 +120,7 @@ func (r *RIBManager) openRefresh(target replayDestination, fam family.Family) (r
 	if bracket.excluding != 0 {
 		return refreshTurn{}, errRefreshBracketTaken
 	}
-	err := r.sendRefreshMarker(target, peerMarkerBoRR, fam)
+	lastUpdate, err := r.sendRefreshMarkerAnswer(target, peerMarkerBoRR, fam)
 	if errors.Is(err, rpc.ErrEndOfRIBNotSent) {
 		return refreshTurn{}, err
 	}
@@ -135,7 +139,7 @@ func (r *RIBManager) openRefresh(target replayDestination, fam family.Family) (r
 	}
 	bracket.generation++
 	bracket.overtaken = errRefreshSuperseded
-	return refreshTurn{bracket: bracket, generation: bracket.generation}, nil
+	return refreshTurn{bracket: bracket, generation: bracket.generation, lastUpdate: lastUpdate}, nil
 }
 
 // openExcludedRefresh sends the BoRR of an owner-excluded command and holds the
@@ -178,7 +182,11 @@ func (r *RIBManager) openExcludedRefresh(ctx context.Context, target replayDesti
 	bracket.excluding++
 	*held = append(*held, bracket)
 	r.restartPostponedRefresh(postponedKey(target, fam))
-	return refreshTurn{bracket: bracket, generation: bracket.generation}, nil
+	turn := refreshTurn{bracket: bracket, generation: bracket.generation}
+	if output != nil {
+		turn.lastUpdate = output.LastUpdateID
+	}
+	return turn, nil
 }
 
 // releaseExcludedRefreshes lets the refreshes kept meanwhile start.
@@ -215,6 +223,9 @@ type refreshOffers struct {
 	// filter gave no answer, the engine refused an offer for another reason, the
 	// session ended.
 	unanswered, refused, ended error
+	// unrecorded says that a route sent before the BoRR can be missing from these
+	// offers, because its sent event was not applied (answerOpened).
+	unrecorded bool
 	// stillWithdrawn counts the routes for noteStillWithdrawn, and stillWithdrawnWhy
 	// is the first reason.
 	stillWithdrawn    int
@@ -383,6 +394,9 @@ func (r *RIBManager) finishRefresh(target replayDestination, fam family.Family, 
 	switch {
 	case offers.ended != nil:
 		return offers.ended
+	case offers.unrecorded:
+		// It outranks the others, because the family stays owed for it. They are named too.
+		return newRefreshFailure(target.peer, fam, errors.Join(errSentRoutesUnrecorded, offers.unanswered, offers.refused))
 	case offers.unanswered != nil:
 		return newRefreshFailure(target.peer, fam, offers.unanswered)
 	case offers.refused != nil:

@@ -19,6 +19,7 @@ import (
 // neighbor it does not name, as a member of a dynamic group is.
 type memberDeferral struct {
 	selectionDeferral
+	t              *testing.T
 	clock          *sim.FakeClock
 	static, member netip.Addr
 	completed      int
@@ -27,6 +28,7 @@ type memberDeferral struct {
 func newMemberDeferral(t *testing.T, withStatic bool) *memberDeferral {
 	t.Helper()
 	d := &memberDeferral{
+		t:      t,
 		clock:  sim.NewFakeClock(time.Unix(1_700_000_000, 0)),
 		static: netip.MustParseAddr("192.0.2.1"),
 		member: netip.MustParseAddr("198.51.100.7"),
@@ -153,4 +155,25 @@ func TestReloadKeepsTheWaitForADynamicMember(t *testing.T) {
 			require.Equal(t, 1, d.completed)
 		})
 	}
+}
+
+// The three events below return once what they released is settled, because that runs on
+// the clock (settleOwed).
+
+func (d *memberDeferral) onPeerNegotiated(owner uint64, peer netip.Addr, gracefulRestart, restartState bool, families []family.Family) {
+	d.t.Helper()
+	d.selectionDeferral.onPeerNegotiated(owner, peer, gracefulRestart, restartState, families)
+	awaitReleases(d.t, &d.selectionDeferral)
+}
+
+func (d *memberDeferral) onPeerEOR(owner uint64, peer netip.Addr, fam family.Family) {
+	d.t.Helper()
+	d.selectionDeferral.onPeerEOR(owner, peer, fam)
+	awaitReleases(d.t, &d.selectionDeferral)
+}
+
+func (d *memberDeferral) onPeerDown(owner uint64, peer netip.Addr) {
+	d.t.Helper()
+	d.selectionDeferral.onPeerDown(owner, peer)
+	awaitReleases(d.t, &d.selectionDeferral)
 }

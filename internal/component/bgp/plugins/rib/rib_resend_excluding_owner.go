@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -389,6 +390,11 @@ func (request *ownerExcludedResend) resend(ctx context.Context, r *RIBManager) (
 	refreshed := len(sent) - refused
 	for i, snapshot := range selected {
 		err := errors.Join(queueFailures[i], r.selectedDispatch.barrierDestinations(ctx, []*selectedDestination{snapshot.destination}))
+		if err == nil {
+			if fam, unrecorded := r.selectedDispatch.unrecordedRefresh(snapshot.destination, snapshot.families); unrecorded {
+				queueFamilies[i], err = fam, errSentRoutesUnrecorded
+			}
+		}
 		if err != nil {
 			refused++
 			d := r.selectedDispatch
@@ -662,6 +668,9 @@ type excludedFamily struct {
 	// unoffered counts the rows that the first pass never came to.
 	unoffered int
 	offers    *refreshOffers
+	// unread says that the routes are not read yet, because a sent event is missing
+	// (refreshUnread). rows is empty then.
+	unread bool
 	// failed is the first failure, or the end of the session. No EoRR follows it.
 	failed error
 }
@@ -674,16 +683,31 @@ func (e *excludedFamily) fail(err error) {
 	}
 }
 
-// expire fails the family for its rows, which the engine left alone until the time
-// of the command ended. At least one row MUST be left.
+// waits reports whether the family needs another pass.
+func (e *excludedFamily) waits() bool {
+	if e.unread {
+		return true
+	}
+	return len(e.rows) != 0
+}
+
+// expire fails the family because the time of the command ended: its routes could
+// not be read, or the engine left its rows alone until then. The family MUST wait
+// (waits).
 func (e *excludedFamily) expire(cause error) {
+	if e.unread {
+		e.unread = false
+		e.fail(fmt.Errorf("%w: %w", errSentRoutesUnrecorded, cause))
+		return
+	}
 	e.fail(newExcludedOvertakenError(e.target.peer, e.family, e.rows, cause))
 	e.rows = nil
 }
 
 // resendExcludedSent refreshes every family of every auxiliary destination, and
 // goes on past one that failed. A held row that the engine left alone is offered
-// again each second until ctx ends. With replay transactions every other route has its
+// again each second until ctx ends. So is a family whose routes cannot be read yet, and
+// no second BoRR leaves for it. With replay transactions every other route has its
 // turn first. Without them only the rows of the same group do
 // (resendExcludedGroupLegacy). Each route and marker keeps the captured tuple of its destination. No readiness
 // report belongs to a same-session operational resend. held collects each family
@@ -702,7 +726,7 @@ func (request *ownerExcludedResend) resendExcludedSent(ctx context.Context, r *R
 			if err == nil {
 				open := &excludedFamily{target: snapshot.destination, family: fam, turn: turn}
 				request.resendExcludedFamily(ctx, r, open)
-				if len(open.rows) != 0 {
+				if open.waits() {
 					waiting = append(waiting, open)
 					continue
 				}
@@ -723,12 +747,15 @@ func (request *ownerExcludedResend) resendExcludedSent(ctx context.Context, r *R
 		waitErr := r.waitExcludedReplayRetry(ctx)
 		var still []*excludedFamily
 		for _, open := range waiting {
-			if waitErr == nil {
-				r.offerExcludedRows(ctx, open)
-			} else {
+			switch {
+			case waitErr != nil:
 				open.expire(waitErr)
+			case open.unread:
+				request.resendExcludedFamily(ctx, r, open)
+			default: // Its rows wait.
+				r.offerExcludedRows(ctx, open)
 			}
-			if len(open.rows) != 0 {
+			if open.waits() {
 				still = append(still, open)
 				continue
 			}
@@ -787,10 +814,20 @@ func (r *RIBManager) endExcludedFamily(ctx context.Context, open *excludedFamily
 
 // resendExcludedFamily offers every route of open once. It reads them, so the
 // BoRR MUST have left before the call: that BoRR marked each route sent before it,
-// and the peer would remove at the EoRR one that an earlier read missed. Caller
-// MUST NOT hold peerMu.
+// and the peer would remove at the EoRR one that an earlier read missed. While the
+// sent event of such a route is not applied it only sets open.unread, and the caller
+// calls it again. Caller MUST NOT hold peerMu.
 func (request *ownerExcludedResend) resendExcludedFamily(ctx context.Context, r *RIBManager, open *excludedFamily) {
 	target, fam := open.target, open.family
+	open.unread = false
+	if err := r.refreshReadable(target, open.turn); err != nil {
+		if _, unread := errors.AsType[*refreshUnread](err); unread {
+			open.unread = true
+			return
+		}
+		open.fail(err)
+		return
+	}
 	r.peerMu.RLock()
 	if !r.replayDestinationHeldLocked(target) {
 		r.peerMu.RUnlock()

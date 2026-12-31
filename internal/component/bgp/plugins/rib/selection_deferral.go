@@ -63,9 +63,11 @@ import (
 // Peer that a reload replaced can still deliver its last UPDATEs and a down after the
 // new Peer negotiated, so the peer owner, which names the Peer, tells them apart.
 //
-// Two things run on a goroutine of the clock: the end of the hold at its bound
-// (releaseAll) and the release that a reload decided (settleOwed). stop waits for
-// both.
+// An event handler and a reload decide a release, and elect nothing themselves: the
+// daemon waits for both within a limit, and electing a whole table can take longer. Two
+// things run on a goroutine of the clock: the end of the hold at its bound (releaseAll)
+// and every other release (settleOwed), one after the other in the order they were
+// decided. stop waits for both.
 //
 // Safe for concurrent use. While no hold runs, isDeferred takes a single atomic
 // load and returns false immediately: an instance whose bound is zero, one that
@@ -85,8 +87,8 @@ type selectionDeferral struct {
 	hold             interruptedHold // set by arm and resume, read while the hold runs
 	clk              clock.Clock     // set with hold
 	timer            clock.Timer
-	owed             []selectionRelease                        // what reloads released and settleOwed has not taken yet
-	owedTimer        clock.Timer                               // runs settleOwed; nil when owed is empty
+	owed             []selectionRelease                        // what events and reloads released, less what settleOwed took
+	owedTimer        clock.Timer                               // runs settleOwed; nil when it is neither waiting nor running
 	expected         map[netip.Addr]struct{}                   // the peers of hold.atStart that are still configured
 	owners           map[netip.Addr]uint64                     // peer owner of the session that negotiated last, until its down, of each peer, expected or not
 	peerOwed         map[netip.Addr]map[family.Family]struct{} // of each of owners that RFC 4724 does not leave out
@@ -238,9 +240,8 @@ func (d *selectionDeferral) runs() bool {
 // its End-of-RIB, before the reload that brings it back is accepted. Then it counts
 // as negotiated from here on.
 //
-// It elects nothing itself. The daemon waits for the callback that calls it, for a
-// time that every other participant of the reload shares, and electing a whole
-// table can use all of that time.
+// It elects nothing itself (oweLocked). The daemon waits for the callback that calls
+// it, for a time that every other participant of the reload shares.
 func (d *selectionDeferral) keepExpected(configured []netip.Addr) {
 	if !d.active.Load() {
 		return
@@ -267,7 +268,7 @@ func (d *selectionDeferral) keepExpected(configured []netip.Addr) {
 }
 
 // oweLocked hands release to settleOwed, on another goroutine. The release is
-// decided already: its families are elected from now on, and a later reload
+// decided already: its families are elected from now on, and a later event or reload
 // changes only what the other families wait for. Caller MUST hold d.mu.
 func (d *selectionDeferral) oweLocked(release selectionRelease) {
 	if len(release.families) == 0 {
@@ -283,17 +284,33 @@ func (d *selectionDeferral) oweLocked(release selectionRelease) {
 	}
 }
 
-// settleOwed settles what reloads released.
+// settleOwed settles what events and reloads released, one release after the other
+// until none is owed, so a second one never runs beside it and overtakes it. owedTimer
+// stays set meanwhile, which is what oweLocked reads.
 func (d *selectionDeferral) settleOwed() {
-	d.mu.Lock()
-	owed := d.owed
-	d.owed = nil
-	d.owedTimer = nil
-	d.mu.Unlock()
-
-	for _, release := range owed {
+	for {
+		release, owed := d.takeOwed()
+		if !owed {
+			return
+		}
 		d.settle(release)
 	}
+}
+
+// takeOwed takes the oldest release that is owed. When it answers false, the next
+// release starts settleOwed again.
+func (d *selectionDeferral) takeOwed() (selectionRelease, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.owed) == 0 {
+		d.owed = nil
+		d.owedTimer = nil
+		return selectionRelease{}, false
+	}
+	release := d.owed[0]
+	d.owed[0] = selectionRelease{}
+	d.owed = d.owed[1:]
+	return release, true
 }
 
 // isDeferred reports whether route selection for fam is currently deferred.
@@ -329,18 +346,18 @@ func (d *selectionDeferral) isHolding() bool {
 // owner is the peer owner of the session.
 // Owners only grow, so an event of a lower one comes from a replaced Peer, and it
 // changes nothing.
+// It can release a family, and elects nothing itself (oweLocked).
 func (d *selectionDeferral) onPeerNegotiated(owner uint64, peer netip.Addr, hasGR, restartState bool, negotiatedFamilies []family.Family) {
 	if !d.active.Load() {
 		return
 	}
 
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	if !d.activeLocked() {
-		d.mu.Unlock()
 		return
 	}
 	if owner < d.owners[peer] {
-		d.mu.Unlock()
 		return
 	}
 
@@ -362,48 +379,40 @@ func (d *selectionDeferral) onPeerNegotiated(owner uint64, peer netip.Addr, hasG
 		d.peerOwed[peer] = owed
 	}
 
-	release := d.evaluateReleasesLocked()
-	d.mu.Unlock()
-
-	d.settle(release)
+	d.oweLocked(d.evaluateReleasesLocked())
 }
 
 // onPeerEOR records an End-of-RIB marker for (peer, fam) and releases fam as
 // soon as no peer owes End-of-RIB for fam (evaluateReleasesLocked). A
 // marker of another owner than the one that negotiated last does not count. A
 // marker that names no owner (zero) counts only when that negotiated event named
-// none either.
+// none either. It elects nothing itself (oweLocked): the engine gives the handler of the
+// marker a limited time, and what it does not apply in time fails for good.
 func (d *selectionDeferral) onPeerEOR(owner uint64, peer netip.Addr, fam family.Family) {
 	if !d.active.Load() {
 		return
 	}
 
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	if !d.activeLocked() {
-		d.mu.Unlock()
 		return
 	}
 	if d.owners[peer] != owner {
-		d.mu.Unlock()
 		return
 	}
 	owed, exists := d.peerOwed[peer]
 	if !exists {
-		d.mu.Unlock()
 		return
 	}
 	if _, isOwed := owed[fam]; !isOwed {
 		// Duplicate or unnegotiated family marker does not advance convergence.
-		d.mu.Unlock()
 		return
 	}
 	delete(owed, fam)
 	d.knownFamilies[fam] = struct{}{}
 
-	release := d.evaluateReleasesLocked()
-	d.mu.Unlock()
-
-	d.settle(release)
+	d.oweLocked(d.evaluateReleasesLocked())
 }
 
 // onPeerDown forgets the session of a disconnected peer, so a peer that established
@@ -412,29 +421,25 @@ func (d *selectionDeferral) onPeerEOR(owner uint64, peer netip.Addr, fam family.
 // release a family. The down of another owner than the one that negotiated last
 // changes nothing.
 //
-// A release elects before this returns. The caller MUST have removed or retained the
-// routes of the session first, or they are elected and published. It MUST NOT hold a
-// lock that a reselection takes.
+// A release can elect as soon as this is called, on another goroutine (oweLocked). The
+// caller MUST have removed or retained the routes of the session first, or they are
+// elected and published.
 func (d *selectionDeferral) onPeerDown(owner uint64, peer netip.Addr) {
 	if !d.active.Load() {
 		return
 	}
 
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	if !d.activeLocked() {
-		d.mu.Unlock()
 		return
 	}
 	if d.owners[peer] != owner {
-		d.mu.Unlock()
 		return
 	}
 	delete(d.owners, peer)
 	delete(d.peerOwed, peer)
-	release := d.evaluateReleasesLocked()
-	d.mu.Unlock()
-
-	d.settle(release)
+	d.oweLocked(d.evaluateReleasesLocked())
 }
 
 // selectionRelease is what one event or the timer released.

@@ -2,6 +2,7 @@
 // Related: reactor_peers.go — removePeer and doRemovePeer, the API removal
 // Related: reactor_dynamic.go — removeDynamicPeer, a dynamic member's removal
 // Related: reactor_api.go — the reload's removal and the undo of its add
+// Related: peer_up_delivery.go — awaitClaimedPeerUp, the up that comes before the down
 
 package reactor
 
@@ -25,6 +26,9 @@ type peerRemovalEvents interface {
 // undo of a reload's add.
 type peerRemoval struct {
 	source *Peer // Exact removed identity; never an address lookup of its successor.
+	// session is the last session of source, nil when it has none. source is
+	// stopping, so runOnce publishes no later one.
+	session *Session
 	// stop sends the Cease. A zero stop sends none: the undo of a reload's add
 	// stops the peer itself, under r.mu.
 	stop peerStop
@@ -69,6 +73,7 @@ func (rm peerRemoval) run() {
 func (r *Reactor) removalLocked(peer *Peer, stop peerStop) peerRemoval {
 	settings := peer.Settings()
 	peer.stopping.Store(true)
+	peer.removed.Store(true)
 	peer.stopIdleTimerLocked()
 	peer.prefixMetricsRemoved.Store(true)
 	deletePeerPrefixMetrics(r, peer)
@@ -80,10 +85,11 @@ func (r *Reactor) removalLocked(peer *Peer, stop peerStop) peerRemoval {
 	peer.advanceForwardGeneration()
 	destinationSession, _ := peer.selectedStateDestination()
 	peerAS := peer.PeerAS()
-	removal := peerRemoval{source: peer, stop: stop, removed: &plugin.PeerInfo{
+	session := peer.currentSession()
+	removal := peerRemoval{source: peer, session: session, stop: stop, removed: &plugin.PeerInfo{
 		NetworkInstance:      canonicalInstance(settings.NetworkInstance),
 		PeerOwner:            peer.sourceOwner,
-		ConnectionID:         connectionIDOf(peer.currentSession()),
+		ConnectionID:         connectionIDOf(session),
 		Address:              settings.Address,
 		LocalAddress:         settings.LocalAddress,
 		AddressStr:           peer.addrString,
@@ -118,6 +124,11 @@ func (r *Reactor) removalLocked(peer *Peer, stop peerStop) peerRemoval {
 // rpc.ReasonPeerRemoved to delete its per-peer ze_gr_* series and skip route
 // retention, and bgp-role to free the peer's learned role.
 //
+// A peer-up that is being delivered comes before the down
+// (Session.awaitClaimedPeerUp). One that nobody took, because a startup hold keeps it
+// back, is never delivered (Peer.deliverPeerUp). So no plugin hears an up of the peer
+// after this down.
+//
 // Recipients were captured by removalLocked under r.mu, so a concurrent peer
 // change may already have republished the graph without losing this terminal
 // delivery. Each captured down MUST run exactly once here, after its Cease and
@@ -137,6 +148,7 @@ func (r *Reactor) completeRemovals(removals ...peerRemoval) {
 	}
 	for _, removal := range removals {
 		if removal.down != nil {
+			removal.session.awaitClaimedPeerUp()
 			removal.down()
 		}
 	}

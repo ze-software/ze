@@ -46,14 +46,18 @@ func TestFlowSpecRuleIsNotPublishedWhileItsFamilyIsDeferred(t *testing.T) {
 	require.Empty(t, flowValidationEvents(bus), "both families are deferred")
 
 	r.selectionDefer.onPeerEOR(1701, source, family.IPv4Unicast)
+	awaitReleases(t, &r.selectionDefer)
 	r.selectionDefer.onPeerEOR(1702, other, family.IPv4Unicast)
+	awaitReleases(t, &r.selectionDefer)
 	require.False(t, r.selectionDefer.isDeferred(family.IPv4Unicast))
 	require.True(t, r.selectionDefer.isDeferred(flowspecFamily))
 	require.Empty(t, flowValidationEvents(bus), "ipv4/unicast is released, and ipv4/flow still waits")
 
 	r.selectionDefer.onPeerEOR(1701, source, flowspecFamily)
+	awaitReleases(t, &r.selectionDefer)
 	require.Empty(t, flowValidationEvents(bus), "one neighbor still owes the End-of-RIB of ipv4/flow")
 	r.selectionDefer.onPeerEOR(1702, other, flowspecFamily)
+	awaitReleases(t, &r.selectionDefer)
 	events := flowValidationEvents(bus)
 	require.Len(t, events, 1, "every neighbor sent the End-of-RIB of ipv4/flow")
 	require.False(t, events[0].Withdraw)
@@ -100,9 +104,11 @@ func TestFlowSpecRuleStaysDeferredWhateverElseChanges(t *testing.T) {
 			require.Empty(t, flowValidationEvents(bus))
 
 			change(r)
+			awaitReleases(t, &r.selectionDefer)
 			require.Empty(t, flowValidationEvents(bus), "ipv4/flow still waits")
 
 			r.selectionDefer.onPeerEOR(owner, source, flowspecFamily)
+			awaitReleases(t, &r.selectionDefer)
 			require.Len(t, flowValidationEvents(bus), 1, "the rule is valid, and its family is released")
 		})
 	}

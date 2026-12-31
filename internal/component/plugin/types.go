@@ -510,6 +510,10 @@ func (r *Response) TransportComplete() {
 	}
 }
 
+// MarkerLastUpdateKey is the member of a BoRR answer (a Map) that holds
+// rpc.UpdateRouteOutput.LastUpdateID, as a uint64. It is absent when that is zero.
+const MarkerLastUpdateKey = "last-update-id"
+
 // RouteResult is the typed payload for update-route command responses.
 type RouteResult struct {
 	DataMarker

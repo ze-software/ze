@@ -47,7 +47,7 @@ type refreshInInstanceReactor interface {
 }
 
 type boundRefreshInInstanceReactor interface {
-	SendBoundRefreshInInstance(ctx context.Context, networkInstance string, sel *selector.Selector, afi uint16, safi uint8, action rpc.SelectedRefreshAction, sender plugin.Sender) error
+	SendBoundRefreshInInstance(ctx context.Context, networkInstance string, sel *selector.Selector, afi uint16, safi uint8, action rpc.SelectedRefreshAction, sender plugin.Sender) (lastUpdate uint64, err error)
 }
 
 func effectiveInstance(ctx *plugindispatch.CommandContext) string {
@@ -194,6 +194,7 @@ func handleRefreshMarker(
 	sel := selector.ParseDefault(ctx.PeerSelector())
 
 	var sendErr error
+	var lastUpdate uint64 // rpc.UpdateRouteOutput.LastUpdateID of a bound BoRR.
 	owner, _ := ctx.Sender.Destination()
 	if owner != 0 && cmd != "refresh" {
 		action := rpc.SelectedRefreshUnspecified
@@ -205,19 +206,19 @@ func handleRefreshMarker(
 		}
 		if inst == "" {
 			bounded, ok := ctx.Reactor().(interface {
-				SendBoundRefresh(context.Context, *selector.Selector, uint16, uint8, rpc.SelectedRefreshAction, plugin.Sender) error
+				SendBoundRefresh(context.Context, *selector.Selector, uint16, uint8, rpc.SelectedRefreshAction, plugin.Sender) (uint64, error)
 			})
 			if !ok {
 				return nil, errors.New("BGP reactor cannot complete the original replay marker; rebuild the BGP engine with its bound marker implementation")
 			}
-			sendErr = bounded.SendBoundRefresh(ctx.OriginContext(), sel, uint16(fam.AFI), uint8(fam.SAFI), action, ctx.Sender)
+			lastUpdate, sendErr = bounded.SendBoundRefresh(ctx.OriginContext(), sel, uint16(fam.AFI), uint8(fam.SAFI), action, ctx.Sender)
 		} else {
 			boundedInst, ok := ctx.Reactor().(boundRefreshInInstanceReactor)
 			if !ok {
 				refusal := unsupportedInstanceRefreshError(cmd, inst)
 				return plugin.OperatorErrorResponse(refusal), refusal
 			}
-			sendErr = boundedInst.SendBoundRefreshInInstance(ctx.OriginContext(), inst, sel, uint16(fam.AFI), uint8(fam.SAFI), action, ctx.Sender)
+			lastUpdate, sendErr = boundedInst.SendBoundRefreshInInstance(ctx.OriginContext(), inst, sel, uint16(fam.AFI), uint8(fam.SAFI), action, ctx.Sender)
 		}
 	} else {
 		sendErr = send(sel, uint16(fam.AFI), uint8(fam.SAFI), ctx.Sender)
@@ -233,13 +234,14 @@ func handleRefreshMarker(
 		}, err
 	}
 
-	return &plugin.Response{
-		Status: plugin.StatusDone,
-		Data: plugin.Map{
-			"selector": sel.String(),
-			"family":   fam.String(),
-		},
-	}, nil
+	answer := plugin.Map{
+		"selector": sel.String(),
+		"family":   fam.String(),
+	}
+	if lastUpdate != 0 {
+		answer[plugin.MarkerLastUpdateKey] = lastUpdate
+	}
+	return &plugin.Response{Status: plugin.StatusDone, Data: answer}, nil
 }
 
 // familyRefusal is the refusal of refresh, borr or eorr whose family is

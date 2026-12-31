@@ -116,6 +116,13 @@ type SelectRefreshOutput struct {
 	Action             SelectedRefreshAction  `json:"action"`
 	Outcome            SelectedRefreshOutcome `json:"outcome"`
 	FailureCause       SelectedFailureCause   `json:"failure-cause,omitempty"`
+	// LastUpdateID is set by a written Begin. It is the message ID of the last UPDATE
+	// with a sent event that left on that connection before the BoRR, and that was not
+	// written for select-routes. The caller has the receipt of each route it selected,
+	// so UpdateRouteOutput.LastUpdateID can name a later UPDATE than this. The caller
+	// MUST apply that event before it reads routes that it learns from sent events.
+	// Zero says that no such UPDATE left, or that no BoRR did.
+	LastUpdateID uint64 `json:"last-update-id,omitempty"`
 }
 
 // UnmarshalJSON enforces the wire network-instance contract on decode.

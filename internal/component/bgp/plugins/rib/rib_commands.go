@@ -1002,7 +1002,9 @@ func (r *RIBManager) resendFamiliesBracketed(target replayDestination, families 
 
 // resendFamilyBracketed sends the whole refresh of one family. The routes are read
 // once the BoRR is accepted: it marked each route sent before it, so a route
-// missing from an earlier read would be removed by the peer at the EoRR.
+// missing from an earlier read would be removed by the peer at the EoRR. While the sent
+// event of such a route is not applied, the error is a refreshUnread, nothing follows
+// the BoRR, and the retry worker sends the rest.
 //
 // It offers the routes of the Adj-RIB-Out, and after them those that policy
 // withdrew earlier, as the answer to a ROUTE-REFRESH does (answerRefresh): policy
@@ -1022,6 +1024,12 @@ func (r *RIBManager) resendFamilyBracketed(target replayDestination, asked refre
 		return 0, 0, err
 	}
 	if err != nil {
+		return 0, asked.routes, err
+	}
+	if err := r.refreshReadable(target, turn); err != nil {
+		if _, unread := errors.AsType[*refreshUnread](err); unread {
+			return 0, 0, err
+		}
 		return 0, asked.routes, err
 	}
 
@@ -2555,6 +2563,17 @@ func (r *RIBManager) refreshSelected(ctx context.Context, req boundFamilyRequest
 			"The destination refresh did not finish before the command deadline or its captured session ended.",
 			fixShowRIBStatus,
 		)
+	}
+	if len(req.prefixes) == 0 {
+		if _, unrecorded := d.unrecordedRefresh(dest, []family.Family{req.family}); unrecorded {
+			failure := newRefreshFailure(req.peer, req.family, errSentRoutesUnrecorded)
+			return nil, opererr.Wrap(
+				failure,
+				"selected family refresh ended without its end marker (EoRR)",
+				"A route that was sent before the refresh was not recorded in time, so the neighbor keeps the routes it was not sent again.",
+				failure.repair(),
+			)
+		}
 	}
 	return map[string]any{
 		rowKeyPeer:     req.peer.String(),

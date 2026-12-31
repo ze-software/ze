@@ -629,13 +629,20 @@ func (p *Peer) upPhaseLocked(session *Session) sessionUpPhase {
 // that moves to sessionUpDelivering or sessionUpClosing after that read moved
 // after the publish, so the FSM up or down it precedes reads the published
 // graph.
+//
+// A session that is closing stays closing. Its up can still be delivered then, by
+// the release of a startup hold or by the end of the session (settlePeerUp), and a
+// reload that read it as up would tell a process of a session that is gone.
 func (p *Peer) markSessionUp(r *Reactor, session *Session, phase sessionUpPhase) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.upPhaseLocked(session) == sessionUpClosing {
+		return
+	}
 	p.upSession = session
 	p.upPhase = phase
-	p.mu.Unlock()
-	r.mu.Unlock()
 }
 
 // announceNegotiated tells the plugins that session exchanged its OPENs: the
@@ -694,7 +701,9 @@ func (p *Peer) announceClosed(r *Reactor, session *Session) {
 
 // announceDown tells the plugins that the session is down: the state down, to
 // the processes the delivery graph feeds when it is read. announceClosed MUST
-// have marked the session closing first.
+// have marked the session closing first, and settlePeerUp MUST have returned, or a
+// plugin can hear the up of the session after its down. The up of a
+// removed peer can have been dropped (deliverPeerUp), and this down is told all the same.
 // The caller MUST hold neither r.mu nor p.mu.
 func (p *Peer) announceDown(r *Reactor, closed sessionClose) {
 	r.notifyPeerClosed(p, closed)

@@ -1,0 +1,29 @@
+# held-session-leaves-no-route
+#
+# Question: after `request restart`, a neighbor announces a route, ends its session
+# during the startup delay, and comes back without the route. Is the route gone from
+# bgp-rib when the session ends, and is it never advertised to the other neighbor?
+# A unit test cannot decide it: the reactor keeps the up of the session back while
+# bgp-rib stores its UPDATEs, and bgp-rib removes routes only for a session whose up it
+# heard.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 D13, the end of a held session.
+# PREVENTS: a route of a neighbor that flapped after a restart, elected and advertised
+# at the end of the delay although the neighbor no longer has it.
+#
+# MUTATION: in Peer.sessionDown (reactor/peer_session_end.go), drop the settlePeerUp
+# call. bgp-rib then ignores the down and "the route of the ended session removed" is
+# never reached.
+#
+# Nothing here depends on time: the bound is 120 seconds, longer than this test, and it
+# would give the reason max-delay, which the fixture refuses.
+# Scenario: heldSessionLeavesNoRoute in
+# internal/test/fixture/plugin_fixture_held_session_routes.go.
+option=timeout:value=110s
+option=storage:value=disk
+# As in gr-restart-defers-by-default.ci: a login to a busy machine can be slow.
+option=env:var=ze.ssh.handshake.timeout:value=40s
+cmd=foreground:seq=1:exec=le test fixture plugin/held-session-leaves-no-route $PORT:timeout=100s
+expect=exit:code=0
+expect=stderr:contains=OK: the session that ended during the startup delay left no route, and none of its routes was advertised
+reject=stderr:pattern=panic recovered|fatal error

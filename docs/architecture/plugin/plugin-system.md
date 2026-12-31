@@ -1135,8 +1135,10 @@ End-of-RIB markers and its ROUTE-REFRESH messages meanwhile, and `show bgp peer`
 answers `established`. A plugin that answers a ROUTE-REFRESH must keep one that comes
 before the peer-up, as `bgp-rib` does. The
 release starts the sync and the notification together
-(`runHeldInitialUpdates`). A session that ends during the hold gives its plugins
-no peer-up.
+(`runHeldInitialUpdates`). A session that ends during the hold gives its plugins the
+peer-up and then the down. When its peer was removed, it gives them no
+peer-up, so a plugin must accept a down that no peer-up came before
+([the order at the end of a session](../behavior/fsm.md#reactor-notification)).
 <!-- source: internal/component/bgp/reactor/update_delay.go -- holdInitialUpdateWithDelivery, runHeldInitialUpdates, runHeldPeerUpDelivery -->
 
 The wait is bounded. A barrier still shut when the sync reaches it (the

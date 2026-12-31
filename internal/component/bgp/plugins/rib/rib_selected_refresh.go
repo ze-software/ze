@@ -42,6 +42,11 @@ type selectedRefreshRun struct {
 	ordinary   map[advertiseKey]struct{}
 	sources    map[uint64]struct{}
 	configured selectedConfiguredRefresh
+	// lastUpdate is rpc.SelectRefreshOutput.LastUpdateID of the BoRR. unrecorded says
+	// that its sent event was not applied when the configured routes were read, so no
+	// EoRR may leave. Only the worker reads or changes either.
+	lastUpdate uint64
+	unrecorded bool
 	// sourceUncertain is one bounded conservative obligation, not a history
 	// of every replacement source. It lasts until this replay's final End.
 	sourceUncertain bool
@@ -336,7 +341,9 @@ func (d *selectedDispatch) startRefreshLocked(destination *selectedDestination) 
 // cannot turn a held marker into an unbounded history of source identities.
 // A refresh that was postponed waits for nothing more.
 func (d *selectedDispatch) captureRefreshLocked(destination *selectedDestination, refresh *selectedRefreshRun) {
+	refresh.lastUpdate = destination.refreshWaits[refresh.family].lastUpdate
 	delete(destination.refreshWaits, refresh.family)
+	delete(destination.refreshUnrecorded, refresh.family)
 	refresh.keys = make(map[advertiseKey]struct{})
 	refresh.sources = make(map[uint64]struct{})
 	keys := make(map[advertiseKey]struct{}, len(d.current))
@@ -370,24 +377,25 @@ func (d *selectedDispatch) captureRefreshLocked(destination *selectedDestination
 // refreshStep runs on the destination's existing worker. No event handler
 // waits here and no new goroutine or per-request timer is created. The worker
 // MUST await Begin and every replay receipt before End; End MUST NOT settle
-// route work that has not received its own final receipt. At the start of a
-// Session the worker MUST also await the sent event of the End-of-RIB before it
-// reads the configured routes (sentEventOwed).
+// route work that has not received its own final receipt. The worker MUST also
+// await the sent event of the last UPDATE before the BoRR, and at the start of a
+// Session that of the End-of-RIB, before it reads the configured routes
+// (sentEventOwed). It sends no End when the first one did not come.
 func (d *selectedDispatch) refreshStep(destination *selectedDestination, refresh *selectedRefreshRun) error {
 	switch refresh.phase {
 	case selectedRefreshUnspecified:
 		panic("BUG: selected refresh has an unspecified worker phase")
 	case selectedRefreshBegin:
 		if !d.refreshBegun(destination, refresh.family) {
-			outcome, err := d.refreshMarker(destination, refresh, rpc.SelectedRefreshBegin)
+			begun, err := d.refreshMarker(destination, refresh, rpc.SelectedRefreshBegin)
 			if err != nil {
 				return err
 			}
-			if outcome == rpc.SelectedRefreshFamilyNotNegotiated {
+			if begun.Outcome == rpc.SelectedRefreshFamilyNotNegotiated {
 				d.dropUnnegotiatedRefresh(destination, refresh)
 				return destination.ctx.Err()
 			}
-			d.noteBegin(destination, refresh.family, outcome)
+			d.noteBegin(destination, refresh.family, begun)
 		}
 		if d.sentEventOwed(destination, refresh.family) {
 			return errRefreshEventsPending
@@ -419,6 +427,10 @@ func (d *selectedDispatch) refreshStep(destination *selectedDestination, refresh
 		return d.sendBatch(destination, batch, items)
 	case selectedRefreshConfigured:
 		if d.configured != nil {
+			if refresh.configured.pending == nil {
+				// The call below reads the rows, so ask before it.
+				refresh.unrecorded = !d.configuredRecorded(destination, refresh.lastUpdate)
+			}
 			if err := d.configured(destination.ctx, refresh.input, &refresh.configured); err != nil {
 				return err
 			}
@@ -431,6 +443,10 @@ func (d *selectedDispatch) refreshStep(destination *selectedDestination, refresh
 		d.mu.Unlock()
 		return destination.ctx.Err()
 	case selectedRefreshEnd:
+		if refresh.unrecorded {
+			d.endUnrecordedRefresh(destination, refresh)
+			return destination.ctx.Err()
+		}
 		if _, err := d.refreshMarker(destination, refresh, rpc.SelectedRefreshEnd); err != nil {
 			return err
 		}
@@ -448,9 +464,9 @@ func (d *selectedDispatch) refreshStep(destination *selectedDestination, refresh
 	}
 }
 
-// refreshMarker answers the outcome of one marker that the engine settled. The
-// outcome is unspecified beside an error, which is every refusal that can pass.
-func (d *selectedDispatch) refreshMarker(destination *selectedDestination, refresh *selectedRefreshRun, action rpc.SelectedRefreshAction) (rpc.SelectedRefreshOutcome, error) {
+// refreshMarker answers the receipt of one marker that the engine settled. It is
+// nil beside an error, which is every refusal that can pass.
+func (d *selectedDispatch) refreshMarker(destination *selectedDestination, refresh *selectedRefreshRun, action rpc.SelectedRefreshAction) (*rpc.SelectRefreshOutput, error) {
 	input := refresh.input
 	input.Action = action
 	output, err := d.refresh(destination.ctx, input)
@@ -464,9 +480,9 @@ func (d *selectedDispatch) refreshMarker(destination *selectedDestination, refre
 		err = classifyEndedSession(output.FailureCause, err)
 	}
 	if err != nil {
-		return rpc.SelectedRefreshOutcomeUnspecified, err
+		return nil, err
 	}
-	return output.Outcome, nil
+	return output, nil
 }
 
 // dropUnnegotiatedRefresh ends a refresh of a family that this Session did not
@@ -796,22 +812,38 @@ func (r *RIBManager) beginRefresh(target replayDestination, fam family.Family) (
 
 // answerRefresh sends the whole answer to one refresh of fam: the BoRR, the
 // routes target's Session was sent, then the EoRR. The inventory is read once
-// the BoRR is accepted, and a Session that ended by then is sent nothing more.
+// the BoRR is accepted and the sent events of the UPDATEs before it are applied
+// (refreshReadable). It never waits for those events, because the goroutine that
+// applies them calls it. A Session that ended by then is sent nothing more.
 //
 // The caller gives an error to postponeUnfinished, which keeps the refresh that
-// can be answered or ended later: no BoRR was allowed yet, or a prefix cannot be
-// sent yet. Every other error is already logged. Caller MUST NOT hold peerMu.
+// can be answered or ended later: no BoRR was allowed yet, the routes cannot be read
+// yet, or a prefix cannot be sent yet. Every other error is already logged. Caller MUST NOT hold peerMu.
 func (r *RIBManager) answerRefresh(ctx context.Context, target replayDestination, fam family.Family) error {
 	turn, err := r.beginRefresh(target, fam)
 	if err != nil {
 		return err
 	}
+	if err := r.refreshReadable(target, turn); err != nil {
+		return err
+	}
+	return r.answerOpened(ctx, target, fam, turn)
+}
 
+// answerOpened sends what follows the BoRR of turn: the recorded routes, then the
+// EoRR. When a route sent before the BoRR is still not recorded, the wait for its sent
+// event ran out: the recorded routes leave, no EoRR follows them, and the failure
+// (errSentRoutesUnrecorded) is logged with its repair. Its errors are those of
+// answerRefresh. Caller MUST NOT hold peerMu.
+//
+// RFC 7313 Section 4: "After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer, it MUST send an EoRR message."
+func (r *RIBManager) answerOpened(ctx context.Context, target replayDestination, fam family.Family, turn refreshTurn) error {
 	r.peerMu.RLock()
 	if !r.replayDestinationHeldLocked(target) {
 		r.peerMu.RUnlock()
 		return errReplayDestinationEnded
 	}
+	recorded := r.sentUpdateAppliedLocked(replayDestSession{owner: target.owner, session: target.session}, turn.lastUpdate)
 	routes, leftOut := r.collectRefreshRoutesLocked(target.owner, fam)
 	withdrawn := r.collectWithdrawnRoutesLocked(target, fam, 0)
 	r.peerMu.RUnlock()
@@ -825,6 +857,7 @@ func (r *RIBManager) answerRefresh(ctx context.Context, target replayDestination
 		offers.noteStillWithdrawn(len(withdrawn), errReplayTransactionsUnsupported)
 	}
 	offers.noteLeftOut(leftOut)
+	offers.unrecorded = !recorded
 	offers.turn = turn
 	return r.finishAnswer(ctx, target, fam, offers)
 }

@@ -133,6 +133,10 @@ func (a *reactorAPIAdapter) SelectRefresh(ctx context.Context, request *plugin.S
 	peer.incrRefreshSent()
 	session.recordSelectedRefresh(conn, request.Family(), input.Action, owner)
 	output.Outcome = rpc.SelectedRefreshWritten
+	if input.Action == rpc.SelectedRefreshBegin {
+		// writeMu is still held, so no UPDATE came between the BoRR and this read.
+		output.LastUpdateID = session.lastUnselectedHeld()
+	}
 	return output, nil
 }
 

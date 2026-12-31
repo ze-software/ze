@@ -513,6 +513,11 @@ type Peer struct {
 	// places a conn becomes a session rather than on each rail that reaches them.
 	stopping atomic.Bool
 
+	// removed is set by Reactor.removalLocked, once and for good: this peer left the
+	// configuration, or its group removed it. A peer of a reactor that stops is only
+	// stopping, and stays in the delivery graph.
+	removed atomic.Bool
+
 	// adminDown holds the peer administratively down (peer_admin.go): the run
 	// loop opens no session while it is set. NewPeer seeds it from the
 	// `shutdown` container; Disable and Enable change it at runtime. runOnce

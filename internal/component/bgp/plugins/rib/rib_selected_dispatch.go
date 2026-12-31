@@ -114,6 +114,11 @@ type selectedDestination struct {
 	// refreshUnnegotiated holds the families whose refresh the engine answered
 	// with "not negotiated". A Session negotiates once, so an entry stays true.
 	refreshUnnegotiated map[family.Family]struct{}
+	// refreshUnrecorded holds the families whose last refresh ended with no EoRR,
+	// because a route sent before its BoRR was not recorded in time
+	// (endUnrecordedRefresh), for a command to read. The next refresh of the family
+	// takes it out.
+	refreshUnrecorded map[family.Family]struct{}
 	// refreshPostponed holds the queued families whose refresh waits for the
 	// End-of-RIB or for its sent event (postponeRefreshLocked). The readiness
 	// report ends it, and after the report the next second does.
@@ -168,17 +173,25 @@ type selectedDispatch struct {
 	// changed, takes peerMu, and MUST NOT be called with mu held. Nil means that no
 	// refresh waits for the event (sentEventOwed).
 	endOfRIBApplied func(owner, session uint64, fam family.Family) bool
-	ready           func(context.Context, string, uint64) error
-	reporter        *selectedReporter
-	current         map[advertiseKey]*selectedScopedRoute
-	origins         map[advertiseKey]map[originIdentity]map[originScope]*originContribution
-	scoped          map[originScope]map[advertiseKey]originScopedWinner
-	distances       map[string]uint8
-	admission       uint64
-	destinations    map[selectedDestinationID]*selectedDestination
-	cut             scopedRevision
-	changed         chan struct{}
-	onSettled       func()
+	// sentUpdateApplied reports whether the RIB applied the sent event of UPDATE id
+	// and of each earlier one on that Session. It is set beside endOfRIBApplied and
+	// has the same obligations.
+	sentUpdateApplied func(owner, session, id uint64) bool
+	// oweRefresh makes the RIB call requestRefresh for the family once the sent event of
+	// UPDATE lastUpdate is applied (endUnrecordedRefresh). It is set beside
+	// sentUpdateApplied, whose answer alone leads to a call, and has the same obligations.
+	oweRefresh   func(target replayDestination, fam family.Family, lastUpdate uint64)
+	ready        func(context.Context, string, uint64) error
+	reporter     *selectedReporter
+	current      map[advertiseKey]*selectedScopedRoute
+	origins      map[advertiseKey]map[originIdentity]map[originScope]*originContribution
+	scoped       map[originScope]map[advertiseKey]originScopedWinner
+	distances    map[string]uint8
+	admission    uint64
+	destinations map[selectedDestinationID]*selectedDestination
+	cut          scopedRevision
+	changed      chan struct{}
+	onSettled    func()
 	// ownAggregate reports whether an origin is the aggregate this RIB makes for
 	// key. It is set before the first admission and never changed, takes locks of
 	// its own, and MUST NOT be called with mu held. Nil means no aggregates.

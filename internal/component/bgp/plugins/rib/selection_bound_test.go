@@ -52,6 +52,7 @@ func TestSelectionDeferralArmsOnDefaultBound(t *testing.T) {
 		main.selectionDefer.onPeerNegotiated(1, peer, true, false, []family.Family{family.IPv4Unicast})
 		require.True(t, main.selectionDefer.isHolding())
 		main.selectionDefer.onPeerEOR(1, peer, family.IPv4Unicast)
+		awaitReleases(t, &main.selectionDefer)
 		assert.False(t, main.selectionDefer.isHolding())
 		assert.Equal(t, []string{"deferred default 2m30s", "family default ipv4/unicast", "complete default"}, log.take())
 	})
@@ -131,6 +132,7 @@ func TestZeroBoundInstanceCompletesItself(t *testing.T) {
 		blue := deferralManager(t, rp, "blue")
 		blue.selectionDefer.onPeerNegotiated(1, peerBlue, true, false, []family.Family{family.IPv4Unicast})
 		blue.selectionDefer.onPeerEOR(1, peerBlue, family.IPv4Unicast)
+		awaitReleases(t, &blue.selectionDefer)
 	}
 	blue := deferralSpec{table: 1156, bgp: true, maxDelay: "120", peer: peerBlue.String()}
 

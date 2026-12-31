@@ -1534,6 +1534,13 @@ type UpdateRouteOutput struct {
 	// set with or without a Failure: a filter whose on-error is accept lets the
 	// route out. The caller asks later offers of that refresh to skip the filters.
 	FilterTimedOut bool `json:"filter-timed-out,omitempty"`
+	// LastUpdateID is set by an accepted BoRR that is bound to one destination
+	// session. It is the message ID of the last UPDATE with a sent event that left
+	// on that connection before the BoRR, whoever wrote it. Every route sent ahead of
+	// the BoRR is in that event or in an earlier one, so a caller that builds its Adj-RIB-Out from
+	// sent events MUST apply that event before it reads the routes of the refresh.
+	// Zero says that no such UPDATE left, or that the peer was owed no BoRR.
+	LastUpdateID uint64 `json:"last-update-id,omitempty"`
 	// ReplayResult carries optional typed replay transaction phase and settlement
 	// facts for a session-bound replay control. It is refused beside a FailureCause.
 	ReplayResult *ReplayResult `json:"replay-result,omitempty"`

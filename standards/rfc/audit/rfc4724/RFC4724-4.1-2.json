@@ -1,9 +1,9 @@
 {
   "code": {
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.recordInstalledLocked": "701fa0ed437b5555",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "9661d75175d7df9e"
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "71f7ae9a93946064"
   },
-  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 4724 Section 4.1: \"and MUST mark them as stale.\" startupSweep counts each listed route in staleRoutes under its prefix and table, and recordInstalledLocked clears the mark when a change installs that key. The test requires the mark on both surviving routes, none on the refreshed one and none on a new one, and it reads them before the sweep. The new replay answer of the test comes after these assertions. Without the mark or without the clear it goes red. fib-vpp marks its own (routeSource.markStale) and no tagged test reads that.",
+  "note": "Independent re-judgement 2026-12-31 of the working tree, by reading; no test was run. RFC 4724 Section 4.1: \"and MUST mark them as stale.\" In startupSweep only two literal report keys became constants (36d4d3bf82). It still counts each listed route in staleRoutes under its prefix and table, and recordInstalledLocked clears the mark when a change installs that key. The test requires the mark on both surviving routes, and none on the refreshed one or on a new one, before the sweep. Without the mark or without the clear it goes red. Limit: fib-vpp marks its own (routeSource.markStale) and no tagged test reads that.",
   "requirement_sha": "b6752ce2c70f05c9",
   "tests": {
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "912ba720e404075f",

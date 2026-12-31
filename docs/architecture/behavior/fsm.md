@@ -684,7 +684,38 @@ included:
 | 1 | When the FSM still reads Established (nothing else told it the session ended), fire the leave event, so the leave arm runs: the stop event of a teardown that closed the connection and has not delivered it yet, else `EventTCPConnectionFails` (`Session.endEvent`) |
 | 2 | Close the delivery channel and wait for the delivery worker, which publishes every buffered UPDATE first |
 | 3 | When the FSM's sticky entered-Established bit is set, wait on the leave signal, then on the BFD subscriber the arm released |
-| 4 | Derive the close once (`sessionCloseFor`, `peer_close.go`) from the leave record and from whether the receive publication failed, which is final only now. Unless the Established arm refused the session before its peer-up, raise session-dropped when no NOTIFICATION was exchanged and the close reason is no write budget expiry (`sessionDroppedOwed`), and announce the down (`announceDown`, `notifyPeerClosed`), log "session closed" and append the leave-Established history row with the same reason |
+| 4 | Derive the close once (`sessionCloseFor`, `peer_close.go`) from the leave record and from whether the receive publication failed, which is final only now. Unless the Established arm refused the session before its peer-up, raise session-dropped when no NOTIFICATION was exchanged and the close reason is no write budget expiry (`sessionDroppedOwed`), settle the up of the session (`settlePeerUp`, below), and announce the down (`announceDown`, `notifyPeerClosed`), log "session closed" and append the leave-Established history row with the same reason |
+
+The up of a session comes before its down. The startup convergence hold keeps the up
+back while the UPDATEs of the session reach the plugins, and its release delivers the
+up on a goroutine of its own. So the FSM callback, that release and the end of the
+session can all come to deliver it, and one claim (`peerUpDelivery.claim`) lets one of
+them do it:
+
+| At the end of the session | `settlePeerUp` |
+|---------------------------|----------------|
+| Nobody took the up | Delivers it, and then the down follows. A release that comes later finds the claim taken and delivers nothing |
+| Nobody took the up, and the peer was removed | Takes it and delivers nothing |
+| The up is being delivered | Waits until the handlers of the plugins returned. It holds no lock, and the FSM callback waits for the same handlers when it delivers the up |
+| The up was delivered | Goes on |
+
+`bgp-rib` learns a session from its up alone, so a down with no up before it would leave
+the routes of that session in place. A late up leaves the up phase at closing
+(`markSessionUp`), so a reload never takes the ended session for a live one.
+
+A removal (`removalLocked`) tells its own down, with the reason `removed`, and does not wait for the
+session to end. That down removes the routes with no up before it. An up that came after
+it would leave the peer up in `bgp-rib` until Ze restarts, because the delivery graph no
+longer holds the peer when the down of the session comes. So nobody delivers an up that
+was not taken when the peer was removed, the release of the hold included
+(`deliverPeerUp`). The removal waits for one that is being delivered
+(`awaitClaimedPeerUp`). Every other peer stays in the graph and its session gets the up
+and then the down: one that is held administratively down, and one whose reactor stops,
+because `bgp-rib` can outlive the reactor.
+<!-- source: internal/component/bgp/reactor/peer_up_delivery.go -- claim, deliverPeerUp, settlePeerUp, awaitClaimedPeerUp -->
+<!-- source: internal/component/bgp/reactor/peer_removal.go -- removalLocked, completeRemovals -->
+<!-- source: internal/component/bgp/reactor/update_delay.go -- runHeldPeerUpDelivery -->
+<!-- test: internal/component/bgp/reactor/peer_up_before_down_test.go TestHeldSessionThatEndsHearsItsUpBeforeItsDown, TestSessionEndWaitsForTheUpBeingDelivered, TestKeptUpOfARemovedPeerIsNeverDelivered, TestKeptUpIsDeliveredWhenTheReactorStops, TestReleaseAfterARemovalDeliversNoUp, TestRemovalWaitsForTheUpBeingDelivered -->
 
 So a plugin hears every UPDATE of a session before its down, and the down
 follows `PeerStateConnecting`. A delivery worker that cannot publish a batch

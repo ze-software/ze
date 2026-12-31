@@ -718,7 +718,7 @@ func TestReactorAnswersRefreshForPeerRIBDoesNotFeed(t *testing.T) {
 	peerErr.settings.ExportPolicy = acceptAll
 	peerErr.refreshForwardFacts()
 	restoreOff := len(connErr.written())
-	resent, refused, peerCount, err := (&reactorAPIAdapter{r: r}).ResendRIBFromDisabledPeers(t.Context(), "*")
+	resent, refused, peerCount, err := (&reactorAPIAdapter{r: r}).ResendRIBFromDisabledPeers(t.Context(), "", "*")
 	require.NoError(t, err)
 	assert.Equal(t, 2, peerCount, "only the two rib-from-disable peers must be resent")
 	assert.Equal(t, 0, refused)

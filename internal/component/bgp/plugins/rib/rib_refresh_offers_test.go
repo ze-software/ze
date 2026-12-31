@@ -201,7 +201,8 @@ func TestReplayOutsideRefreshKeepsItsTries(t *testing.T) {
 }
 
 // TestRefreshReadsItsRoutesAfterTheBoRR sends a new prefix to the peer just before
-// the BoRR of a refresh is accepted.
+// the BoRR of a refresh is accepted, and its sent event is applied before the
+// answer. TestRefreshWaitsForRoutesSentBeforeTheBoRR applies the event later.
 //
 // VALIDATES: the prefix is sent again between the markers and counted; a family
 // with no row gets no markers and counts no peer.

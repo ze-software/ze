@@ -1,6 +1,7 @@
 // Design: docs/architecture/plugin/plugin-system.md — peer-up delivery and the initial sync that follows it
 // Related: peer_run.go — the FSM Established callback, which calls startEstablishedSession
 // Related: peer_initial_sync.go — sendInitialRoutes, the sync that waits on the delivery
+// Related: peer_removal.go — completeRemovals, whose down comes after a claimed notification
 // Related: forward_pool.go — tryDispatchBound, where a joined writer reports that it waits on the gate
 // RFC: standards/rfc/short/rfc4724.md — End-of-RIB marker: sent once the initial routing update completes
 
@@ -9,6 +10,7 @@ package reactor
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 )
 
 // peerUpDelivery is one session's peer-up notification, as the initial sync of
@@ -24,8 +26,20 @@ import (
 // handler waiting on such a writer can return only once the sync has run, and a
 // sync that waited for the handler to return would wait on itself.
 //
+// Three goroutines can come to deliver the notification: the FSM callback, the
+// release of a startup convergence hold (runHeldPeerUpDelivery), and the end of the
+// session (Peer.settlePeerUp). The one that wins claim delivers it, so the plugins
+// hear one up of the session, and hear it before its down. Nobody delivers the one
+// of a peer that was removed (Peer.deliverPeerUp).
+//
 // Safe for concurrent use.
 type peerUpDelivery struct {
+	// claimed says that one goroutine took the notification, to deliver it (claim).
+	claimed atomic.Bool
+	// settled is closed by the goroutine that won the claim, once the plugins were told
+	// or the notification was dropped. It is apart from returned, which a hold closes
+	// too when it gives the notification up and nobody told the plugins yet.
+	settled chan struct{}
 	// returned is closed when the plugin notification has returned.
 	returned     chan struct{}
 	returnedOnce sync.Once
@@ -47,14 +61,107 @@ func (s *Session) openPeerUpDelivery() *peerUpDelivery {
 	if existing := s.peerUpDelivery.Load(); existing != nil {
 		return existing
 	}
-	delivery := &peerUpDelivery{returned: make(chan struct{}), gateWaiter: make(chan struct{})}
+	delivery := &peerUpDelivery{settled: make(chan struct{}), returned: make(chan struct{}), gateWaiter: make(chan struct{})}
 	if s.peerUpDelivery.CompareAndSwap(nil, delivery) {
 		return delivery
 	}
 	return s.peerUpDelivery.Load()
 }
 
-// finish records that the plugin notification has returned. The owners of the
+// claim reports whether the caller is the one that delivers the notification. It
+// answers true once. The winner MUST deliver it, or drop it when the peer was removed,
+// then call finish and close settled, whatever happened to the session meanwhile: the
+// end of the session and the removal of the peer wait for settled before they tell the
+// plugins down (Peer.settlePeerUp, Session.awaitClaimedPeerUp).
+func (d *peerUpDelivery) claim() bool {
+	return d.claimed.CompareAndSwap(false, true)
+}
+
+// deliverPeerUp tells the plugins that session is up and finishes delivery, unless
+// another goroutine did or does. It reports whether this call won the claim. The
+// caller MUST hold neither r.mu nor p.mu.
+//
+// The up of a removed peer (Reactor.removalLocked) is claimed and dropped. A plugin that
+// heard it after the down of the removal would keep the peer as up for good: the
+// delivery graph loses the peer next, so the down of the session reaches nobody. The
+// down of a removal needs no up before it. Every other peer stays in the graph and gets
+// its up, also when its reactor stops: a plugin can outlive the reactor, and bgp-rib
+// ignores a down without an up.
+func (p *Peer) deliverPeerUp(r *Reactor, session *Session, delivery *peerUpDelivery) bool {
+	if !delivery.claim() {
+		return false
+	}
+	// Deferred, so a notification that panics leaves nobody waiting for a return
+	// that cannot come.
+	defer close(delivery.settled)
+	defer delivery.finish()
+	// Read after the claim. A removal sets the mark and then reads the claim
+	// (awaitClaimedPeerUp), so either this sees the mark or the removal waits.
+	if p.removed.Load() {
+		return true
+	}
+	// announceEstablished marks the phases a reload racing this delivery reads
+	// (applyHotSwappableSettings).
+	p.announceEstablished(r, session)
+	return true
+}
+
+// settlePeerUp makes sure that the plugins heard the up of a session that ended,
+// before they hear its down. The UPDATEs of a session that a startup convergence
+// hold keeps reach the plugins, and its up does not. A plugin that knows a session
+// from its up alone, bgp-rib for one, ignores a down without it and keeps the routes.
+//
+// An up that no goroutine took is delivered here, unless the peer was removed
+// (deliverPeerUp). One that is being delivered is waited for. That wait ends when the
+// handlers of the plugins return, as the wait of sessionDown for the FSM callback does
+// when the callback delivers the up.
+//
+// The leave arm cleared the forward facts of the session, so an up delivered here names
+// no selected owner and does not say `rib from disable` (boundPeerInfo). bgp-rib can
+// then start a replay to the session that is gone, and the down that follows cancels
+// it. The facts are not kept for this: with them bgp-rib would start a replay to the
+// same dead session, for every peer without `rib from disable`.
+//
+// MUST be called by sessionDown alone, on the runOnce goroutine, after the leave arm
+// ran and the UPDATEs of the session were published. The caller MUST hold no lock:
+// the delivery takes r.mu and p.mu.
+func (p *Peer) settlePeerUp(r *Reactor, session *Session) {
+	delivery := session.peerUpDelivery.Load()
+	if delivery == nil {
+		return // The Established arm opens one before it publishes the session.
+	}
+	if !p.deliverPeerUp(r, session, delivery) {
+		<-delivery.settled
+	}
+	// An up that a release delivered beside the leave arm can have put the peer back
+	// in the group that forgetClosedPeer took it from.
+	if r.updateGroups != nil {
+		r.updateGroups.Remove(p)
+	}
+}
+
+// awaitClaimedPeerUp blocks until the peer-up notification that a goroutine took has
+// returned. It does not wait for one that nobody took: once the peer is removed,
+// nobody delivers it (Peer.deliverPeerUp). A nil session has no notification.
+//
+// The caller MUST have marked the peer removed first, and MUST hold no lock. The wait
+// ends when the handlers of the plugins return, and the down that the caller delivers
+// next queues behind the same handlers.
+func (s *Session) awaitClaimedPeerUp() {
+	if s == nil {
+		return
+	}
+	delivery := s.peerUpDelivery.Load()
+	if delivery == nil {
+		return
+	}
+	if delivery.claimed.Load() {
+		<-delivery.settled
+	}
+}
+
+// finish records that the plugin notification has returned or was dropped, or that a
+// hold gave it up and leaves it to the end of the session (settlePeerUp). The owners of the
 // session's first routes start their replay when they are told of the session, so
 // the replay fence counts its time without progress afresh from here, after a
 // startup hold too. Safe to call more than once.
@@ -195,20 +302,16 @@ func (p *Peer) startEstablishedSession(session *Session) {
 	if p.holdOrStartInitialRoutes(session, delivery) {
 		return
 	}
-	// Deferred, so a notification that panics does not leave the sync waiting
-	// for a return that cannot come.
-	defer delivery.finish()
 
 	// Notify the reactor that the session is established.
 	p.mu.RLock()
 	reactor := p.reactor
 	p.mu.RUnlock()
 	if reactor == nil {
+		delivery.finish()
 		return
 	}
-	// announceEstablished marks the phases a reload racing this delivery reads
-	// (applyHotSwappableSettings).
-	p.announceEstablished(reactor, session)
+	p.deliverPeerUp(reactor, session, delivery)
 }
 
 // awaitPeerUpDeliveryForMarker holds the End-of-RIB of a sync that started

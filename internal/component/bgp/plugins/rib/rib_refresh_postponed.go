@@ -1,6 +1,7 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- a refresh asked for before the End-of-RIB.
 // Related: rib_selected_refresh.go -- queueSelectedRefresh, and answerRefresh, the whole answer to one refresh
 // Related: aggregate_retry.go -- runAggregateRetries, the worker that answers later
+// Related: rib_refresh_sent_order.go -- the wait between a BoRR and the read of the routes
 // Related: rib_replay_tx.go -- the retire functions that end a session's state
 package rib
 
@@ -27,10 +28,11 @@ const (
 )
 
 // errRefreshEventsPending says that bgp-rib has not applied the sent event of the
-// End-of-RIB, so its copy of the Adj-RIB-Out can miss routes sent before it. The retry
+// End-of-RIB, or in refreshStep that of the last UPDATE before the BoRR, so its copy of
+// the Adj-RIB-Out can miss routes sent before it. The retry
 // worker below and the worker of an ordinary destination (refreshStep) answer it after
 // an accepted BoRR. errBoRRHeldForSentRoutes wraps it, and there no BoRR was asked for.
-var errRefreshEventsPending = errors.New("the routes sent before the End-of-RIB are not all recorded yet")
+var errRefreshEventsPending = errors.New("the routes already sent on this session are not all recorded yet")
 
 // postponedRefreshKey is one family of one destination session.
 type postponedRefreshKey struct {
@@ -47,12 +49,36 @@ type postponedRefresh struct {
 	// offers is the refresh whose BoRR and other routes left, with the prefixes it
 	// still owes. Nil when the whole answer is owed.
 	offers *refreshOffers
+	// opened is the BoRR of a refresh that left while a route sent before it was not
+	// recorded (refreshUnread). The routes are read when their sent events are
+	// applied, or at retryAt without an EoRR. Nil in every other refresh.
+	opened *refreshTurn
+	// ordinary says that the destination has a worker of its own, which answers. The
+	// retry worker only asks it to (requestRefresh). Only an owed refresh sets it.
+	ordinary bool
 	// answering is set while the worker answers. A request that comes then sets
 	// again, because it can follow a change the answer in progress left out.
 	answering, again bool
 	// borrAccepted records that the engine accepted a BoRR, so the End-of-RIB is
 	// sent, while its sent event was not applied. The next attempt is the answer.
 	borrAccepted bool
+}
+
+// restart makes the whole answer owed again, with a BoRR of its own. Caller MUST hold
+// peerMu, and MUST NOT call it for an entry that the worker answers.
+func (entry *postponedRefresh) restart() {
+	entry.offers = nil
+	entry.opened = nil
+}
+
+// restartSoon is restart for an entry that waits. The time of an opened one was that of
+// its wait for a sent event, which no longer wakes it, so it gets the short one. Every
+// other entry keeps its time. The obligations are those of restart.
+func (entry *postponedRefresh) restartSoon(now time.Time) {
+	if entry.opened != nil {
+		entry.retryAt = now.Add(postponedRefreshRetryDelay)
+	}
+	entry.restart()
 }
 
 // routeRefreshEnhanced is the word of a negotiated event for RFC 7313
@@ -66,10 +92,16 @@ type postponedRefreshes struct {
 	// (keepEarlyRefresh). The UP event takes them (answerEarlyRefreshes).
 	early map[postponedRefreshKey]struct{}
 	kept  map[postponedRefreshKey]*postponedRefresh
+	// owed holds the refreshes that ended without an EoRR because a sent event was
+	// late (oweRefreshLocked). That event moves them to kept.
+	owed map[postponedRefreshKey]owedRefresh
 	// endOfRIB holds the families whose sent End-of-RIB event is applied. Sent
 	// events are applied in order, so every route sent before it is recorded. A
 	// family whose wait for that event ran out is here too (endSentEventWait).
 	endOfRIB map[postponedRefreshKey]struct{}
+	// applied holds the message ID of the last sent UPDATE whose event is applied
+	// (noteSentApplied).
+	applied map[replayDestSession]uint64
 	// enhanced holds the owners whose last negotiated session has enhanced route
 	// refresh (noteRouteRefresh). An entry outlives its session, and goes with the
 	// next negotiation or with the owner.
@@ -171,8 +203,9 @@ func (r *RIBManager) answerEarlyRefreshes(t peerTransition) {
 
 // joinPostponedRefresh adds this request to a refresh the session is already
 // owed for fam, and answers why that one is kept. It answers false when none is:
-// the caller then asks for the BoRR itself. A refresh whose BoRR left already
-// starts again with a new one, on the worker. Caller MUST NOT hold peerMu or
+// the caller then asks for the BoRR itself. A refresh that offered routes already
+// starts again with a new BoRR, on the worker. One whose BoRR left and whose routes
+// are not read yet answers this request too. Caller MUST NOT hold peerMu or
 // aggregateMu.
 func (r *RIBManager) joinPostponedRefresh(target replayDestination, fam family.Family) (ribevents.RefreshPostponement, bool) {
 	r.peerMu.Lock()
@@ -184,7 +217,7 @@ func (r *RIBManager) joinPostponedRefresh(target replayDestination, fam family.F
 	why := entry.reason
 	restarted := !entry.answering && entry.offers != nil
 	if restarted {
-		entry.offers = nil
+		entry.restart()
 		entry.retryAt = r.deferClock().Now()
 	}
 	if entry.answering {
@@ -210,10 +243,11 @@ func (r *RIBManager) restartPostponedRefresh(key postponedRefreshKey) {
 		entry.again = true
 		return
 	}
-	if entry.offers != nil {
-		entry.offers = nil
-		entry.reason = ribevents.RefreshPostponedForOwnerExcluded
+	if entry.opened == nil && entry.offers == nil {
+		return // Nothing of it left, so it sends the whole answer already.
 	}
+	entry.restartSoon(r.deferClock().Now())
+	entry.reason = ribevents.RefreshPostponedForOwnerExcluded
 }
 
 // postponeUnfinished keeps the refresh of fam that ended with err for target's
@@ -225,7 +259,10 @@ func (r *RIBManager) restartPostponedRefresh(key postponedRefreshKey) {
 func (r *RIBManager) postponeUnfinished(target replayDestination, fam family.Family, err error) (ribevents.RefreshPostponement, bool) {
 	entry := &postponedRefresh{target: target}
 	kept, sent := errors.AsType[*refreshKept](err)
+	unread, opened := errors.AsType[*refreshUnread](err)
 	switch {
+	case opened:
+		entry.reason, entry.opened, entry.borrAccepted = ribevents.RefreshPostponedForSentRoutes, &unread.turn, true
 	case sent:
 		entry.reason, entry.offers, entry.borrAccepted = ribevents.RefreshPostponedForPrefixes, kept.offers, true
 	case errors.Is(err, rpc.ErrEndOfRIBNotSent):
@@ -279,7 +316,7 @@ func (r *RIBManager) keepPostponedRefresh(key postponedRefreshKey, entry *postpo
 			earlier.again = true
 			return false
 		}
-		earlier.offers = nil
+		earlier.restartSoon(r.deferClock().Now())
 		return false
 	}
 	entry.retryAt = r.deferClock().Now()
@@ -288,6 +325,10 @@ func (r *RIBManager) keepPostponedRefresh(key postponedRefreshKey, entry *postpo
 		ribevents.RefreshPostponedForUnansweredBoRR:
 		entry.retryAt = entry.retryAt.Add(postponedRefreshRetryDelay)
 	case ribevents.RefreshPostponedForEndOfRIB, ribevents.RefreshPostponedForSentRoutes:
+		if entry.opened != nil {
+			entry.retryAt = r.unreadDueLocked(key.destination, *entry.opened, entry.retryAt)
+			break
+		}
 		if _, applied := r.postponed.endOfRIB[key]; !applied {
 			entry.retryAt = entry.retryAt.Add(postponedRefreshProbeDelay)
 		}
@@ -446,7 +487,7 @@ func (r *RIBManager) endSentEventWait(target replayDestination, fam family.Famil
 	r.postponed.endOfRIB[postponedKey(target, fam)] = struct{}{}
 }
 
-// dropPostponedRefreshesLocked forgets every kept refresh and End-of-RIB of the
+// dropPostponedRefreshesLocked forgets every kept and owed refresh and End-of-RIB of the
 // destinations ended accepts. Caller MUST hold peerMu.
 func (r *RIBManager) dropPostponedRefreshesLocked(ended func(replayDestSession) bool) {
 	for key := range r.postponed.early {
@@ -459,9 +500,19 @@ func (r *RIBManager) dropPostponedRefreshesLocked(ended func(replayDestSession) 
 			delete(r.postponed.kept, key)
 		}
 	}
+	for key := range r.postponed.owed {
+		if ended(key.destination) {
+			delete(r.postponed.owed, key)
+		}
+	}
 	for key := range r.postponed.endOfRIB {
 		if ended(key.destination) {
 			delete(r.postponed.endOfRIB, key)
+		}
+	}
+	for destination := range r.postponed.applied {
+		if ended(destination) {
+			delete(r.postponed.applied, destination)
 		}
 	}
 	for key := range r.postponed.brackets {
@@ -534,10 +585,20 @@ func (r *RIBManager) retryPostponedRefreshes(ctx context.Context) time.Time {
 //
 // RFC 7313 Section 4: "A BGP speaker can receive a BoRR message from a peer at any time, either as a result of a peer responding to a ROUTE-REFRESH message, or as a result of a peer unilaterally initiating a route refresh."
 //
-// A refresh whose BoRR and other routes left goes on between the same markers.
+// A refresh whose BoRR and other routes left goes on between the same markers. So does
+// one whose BoRR left and whose routes were not read, and answerOpened decides whether
+// an EoRR can follow them. One of an ordinary destination goes to the worker of that
+// destination. That request fails only when the session or the dispatcher ended, and
+// nothing is owed then.
 func (r *RIBManager) attemptPostponedRefresh(ctx context.Context, fam family.Family, entry *postponedRefresh) error {
+	if entry.ordinary {
+		return r.selectedDispatch.requestRefresh(entry.target.peer, entry.target.owner, entry.target.session, fam)
+	}
 	if entry.offers != nil {
 		return r.resumeRefresh(ctx, entry.target, fam, entry.offers)
+	}
+	if entry.opened != nil {
+		return r.answerOpened(ctx, entry.target, fam, *entry.opened)
 	}
 	if entry.borrAccepted {
 		r.endSentEventWait(entry.target, fam)
@@ -554,8 +615,9 @@ func (r *RIBManager) attemptPostponedRefresh(ctx context.Context, fam family.Fam
 
 // settlePostponedRefresh sets when entry is due next when err says that the
 // refresh could not start or still owes prefixes, and drops it otherwise: it was
-// answered, or answerRefresh reported why it stopped. A session that ended took
-// the entry with it.
+// answered, or answerRefresh reported why it stopped. One that stopped because a sent
+// event is missing stays owed (oweRefreshLocked). A session that ended took the entry
+// with it.
 //
 // A new reason is logged, because the line of the first one names another wait.
 func (r *RIBManager) settlePostponedRefresh(key postponedRefreshKey, entry *postponedRefresh, err error) {
@@ -600,7 +662,8 @@ func (r *RIBManager) settlePostponedRefreshLocked(key postponedRefreshKey, entry
 		entry.retryAt = now.Add(postponedRefreshRetryDelay)
 		return
 	}
-	entry.offers = nil
+	attempted := entry.opened
+	entry.restart()
 	// Before again: the family stays held until the other command ends, so an
 	// entry due at once would be tried without a pause.
 	if errors.Is(err, errRefreshBracketTaken) {
@@ -617,6 +680,12 @@ func (r *RIBManager) settlePostponedRefreshLocked(key postponedRefreshKey, entry
 		entry.retryAt = now
 		return
 	}
+	if unread, opened := errors.AsType[*refreshUnread](err); opened {
+		entry.opened, entry.borrAccepted = &unread.turn, true
+		entry.reason = ribevents.RefreshPostponedForSentRoutes
+		entry.retryAt = r.unreadDueLocked(key.destination, unread.turn, now)
+		return
+	}
 	if kept, owed := errors.AsType[*refreshKept](err); owed {
 		entry.offers, entry.borrAccepted = kept.offers, true
 		entry.reason = ribevents.RefreshPostponedForPrefixes
@@ -624,6 +693,21 @@ func (r *RIBManager) settlePostponedRefreshLocked(key postponedRefreshKey, entry
 		return
 	}
 	delete(r.postponed.kept, key)
+	if attempted == nil {
+		return
+	}
+	if !errors.Is(err, errSentRoutesUnrecorded) {
+		return
+	}
+	meta := r.peerMeta[key.destination.owner]
+	if meta == nil {
+		return
+	}
+	if meta.attachedObserver {
+		return // The RIB joined the session while it ran.
+	}
+	// The worker looks for due refreshes again after this one, so it needs no wake.
+	r.oweRefreshLocked(key.family, owedRefresh{target: entry.target, lastUpdate: attempted.lastUpdate})
 }
 
 // reportsForwardRefusal reports whether err, the engine's answer to input, is a

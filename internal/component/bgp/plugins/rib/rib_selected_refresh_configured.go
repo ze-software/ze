@@ -39,8 +39,15 @@ func (entry ribOutEntry) configuredForSession(session uint64) bool {
 
 // bindSelectedRefresh binds what a selected refresh of d needs: the markers that
 // send writes, the configured routes this RIB recorded, and whether all of those that
-// left before the End-of-RIB are recorded. It MUST precede destination admission.
+// left before the End-of-RIB, and before a BoRR, are recorded. It MUST precede
+// destination admission.
 func (r *RIBManager) bindSelectedRefresh(d *selectedDispatch, send selectedRefreshSender) error {
+	d.sentUpdateApplied = func(owner, session, id uint64) bool {
+		r.peerMu.RLock()
+		defer r.peerMu.RUnlock()
+		return r.sentUpdateAppliedLocked(replayDestSession{owner: owner, session: session}, id)
+	}
+	d.oweRefresh = r.oweSelectedRefresh
 	d.endOfRIBApplied = func(owner, session uint64, fam family.Family) bool {
 		return r.endOfRIBApplied(replayDestination{owner: owner, session: session}, fam)
 	}

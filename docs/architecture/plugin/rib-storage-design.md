@@ -93,7 +93,17 @@ A reload changes a running hold in two ways:
 | Removes a peer, or shuts it down | Stops waiting for it, once the daemon accepts the reload (`config-complete`). When no peer of the start is left, and no other peer that is up owes an End-of-RIB, the hold ends. A peer that the reload replaces is still awaited. A peer that it adds is awaited once it is up, as a member of a dynamic group is |
 | Removes a named instance, changes its table, or binds it again | The RIB stops, and `bgp-rib` keeps the end time of the hold and the peers of the start under the instance name (`interruptHold`). When the instance is back, or the reload is undone, the new RIB goes on with the rest of that hold (`resumeHold`). Each peer owes a new End-of-RIB, because its session ended |
 
-The reload that ends a wait elects nothing in its `config-complete` callback. The
+An event that ends a wait elects nothing in its handler: an End-of-RIB, a negotiated
+event or a `down` (`onPeerEOR`, `onPeerNegotiated`, `onPeerDown`). The daemon gives each
+delivery to a forked `bgp-rib` a limited time (`ze.plugin.delivery.timeout`, 5 seconds by
+default), and the election of a large table can take longer. After a failed state event Ze
+stops `bgp-rib`. After a failed End-of-RIB no drain of its events succeeds until it
+restarts. So the handler only decides the release. The goroutine that settles the release
+of a reload (below) settles this one too, one release after the other in the order they
+were decided, so the families are announced in that order.
+<!-- test: internal/component/bgp/plugins/rib/selection_handler_test.go TestEndOfRIBDoesNotElectInItsHandler -->
+
+The reload that ends a wait elects nothing in its `config-complete` callback either. The
 daemon waits for that callback, and every participant of the reload shares one time
 limit, so a large table would make the commit fail. The callback decides the release
 (`keepExpected`). A goroutine then reselects the families and announces them
@@ -713,13 +723,35 @@ puts the refresh back in its queue until the sent event of the End-of-RIB is app
 | Before the report, or within 10 seconds after it | Waits |
 | The engine refused the BoRR before, because the End-of-RIB came late | Waits |
 | No event came 10 seconds after the BoRR: the End-of-RIB was a raw packet, or `manual-eor` withholds it on a session without graceful restart | Goes on. By then the events of the routes ahead of the BoRR have had their time |
-| More than 10 seconds after the report, with no refusal | Goes on at once, with or without the event |
+| More than 10 seconds after the report, with no refusal | Does not wait for this event, but for the one below |
 | The neighbor has no Enhanced Route Refresh | Goes on at once. Without an EoRR the neighbor removes nothing |
-| `bgp-rib` joined the session while it ran (`attached`), so the event can have passed before | Goes on at once |
+| `bgp-rib` joined the session while it ran (`attached`), so the event can have passed before | Does not wait for this event, but for the one below |
+
+*A refresh waits for the sent event of the last UPDATE before its BoRR*, at any time in a
+session. A reload can write a configured route just before the refresh, and its sent event
+can still be on its way when the BoRR is accepted. The answer to Begin names that UPDATE
+(`last-update-id`). It leaves out the UPDATEs that carried the selection. The worker wrote
+each of those routes, has the receipt, and starts a refresh only between two batches. So a
+refresh behind a large selected push does not wait for the events of that push.
+
+The worker waits as above until the event is applied (`configuredRecorded`). When it is not
+applied 10 seconds after the BoRR, the replay of the selection and the recorded configured
+routes leave, and no EoRR does (`endUnrecordedRefresh`): Ze knows that a route is missing,
+and the neighbor keeps what it was not sent again. Ze logs the failed family with its
+repair. `clear bgp rib out-excluding-owner` and `request bgp rib refresh-selected` fail with
+that reason. The worker then waits for nothing more, but the family stays owed: the late
+event queues one whole new refresh on this worker (`oweSelectedRefresh`, and "The family
+stays owed" below).
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_first.go -- configuredRecorded, endUnrecordedRefresh, unrecordedRefresh -->
+<!-- source: internal/component/bgp/reactor/selected_refresh.go -- SelectRefresh -->
+<!-- source: internal/component/bgp/reactor/session_wire.go -- noteUpdatePublishedHeld, lastUnselectedHeld -->
+<!-- test: internal/component/bgp/plugins/rib/rib_refresh_sent_order_test.go TestOrdinaryRefreshWaitsForConfiguredRouteOfReload, TestOrdinaryRefreshWithoutSentEventSendsNoEoRR, TestOrdinaryRefreshIsSentAgainAfterLateEvent, TestOrdinaryRefreshNeedsNoEventOfSelectedRoutes -->
 
 After its process is started again, `bgp-rib` joins the running sessions and does not learn
-the configured and direct routes that were sent before. Its answer to a refresh lacks them,
-and a neighbor with Enhanced Route Refresh removes them at the EoRR. This is an open defect.
+the configured and direct routes that were sent before. While no later UPDATE was sent on
+the session, a refresh ends without an EoRR, as above. After one, its answer lacks those
+routes, and a neighbor with Enhanced Route Refresh removes them at the EoRR. This is an open
+defect.
 
 The wait is no fault. `show rib bgp | status` names it. The warning about selected
 output, the doctor and the metric `ze_rib_selected_failed_destinations` leave it out
@@ -5994,6 +6026,55 @@ whichever of the four refreshes lost the answer. The one that lost it fails.
 `answerRefresh`, `resendExcludedFamily`). The BoRR marked every route sent before
 it. A route missing from an earlier read would be removed at the EoRR.
 
+*The routes are read after their sent events were applied* (`refreshReadable`). `bgp-rib`
+learns of most sent routes from sent events, and a ROUTE-REFRESH is handled on the
+goroutine that applies them. A new prefix can leave after the ROUTE-REFRESH was queued and
+before the BoRR. Its sent event is then behind the ROUTE-REFRESH, and the Adj-RIB-Out does
+not have the prefix when the BoRR is accepted. So the answer to the BoRR names the last
+UPDATE that left on that session before it (`last-update-id`). `bgp-rib` keeps the message
+ID of the last sent event that it applied for each session (`noteSentApplied`). The events
+of a session come in the order of the writes, so an event with that ID or a later one says
+that `bgp-rib` has handled the event of every UPDATE ahead of the BoRR. It does not say that
+each of them was stored. An event that `handleSent` refuses counts as handled, and an event
+that was lost on its way to a forked `bgp-rib` is passed over by the next one. The routes of
+such an event are missing from the answer, and the neighbor removes them at the EoRR. Ze
+reports a refused event as an internal defect.
+
+| When the BoRR is accepted | What happens |
+|---------------------------|--------------|
+| The event of that UPDATE is applied, or no UPDATE was named | The routes and the EoRR follow at once |
+| It is not applied, in a ROUTE-REFRESH, `clear bgp rib out`, the peer-group replay or a kept refresh | The family is kept with its BoRR sent (`refreshUnread`), and the caller returns. The event wakes the worker, which sends the routes and the EoRR between the same markers (`answerOpened`). A command says `RefreshPostponedForSentRoutes`. A new request for the family meanwhile is answered by the same routes, because they are not read yet |
+| It is not applied, in `clear bgp rib out-excluding-owner` | The command looks again each second, with its other families meanwhile, until its 30 seconds end. Then the family fails with no EoRR |
+| It is still not applied 10 seconds after the BoRR of a kept family | The recorded routes leave and no EoRR does (`errSentRoutesUnrecorded`), because Ze knows that a route is missing. The neighbor keeps what it was not sent again. Ze logs the failed family under `doctor-bgp-selected-output`. The family stays owed, as below |
+
+*The family stays owed* (`owedRefresh`). The event can be late and not lost, when `bgp-rib`
+has a long queue. A neighbor can remove stale routes at its own upper bound (RFC 7313
+Section 4), and it then loses the route that Ze did not send again. So when that event, or a
+later one of the session, is applied, `bgp-rib` sends one whole new refresh: BoRR, all
+routes, EoRR (`startOwedRefreshesLocked`). The retry worker sends it, or gives it to the
+worker of an ordinary destination. That refresh follows the same rules, so it can end
+without an EoRR too, when its own last UPDATE is late. Each repeat needs an event that was
+applied, and at least 10 seconds lie between two of them. A new request meanwhile is
+answered at once, with a BoRR of its own. The end of the session drops what is owed.
+
+When two refreshes of a family run side by side, the kept one starts again a second later
+with a new BoRR (`restartSoon`).
+
+A neighbor without Enhanced Route Refresh gets no BoRR and removes nothing, so no UPDATE is
+named and nothing waits. An opaque raw packet publishes no sent event, and it is never
+named. When `bgp-rib` joined a session that ran, the last UPDATE can have left before. Its
+event then never comes, and the refresh ends without an EoRR, because `bgp-rib` does not
+have the routes that were sent before it joined. For that reason nothing is owed on such a
+session: a later event would start a refresh that nobody asked for, and the neighbor would
+remove those routes at its EoRR. The worker of an ordinary destination
+follows the same rule ("A refresh waits for the sent event of the last UPDATE before its
+BoRR").
+<!-- source: internal/component/bgp/plugins/rib/rib_refresh_sent_order.go -- noteSentApplied, refreshReadable, refreshUnread, errSentRoutesUnrecorded, owedRefresh, oweRefreshLocked, startOwedRefreshesLocked, oweSelectedRefresh -->
+<!-- source: internal/component/bgp/plugins/rib/rib_refresh_postponed.go -- restartSoon, settlePostponedRefreshLocked, attemptPostponedRefresh -->
+<!-- test: internal/component/bgp/plugins/rib/rib_refresh_sent_order_test.go TestRefreshIsSentAgainAfterLateEvent, TestSecondRefreshBesideOneThatWaitsIsAnsweredSoon -->
+<!-- source: internal/component/bgp/reactor/destination_marker.go -- sendBoundMarker -->
+<!-- test: internal/component/bgp/plugins/rib/rib_refresh_sent_order_test.go TestRefreshWaitsForRoutesSentBeforeTheBoRR, TestKeptRefreshWaitsForRoutesSentBeforeItsBoRR, TestRefreshWhoseSentEventNeverComesEndsWithoutEoRR, TestOwnerExcludedResendWaitsForRoutesSentBeforeTheBoRR, TestOwnerExcludedResendRestartsRefreshThatWaits, TestRefreshOfSessionJoinedLateSendsNoEoRR -->
+
 *A route that policy withdrew earlier* is offered after the others, by a
 ROUTE-REFRESH, both commands and `clear bgp rib out-excluding-owner`, because policy
 can permit it again (`offerPending`). A peer or a family that holds only such routes
@@ -6015,14 +6096,15 @@ markers, each with the row of that moment. A prefix with no row is settled,
 because the peer was sent its withdrawal. One EoRR leaves when none is left. No
 event handler and no command waits: an election round waits until `bgp-rib`
 applied its queued events. A new request for the family starts the whole answer
-again with a new BoRR. Ze logs a kept family at Info, and again when the reason for
+again with a new BoRR, once routes of it were offered. Ze logs a kept family at Info, and again when the reason for
 the wait changes.
 
 *A failed family* is an error of `clear bgp rib out`, once every destination was
 served, and the result `failed` of the peer-group replay. A ROUTE-REFRESH and a
 kept family have nobody to tell, so Ze logs it under
 `doctor-bgp-selected-output`. The route is not offered again until the next
-refresh.
+refresh. Only a family that failed because a sent event was late gets that refresh by itself
+("The family stays owed" above).
 
 *A filter that hangs is waited for once* in the refresh of one family. After an
 answer with `filter-timed-out`, or an answer lost after the 10 seconds of its
@@ -6155,7 +6237,8 @@ requests; a replaced destination cannot lend its successor to the rest of that
 bracket. A full current-policy run consumes the original export input, while an
 opted-only stale run consumes the sent attributes; a policy denial is scoped to
 the held sent receipt. The command captures only the destinations and their
-families first. It reads the routes of a family once that family's BoRR left. While a
+families first. It reads the routes of a family once that family's BoRR left and the
+sent events of the UPDATEs before that BoRR are applied. While a
 destination still waits for the sent event of the End-of-RIB (`awaitsSentEvent`), the
 family fails at once. No BoRR is asked for, nothing is kept, and the error names
 `clear bgp rib out` for that peer and family as the repair. A

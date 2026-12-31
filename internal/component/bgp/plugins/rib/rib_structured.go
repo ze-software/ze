@@ -580,6 +580,7 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 		r.noteEndOfRIBApplied(se.PeerOwner, se.DestinationSession, sent.WireUpdate)
 	}
 	msgID := se.MessageID
+	defer r.noteSentApplied(se.PeerOwner, se.DestinationSession, msgID)
 	if _, lifecycle := se.Meta["rib-lifecycle"]; lifecycle {
 		return
 	}
