@@ -47,6 +47,9 @@ var (
 	apiAuthStaged           atomic.Bool
 	localIdentityGeneration atomic.Uint64
 	localAuthzGeneration    atomic.Uint64
+	// beforeStoreAcceptedLocalIdentity is a test-only hook invoked right before
+	// acceptedLocalIdentity.Store so tests can verify StandingRight ordering.
+	beforeStoreAcceptedLocalIdentity func()
 )
 
 // Accounting references live for one entered command, including a streaming
@@ -97,6 +100,7 @@ func installAAABundle(b *aaa.Bundle) *aaa.Bundle {
 	if prev == b {
 		return nil
 	}
+	aaa.NotifyLoginChanged()
 	return prev
 }
 
@@ -288,8 +292,12 @@ func publishAcceptedLocalIdentity(state *acceptedLocalIdentityState) {
 	aaa.SetAcceptedLoginSets(loginSets)
 	apiAuthStageToken++
 	apiAuthStaged.Store(false)
+	if beforeStoreAcceptedLocalIdentity != nil {
+		beforeStoreAcceptedLocalIdentity()
+	}
 	acceptedLocalIdentity.Store(state)
 	committedLocalIdentity.Store(state)
+	aaa.NotifyLoginChanged()
 }
 
 // stageManagementLocalIdentity activates candidate local AAA users, authz
@@ -314,7 +322,11 @@ func stageManagementLocalIdentity(state *acceptedLocalIdentityState) *acceptedLo
 		loginSets = map[string][]string{}
 	}
 	aaa.SetAcceptedLoginSets(loginSets)
+	if beforeStoreAcceptedLocalIdentity != nil {
+		beforeStoreAcceptedLocalIdentity()
+	}
 	acceptedLocalIdentity.Store(state)
+	aaa.NotifyLoginChanged()
 	return prior
 }
 
@@ -338,7 +350,11 @@ func restoreManagementLocalIdentity(prior *acceptedLocalIdentityState) {
 		loginSets = map[string][]string{}
 	}
 	aaa.SetAcceptedLoginSets(loginSets)
+	if beforeStoreAcceptedLocalIdentity != nil {
+		beforeStoreAcceptedLocalIdentity()
+	}
 	acceptedLocalIdentity.Store(&restored)
+	aaa.NotifyLoginChanged()
 }
 
 // stampLocalIdentityGeneration decides the per-user generation
@@ -624,6 +640,7 @@ func closeAAABundle(logger *slog.Logger) {
 	aaaBundleBootClaimed.Store(false)
 	aaaAcceptanceRetired = true
 	aaaAcceptance.Unlock()
+	aaa.NotifyLoginChanged()
 
 	closeRetiredAAABundle(prev, logger)
 }

@@ -40,6 +40,59 @@ var ctxKeyProfiles = &contextKey{"profiles"}
 // request authenticated with a session cookie (never Basic Auth or --insecure-web).
 var ctxKeySession = &contextKey{"session"}
 
+// ctxKeyLoginCheck holds a function that re-evaluates whether the login that
+// admitted the request is still valid.
+var ctxKeyLoginCheck = &contextKey{"login-check"}
+
+// LoginValidity reports whether an authenticated request's login can still be
+// verified as valid. Zero is Unspecified so an unchecked state cannot read as
+// valid.
+type LoginValidity uint8
+
+const (
+	// LoginValidityUnspecified is the invalid zero value.
+	LoginValidityUnspecified LoginValidity = iota
+	// LoginValidityValid means the session or local/login-set credentials still hold.
+	LoginValidityValid
+	// LoginValidityInvalid means the session signed out, expired, or its user or
+	// login set changed or was removed.
+	LoginValidityInvalid
+	// LoginValidityUncheckable means the login has no source that can be asked
+	// again (--insecure-web, AccountMiddleware, or remote Basic Auth without a
+	// login set).
+	LoginValidityUncheckable
+)
+
+// WithLoginChecker attaches a live login validity check callback to ctx.
+func WithLoginChecker(ctx context.Context, check func() LoginValidity) context.Context {
+	return context.WithValue(ctx, ctxKeyLoginCheck, check)
+}
+
+// RequestLoginValidity re-evaluates whether the login bound to ctx is still
+// valid. Returns LoginValidityUncheckable when no checker is attached.
+func RequestLoginValidity(ctx context.Context) LoginValidity {
+	if ctx == nil {
+		return LoginValidityUncheckable
+	}
+	check, ok := ctx.Value(ctxKeyLoginCheck).(func() LoginValidity)
+	if !ok {
+		return LoginValidityUncheckable
+	}
+	if check == nil {
+		return LoginValidityUncheckable
+	}
+	return check()
+}
+
+// RequestLoginStillValid re-evaluates whether the login that authenticated r
+// is still valid.
+func RequestLoginStillValid(r *http.Request) LoginValidity {
+	if r == nil {
+		return LoginValidityUncheckable
+	}
+	return RequestLoginValidity(r.Context())
+}
+
 // withUsername returns a derived context carrying the authenticated username.
 func withUsername(ctx context.Context, username string) context.Context {
 	return context.WithValue(ctx, ctxKeyUsername, username)
@@ -222,6 +275,10 @@ func (s *SessionStore) invalidateSession(session *webSession) {
 	s.inner.Invalidate(session)
 }
 
+func (s *SessionStore) loginAllowed(facts httpsession.LoginFacts) bool {
+	return s.inner.LoginAllowed(facts)
+}
+
 // checkLogin asks authenticator about one login offered to the web interface and
 // reports whether it was accepted. A non-nil refusal means the client filled its
 // budget and the credential was not checked.
@@ -282,8 +339,15 @@ func AuthMiddlewareWithAudit(store *SessionStore, authenticator authz.Authentica
 		if cookie, err := r.Cookie(store.cookieName()); err == nil {
 			if session := store.validateToken(cookie.Value); session != nil {
 				addSecurityHeaders(w)
+				token := session.Token
 				ctx := withProfiles(withUsername(r.Context(), session.Username), session.Profiles)
 				ctx = withSession(ctx, session)
+				ctx = WithLoginChecker(ctx, func() LoginValidity {
+					if store.validateToken(token) != nil {
+						return LoginValidityValid
+					}
+					return LoginValidityInvalid
+				})
 				ctx = plugin.WithCallerAuthorizer(ctx, session.Authorizer)
 				next.ServeHTTP(w, r.WithContext(ctx))
 
@@ -308,7 +372,17 @@ func AuthMiddlewareWithAudit(store *SessionStore, authenticator authz.Authentica
 			if accepted {
 				logger.Debug("basic auth accepted", "username", username)
 				addSecurityHeaders(w)
+				facts := httpsession.LoginFactsFromResult(username, result)
 				ctx := withProfiles(withUsername(r.Context(), username), result.Profiles)
+				ctx = WithLoginChecker(ctx, func() LoginValidity {
+					if !facts.Checkable() {
+						return LoginValidityUncheckable
+					}
+					if store.loginAllowed(facts) {
+						return LoginValidityValid
+					}
+					return LoginValidityInvalid
+				})
 				ctx = plugin.WithCallerAuthorizer(ctx, result.Authorizer)
 				next.ServeHTTP(w, r.WithContext(ctx))
 

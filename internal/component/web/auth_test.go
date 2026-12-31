@@ -1013,3 +1013,129 @@ func TestSignOutHiddenWhenInsecure(t *testing.T) {
 	assert.Contains(t, cookieRec.Body.String(), `action="/logout"`)
 	assert.Contains(t, cookieRec.Body.String(), `Sign out`)
 }
+
+// TestRequestLoginStillValid verifies RequestLoginStillValid across cookie
+// sessions (sign-out, local user removal/rotation), Basic Auth (local user,
+// remote with login-set, remote without login-set), and uncheckable paths.
+func TestRequestLoginStillValid(t *testing.T) {
+	require.True(t, loginservice.Registered(loginServiceWeb))
+
+	localUser := aaa.UserCredential{
+		Name:           "alice",
+		UserGeneration: 11,
+		LoginSet:       "web-only",
+	}
+	liveLocal := []aaa.UserCredential{localUser}
+	store := NewSessionStore(func() ([]authz.UserConfig, error) {
+		return slices.Clone(liveLocal), nil
+	})
+	aaa.SetAcceptedLoginSets(map[string][]string{"web-only": {loginServiceWeb}})
+	t.Cleanup(func() { aaa.SetAcceptedLoginSets(nil) })
+
+	var capturedValidity func() LoginValidity
+	capture := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			capturedValidity = func() LoginValidity { return RequestLoginStillValid(r) }
+			next.ServeHTTP(w, r)
+		})
+	}
+
+	// 1. Cookie session: valid -> invalidated on sign-out, valid -> invalidated on local removal/rotation.
+	session, err := store.createSession("alice", authz.AuthResult{
+		Authenticated:  true,
+		Source:         aaa.SourceLocal,
+		UserGeneration: 11,
+		LoginSet:       "web-only",
+	})
+	require.NoError(t, err)
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+	req.AddCookie(&http.Cookie{Name: store.cookieName(), Value: session.Token})
+	rec := httptest.NewRecorder()
+	authMiddleware(store, &recordingAuthenticator{}, capture(okHandler())).ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, LoginValidityValid, capturedValidity())
+
+	store.invalidateSession(session)
+	assert.Equal(t, LoginValidityInvalid, capturedValidity())
+
+	session2, err := store.createSession("alice", authz.AuthResult{
+		Authenticated:  true,
+		Source:         aaa.SourceLocal,
+		UserGeneration: 11,
+		LoginSet:       "web-only",
+	})
+	require.NoError(t, err)
+	req2 := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+	req2.AddCookie(&http.Cookie{Name: store.cookieName(), Value: session2.Token})
+	rec2 := httptest.NewRecorder()
+	authMiddleware(store, &recordingAuthenticator{}, capture(okHandler())).ServeHTTP(rec2, req2)
+	require.Equal(t, http.StatusOK, rec2.Code)
+	assert.Equal(t, LoginValidityValid, capturedValidity())
+
+	liveLocal = []aaa.UserCredential{{Name: "alice", UserGeneration: 12, LoginSet: "web-only"}}
+	assert.Equal(t, LoginValidityInvalid, capturedValidity(), "generation rotation must invalidate cookie check")
+
+	// Reset local user generation back to 11.
+	liveLocal = []aaa.UserCredential{localUser}
+
+	// 2. Basic Auth local user: valid -> removed/rotated -> invalid.
+	localAuth := &recordingAuthenticator{result: aaa.AuthResult{
+		Authenticated:  true,
+		Source:         aaa.SourceLocal,
+		UserGeneration: 11,
+		LoginSet:       "web-only",
+	}}
+	basicReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+	basicReq.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("alice:pass")))
+	basicRec := httptest.NewRecorder()
+	authMiddleware(store, localAuth, capture(okHandler())).ServeHTTP(basicRec, basicReq)
+	require.Equal(t, http.StatusOK, basicRec.Code)
+	assert.Equal(t, LoginValidityValid, capturedValidity())
+
+	liveLocal = nil
+	assert.Equal(t, LoginValidityInvalid, capturedValidity(), "local user removal must invalidate Basic Auth login")
+	liveLocal = []aaa.UserCredential{localUser}
+
+	// 3. Basic Auth remote user with login set: valid -> login set changed -> invalid.
+	remoteWithSet := &recordingAuthenticator{result: aaa.AuthResult{
+		Authenticated: true,
+		Source:        "tacacs",
+		LoginSet:      "web-only",
+	}}
+	remoteReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+	remoteReq.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("bob:pass")))
+	remoteRec := httptest.NewRecorder()
+	authMiddleware(store, remoteWithSet, capture(okHandler())).ServeHTTP(remoteRec, remoteReq)
+	require.Equal(t, http.StatusOK, remoteRec.Code)
+	assert.Equal(t, LoginValidityValid, capturedValidity())
+
+	aaa.SetAcceptedLoginSets(map[string][]string{"web-only": {"ssh"}})
+	assert.Equal(t, LoginValidityInvalid, capturedValidity(), "login-set removal must invalidate remote Basic Auth with login set")
+
+	// 4. Basic Auth remote user with no login set -> uncheckable.
+	remoteNoSet := &recordingAuthenticator{result: aaa.AuthResult{
+		Authenticated: true,
+		Source:        "tacacs",
+	}}
+	remoteNoSetReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+	remoteNoSetReq.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("bob:pass")))
+	remoteNoSetRec := httptest.NewRecorder()
+	authMiddleware(store, remoteNoSet, capture(okHandler())).ServeHTTP(remoteNoSetRec, remoteNoSetReq)
+	require.Equal(t, http.StatusOK, remoteNoSetRec.Code)
+	assert.Equal(t, LoginValidityUncheckable, capturedValidity())
+
+	// 5. InsecureMiddleware / AccountMiddleware -> uncheckable.
+	insecureReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+	insecureRec := httptest.NewRecorder()
+	InsecureMiddleware(capture(okHandler())).ServeHTTP(insecureRec, insecureReq)
+	require.Equal(t, http.StatusOK, insecureRec.Code)
+	assert.Equal(t, LoginValidityUncheckable, capturedValidity())
+
+	acctReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+	acctRec := httptest.NewRecorder()
+	AccountMiddleware("operator", capture(okHandler())).ServeHTTP(acctRec, acctReq)
+	require.Equal(t, http.StatusOK, acctRec.Code)
+	assert.Equal(t, LoginValidityUncheckable, capturedValidity())
+	assert.Equal(t, LoginValidityUncheckable, RequestLoginStillValid(nil))
+}

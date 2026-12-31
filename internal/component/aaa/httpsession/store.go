@@ -82,6 +82,49 @@ type Session struct {
 	IsRecovery bool
 }
 
+// LoginFacts holds the identity attributes by which an authenticated login
+// (session cookie or Basic Auth) is re-verified against live local users and
+// accepted login-service sets.
+type LoginFacts struct {
+	Username       string
+	LocalAnchored  bool
+	UserGeneration uint64
+	LoginSet       string
+	IsRecovery     bool
+}
+
+// LoginFactsFromResult builds LoginFacts from a successful authentication result.
+func LoginFactsFromResult(username string, result aaa.AuthResult) LoginFacts {
+	isRecovery := false
+	if result.Source == aaa.SourceLocal {
+		isRecovery = slices.Contains(result.Profiles, aaa.ReservedRecoveryProfile)
+	}
+	return LoginFacts{
+		Username:       username,
+		LocalAnchored:  result.GrantedByLocalBackend(),
+		UserGeneration: result.UserGeneration,
+		LoginSet:       result.LoginSet,
+		IsRecovery:     isRecovery,
+	}
+}
+
+// Checkable reports whether a login with these facts can be re-verified after
+// authentication (locally anchored or governed by a login-service set).
+func (f LoginFacts) Checkable() bool {
+	return f.LocalAnchored || f.LoginSet != ""
+}
+
+// facts returns the LoginFacts captured by this session.
+func (s *Session) facts() LoginFacts {
+	return LoginFacts{
+		Username:       s.Username,
+		LocalAnchored:  s.LocalAnchored,
+		UserGeneration: s.UserGeneration,
+		LoginSet:       s.LoginSet,
+		IsRecovery:     s.IsRecovery,
+	}
+}
+
 // localSessionStatus classifies the live-user check for a locally anchored
 // session. Zero is Unspecified so a missed branch cannot read as valid.
 type localSessionStatus uint8
@@ -216,56 +259,65 @@ func (s *Store) Validate(token string) *Session {
 
 // sessionAllowed re-verifies a non-expired session against live local user
 // generation state (for locally anchored sessions) and against
-// aaa.CheckLoginSet for this store's serviceName (for both local non-recovery
-// sessions and remote sessions carrying LoginSet).
+// aaa.CheckLoginSet for this store's serviceName.
 func (s *Store) sessionAllowed(session *Session) bool {
-	if !session.LocalAnchored {
-		if session.LoginSet == "" {
+	if session == nil {
+		return false
+	}
+	return s.LoginAllowed(session.facts())
+}
+
+// LoginAllowed re-verifies login facts (from a cookie session or Basic Auth)
+// against live local user generation state and aaa.CheckLoginSet for this
+// store's serviceName.
+func (s *Store) LoginAllowed(facts LoginFacts) bool {
+	if !facts.LocalAnchored {
+		if facts.LoginSet == "" {
 			return true
 		}
-		// refuse-by-default: guards Validate -- false invalidates the cookie session when login-service excludes this service.
-		if err := aaa.CheckLoginSet(session.Username, session.LoginSet, s.serviceName); err != nil {
+		// refuse-by-default: guards Store.Validate -- false refuses the login when login-service excludes this service.
+		if err := aaa.CheckLoginSet(facts.Username, facts.LoginSet, s.serviceName); err != nil {
 			sessionLog.Info("session refused: login service no longer permits access",
-				"username", session.Username, "login_set", session.LoginSet, "service", s.serviceName)
+				"username", facts.Username, "login_set", facts.LoginSet, "service", s.serviceName)
 			return false
 		}
 		return true
 	}
 
-	status, liveLoginSet, err := s.localUserSessionStatus(session.Username, session.UserGeneration)
-	// refuse-by-default: guards Validate -- false refuses and invalidates a local session when the live local user list cannot be read.
+	status, liveLoginSet, err := s.localUserSessionStatus(facts.Username, facts.UserGeneration)
+	// refuse-by-default: guards Store.Validate -- false refuses a local login when the live local user list cannot be read.
 	if err != nil {
 		// Deny rather than serve: a session granted by the local user list
 		// cannot be renewed against a list that cannot be read.
 		sessionLog.Warn("session refused: cannot read the live local user list",
 			"code", diagnostic.CodeDoctorInternalDefect,
-			"username", session.Username, "service", s.serviceName, "error", err,
+			"username", facts.Username, "service", s.serviceName, "error", err,
 			"fix", "ze show doctor")
 		return false
 	}
 
 	switch status {
 	case localSessionValid:
-		if session.IsRecovery {
+		if facts.IsRecovery {
 			return true
 		}
 		if liveLoginSet == "" {
 			return true
 		}
-		// refuse-by-default: guards Validate -- false invalidates the cookie session when login-service excludes this service.
-		if checkErr := aaa.CheckLoginSet(session.Username, liveLoginSet, s.serviceName); checkErr != nil {
+		// refuse-by-default: guards Store.Validate -- false refuses the login when login-service excludes this service.
+		if checkErr := aaa.CheckLoginSet(facts.Username, liveLoginSet, s.serviceName); checkErr != nil {
 			sessionLog.Info("session refused: login service no longer permits access",
-				"username", session.Username, "login_set", liveLoginSet, "service", s.serviceName)
+				"username", facts.Username, "login_set", liveLoginSet, "service", s.serviceName)
 			return false
 		}
 		return true
 	case localSessionUserRemoved:
 		sessionLog.Info("session refused: the running configuration no longer declares this user",
-			"username", session.Username, "service", s.serviceName)
+			"username", facts.Username, "service", s.serviceName)
 		return false
 	case localSessionGenerationChanged:
 		sessionLog.Info("session refused: this user's credentials or profiles changed since login",
-			"username", session.Username, "service", s.serviceName)
+			"username", facts.Username, "service", s.serviceName)
 		return false
 	case localSessionUnspecified:
 		panic("BUG: localUserSessionStatus returned unspecified without error")
