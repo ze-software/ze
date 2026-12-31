@@ -1254,6 +1254,11 @@ direct form:
 | Hold a program back until a file exists | `le test fixture runner/after-files` |
 | Name the work directory in a config | `le test fixture runner/expand-workdir` |
 | Write a file past a size limit | `le test fixture runner/fill-file` |
+| Check that a log holds nothing | `exec=test ! -s <log>:exit=0`. It accepts an absent log and an empty one |
+| Empty a log that a running process writes | `exec=truncate -s 0 <log>:exit=0`. Do not remove or replace the file: a mock that holds it open (`le mock irr`, `le mock peeringdb`) then writes to a file no step can read, and a later check that the log holds nothing always passes |
+| Check the status of a `ze start` that must refuse its config, with more steps after it | `exec=le test fixture runner/run-to-file run ze start <config>:exit=1`. A `cmd=` line that starts a `ze` daemon itself refuses `exit=` |
+| Set a kernel variable | `exec=sysctl -w <name>=<value>:exit=0` |
+| Start a daemon, change something once it logged a line, then wait for another line | `cmd=background` with `name=` and `ready=`, the steps that change it, then `cmd=stop` with `await=` |
 | Signal a plugin's process | `le test fixture daemon/signal-plugin` |
 | Check that a text is absent | `reject=stdout:contains=` on the command's own step. A reject under a helper that is not the last one reads to the end of the run, so put that step last |
 | Anything else | A compiled fixture of its own, with its decisions in a unit test (`ai/patterns/functional-test.md`) |

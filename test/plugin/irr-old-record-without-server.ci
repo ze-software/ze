@@ -79,7 +79,7 @@ expect=stdout:contains=unknown
 expect=stdout:contains=set system irr server whois.radb.net
 expect=stdout:contains=set system irr source-address auto
 
-cmd=foreground:seq=7:exec=sh -c "test ! -s irr-queries.log":exit=0
+cmd=foreground:seq=7:exec=test ! -s irr-queries.log:exit=0
 
 # Commit system irr server + source-address: AS-TEST is called due at once and fetched.
 cmd=foreground:seq=8:exec=le test fixture plugin/session-editor $PORT no-server.conf add-server.script:exit=0

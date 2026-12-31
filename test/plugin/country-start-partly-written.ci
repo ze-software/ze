@@ -77,6 +77,9 @@ system {
 		delegation-source lacnic  { url "http://127.0.0.1:$PORT2/lacnic";  source-address auto; verify-md5 false; }
 	}
 }
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
 policy {
 	address-group blocked {
 		country [ NL ];
@@ -109,6 +112,9 @@ system {
 		delegation-source apnic   { url "http://127.0.0.1:$PORT2/apnic";   source-address auto; verify-md5 false; }
 	}
 }
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
 policy {
 	address-group blocked {
 		country [ NL ];
@@ -139,7 +145,7 @@ cmd=background:seq=2:exec=le mock httpd --bind 127.0.0.1:$PORT2 --directory rir 
 cmd=background:seq=3:name=seed:exec=ze start seed-five.conf:ready=Ze running.
 cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"blocked"' '"198.51.100.0/24"':exit=0
 cmd=stop:seq=5:name=seed:signal=term
-cmd=foreground:seq=6:exec=sh -c "rm -f rir-peers.log":exit=0
+cmd=foreground:seq=6:exec=truncate -s 0 rir-peers.log:exit=0
 
 # Run 2: restart with 3 of 5 matching registries written -> list stays enforced, only afrinic & lacnic reported missing.
 cmd=background:seq=7:name=daemon:exec=ze start three-written.conf:ready=Ze running.
@@ -149,7 +155,7 @@ expect=stderr:contains=set system rir delegation-source lacnic url
 reject=stderr:pattern=panic
 
 cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"blocked"' '"198.51.100.0/24"':exit=0
-cmd=foreground:seq=9:exec=ze cli -c "show doctor | json":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show doctor config three-written.conf | json":exit=0
 expect=stdout:contains=set system rir delegation-source afrinic url
 expect=stdout:contains=set system rir delegation-source lacnic url
 reject=stdout:contains=set system rir delegation-source ripencc url
@@ -157,5 +163,5 @@ reject=stdout:contains=set system rir delegation-source arin url
 reject=stdout:contains=set system rir delegation-source apnic url
 reject=stdout:contains=update policy address-group
 
-cmd=foreground:seq=10:exec=sh -c "test ! -s rir-peers.log":exit=0
+cmd=foreground:seq=10:exec=test ! -s rir-peers.log:exit=0
 cmd=stop:seq=11:name=daemon:signal=term

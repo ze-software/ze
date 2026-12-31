@@ -15,6 +15,10 @@
 option=needs-linux
 option=env:var=ze.test.vpp.host.root:value=hostfix
 option=env:var=ze.test.vpp.cpu.root:value=hostfix/sys/devices/system/cpu
+# An empty Ze folder: the missing VPP bundle is then this file's own error row, whatever the machine has installed.
+# This expects a ze built without the ze_vpp_runtime tag, as every test build is: with it, ze carries a bundle and
+# the row is a warning.
+option=env:var=ze.folder:value=hostfix/empty-folder
 
 tmpfs=hostfix/proc/cpuinfo:terminator=EOF_CPUINFO
 processor	: 0
@@ -86,11 +90,6 @@ tmpfs=hostfix/pci-numa:terminator=EOF_PCI
 1
 EOF_PCI
 
-tmpfs=setup-pci.sh:mode=0755:terminator=EOF_SH
-mkdir -p hostfix/sys/bus/pci/devices/0000:05:00.0
-cp hostfix/pci-numa hostfix/sys/bus/pci/devices/0000:05:00.0/numa_node
-EOF_SH
-
 tmpfs=hostfix/proc/sys/kernel/numa_balancing:terminator=EOF_NB
 1
 EOF_NB
@@ -118,10 +117,18 @@ vpp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=sh setup-pci.sh:exit=0
+# A PCI address holds colons, which a tmpfs= path cannot carry, so two steps place this file.
+cmd=foreground:seq=1:exec=mkdir -p hostfix/empty-folder hostfix/sys/bus/pci/devices/0000:05:00.0:exit=0
+cmd=foreground:seq=2:exec=cp hostfix/pci-numa hostfix/sys/bus/pci/devices/0000:05:00.0/numa_node:exit=0
 
-cmd=foreground:seq=2:exec=ze doctor config numa-bad.conf | json:exit=0
-expect=exit:code=0
+cmd=foreground:seq=3:exec=ze doctor config numa-bad.conf | json:exit=1
+# One error row makes the box not ready, so exit 1. The host findings themselves stay warnings.
+expect=exit:code=1
+expect=stdout:pattern="code": "doctor-vpp-bundle-missing"[^}]*"severity": "error"
+expect=stdout:pattern="code": "doctor-vpp-numa-alignment"[^}]*DPDK NIC 0000:05:00\.0 is on NUMA node 1, while VPP worker cores 0 run on NUMA node\(s\) 0[^}]*"severity": "warning"
+expect=stdout:pattern="code": "doctor-vpp-numa-alignment"[^}]*kernel\.numa_balancing is active[^}]*"severity": "warning"
+expect=stdout:pattern="code": "doctor-vpp-smt-siblings"[^}]*"severity": "warning"
+expect=stdout:pattern="code": "doctor-vpp-hugepages"[^}]*node 1 reserved[^}]*"severity": "warning"
 expect=stdout:contains=doctor-vpp-numa-alignment
 expect=stdout:contains=kernel.numa_balancing
 expect=stdout:contains=doctor-vpp-smt-siblings

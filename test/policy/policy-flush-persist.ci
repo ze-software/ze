@@ -1,0 +1,88 @@
+# QUESTION: Does a ze run with `flush-on-shutdown false` leave its policy
+# routing in the kernel as it stops, and does the next ze start over it?
+# A unit test cannot decide it: the option is the firewall plugin's, the ip rules
+# and the auto route are the policy routing plugin's, and only a real daemon stop
+# ends both. The second start also needs the kernel, which refuses to add an ip
+# rule it already holds.
+#
+# VALIDATES: the one-shot provisioner promise of docs/guide/firewall.md,
+#            "Clean-shutdown teardown", for policy routing: after SIGTERM the
+#            ze_pr table, both ip rules and the auto route still steer a marked
+#            packet.
+# VALIDATES: the next start moves from that state to its own configuration: the
+#            marked packet takes the new next hop, and the rule of the policy
+#            the new configuration dropped is gone.
+# PREVENTS: `table` and `next-hop` policies that stop working when a one-shot run
+#           exits, and a start refused with "file exists" over its own rules.
+#
+# Requires CAP_NET_ADMIN.
+
+option=needs-linux:caps=net-admin
+
+# Both next hops need a connected route, as in policy-next-hop.ci.
+option=netns-link:name=eth1:address=10.0.0.2/24
+
+tmpfs=first.conf:terminator=EOF_FIRST
+firewall {
+	backend kernel;
+	flush-on-shutdown false;
+}
+policy {
+	route redirect-alt {
+		interface eth1;
+		rule web-to-alt {
+			when {
+				destination-port 80;
+				protocol tcp;
+			}
+			then {
+				next-hop 10.0.0.1;
+				accept;
+			}
+		}
+		rule dns-to-table {
+			when {
+				destination-port 53;
+				protocol udp;
+			}
+			then {
+				table 100;
+				accept;
+			}
+		}
+	}
+}
+EOF_FIRST
+
+tmpfs=second.conf:terminator=EOF_SECOND
+firewall {
+	backend kernel;
+	flush-on-shutdown false;
+}
+policy {
+	route redirect-alt {
+		interface eth1;
+		rule web-to-alt {
+			when {
+				destination-port 80;
+				protocol tcp;
+			}
+			then {
+				next-hop 10.0.0.3;
+				accept;
+			}
+		}
+	}
+}
+EOF_SECOND
+
+cmd=background:seq=1:exec=ze start first.conf:name=first:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture policy/policy-flush-persist RUNNING 10.0.0.1 2:timeout=15s:exit=0
+# cmd=stop waits for the process to exit, so the next step reads what it left.
+cmd=stop:seq=3:name=first:signal=term
+cmd=foreground:seq=4:exec=le test fixture policy/policy-flush-persist STOPPED 10.0.0.1 2:timeout=15s:exit=0
+expect=stdout:pattern=STOPPED: ze_pr present, policy ip rules 2, marked packet goes .*via 10\.0\.0\.1
+cmd=background:seq=5:exec=ze start second.conf:name=second:ready=Ze running.
+cmd=foreground:seq=6:exec=le test fixture policy/policy-flush-persist RESTARTED 10.0.0.3 1:timeout=15s:exit=0
+expect=exit:code=0
+expect=stdout:pattern=RESTARTED: ze_pr present, policy ip rules 1, marked packet goes .*via 10\.0\.0\.3

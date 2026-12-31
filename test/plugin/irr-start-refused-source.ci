@@ -59,7 +59,7 @@ EOF_UNSPEC
 cmd=background:seq=1:exec=le mock irr --port $PORT2 --query-log irr-queries.log:ready=le mock irr: listening on port
 
 # Part 1: parse-refused source-address fails ze start before services start.
-cmd=foreground:seq=2:exec=sh -c "ze start bad-parse.conf; rc=$?; test $rc -eq 1":exit=0
+cmd=foreground:seq=2:exec=le test fixture runner/run-to-file run ze start bad-parse.conf:exit=1
 expect=stderr:contains=here
 
 # Part 2: unspecified 0.0.0.0 keeps system irr closed, starts cleanly, sends zero queries.
@@ -77,4 +77,4 @@ expect=stdout:contains="next-refresh":"none"
 
 cmd=stop:seq=6:name=daemon:signal=term
 
-cmd=foreground:seq=7:exec=sh -c "test ! -s irr-queries.log":exit=0
+cmd=foreground:seq=7:exec=test ! -s irr-queries.log:exit=0

@@ -36,13 +36,14 @@ cmd=foreground:seq=2:exec=ze doctor config ntp-configured-disabled.conf
 expect=stdout:contains=doctor-clock-skew
 expect=stdout:contains=set environment ntp enabled true
 
-# Confirm the mock server received the request from step 2.
-cmd=foreground:seq=3:exec=sh -c 'test -s ntp.log && : > ntp.log'
+# Confirm the mock server received the request from step 2, then empty its log.
+cmd=foreground:seq=3:exec=test -s ntp.log:exit=0
+cmd=foreground:seq=4:exec=truncate -s 0 ntp.log:exit=0
 expect=exit:code=0
 
 # 2. Absent NTP servers: no doctor-clock-skew and zero packets to any time server.
-cmd=foreground:seq=4:exec=ze doctor config ntp-absent.conf
+cmd=foreground:seq=5:exec=ze doctor config ntp-absent.conf
 reject=stdout:contains=doctor-clock-skew
 
-cmd=foreground:seq=5:exec=sh -c 'test ! -s ntp.log'
+cmd=foreground:seq=6:exec=test ! -s ntp.log:exit=0
 expect=exit:code=0

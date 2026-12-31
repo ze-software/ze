@@ -88,61 +88,24 @@ vpn {
 }
 EOF_CONF
 
-tmpfs=check-arrives-later.sh:mode=755:terminator=EOF_SH
-#!/bin/sh
-set -eu
-pid=""
-cleanup() {
-	if [ -n "$pid" ]; then
-		kill -TERM "$pid" 2>/dev/null || true
-		wait "$pid" 2>/dev/null || true
-	fi
-	ip link del zelater0 2>/dev/null || true
-}
-trap cleanup EXIT
-ze_test_ike_dataplane=noop ze start arrives-later.conf >ze.out 2>ze.err &
-pid=$!
-i=0
-logged=0
-while [ "$i" -lt 40 ]; do
-	if grep -q "later-peer" ze.err && grep -q "198.18.251.1" ze.err; then
-		logged=1
-		break
-	fi
-	if ! kill -0 "$pid" 2>/dev/null; then
-		cat ze.err >&2
-		exit 1
-	fi
-	i=$((i + 1))
-	sleep 0.25
-done
-if [ "$logged" -ne 1 ]; then
-	echo "MISSING-BIND-LOG" >&2
-	cat ze.err >&2 || true
-	exit 1
-fi
-ip link add zelater0 type dummy
-ip addr add 198.18.251.1/32 dev zelater0
-ip link set zelater0 up
-i=0
-while [ "$i" -lt 80 ]; do
-	if grep -q 'msg="ike: SA established".*peer=later-peer' ze.err && grep -q 'msg="child-sa: installed"' ze.err; then
-		echo "ARRIVED-AND-ESTABLISHED"
-		exit 0
-	fi
-	i=$((i + 1))
-	sleep 0.25
-done
-cat ze.err >&2 || true
-exit 1
-EOF_SH
-
 cmd=background:seq=1:exec=env ze_test_ike_dataplane=noop ze -:stdin=remote:ready=Ze running.
 reject=stderr:pattern=panic recovered
 reject=stderr:pattern=fatal error
 
-cmd=foreground:seq=2:exec=sh ./check-arrives-later.sh:timeout=75s
-expect=exit:code=0
-expect=stdout:contains=ARRIVED-AND-ESTABLISHED
+# The address is on no interface yet. This step ends once ze logs that its only peer waits for it.
+cmd=background:seq=2:exec=env ze_test_ike_dataplane=noop ze start arrives-later.conf:name=later:ready=ike: peer local-address is not bound yet
+expect=stderr:pattern=msg="ike: peer local-address is not bound yet".*peer=later-peer.*address=198\.18\.251\.1
+expect=stderr:pattern=msg="ike: SA established".*peer=later-peer
+expect=stderr:pattern=msg="child-sa: installed"
 reject=stderr:pattern=panic recovered
 reject=stderr:pattern=fatal error
+
+# The address arrives.
+cmd=foreground:seq=3:exec=ip link add zelater0 type dummy:exit=0
+cmd=foreground:seq=4:exec=ip addr add 198.18.251.1/32 dev zelater0:exit=0
+cmd=foreground:seq=5:exec=ip link set zelater0 up:exit=0
+
+# The first Child SA is installed after "ike: SA established" is logged (runEstablished), so its line is the last to wait for.
+cmd=stop:seq=6:name=later:signal=term:await=msg="child-sa: installed"
+cmd=foreground:seq=7:exec=ip link del zelater0:exit=0
+expect=exit:code=0

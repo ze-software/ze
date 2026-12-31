@@ -189,7 +189,8 @@ vpn {
 }
 EOF_CONF
 
-tmpfs=bad-any.conf:refused=config-yang-type:terminator=EOF_ANY
+# In a config directory of its own, so the start below finds no earlier configuration in a store.
+tmpfs=empty-store/bad-any.conf:refused=config-yang-type:terminator=EOF_ANY
 vpn {
 	ipsec {
 		esp-group esp-default {
@@ -220,15 +221,6 @@ vpn {
 	}
 }
 EOF_ANY
-
-tmpfs=start-bad-any.sh:mode=755:terminator=EOF_SH
-#!/bin/sh
-set -eu
-d=$(mktemp -d)
-trap 'rm -rf "$d"' EXIT
-cp bad-any.conf "$d/bad-any.conf"
-ZE_CONFIG_DIR="$d" exec ze start "$d/bad-any.conf"
-EOF_SH
 
 tmpfs=ipsec-start-holds.script:terminator=EOF_SCRIPT
 cli show vpn ipsec | json
@@ -272,7 +264,7 @@ reject=stderr:pattern=fatal error
 cmd=foreground:seq=2:exec=ze start ipsec-start-holds.conf:timeout=90s
 cmd=foreground:seq=3:exec=le test fixture plugin/session-editor $PORT3 ipsec-start-holds.conf ipsec-start-holds.script:timeout=90s
 expect=exit:code=0
-cmd=foreground:seq=4:exec=sh ./start-bad-any.sh:timeout=20s
+cmd=foreground:seq=4:exec=env ze.config.dir=empty-store ze start empty-store/bad-any.conf:exit=1:timeout=90s
 expect=exit:code=1
 expect=stderr:contains=any
 expect=stderr:contains=auto

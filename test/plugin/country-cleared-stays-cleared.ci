@@ -134,7 +134,7 @@ expect=stderr:contains=set system rir delegation-source arin url
 cmd=foreground:seq=9:exec=ze cli -c "show policy address-group | limit name cleared_grp | json compact":exit=0
 expect=stdout:contains="members-ipv4":0
 expect=stdout:contains="next-attempt":"paused"
-cmd=foreground:seq=10:exec=sh -c "test ! -s rir-peers.log":exit=0
+cmd=foreground:seq=10:exec=test ! -s rir-peers.log:exit=0
 
 # Commit all 5 registries: active_grp fills, cleared_grp stays empty and paused.
 cmd=foreground:seq=11:exec=le test fixture plugin/session-editor $PORT no-rir.conf add-rir.script:exit=0

@@ -114,7 +114,7 @@ cmd=background:seq=2:exec=le mock irr --port $PORT2 --query-log irr-queries.log:
 cmd=background:seq=3:name=seed:exec=ze start seed.conf:ready=Ze running.
 cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show irr | json compact" '"as-set":"AS-TEST"' '"status":"stored"':exit=0
 cmd=stop:seq=5:name=seed:signal=term
-cmd=foreground:seq=6:exec=sh -c "rm -f irr-queries.log":exit=0
+cmd=foreground:seq=6:exec=truncate -s 0 irr-queries.log:exit=0
 
 # Run 2: restart WITHOUT system irr; verify stored AS-TEST stays enforced and zero queries are sent.
 cmd=background:seq=7:name=daemon:exec=ze start no-server.conf:ready=Ze running.
@@ -137,7 +137,7 @@ expect=stdout:contains=doctor-service-not-started
 expect=stdout:contains=set system irr server whois.radb.net
 expect=stdout:contains=set system irr source-address auto
 
-cmd=foreground:seq=11:exec=sh -c "test ! -s irr-queries.log":exit=0
+cmd=foreground:seq=11:exec=test ! -s irr-queries.log:exit=0
 
 # Correcting commit supplies server and source-address: AS-V4ONLY is fetched and stored.
 cmd=foreground:seq=12:exec=le test fixture plugin/session-editor $PORT no-server.conf correct.script:exit=0

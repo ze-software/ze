@@ -15,7 +15,7 @@
 option=needs-linux:caps=sys-admin
 option=exclusive:group=container
 option=timeout:value=90s
-option=env:var=ze.data.dir:value=/run/ze-container-reg-req-$PORT
+option=env:var=ze.data.dir:value=/run/ze-container-test-reg-req-$PORT
 option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass
 option=env:var=ze.ssh.port:value=$PORT
@@ -76,7 +76,7 @@ container {
 }
 EOF_CONFIGURED
 
-cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-reg-req-$PORT:exit=0
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-reg-req-$PORT:exit=0
 cmd=background:seq=2:exec=le test fixture container/registry $PORT2 peer-log:reg-peers.log:name=registry:timeout=85s:ready=REGISTRY: listening on
 cmd=background:seq=3:exec=ze start running.conf:name=daemon:ready=Ze running.
 reject=stderr:pattern=panic
@@ -87,7 +87,7 @@ expect=stderr:contains=set container registry docker.io source-address auto
 cmd=foreground:seq=5:exec=ze cli -c "create container image reference registry.example/library/hello:latest":timeout=30s:exit=1
 expect=stderr:contains=set container registry registry.example source-address auto
 
-cmd=foreground:seq=6:exec=sh -c "test ! -s reg-peers.log":exit=0
+cmd=foreground:seq=6:exec=test ! -s reg-peers.log:exit=0
 
 cmd=foreground:seq=7:exec=ze-containerprobe adopt running.conf configured.conf:timeout=45s:exit=0
 cmd=foreground:seq=8:exec=ze cli -c "create container image reference hello":timeout=45s:exit=0

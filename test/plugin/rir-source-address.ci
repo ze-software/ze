@@ -114,7 +114,7 @@ cmd=foreground:seq=7:exec=ze cli -c "show policy address-group | json compact":e
 expect=stdout:contains="name":"home"
 expect=stdout:contains="198.51.100.0/24"
 
-cmd=foreground:seq=8:exec=sh -c "rm -f rir-peers.log":exit=0
+cmd=foreground:seq=8:exec=truncate -s 0 rir-peers.log:exit=0
 cmd=foreground:seq=9:exec=ze cli -c "update resolve rir":exit=0
 cmd=foreground:seq=10:exec=cat rir-peers.log:exit=0
 expect=stdout:contains=127.0.0.2 /ripencc

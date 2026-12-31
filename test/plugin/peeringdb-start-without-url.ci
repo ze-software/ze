@@ -105,7 +105,7 @@ cmd=background:seq=2:exec=le mock peeringdb --port $PORT3 --peer-log pdb-peers.l
 cmd=background:seq=3:name=seed:exec=ze start seed.conf:ready=Ze running.
 cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show irr | json compact" '"as-set":"AS-TEST"' '"status":"stored"':exit=0
 cmd=stop:seq=5:name=seed:signal=term
-cmd=foreground:seq=6:exec=sh -c "rm -f pdb-peers.log":exit=0
+cmd=foreground:seq=6:exec=truncate -s 0 pdb-peers.log:exit=0
 
 # Run 2: restart WITHOUT system peeringdb, adding new bare ASN 65004.
 cmd=background:seq=7:name=daemon:exec=ze start no-pdb.conf:ready=Ze running.
@@ -121,4 +121,4 @@ expect=stdout:contains=set system peeringdb url https://www.peeringdb.com
 expect=stdout:contains=set system peeringdb source-address auto
 
 cmd=stop:seq=10:name=daemon:signal=term
-cmd=foreground:seq=11:exec=sh -c "test ! -s pdb-peers.log":exit=0
+cmd=foreground:seq=11:exec=test ! -s pdb-peers.log:exit=0

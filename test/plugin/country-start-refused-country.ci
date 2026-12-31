@@ -107,12 +107,12 @@ firewall {
 EOF_FIXED
 
 # Over 16 characters: parse refusal -> ze start exits 1 with no earlier store version.
-cmd=foreground:seq=1:exec=sh -c "ze start too-long.conf; rc=$?; test $rc -eq 1":exit=0
+cmd=foreground:seq=1:exec=le test fixture runner/run-to-file run ze start too-long.conf:exit=1
 expect=stderr:contains=bad_country
 reject=stderr:pattern=panic
 
 # Wrong ISO country code XX: post-parse removal -> firewall refuses start with exit 1.
-cmd=foreground:seq=2:exec=sh -c "ze start wrong-code.conf; rc=$?; test $rc -eq 1":exit=0
+cmd=foreground:seq=2:exec=le test fixture runner/run-to-file run ze start wrong-code.conf:exit=1
 expect=stderr:contains=bad_country
 reject=stderr:pattern=panic
 

@@ -76,7 +76,7 @@ reject=stderr:pattern=panic
 
 cmd=foreground:seq=4:exec=le test fixture plugin/bus-touch-file emit1.go:exit=0
 cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file emit1.done:exit=0
-cmd=foreground:seq=6:exec=sh -c "test ! -s flowtriq-peers.log":exit=0
+cmd=foreground:seq=6:exec=test ! -s flowtriq-peers.log:exit=0
 
 cmd=foreground:seq=7:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains=doctor-service-not-started
