@@ -184,7 +184,7 @@ a background process, and a way in that other programs could try to use.
 
 ## Relation to the fleet command relay
 
-`spec-fleet-9-device-command-relay.md` lets the hub run a command on a device
+The fleet command relay (`docs/architecture/fleet-config.md`, `docs/guide/fleet-config.md`; `spec-fleet-9-device-command-relay`, closed 2026-12-31) lets the hub run a command on a device
 over the device's own session. These specs do not change it. The two answer
 different needs:
 

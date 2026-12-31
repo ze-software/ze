@@ -1089,9 +1089,9 @@ func hubCompletionTimeoutRefusal(device string, budget time.Duration) *opererr.E
 }
 
 // IsReservedRelayDeviceName reports whether name collides with a child verb
-// under `request fleet command device <name>`.
+// under `request fleet command device <name>` in any letter case.
 func IsReservedRelayDeviceName(name string) bool {
-	switch name {
+	switch strings.ToLower(name) {
 	case "run", "operate", "help":
 		return true
 	default:

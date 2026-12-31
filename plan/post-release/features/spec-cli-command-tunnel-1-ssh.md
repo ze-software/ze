@@ -114,7 +114,7 @@ environment {
 | A command on the hub, and the computer reaches the hub's SSH port | None. SSH already encrypts the connection and proves both ends. The target names no tunnel. |
 | A command on a router, and only the hub reaches the router | `tunnel` with `ssh` naming the hub |
 | A command on the hub or a router behind another company SSH server | `tunnel` with `ssh` naming that server |
-| A command relayed by the hub over the fleet session | None. `request fleet command device edge-01 run "..."` is `spec-fleet-9-device-command-relay.md`. This spec does not change it. An operator can type that command to the hub, with or without a tunnel. |
+| A command relayed by the hub over the fleet session | None. `request fleet command device edge-01 run "..."` is implemented (`docs/architecture/fleet-config.md`, `docs/guide/fleet-config.md`; `spec-fleet-9-device-command-relay`, closed 2026-12-31). This spec does not change it. An operator can type that command to the hub, with or without a tunnel. |
 
 ## Post-Compaction Recovery
 
@@ -237,7 +237,7 @@ environment {
 | Source address grouping of a service with listeners | `ze-types.yang`, grouping `listener-source-address` | The same, and it also takes `listener`, or `source-listener <name>`. Its owner checks that exactly one is stated. `environment mcp` uses it. | Extends: used by a hub forward, because the SSH server binds listeners |
 | Policy address groups | `ze-policy-conf.yang`, typedef `address-member` | One type for every list of addresses to match | Extends: the `address` list of a hub forward uses it, so `address [ @edge-routers ]` works for a group that holds `cidr` or `none`. The leaf declares neither capability of the shared check, so it refuses a group filled from `url`, `dns` or `country`, whose members change without a commit, and one filled from `dynamic` or `external`, which the firewall's packet path holds. The refusal names the group and the fix. For the second kind the fix proposes a `dns`, `url` or `country` group today, which this leaf refuses too. It will propose only what the leaf accepts. |
 | Feature gates | `feature-gates.txt` | Default-on features that a build can leave out | Extends: one gate for the SSH tunnel client. The hub side is inside `ze_ssh`. |
-| Fleet command relay | `plan/post-release/features/spec-fleet-9-device-command-relay.md` | Hub sends a command over the device's managed session | Does not apply: there the hub asks for the operator. Here the operator has their own login on the target. |
+| Fleet command relay | `spec-fleet-9-device-command-relay` (closed 2026-12-31; documented in `docs/architecture/fleet-config.md` and `docs/guide/fleet-config.md`) | Hub sends a command over the device's managed session | Does not apply: there the hub asks for the operator. Here the operator has their own login on the target. |
 | Port forward by the system's SSH | `docs/guide/operations.md`, the `ssh -N -L` example | Opens a listening port on the computer | Does not apply: every program on the computer can use that port |
 
 ## Design documents
@@ -833,7 +833,7 @@ it stays inside this computer, and the target's name goes through its tunnel.
 |----------|--------|
 | What breaks if this is wrong? | Remote commands fail, or a hub forwards to an address it should not. No routing session is involved. |
 | How is it reverted? | One revert for each package. A hub configuration that holds `forward` needs that block removed first. |
-| Who else touches this path? | `spec-ssh-server-hardening.md`, `spec-connection-management-command.md`, `spec-ssh-fido2-keys.md`, `spec-fleet-9-device-command-relay.md` |
+| Who else touches this path? | `spec-ssh-server-hardening.md`, `spec-connection-management-command.md`, `spec-ssh-fido2-keys.md`, `spec-fleet-9-device-command-relay` (closed) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

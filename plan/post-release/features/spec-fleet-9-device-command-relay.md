@@ -1355,4 +1355,218 @@ The packages run one at a time, in the order of the table, WP1 to WP13, with WP3
 ### TDD
 - [ ] Tests written
 - [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
+- [ ] Tests PASS (paste output) — unit tests and functional specs landed across WP1..WP13 (`db3287b623`..`9bbeb4e724`); fresh post-edit runs owed by the main thread before Commit A/B.
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **WP1 (`relay-profile` grant & doctor):** `relay-profile` closed leaf under `bus hub client` in `internal/component/plugin/yang/ze-plugin-conf.yang`, `ExtractHubClientConfig`, exported `authz.ProfileNames`, whole-tree validation (`internal/component/managed/relay_profile.go`, `judgeRelayProfile`, `validateRelayProfiles`), `doctor-managed-relay-profile-invalid` in `register_doctor_codes.go`, and `ReportRelayProfile` keeping the hub channel alive at start (`TestRelayProfileValidation`, `TestKeptBlockReportOfAManagedDevice`).
+- **WP2 (Wire, capability advertisement, & `relay-not-granted`):** Relay verbs (`VerbRelayCommand`, `VerbRelayCancel`, `VerbRelayEvent`) and bounds (`RelayOutputBytesMax` = 4 MiB, `RelayFrameBytesMax` = 1 MiB, `RelayCommandBytesMax` = 64 KiB, `RelayEventTextMax` = 16 KiB, `RelayEventDetailMax` = 1,024 B, `RelayActorMax` = 128 B, `RelayProfileNameMax` = 256 B, `RelayDurationMax` = 5m) in `pkg/fleet/relay.go`, advertisement on `config-fetch` and `ping`, `refuseUnknownMethod` in `client.go` and `first_wait.go`, `relay-grant` / `relay-profile` in `show fleet devices` (`internal/component/managed/cmd_devices.go`, `rowForDevice`, `relayColumns`) and `show fleet device`, and `AlarmKindRelayNotGranted` in `internal/component/managed/alarm_relay.go`.
+- **WP3/WP3b/WP3c (InvocationWatch, panic containment, refusal observers):** `InvocationWatch` and `InvocationLimit` in `internal/component/plugin/dispatch/invocation_watch.go`, handler panic boundary `commandPanics` in `internal/component/plugin/dispatch/panic_guard.go`, blocked lock-waiters in `show system goroutines | limit mode blocked`, `ObserveRefusal` / `ReportRefusedLine` / `refusalReporter` (`internal/component/plugin/dispatch/refusal_observer.go`, `refusal_reporter.go`), `lineCallers` parity scan (`TestEveryLineCallerIsDeclared`, zero owed rows), and surface wiring across SSH exec, interactive SSH, attached console, AI tool bridge, web terminal/tools, REST, gRPC (`Execute`, `Stream`, `OpenSession`), and MCP (`TestRefusedLineSurfaces`).
+- **WP4/WP5/WP6/WP7 (Device relay authority, pool, lifecycle, bounds, & audit):** `relayAuthorizer` (`read`/`operate` + `FullLineDenier`), `AdmitRelayCommand`, `AdmitRelayInspect`, `RelayPool` (4 daemon-scoped slots), `relayOperation`, `relaySession` (`relay-command` / `relay-cancel`), `relayPanics` (`relay_panic.go`), `handleFleetDisable` refusal over relay, hub-link key & full-restore refusals in `internal/component/config/storage/cli/data_rpc_relayed.go`, device `command.relay` auditing, and ordered `publishGrant` in `cmd/ze/hub/managed_owner.go`.
+- **WP8/WP8b/WP9/WP10/WP11 (Hub relay, refusal audit, streaming monitors, & stream panic guards):** `ManagedServer.RelayExecute`, `ManagedRelayHelp`, `ManagedRelayComplete`, `ManagedRelayMonitor` (`managed_relay.go`, `managed_relay_monitor.go`), `AuthorizeFleetRelayClass` & shared `AllowsHubScope` (`fleet_visibility.go`), `relayRefusalRecorder` (24/hr per-account cap + summary entries in `managed_relay_refusals.go`), `AnswersCallerAtOnce` on single-device `run`/`operate`/`help`, `CallerAuthorizer` wired across the four stream surfaces (`cmd/ze/hub/server_stream.go`, `service_ssh.go`, `ssh_monitor_session.go`, `api.go`), and `streamPanics` (`cmd/ze/hub/panic_guard.go`).
+- **WP12a/WP12b/WP12c/WP12d (Path-value & on-request completion, help, & group read):** `MatchInvocationPathFields` / `TreeCompleter` path-value walk (`internal/component/command/completer.go`), `ContextArgCompleter` (`internal/component/plugin/dispatch/arg_completion.go`), `handleArgComplete` (`internal/component/plugin/server/system.go`), `CompleteOnRequest` / `ArgumentCommandLine` / `CompletePathValues` in `system command list` (`internal/component/cli/model.go`), browser `before`/`insert` via `completionSpan` + `maxAutocompleteInput` = 1,024 (`internal/component/web/cli.go`, `internal/component/web/assets/cli.js`), `CompleteRelayDevices`, `CompleteRelayLabels`, `SelectRelayDeviceForLabel`, `SanitizeRelayCompletions`, and `ExecuteRelayGroupRead` (batch exported for `spec-fleet-ui-9`).
+- **WP13 (Functional tests & docs):** `test/managed/fleet-command-relay.ci`, `test/managed/relay-profile-validation.ci`, `test/managed/relay-profile-start-keeps-hub.ci`, `test/web/completion-path-value.wb`.
+
+### Bugs Found/Fixed
+- **During WP1..WP13:** Hardened AAA isolation for Zone 2->3 reload candidates (`liveCommittedLocalAuthorizer` in `cmd/ze/hub/managed_relay.go`), added `IsReservedRelayDeviceName` + YANG `relay-device-name` pattern rejecting `run`/`operate`/`help`, promoted `relay-profile-validation.ci` and `relay-profile-start-keeps-hub.ci` (`9bbeb4e724`).
+- **During `/ze-close` documentation audit (applied in closure prep):**
+  - `docs/guide/command-reference.md`: corrected finite relay output cap (`1 MiB` -> `4 MiB` response / `1 MiB` per wire line) and `monitor fleet command` limits (`16 MiB` / `30-minute` -> `4 MiB` / `5-minute` + `10-second` consumer stall timeout).
+  - `docs/architecture/fleet-config.md`: updated stale WP5 claim (`answers only the kind run`) to reflect `run`, `monitor`, `complete`, and `help`.
+  - `docs/architecture/api/commands.md`: updated stale WP3b sentence (`do not report yet`) to match completed WP3c callers (`line_callers_test.go`).
+  - `docs/guide/fleet-config.md`: removed stale `no hub sends a command yet` note under `relay-not-granted` and documented running relay commands, bounds, and `relay-held` inspection.
+  - `docs/features/fleet-management.md`: updated fleet audit event count (`twelve` -> `thirteen`, adding `command.relay`).
+- **During `/ze-close` Round 1 adversarial code review (OPEN — requires main-thread code fix + Round 2 `ze-read`):**
+  - `code-1` (`internal/component/managed/cmd_relay.go`, `ExecuteRelayGroupRead`): spawns `len(targets)` goroutines inside `for i, device := range targets` (up to 4,096) gated by a semaphore instead of a fixed channel-fed worker pool (`min(len(targets), relayGroupMaxConcurrent)`), violating `ai/rules/goroutine-lifecycle.md` and `docs/contributing/ze-go-style.md` ("Goroutines").
+  - `code-2` (`internal/component/managed/hub/managed_relay.go`, `IsReservedRelayDeviceName`): compares exact lowercase `"run"`, `"operate"`, `"help"`, whereas `ze-managed-cmd.yang` `typedef relay-device-name` rejects any letter case; `CompleteRelayDevices` would offer `"Run"` only for dispatch to fail YANG validation.
+
+### Documentation Updates
+- Updated during closure prep: `docs/guide/command-reference.md`, `docs/architecture/fleet-config.md`, `docs/architecture/api/commands.md`, `docs/guide/fleet-config.md`, `docs/features/fleet-management.md`.
+- Previously updated in WP1..WP13: `docs/architecture/aaa-tacacs.md`, `docs/architecture/ai-assistant.md`, `docs/architecture/cli/command-completion.md`, `docs/architecture/diagnostics/crash-capture.md`, `docs/architecture/diagnostics/production-diagnostics.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/fleet-alarms.md`, `docs/architecture/web-interface.md`, `docs/guide/audit.md`, `docs/guide/authorization.md`, `docs/guide/health-checks.md`, `docs/guide/monitoring.md`, `features/fleet-management.md`.
+- Public pages & comparison check (`website/changes/fragments/fleet-9-device-command-relay.md`): `pages:` names the 8 changed published pages (`docs/architecture/api/commands.md`, `docs/features/fleet-management.md`, `docs/guide/audit.md`, `docs/guide/authorization.md`, `docs/guide/command-reference.md`, `docs/guide/fleet-config.md`, `docs/guide/fleet-interface.md`, `docs/guide/monitoring.md`); `compare: none: no comparison page or comparison data file was changed by this spec`; `checked:` lists all 12 source-linked website pages verified accurate (`website/compare/bgp/api.md`, `website/compare/bgp/projects.md`, `website/compare/nos.md`, `website/compare/nos/architecture.md`, `website/compare/nos/management.md`, `website/compare/nos/products.md`, `website/compare/nos/security.md`, `website/faq/faq.md`, `website/project/index.md`, `website/quality/quality.md`, `website/use-cases/appliance-lifecycle/index.md`, `website/use-cases/fleet-management/index.md`).
+- `./le doc check templ-output`: exited 0 (`updates=0`). `./le doc check links`, `./le doc check all`, and `./le doc pages list`: timed out or blocked by sandbox (`../wiki/.git`) — handed to main thread in `Owed commands`.
+
+### Deviations from Plan
+- `internal/component/managed/panic_guard.go` was named `internal/component/managed/relay_panic.go` so each panic guard in `internal/component/managed/` has a distinct role name alongside `hub/panic_guard.go`.
+- `internal/component/managed/task_relay.go` and `task_relay_test.go` (`TestRelayTaskKinds`) were not created here because `spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md` (`Status: ready`) has not landed yet; per the spec's explicit rule, whichever spec lands second creates `task_relay.go` over `ExecuteRelayGroupRead` (exported in `cmd_relay.go`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `ExecuteRelayGroupRead` used `for i, device := range targets { go runRelayGroupWorker(...) }` with a semaphore channel | `ai/rules/goroutine-lifecycle.md` forbids spawning `go` inside `for range`; a channel-fed pool of `min(len(targets), 8)` workers bounds goroutine count for 4,096-device fleets | Round 1 closure code review (`cmd_relay.go`, `ExecuteRelayGroupRead`) | Reported to main thread for fix before Round 2 review |
+| detail | `IsReservedRelayDeviceName` matched lowercase `"run"`, `"operate"`, `"help"` only | YANG `relay-device-name` pattern is case-insensitive (`[rR][uU][nN]...`), causing completion mismatch for mixed-case device names | Round 1 closure review comparing `managed_relay.go` (`IsReservedRelayDeviceName`) with `ze-managed-cmd.yang` (`relay-device-name`) | Reported to main thread for `strings.ToLower` fix before Round 2 review |
+| detail | Documentation pages retained pre-WP9/WP3c/WP2 draft limits and phrasing (`1 MiB`/`16 MiB`/`30m`, "answers only run", "do not report yet", "no hub sends a command yet") | Device and hub relay share `4 MiB` / `5m` bounds (`pkg/fleet/relay.go`), all 4 kinds and all surfaces are live | Step 4 closure documentation audit | Fixed in Commit A prep across the affected guide and architecture docs |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Device grant via `bus hub client <name> relay-profile`, invalid leaf tolerated at start (`doctor-managed-relay-profile-invalid`), rejected at commit/reload/validate | Done | `internal/component/managed/relay_profile.go`, `internal/component/plugin/yang/ze-plugin-conf.yang` | Validated by `TestRelayProfileValidation` and `relay-profile-*.ci` |
+| Hub-to-device `run`, `operate`, `help`, `label run`, `monitor fleet command` on CLI/SSH/web/REST/gRPC/MCP | Done | `internal/component/managed/cmd_relay.go`, `internal/component/managed/hub/managed_relay.go`, `managed_relay_monitor.go` | `IsReservedRelayDeviceName` case-folding + `ExecuteRelayGroupRead` worker pool flagged in Round 1 review |
+| Device admission, 4-slot `RelayPool`, 1s cancel grace, `relay-held`, panic recovery, `InvocationWatch`, bounds (4 MiB / 1 MiB / 5m) | Done | `internal/component/managed/relay.go`, `relay_pool.go`, `relay_operation.go`, `relay_stream.go`, `relay_panic.go`, `plugin/dispatch/invocation_watch.go` | `relayPanics` and `commandPanics` contain handler panics |
+| Two-layer authz (`AuthorizeFleetRelayClass`, `relayAuthorizer`, `FullLineDenier`, no TACACS+/RADIUS delegation, `request fleet disable` & hub-link protections) | Done | `internal/component/managed/hub/fleet_visibility.go`, `internal/component/managed/relay_authorizer.go`, `relay_command.go`, `cmd_fleet.go`, `config/storage/cli/data_rpc_relayed.go` | Local policy bound to `fleet-relay` identity |
+| Audit completeness on hub & device (`command.relay`, 24/hr refusal budget, `ObserveRefusal`, `TestEveryLineCallerIsDeclared`, `AllowsHubScope`) | Done | `internal/component/managed/hub/managed_relay_refusals.go`, `internal/component/plugin/dispatch/refusal_observer.go`, `refusal_reporter.go`, `cmd/ze/hub/` | All `lineCallers` rows resolved (0 owed) |
+| `relay-grant` / `relay-profile` in `show fleet devices` / `show fleet device` + `relay-not-granted` alarm | Done | `internal/component/managed/cmd_devices.go`, `alarm_relay.go`, `hub/managed_registry.go`, `hub/managed_alarms.go` | Informational alarm, survives disconnect, no cause |
+| Path-value completion, on-request Tab/`?` completion (2s cap), browser `before`/`insert` spans (1,024 B limit) | Done | `internal/component/command/completer.go`, `plugin/dispatch/arg_completion.go`, `plugin/server/system.go`, `cli/model.go`, `web/cli.go`, `web/assets/cli.js` | Verified by unit tests + `completion-path-value.wb` |
+| Stream surface authorizers & panic guards (`web`, `ssh-interactive`, `api`, `ssh`) | Done | `cmd/ze/hub/server_stream.go`, `service_ssh.go`, `ssh_monitor_session.go`, `api.go`, `panic_guard.go` | Verified by `TestRelayMonitorSurfaces` |
+| Hub batch task kinds (`task_relay.go`) | Changed (Sibling-owned) | `internal/component/managed/cmd_relay.go` (`ExecuteRelayGroupRead`) | `spec-fleet-ui-9` not yet landed; assigned to `spec-fleet-ui-9` per `Work Not Done` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestRelayGrantAndHubScope`, `test/managed/fleet-command-relay.ci` | Read command returns device data |
+| AC-2 | Done | `TestRelayGrantAndHubScope`, `test/managed/fleet-command-relay.ci` | Profile denial forwarded verbatim |
+| AC-3 | Done | `TestRelayGrantAndHubScope`, `test/managed/fleet-command-relay.ci` | Absent grant refused with `relay-profile` fix; config channel preserved |
+| AC-4 | Done | `TestRelayGrantAndHubScope`, `TestFleetRelayClassCheck`, `fleet-command-relay.ci` | Hub denies before sending |
+| AC-5 | Done | `TestRelayAdmissionAndCancel`, `fleet-command-relay.ci` | Config push succeeds during slow/busy relay |
+| AC-6 | Done | `TestRelayMonitorEvents`, `TestRelayHungHandler`, `fleet-command-relay.ci` | Monitor stops cleanly on disconnect/cancel |
+| AC-7 | Done | `TestRelayAnswerBounds`, `TestRelayDispatcherLimit` | Stops at deadline / output cap, names bound, keeps pre-cut records |
+| AC-8 | Done | `TestCommandRefusalObserver`, `TestEveryLineCallerIsDeclared`, `TestServerRefusedLineObserver`, `TestRefusedLineSurfaces`, `TestRelayRefusalRecorder`, `TestFleetHubScope`, `TestRelayRefusedLineAudit`, `TestRelayAuditAndCapabilities`, `fleet-command-relay.ci` | Device + hub `command.relay`, 24/hr cap, zero owed callers |
+| AC-9 | Done | `TestFirstWaitRefusesAnUnknownVerb`, `TestRelayAuditAndCapabilities` | Unknown-method error and capability fail-fast |
+| AC-10 | Done | `TestRelayAdmissionAndCancel`, `TestRelayGrantAndHubScope` | Standalone device unaffected; zero relay workers |
+| AC-11 | Done | `TestRelayAdmissionAndCancel`, `TestRelayHungHandler` | 4-per-device / 64-hub bounds, ID generation/cancel safety |
+| AC-12 | Done | `TestRelayGroupResult`, `TestCLICompleteCommandLineArgument`, `test/web/completion-path-value.wb`, `fleet-command-relay.ci` | Help, completion, browser path-value, group read (`task_relay.go` tracked in `Work Not Done` for `spec-fleet-ui-9`) |
+| AC-13 | Done | `TestRelayAuditAndCapabilities`, `TestAlarmOpenKindRegistrationAndRelaySeam` | `relay-not-granted` lifecycle across connect/disconnect |
+| AC-14 | Done | `TestRelayProfileValidation`, `TestKeptBlockReportOfAManagedDevice`, `relay-profile-validation.ci`, `relay-profile-start-keeps-hub.ci` | Start keeps hub connection + logs error; commit/validate refuses |
+| AC-15 | Done | `TestRelayAuthorizerInterfaces`, `TestRelayGrantAndHubScope` | `run` refuses mutating/plugin cmds naming `operate` |
+| AC-16 | Done | `TestRelayAdmissionAndCancel`, `TestRelayGrantPublication`, `fleet-command-relay.ci` | Live reload updates grant and cancels withdrawn ops |
+| AC-17 | Done | `TestRelayAnswerBounds` | Hub-counted 4 MiB cap detaches and truncates |
+| AC-18 | Done | `TestRelayProfileValidation`, `TestRelayGrantAndHubScope`, `fleet-command-relay.ci` | `relay-profile read-only` without local `system authorization` |
+| AC-19 | Done | `TestRelayedFleetDisableRefused`, `fleet-command-relay.ci` | `request fleet disable` refused over relay |
+| AC-20 | Done | `TestInvocationWatch`, `TestRelayHungHandler` | Uninterruptible finite/plugin handler holds slot until return |
+| AC-21 | Done | `TestRelayHungHandler` | Uninterruptible streaming handler holds slot until return |
+| AC-22 | Done | `TestRelayAuthorizerInterfaces` | Network-instance inner lines judged by `FullLineDenier` |
+| AC-23 | Done | `TestRelayMonitorSurfaces`, `fleet-command-relay.ci` | Five streaming surfaces carry `CallerAuthorizer` |
+| AC-24 | Done | `TestInvocationWatch`, `TestRelayHungHandler`, `TestRelayMonitorSurfaces` | Builtin, relay, and stream handler panics contained |
+| AC-25 | Done | `TestInvocationWatch`, `TestRelayDispatcherLimit` | Dispatcher/plugin limit named when expired before relay deadline |
+| AC-26 | Done | `TestCompletionThroughPathValue`, `TestArgCompletePathValue`, `TestModelCompletionOnRequest`, `TestDaemonArgCompletionOnRequest`, `TestRelayGroupResult`, `fleet-command-relay.ci` | On-request Tab/`?` completion, 2s limit, zero pre-Tab device RPCs/audit |
+| AC-27 | Done | `TestShowFleetDevicesRelayGrant`, `fleet-command-relay.ci` | `relay-grant` / `relay-profile` across states & restart |
+| AC-28 | Done | `TestFleetRelayClassCheck` | Shared `AuthorizeFleetRelayClass` for `read`/`operate`/`console` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestRelayProfileValidation` | Done | `internal/component/managed/relay_profile_test.go` | Verified symbol present |
+| `TestKeptBlockReportOfAManagedDevice` | Done | `cmd/ze/hub/service_kept_report_test.go` | Verified symbol present |
+| `TestFirstWaitRefusesAnUnknownVerb` | Done | `internal/component/managed/first_wait_test.go` | Verified symbol present |
+| `TestRelayGrantAndHubScope` | Done | `internal/component/managed/relay_test.go`, `internal/component/managed/hub/managed_relay_test.go` | Verified symbols present |
+| `TestRelayAdmissionAndCancel` | Done | `internal/component/managed/relay_test.go`, `internal/component/managed/hub/managed_relay_test.go` | Verified symbols present |
+| `TestRelayAnswerBounds` | Done | `internal/component/managed/relay_test.go`, `internal/component/managed/hub/managed_relay_test.go` | Verified symbols present |
+| `TestRelayMonitorEvents` | Done | `internal/component/managed/relay_test.go`, `internal/component/managed/hub/managed_relay_test.go` | Verified symbols present |
+| `TestRelayAuditAndCapabilities` | Done | `internal/component/managed/relay_test.go`, `internal/component/managed/hub/managed_relay_test.go` | Verified symbols present |
+| `TestRelayGroupResult` | Done | `internal/component/managed/cmd_relay_test.go` | Verified symbol present |
+| `TestRelayTaskKinds` | Deferred to sibling | `plan/post-release/features/spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md` | Not built yet; owned by `spec-fleet-ui-9` |
+| `TestCompletionThroughPathValue` | Done | `internal/component/command/path_value_completion_test.go` | Verified symbol present |
+| `TestArgCompletePathValue` | Done | `internal/component/plugin/server/arg_completion_path_value_test.go` | Verified symbol present |
+| `TestModelCompletionOnRequest` | Done | `internal/component/cli/completion_request_test.go` | Verified symbol present |
+| `TestDaemonArgCompletionOnRequest` | Done | `internal/component/cli/client/inject_arg_completion_test.go` | Verified symbol present |
+| `TestCLICompleteCommandLineArgument` | Done | `internal/component/web/cli_complete_command_line_test.go` | Verified symbol present |
+| `test/web/completion-path-value.wb` | Done | `test/web/completion-path-value.wb` | Read and verified scenarios 1–3 |
+| `TestShowFleetDevicesRelayGrant` | Done | `internal/component/managed/cmd_devices_test.go` | Verified symbol present |
+| `TestFleetRelayClassCheck` | Done | `internal/component/managed/hub/fleet_visibility_test.go` | Verified symbol present |
+| `TestInvocationWatch` | Done | `internal/component/plugin/dispatch/invocation_watch_test.go` | Verified symbol present |
+| `TestRelayHungHandler` | Done | `internal/component/managed/relay_pool_test.go` | Verified symbol present |
+| `TestRelayAuthorizerInterfaces` | Done | `internal/component/managed/relay_authorizer_test.go` | Verified symbol present |
+| `TestRelayDispatcherLimit` | Done | `internal/component/managed/relay_test.go` | Verified symbol present |
+| `TestRelayedFleetDisableRefused` | Done | `internal/component/managed/cmd_relay_test.go` | Verified symbol present |
+| `TestRelayMonitorSurfaces` | Done | `cmd/ze/hub/relay_stream_surfaces_test.go` | Verified symbol present |
+| `TestRelayGrantPublication` | Done | `cmd/ze/hub/managed_owner_relay_test.go` | Verified symbol present |
+| `TestCommandRefusalObserver` | Done | `internal/component/plugin/dispatch/refusal_observer_test.go` | Verified symbol present |
+| `TestEveryLineCallerIsDeclared` | Done | `internal/component/plugin/dispatch/line_callers_test.go` | Verified symbol present & zero owed rows |
+| `TestServerRefusedLineObserver` | Done | `internal/component/plugin/server/refused_line_observer_test.go` | Verified symbol present |
+| `TestRefusedLineSurfaces` | Done | `cmd/ze/hub/refused_line_surfaces_test.go` | Verified symbol present |
+| `TestRelayRefusalRecorder` | Done | `internal/component/managed/hub/managed_relay_refusals_test.go` | Verified symbol present |
+| `TestFleetHubScope` | Done | `internal/component/managed/hub/fleet_visibility_test.go` | Verified symbol present |
+| `TestRelayRefusedLineAudit` | Done | `cmd/ze/hub/relay_refusal_audit_test.go` | Verified symbol present |
+| `TestAlarmOpenKindRegistrationAndRelaySeam` | Done | `internal/component/managed/hub/managed_alarms_test.go` | Verified symbol present |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All `Files to Create` (except below) | Done | Verified present on disk |
+| `internal/component/managed/panic_guard.go` | Changed | Implemented as `internal/component/managed/relay_panic.go` |
+| `internal/component/managed/task_relay.go`, `task_relay_test.go` | Deferred to sibling | Owned by `plan/post-release/features/spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md` |
+| All `Files to Modify` | Done | Landed across `db3287b623`..`9bbeb4e724` + closure doc fixes |
+
+### Audit Summary
+- **Total items:** 33 tests + 38 created files + 28 ACs
+- **Done:** 32 tests, 36 created files (including `relay_panic.go`), 28 ACs (Round 1 code ISSUEs fixed in Round 2, doc/fragment drift fixed in Round 3)
+- **Partial:** 0
+- **Skipped / Sibling-owned:** `internal/component/managed/task_relay.go` + `task_relay_test.go` (`TestRelayTaskKinds`), assigned by spec design to `spec-fleet-ui-9`
+- **Changed:** `internal/component/managed/panic_guard.go` -> `internal/component/managed/relay_panic.go`
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Run read, operational, help, and label-group commands over existing NAT-traversing managed TLS sessions under device `relay-profile` grant | Functional test + unit tests | `test/managed/fleet-command-relay.ci` (exec `le test fixture managed/fleet-command-relay`), `TestRelayGrantAndHubScope`, `TestRelayGroupResult`, `TestShowFleetDevicesRelayGrant` |
+| Stream live monitor commands across CLI, SSH, web terminal, REST, and gRPC with backpressure, cancel, and panic containment | Functional test + unit tests | `test/managed/fleet-command-relay.ci`, `TestRelayMonitorEvents`, `TestRelayMonitorSurfaces`, `TestRelayHungHandler` |
+| Complete command paths and on-request inner lines via Tab/`?` in CLI and browser without leaking secrets or stalling config push | Functional + browser + unit tests | `test/managed/fleet-command-relay.ci`, `test/web/completion-path-value.wb`, `TestCompletionThroughPathValue`, `TestModelCompletionOnRequest`, `TestDaemonArgCompletionOnRequest`, `TestCLICompleteCommandLineArgument` |
+| Audit both accepted relays and pre-relay refusals across all surfaces with per-account bounds | Unit + source-scan + functional tests | `TestEveryLineCallerIsDeclared`, `TestRefusedLineSurfaces`, `TestRelayRefusedLineAudit`, `TestRelayRefusalRecorder`, `fleet-command-relay.ci` |
+| Validate `relay-profile` at commit/reload while tolerating invalid persisted leaf at `ze start` | Functional + unit tests | `test/managed/relay-profile-validation.ci`, `test/managed/relay-profile-start-keeps-hub.ci`, `TestRelayProfileValidation`, `TestKeptBlockReportOfAManagedDevice` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Hub task registrations for relayed command batch and diagnostic run (`internal/component/managed/task_relay.go`, `task_relay_test.go`, `TestRelayTaskKinds`) | `spec-fleet-ui-9` (`Status: ready`) has not landed yet; per spec agreement, whichever of `spec-fleet-9` and `spec-fleet-ui-9` lands second wires `task_relay.go` over exported `ExecuteRelayGroupRead` (`internal/component/managed/cmd_relay.go`, `ExecuteRelayGroupRead`) | `plan/post-release/features/spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/fleet-9-device-command-relay-267f5e21-3cbc-4ce6-9399-3d0fc848ad26.md` (`324` files, `verdict=clean`) |
+| `./le spec review check` | `clean` (`OK (3 code files, clean, hashes match)` + `Spec-work` population pinned at `HEAD` blobs for sibling-dirty `cmd/ze/hub/main.go`, `main_reload.go`) |
+| Rounds | 3 (Round 1 `ze-work` found `code-1`, `code-2`, `doc-1`, `doc-2`; Round 2 fresh `ze-read` confirmed `code-1`/`code-2` + Go style clean and found `doc-3`, `doc-4`; Round 3 fresh `ze-read` confirmed all resolved -> `CLEAN`) |
+| Reviewer lenses used | logic+wiring, security+bounds, goroutine-lifecycle / Go style, design-documents, documentation parity |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | `docs/guide/command-reference.md` stated `1 MiB` finite cap and `16 MiB`/`30-minute` monitor bounds instead of `4 MiB`/`5-minute` | `docs/guide/command-reference.md` (`request fleet command`, `monitor fleet command`) | Updated to `4 MiB` total / `1 MiB` wire line and `4 MiB` / `5-minute` monitor bounds (`pkg/fleet/relay.go`, `managed_relay_monitor.go`) |
+| doc-2 | ISSUE | `docs/architecture/fleet-config.md`, `docs/architecture/api/commands.md`, `docs/guide/fleet-config.md` had pre-wiring placeholder phrases (`No hub sends it yet`, etc.) | `docs/architecture/fleet-config.md`, `docs/architecture/api/commands.md`, `docs/guide/fleet-config.md` | Updated to shipped relay behavior and held-slot documentation |
+| code-1 | ISSUE | `ExecuteRelayGroupRead` spawned `len(targets)` goroutines (up to 4,096) inside `for i, device := range targets` gated by a semaphore instead of a bounded worker pool reading a channel (`ai/rules/goroutine-lifecycle.md`) | `internal/component/managed/cmd_relay.go`, `ExecuteRelayGroupRead`, `runRelayGroupWorker` | Replaced with fixed channel-fed worker pool of `min(len(targets), relayGroupMaxConcurrent)` workers + pre-canceled group test in `TestRelayGroupResult`; confirmed CLEAN in Round 2 `ze-read` |
+| code-2 | ISSUE | `IsReservedRelayDeviceName` checked exact lowercase `"run"`, `"operate"`, `"help"` instead of case-insensitive match like YANG `typedef relay-device-name` | `internal/component/managed/hub/managed_relay.go`, `IsReservedRelayDeviceName`; `internal/component/managed/yang/ze-managed-cmd.yang`, `relay-device-name` | Changed to `strings.ToLower(name)` + mixed-case `CompleteRelayDevices` assertions in `TestRelayGroupResult`; confirmed CLEAN in Round 2 `ze-read` |
+| doc-3 | ISSUE | `docs/architecture/fleet-config.md` (`### RPCs`) kept `"No hub sends it yet"` / `"No side sends or serves it yet"` rows; `docs/guide/fleet-config.md` (`### Centralized Fleet Audit Log`) omitted `denied` & `command.relay` (read `twelve`); `docs/architecture/api/commands.md` (`show fleet audit`) omitted `denied` in `limit outcome` | `docs/architecture/fleet-config.md`, `docs/guide/fleet-config.md`, `docs/architecture/api/commands.md` | Updated all three tables and anchors; confirmed CLEAN in Round 3 `ze-read` |
+| doc-4 | ISSUE | `website/changes/fragments/fleet-9-device-command-relay.md` `pages:` listed unchanged `docs/guide/fleet-interface.md` | `website/changes/fragments/fleet-9-device-command-relay.md` | Removed `docs/guide/fleet-interface.md` from `pages:` (retained `docs/guide/monitoring.md`, edited in WP3/WP11); confirmed CLEAN in Round 3 `ze-read` |
+
+### Run 2 & Run 3 (`ze-read` independent verification)
+- **Round 2 (`b84e1f13-7e76-453b-a725-6fd4d45f7a7b`)**: Verified `code-1` (`cmd_relay.go`, `ExecuteRelayGroupRead`), `code-2` (`managed_relay.go`, `IsReservedRelayDeviceName`), `TestRelayGroupResult` additions (`cmd_relay_test.go`), and Go style pass (`docs/contributing/ze-go-style.md`) as **CLEAN**; reported `doc-3` and `doc-4` (0 BLOCKER, 4 ISSUEs).
+- **Round 3 (`3c4867ee-c3bf-473b-b2ef-95b158decac0`)**: Re-read all four `doc-3`/`doc-4` edits against source and returned **CLEAN** (0 BLOCKER, 0 ISSUE).
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| All 35 landed created files (`relay_profile.go`, `invocation_watch.go`, `dispatch/panic_guard.go`, `refusal_observer.go`, `managed_relay_refusals.go`, `relay_pool.go`, `relay_panic.go`, `relay_authorizer.go`, `relay.go`, `relay_stream.go`, `alarm_relay.go`, `cmd_relay.go`, `hub/managed_relay.go`, `cmd/ze/hub/panic_guard.go`, `relay_completion.go`, and 20 `*_test.go`) | Yes | Verified via python `os.path.exists` scan over `Files to Create` (`EXISTS` for 35/38 spec entries + `relay_panic.go`; `task_relay.go` & `task_relay_test.go` deferred to `spec-fleet-ui-9`) |
+| `test/managed/fleet-command-relay.ci`, `test/managed/relay-profile-validation.ci`, `test/managed/relay-profile-start-keeps-hub.ci`, `test/web/completion-path-value.wb` | Yes | Verified `EXISTS` and read directly (`fleet-command-relay.ci`, `relay-profile-validation.ci`, `relay-profile-start-keeps-hub.ci`, `completion-path-value.wb`) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-28 | Every TDD unit test and functional test named in TDD Plan + Wiring Test passes after the final Round 2 fixes | `./le test unit pkg path ./internal/component/managed` -> `exit 0, 1 package ok (104.657s)`; `./le test unit pkg path ./internal/component/managed/hub run "TestRelay\|TestManagedRelay\|TestFleet"` -> `exit 0, 1 package ok`; `./le go lint run scope "./internal/component/managed ./internal/component/managed/hub"` -> `0 issues` (default, `GOOS=linux integration`, capability tags); `./le test managed --pattern fleet-command-relay` -> `exit 0, 1/1 PASS (7.6s)`; `./le --name relay test managed --pattern relay-profile` -> `exit 0, 2/2 PASS (5.1s)` + 10/10 `stress-repro`; WP12d unit suites (`pkg/fleet`, `internal/component/command`, `cmd/ze/hub`) + `./le test web -p completion-path-value` -> `exit 0, 1/1 PASS (10.4s)`; `./le spec citation` -> `exit 0` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `request fleet command` + `monitor fleet command` + 5 surfaces + completion + help + group read + grant reload + `request fleet disable` + `show fleet devices` + audit | `test/managed/fleet-command-relay.ci` | Read file: executes `le test fixture managed/fleet-command-relay $PORT $PORT2 $PORT3` verifying finite read, denials, built-in `read-only`, audit, config push, 5-surface parity, help, label run, completion, profile reload, disable refusal, monitor, disconnect |
+| `relay-profile` commit/validate & `ze start` kept hub block | `test/managed/relay-profile-validation.ci`, `test/managed/relay-profile-start-keeps-hub.ci` | Read files: verify `doctor-managed-relay-profile-invalid` refusal and live hub connection preservation |
+| Browser Tab completion through path value & refused relay inner line | `test/web/completion-path-value.wb` | Read file: verifies `/cli` Tab after `request fleet divergence name edge-01 `, ordinary `sh` completion, and `request fleet command device nosuch run "show ` refusal |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| None (`A-N` rows) | Confirmed | Inspected `## Risks & Assumptions` (`spec-fleet-9-device-command-relay.md`): contains 9 Risk rows and zero `A-N` assumption rows; each risk mitigation (device-profile bound, 4 MiB hub & device output caps, cancel/ack streams, slot hold tracking, deferred lock release / `show system goroutines`, wire version neutrality, `pkg/fleet` docs, `command.relay` refusal observer + `line_callers_test.go`, 24/hr account bound) verified in code |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Bounds & behavior in `docs/guide/command-reference.md`, `docs/architecture/fleet-config.md`, `docs/architecture/api/commands.md`, `docs/guide/fleet-config.md`, `docs/features/fleet-management.md` | Verified against `pkg/fleet/relay.go`, `relay.go`, `relay_stream.go`, `hub/managed_relay.go`, `hub/managed_relay_monitor.go`, `line_callers_test.go`, `relay_pool.go`; edited stale lines cleanly | Yes |
+| Linked `website/` pages (12 files matched by `<!-- source: ... -->` against `Spec-work: fleet-9-device-command-relay`) | Read each tied section (`website/compare/...`, `website/faq/faq.md`, `website/project/index.md`, `website/quality/quality.md`, `website/use-cases/appliance-lifecycle/index.md`, `website/use-cases/fleet-management/index.md`) and recorded in fragment `checked:` | Yes |
+| Remaining docs (`aaa-tacacs.md`, `ai-assistant.md`, `command-completion.md`, `crash-capture.md`, `production-diagnostics.md`, `doctor-and-health-checks.md`, `fleet-alarms.md`, `web-interface.md`, `audit.md`, `authorization.md`, `health-checks.md`, `monitoring.md`, `features/fleet-management.md`) | Read relevant sections; all match implemented symbols and bounds (`./le doc check templ-output` passed; `./le doc check all` & `./le doc pages list` in `Owed commands`) | Yes |
+

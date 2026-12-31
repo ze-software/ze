@@ -8,7 +8,7 @@
 | Subsystem | fleet |
 | Release reason | Thomas ruled on 2026-11-23 that the fleet features of the first release are reached through commands on every command surface, and that their web pages, the hub's task model and panel, notifications and live page updates come after the first release (`ai/META-DECISIONS.md`, "Goal and scope"). Split out of `spec-fleet-ui-5-alarm-list` (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`) and `spec-fleet-ui-8-alarm-causes` (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`, "Alarm causes"), which keep the alarm model and its commands; existing supported behavior and its obligations remain required. |
 | RFC gaps | - |
-| Depends | spec-fleet-ui-5-alarm-list (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`), spec-fleet-ui-8-alarm-causes (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`, "Alarm causes"), spec-fleet-ui-2-estate-tree-and-device-tables (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`), spec-fleet-1-device-registry (closed 2026-11-25), spec-fleet-3-audit-trail (closed 2026-11-28), spec-fleet-4-inventory-health (closed 2026-11-26), spec-fleet-8-metric-history (closed 2026-11-27), plan/post-release/features/spec-fleet-9-device-command-relay.md (packages 15a and 15b only: Run diagnostic) |
+| Depends | spec-fleet-ui-5-alarm-list (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`), spec-fleet-ui-8-alarm-causes (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`, "Alarm causes"), spec-fleet-ui-2-estate-tree-and-device-tables (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`), spec-fleet-1-device-registry (closed 2026-11-25), spec-fleet-3-audit-trail (closed 2026-11-28), spec-fleet-4-inventory-health (closed 2026-11-26), spec-fleet-8-metric-history (closed 2026-11-27), spec-fleet-9-device-command-relay (closed 2026-12-31; documented in `docs/architecture/fleet-config.md`) (packages 15a and 15b only: Run diagnostic) |
 | Phase | 9/9 of plan/post-release/features/spec-fleet-ui-0-umbrella.md |
 | Handoff | - |
 | Updated | 2026-12-27 |
@@ -186,7 +186,7 @@ carries the kind's words.
 | Configuration push (`config-push`) | This spec, in `internal/component/managed/hub/` | The operation exists: a write of a client's configuration on the hub tells the client (`observeClientConfigWrite`, `NotifyConfigChanged`, `pushConfigChanged`) |
 | Divergence resolution (`divergence-resolution`) | This spec, in `internal/component/managed/cmd_divergence.go` | The operation exists: `request fleet divergence name <client> revert` and `update fleet divergence name <client> adopt` |
 | Rollout batch | `plan/post-release/features/spec-fleet-ui-6-config-rollout-audit-admin.md`, package 4c, which registers the kind and writes its tasks over the rollouts of `plan/post-release/features/spec-fleet-5-staged-rollout.md` | Not built |
-| Relayed command batch, diagnostic run | `plan/post-release/features/spec-fleet-9-device-command-relay.md`: its relay exports a batch function, and this spec's supervisor owns the cancellation, the progress and the identifiers. Whichever of the two specs lands second adds the registration | Not built |
+| Relayed command batch, diagnostic run | `spec-fleet-9-device-command-relay` (closed 2026-12-31): its relay exports a batch function (`ExecuteRelayGroupRead`), and this spec's supervisor owns the cancellation, the progress and the identifiers (`task_relay.go`) | Not built |
 | Software update | No spec owns this operation | Not built, and this spec does not build it. The registration is open to it |
 
 Every operation the hub performs on a device goes through the one entry point,
@@ -196,7 +196,7 @@ today and for each later one from its first day.
 One kind of command makes no task: a command on one device that answers its
 caller at once. The answer goes to the caller, and the audit entry is the
 record, so a task would only repeat both. `run`, `operate` and `help` of
-`plan/post-release/features/spec-fleet-9-device-command-relay.md` on one device
+`spec-fleet-9-device-command-relay` (closed 2026-12-31; documented in `docs/architecture/fleet-config.md`) on one device
 are the three. A `monitor` of one device streams to its caller for as long as
 the caller listens, and makes no task either. Such a command says so where it is
 registered, with the field

@@ -48,7 +48,7 @@ components it composes.
 | Density | Ze's existing density: 14px base text and the existing spacing and radius. The structure is the familiar one, the density is Ze's |
 | Web mode | A fourth web mode, Fleet, offered only on a hub. The CLI, YANG editor and workbench modes are unchanged and remain what an operator sees for a single device |
 | Estate tree | Built by grouping devices on flat key=value labels. No hierarchy is added to the data model |
-| Device commands through the hub | In scope. The hub relays operator commands to a selected device over the existing managed channel (`spec-fleet-9-device-command-relay.md`) |
+| Device commands through the hub | In scope. The hub relays operator commands to a selected device over the existing managed channel (`spec-fleet-9-device-command-relay`, closed 2026-12-31; documented in `docs/architecture/fleet-config.md`) |
 | Relay identity | A relayed command runs under an authorization profile that the device's own configuration names. With no such line the device refuses every relayed command and names the line that adds it. The hub user's name travels with the command for the device's audit log |
 | Hub-side metric history | In scope, persisted and bounded: about a week of what devices report, kept across a hub restart (`spec-fleet-8-metric-history`, closed 2026-11-27; `docs/architecture/fleet-config.md`, "Device metric sampling and hub-side history") |
 | Browser CLI per device | In scope: the existing web CLI opened against a chosen device through the relay |
@@ -85,7 +85,7 @@ Back-end work the interface needs, owned by the `fleet` set:
 | `spec-fleet-1-device-registry` (closed 2026-11-25; `docs/architecture/fleet-config.md`) | The persistent registry, labels, `show fleet` commands. Every page reads it |
 | `spec-fleet-4-inventory-health` (closed 2026-11-26; `docs/architecture/fleet-config.md`, "Inventory and health reporting") | Inventory and health per device. Dashboards, alarms and the System tab read it |
 | `spec-fleet-8-metric-history` (closed 2026-11-27; `docs/architecture/fleet-config.md`, "Device metric sampling and hub-side history") | The sample reports and the bounded history every chart reads |
-| `plan/post-release/features/spec-fleet-9-device-command-relay.md` | The relay every device tab and the per-device CLI use |
+| `spec-fleet-9-device-command-relay` (closed 2026-12-31; documented in `docs/architecture/fleet-config.md`) | The relay every device tab and the per-device CLI use |
 | `plan/post-release/features/spec-fleet-2-config-templates.md`, `spec-fleet-3-audit-trail` (closed 2026-11-28; documented in `docs/architecture/fleet-config.md` and `docs/guide/audit.md`), `plan/post-release/features/spec-fleet-5-staged-rollout.md`, `spec-fleet-7-config-reconnect-resolution` (closed 2026-11-19) | The data behind the config, rollout and audit pages of `fleet-ui-6` |
 
 `fleet-2` registers three web parts (assignments, device configuration and
@@ -472,7 +472,7 @@ This umbrella changes no wire. It specifies markup, URLs and the composition of
 pages over commands. The wires the interface depends on are changed and
 censused in the specs that own them: the report and history verbs in
 `spec-fleet-8-metric-history` (`docs/architecture/fleet-config.md`, "Device metric sampling and hub-side history"), the relay verbs in
-`plan/post-release/features/spec-fleet-9-device-command-relay.md`, and the
+`spec-fleet-9-device-command-relay` (closed 2026-12-31; documented in `docs/architecture/fleet-config.md`), and the
 `show fleet` answer shapes in
 `spec-fleet-1-device-registry` (`docs/architecture/fleet-config.md`) and
 `spec-fleet-4-inventory-health` (`docs/architecture/fleet-config.md`, "Inventory and health reporting").

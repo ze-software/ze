@@ -8,7 +8,7 @@
 | Subsystem | fleet |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | RFC gaps | - |
-| Depends | spec-fleet-ui-2-estate-tree-and-device-tables (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`), spec-fleet-9-device-command-relay.md, spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md (its package 9a alone), spec-fleet-4-inventory-health (closed 2026-11-26; documented in `docs/architecture/fleet-config.md`, "Inventory and health reporting"), spec-fleet-8-metric-history (closed 2026-11-27; documented in `docs/architecture/fleet-config.md`, "Device metric sampling and hub-side history") |
+| Depends | spec-fleet-ui-2-estate-tree-and-device-tables (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`), spec-fleet-9-device-command-relay (closed 2026-12-31; documented in `docs/architecture/fleet-config.md`), spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md (its package 9a alone), spec-fleet-4-inventory-health (closed 2026-11-26; documented in `docs/architecture/fleet-config.md`, "Inventory and health reporting"), spec-fleet-8-metric-history (closed 2026-11-27; documented in `docs/architecture/fleet-config.md`, "Device metric sampling and hub-side history") |
 | Phase | 4/9 of plan/post-release/features/spec-fleet-ui-0-umbrella.md |
 | Handoff | - |
 | Updated | 2026-12-27 |
@@ -16,7 +16,7 @@
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 **Re-read after compaction:** this file, `spec-fleet-ui-0-umbrella.md`,
-`spec-fleet-9-device-command-relay.md`,
+`docs/architecture/fleet-config.md` (`spec-fleet-9-device-command-relay`, closed 2026-12-31),
 `docs/architecture/web-workbench-pages.md`.
 
 ## Task
@@ -626,7 +626,7 @@ push out the entries the log exists to keep. No request is exempt.
 The hub's audit also holds refused attempts, for which nothing was sent to a
 device, while AC-24 and the table below count only the requests that were sent.
 "Alternatives set aside" says "Fleet-9 AC-8 records every attempt": read it as
-Fleet-9's audit, as the "Audit" text of `spec-fleet-9-device-command-relay.md`
+Fleet-9's audit, as the "Audit" text of `spec-fleet-9-device-command-relay` (`docs/architecture/fleet-config.md`, "Fleet audit trail")
 defines it.
 
 The pages ask less often instead:
@@ -969,7 +969,7 @@ therefore shown as granted. Only the profile's name is shown.
 | ID | Assumption | Based on | If wrong | Validated by | State |
 |----|------------|----------|----------|--------------|-------|
 | A-1 | A device and its hub may run different versions | The umbrella's A-4 | The unsupported states are dead code, and nothing else changes | AC-11 and AC-20 tests with an older answer | open |
-| A-2 | Fleet-9 WP8 exports `AuthorizeFleetRelayClass`, the `console` class included | `spec-fleet-9-device-command-relay.md` AC-28 | The Console could not check its class; package 6 stops and reports it | Reading WP8 when it lands | open |
+| A-2 | Fleet-9 WP8 exports `AuthorizeFleetRelayClass`, the `console` class included | `spec-fleet-9-device-command-relay` AC-28 (`internal/component/managed/hub/fleet_visibility.go`) | The Console could not check its class; package 6 stops and reports it | Reading WP8 when it lands | open |
 | A-3 | A finite and a streamed relay call carry a deadline the caller may shorten | The same spec, "The relay on the channel": every request carries one | The hub ends the request's context at the same time, which cancels the operation | Package 4 | open |
 | A-4 | The page library's browser copy can be turned off for one page | No fleet or web template sets it today | The terminal is emptied before the page is left | `test/web/fleet-device-console-live.wb` reads browser storage after leaving the page | open |
 

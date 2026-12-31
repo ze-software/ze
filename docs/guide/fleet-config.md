@@ -1094,7 +1094,7 @@ read:
   what the hub records itself, `device:<name>` for a receipt a device delivered,
   or the user name of an operator.
 - `| limit outcome <outcome>` selects entries by outcome: `success`, `error`,
-  `holding` or `rejected`.
+  `denied`, `holding` or `rejected`.
 
 One answer holds at most 1,000 entries, or fewer with `| first <n>`. When older
 entries match, the answer has `has-more` true and a `cursor`. Repeat the command
@@ -1111,7 +1111,7 @@ includes them.
 <!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit, pageFleetAudit, countFleetAudit -->
 <!-- source: internal/component/managed/hub/audit.go -- FleetAuditOutcomes -->
 
-The hub records twelve built-in fleet audit event types:
+The hub records thirteen built-in fleet audit event types:
 
 | Event type | Meaning |
 |------------|---------|
@@ -1127,6 +1127,7 @@ The hub records twelve built-in fleet audit event types:
 | `fleet.disable` | Device left the fleet (`request fleet disable`), delivered via receipt outbox |
 | `fleet.enable` | Device rejoined the fleet (`request fleet enable`), delivered via receipt outbox |
 | `fleet.receipt.gap` | Device reported an overflow gap in its offline receipt outbox |
+| `command.relay` | Hub command relay attempt (allowed, failed, or denied), plus counted summary entries past the 24/hour pre-dispatch refusal limit |
 
 Offline `request fleet disable` and `request fleet enable` transitions are
 recorded locally in the device's bounded receipt outbox
@@ -1138,7 +1139,7 @@ the device reports the sequence gap (`fleet.receipt.gap`) on reconnect.
 
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container audit -->
 <!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit, parseAuditPipeQuery -->
-<!-- source: internal/component/managed/hub/audit.go -- ManagedAuditStore, FleetAuditEntry, FleetAuditDeviceConnect, FleetAuditReceiptGap -->
+<!-- source: internal/component/managed/hub/audit.go -- ManagedAuditStore, FleetAuditEntry, FleetAuditDeviceConnect, FleetAuditReceiptGap, FleetAuditCommandRelay -->
 <!-- source: internal/component/managed/audit_receipts.go -- executeManagedModeChange, drainAuditReceipts, auditReceiptOutboxHealth -->
 <!-- source: pkg/fleet/envelope.go -- FleetAuditReceiptsOutboxMax, FleetAuditReceiptsBatchMax, VerbFleetAuditReceipts -->
 
@@ -1179,8 +1180,7 @@ alarm identifier, whereas `config-diverged`, `config-rejected`,
 `relay-not-granted` (**Device lets its hub run no command**, Informational) is for
 a declared device that can run commands for its hub and names no usable
 `relay-profile`. It clears when the device grants a profile, or states no relay at
-its next fetch. A device that runs this version opens it although no hub sends a
-command yet: you can leave the alarm open until your hub can. `config-resync-failed`
+its next fetch. `config-resync-failed`
 (**Configuration resync failed**, Warning) opens when a non-holding device fails
 both diff-based resync and full configuration replay for a non-verify delivery,
 decode, hash, or commit cause (a YANG validation refusal opens
@@ -1381,6 +1381,22 @@ administrator. That password still works after you remove `relay-profile`. To ke
 the hub from it, grant `read-only`, or a profile that denies `update data key`.
 <!-- source: pkg/zefs/keys.go -- KeyLocalAdminPassword -->
 <!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataKeyUpdate -->
+
+On the hub, check `relay-grant` and `relay-profile` in `show fleet devices` or
+`show fleet device | limit name <name>`, then run commands with `request fleet
+command device <name> run "<cmd>"`, `operate "<cmd>"`, `help ["<prefix>"]`,
+`request fleet command label <k=v> run "<cmd>"`, or `monitor fleet command
+device <name> run "<cmd>"` (each execution bounded to 4 concurrent device slots,
+64 hub-wide, 4 MiB total output, and 5 minutes; on-request inner-line Tab
+completion times out at 2 seconds). If a cancelled command ignores cancellation
+or waits in a plugin, Ze answers the operator within the stop grace while the
+unfinished work holds its device slot (`relay-held` in `show fleet | status`;
+inspect with `ze show system goroutines | limit mode blocked` on the device, or
+restart `ze` to end it).
+<!-- source: internal/component/managed/cmd_relay.go -- registerRelayCommands, ExecuteRelayGroupRead -->
+<!-- source: internal/component/managed/hub/managed_relay.go -- HubRelayMaxPerDevice, HubRelayMaxTotal, HubRelayCompletionTimeout -->
+<!-- source: internal/component/managed/relay_pool.go -- RelayPool, RelayPool.Held, relaySlots -->
+<!-- source: pkg/fleet/relay.go -- RelayOutputBytesMax, RelayDurationMax -->
 
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- bus hub client uses zt:endpoint -->
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping endpoint, address and port -->

@@ -618,10 +618,13 @@ func TestRelayGroupResult(t *testing.T) {
 	clients["grp-nosupp"] = testHubToken
 	clients["run"] = testHubToken
 	labels["run"] = map[string]string{"rack": "bad"}
+	clients["RUN"] = testHubToken
 	clients["operate"] = testHubToken
 	labels["operate"] = map[string]string{"rack": "bad"}
+	clients["Operate"] = testHubToken
 	clients["help"] = testHubToken
 	labels["help"] = map[string]string{"rack": "bad"}
+	clients["Help"] = testHubToken
 
 	hubSrv, err := managedhub.NewManagedServer(managedhub.ManagedServerConfig{
 		Authority: root,
@@ -992,11 +995,28 @@ func TestRelayGroupResult(t *testing.T) {
 	assert.Equal(t, plugin.StatusError, noSuppResp.Status)
 	assert.Contains(t, noSuppResp.Error, "does not support command relay")
 
-	// Reserved device name collides with child verbs; never declared or reachable.
-	assert.True(t, managedhub.IsReservedRelayDeviceName("run"))
-	assert.True(t, managedhub.IsReservedRelayDeviceName("operate"))
-	assert.True(t, managedhub.IsReservedRelayDeviceName("help"))
+	// Reserved device name collides with child verbs in any letter case; never offered or reachable.
+	for _, reserved := range []string{"run", "RUN", "Run", "operate", "Operate", "OPERATE", "help", "Help", "HELP"} {
+		assert.True(t, managedhub.IsReservedRelayDeviceName(reserved), "expected reserved: %s", reserved)
+	}
 	assert.False(t, managedhub.IsReservedRelayDeviceName("grp-01"))
+	filteredDevNames, filteredErr := hubSrv.CompleteRelayDevices(fullScope, managedhub.FleetRelayClassRead)
+	require.NoError(t, filteredErr)
+	for _, reserved := range []string{"run", "RUN", "operate", "Operate", "help", "Help"} {
+		assert.NotContains(t, filteredDevNames, reserved)
+	}
+
+	// Pre-canceled ExecuteRelayGroupRead marks every target canceled cleanly without blocking.
+	canceledCtx, cancelGroup := context.WithCancel(t.Context())
+	cancelGroup()
+	canceledGroupRes, canceledGroupErr := ExecuteRelayGroupRead(canceledCtx, hubSrv, fullScope, "full-user", "ssh", "rack=r1", cmdGroupShow)
+	require.Nil(t, canceledGroupErr)
+	require.NotNil(t, canceledGroupRes)
+	assert.Len(t, canceledGroupRes.Devices, len(groupDevices)+2)
+	for _, row := range canceledGroupRes.Devices {
+		assert.Equal(t, plugin.StatusError, row.Status)
+		assert.Contains(t, row.Error, "canceled before reaching device")
+	}
 
 	startTimeout := time.Now()
 	silentResp, sErr := hubSrv.RelayComplete(t.Context(), &managedhub.RelayExecuteRequest{

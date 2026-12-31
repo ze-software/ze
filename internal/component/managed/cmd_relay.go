@@ -684,23 +684,28 @@ func ExecuteRelayGroupRead(
 	}
 
 	results := make([]RelayGroupDeviceResult, len(targets))
-	sem := make(chan struct{}, relayGroupMaxConcurrent)
-	var wg sync.WaitGroup
-	wg.Add(len(targets))
+	work := make(chan relayGroupTarget, len(targets))
 	for i, device := range targets {
-		go runRelayGroupWorker(relayGroupJob{
-			ctx:       ctx,
-			srv:       srv,
-			scope:     scope,
-			actor:     actor,
-			surface:   surface,
-			label:     label,
-			device:    device,
-			innerLine: innerLine,
-			sem:       sem,
-			out:       &results[i],
-			wg:        &wg,
-		})
+		work <- relayGroupTarget{index: i, device: device}
+	}
+	close(work)
+
+	workerCount := min(len(targets), relayGroupMaxConcurrent)
+	pool := relayGroupPool{
+		ctx:       ctx,
+		srv:       srv,
+		scope:     scope,
+		actor:     actor,
+		surface:   surface,
+		label:     label,
+		innerLine: innerLine,
+		work:      work,
+		results:   results,
+	}
+	var wg sync.WaitGroup
+	wg.Add(workerCount)
+	for range workerCount {
+		go runRelayGroupWorker(&pool, &wg)
 	}
 	wg.Wait()
 
@@ -713,52 +718,54 @@ func ExecuteRelayGroupRead(
 	return result, nil
 }
 
-type relayGroupJob struct {
-	ctx       context.Context //nolint:containedctx // bounded fan-out worker carries caller deadline/cancellation
+type relayGroupTarget struct {
+	index  int
+	device string
+}
+
+type relayGroupPool struct {
+	ctx       context.Context //nolint:containedctx // bounded worker pool carries caller deadline/cancellation
 	srv       *managedhub.ManagedServer
 	scope     managedhub.FleetDeviceScope
 	actor     string
 	surface   string
 	label     string
-	device    string
 	innerLine string
-	sem       chan struct{}
-	out       *RelayGroupDeviceResult
-	wg        *sync.WaitGroup
+	work      <-chan relayGroupTarget
+	results   []RelayGroupDeviceResult
 }
 
-func runRelayGroupWorker(job relayGroupJob) {
-	defer job.wg.Done()
-	select {
-	case job.sem <- struct{}{}:
-		defer func() { <-job.sem }()
-	case <-job.ctx.Done():
-		*job.out = RelayGroupDeviceResult{
-			Device: job.device,
-			Status: plugin.StatusError,
-			Error:  "group command canceled before reaching device " + configtext.QuoteCommandWord(job.device),
+func runRelayGroupWorker(pool *relayGroupPool, wg *sync.WaitGroup) {
+	defer wg.Done()
+	for target := range pool.work {
+		if pool.ctx.Err() != nil {
+			pool.results[target.index] = RelayGroupDeviceResult{
+				Device: target.device,
+				Status: plugin.StatusError,
+				Error:  "group command canceled before reaching device " + configtext.QuoteCommandWord(target.device),
+			}
+			continue
 		}
-		return
-	}
 
-	req := &managedhub.RelayExecuteRequest{
-		Scope:       job.scope,
-		Actor:       job.actor,
-		Surface:     job.surface,
-		CommandPath: pathFleetCommandLabelRun,
-		Device:      job.device,
-		Label:       job.label,
-		Class:       managedhub.FleetRelayClassRead,
-		Command:     job.innerLine,
+		req := &managedhub.RelayExecuteRequest{
+			Scope:       pool.scope,
+			Actor:       pool.actor,
+			Surface:     pool.surface,
+			CommandPath: pathFleetCommandLabelRun,
+			Device:      target.device,
+			Label:       pool.label,
+			Class:       managedhub.FleetRelayClassRead,
+			Command:     pool.innerLine,
+		}
+		var resp *plugin.Response
+		var err error
+		if pool.srv != nil {
+			resp, err = pool.srv.RelayExecute(pool.ctx, req)
+		} else {
+			resp, err = managedhub.ManagedRelayExecute(pool.ctx, req)
+		}
+		pool.results[target.index] = groupDeviceResultFromResponse(target.device, resp, err)
 	}
-	var resp *plugin.Response
-	var err error
-	if job.srv != nil {
-		resp, err = job.srv.RelayExecute(job.ctx, req)
-	} else {
-		resp, err = managedhub.ManagedRelayExecute(job.ctx, req)
-	}
-	*job.out = groupDeviceResultFromResponse(job.device, resp, err)
 }
 
 func groupDeviceResultFromResponse(device string, resp *plugin.Response, err error) RelayGroupDeviceResult {

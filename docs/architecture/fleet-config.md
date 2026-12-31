@@ -1048,9 +1048,9 @@ After `#0 auth`, the hub knows the client's name. All RPCs are scoped to that na
 | `sample-report` | Client to hub | Compact JSON `SampleReport` (max 8 KiB, `schema-version: 1`, optional diagnostic `device-time`, up to 16 registered finite scalar readings) | `ok {}`; RPC error on invalid, oversized, disabled, stale-session, clock-regression, or rate-limited report |
 | `fleet-audit-receipts` | Client to hub | Compact JSON `AuditReceiptBatch` (`epoch`, up to 32 `AuditReceiptEntry` rows of at most 1 KiB each, optional `lost`/`gap-from`/`gap-to` overflow range) | `ok {"epoch":"<epoch>","committed":<seq>}` (`AuditReceiptAck`) after durable manifest commit, or an RPC error on invalid, out-of-order, or stale-session batch |
 | `ping` | Either direction | `{"chain-hash":"<40-hex>","relay":{...}}` (`PingRequest`, both optional; only a client sends `relay`) | `ok {"chain-hash":"<40-hex>"}` (`ManagedReply`) |
-| `relay-command` | Hub to client | `{"id":<N>,"kind":"run\|monitor\|complete\|help","class":"read\|operate","actor":"<hub user>","command":"<line>","remaining-milliseconds":<N>}` (`RelayCommandRequest`) | The records of the command, or the text of its failure or refusal, as an answer of several lines. A client serves the kind `run`. No hub sends it yet |
-| `relay-cancel` | Hub to client | `{"id":<N>}` (`RelayCancelRequest`) | `ok`, also for a command that already ended; RPC error on a message the client cannot read. No hub sends it yet |
-| `relay-event` | Client to hub | `{"id":<N>,"ordinal":<N>,"text":"<output>"}`, or the last one `{"id":<N>,"ordinal":<N>,"end":"completed\|truncated\|failed\|canceled","detail":"<why>"}` (`RelayEvent`, `detail` optional) | No side sends or serves it yet |
+| `relay-command` | Hub to client | `{"id":<N>,"kind":"run\|monitor\|complete\|help","class":"read\|operate","actor":"<hub user>","command":"<line>","remaining-milliseconds":<N>}` (`RelayCommandRequest`) | The records of the command, completion candidates, help rows, or the text of a failure or refusal, as an answer of several lines. A client serves `run`, `monitor`, `complete`, and `help`; the hub sends it for `request fleet command` and `monitor fleet command` |
+| `relay-cancel` | Hub to client | `{"id":<N>}` (`RelayCancelRequest`) | `ok`, also for a command that already ended; RPC error on a message the client cannot read. Sent by the hub when a finite command, completion, or monitor ends early or is cancelled |
+| `relay-event` | Client to hub | `{"id":<N>,"ordinal":<N>,"text":"<output>"}`, or the last one `{"id":<N>,"ordinal":<N>,"end":"completed\|truncated\|failed\|canceled","detail":"<why>"}` (`RelayEvent`, `detail` optional) | `{}` after handing each chunk or terminal end event to the hub monitor reader |
 
 The `config-fetch` answer that carries a configuration may also carry
 `"held-version":"<hash>"` and `"discard-version":"<hash>"`, a `"no-config"`
@@ -2108,8 +2108,8 @@ dispatcher every surface of the device uses, and writes the answer:
   each plugin command it forwarded returned.
 - Sixteen refusals and answers to a cancel can wait to be written. A hub that sends
   more while it reads no answer loses its connection.
-- The device answers only the kind `run`. It refuses `monitor`, `complete` and
-  `help`, after it judged the grant.
+- The device answers `run`, `monitor`, `complete`, and `help`, each after it
+  judged the grant.
 
 **The end of a command.** `relay-cancel` ends the command with that `id` on the same
 connection, and no other. The device answers `ok` also when no command has the `id`
