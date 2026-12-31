@@ -1,4 +1,4 @@
-//go:build ze_bgp && ze_cos && ze_lg
+//go:build ze_bgp && ze_cos && ze_lg && ze_vpp
 
 package all
 
@@ -19,8 +19,9 @@ import (
 // supplies its own children first, followed by the augments
 // (docs/architecture/config/syntax.md, "Child order"). The reviewed table
 // depends on ze_cos for the ethernet, dummy, veth, bridge, and bond augments, on
-// ze_bgp for the filter plugins that augment policy match, and on ze_lg for
-// environment/looking-glass/server.
+// ze_bgp for the filter plugins that augment policy match, on ze_lg for
+// environment/looking-glass/server, and on ze_vpp for the ze-iface-vpp-conf
+// interface/wireguard source-address augment.
 
 // positionalMeaningChangeReview is the reviewed truth for one list whose
 // positional one-line entry means something else under the definition order
@@ -62,6 +63,13 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 			"census of 2026-12-20 over test/, examples/, docs/, website/, deploy/ " +
 			"and internal/ found no config writing a positional one-line " +
 			"container environment entry",
+	},
+	"container/registry": {
+		slots: "transport trust-anchor mirror authentication description last:source-address -> source-address transport trust-anchor mirror authentication last:description",
+		reason: "uses zt:source-address stands before the list's own leaves in definition " +
+			"order, so source-address takes the first positional slot while transport, " +
+			"trust-anchor, mirror, authentication, and last:description shift right by one. " +
+			"No repository config writes a positional one-line container registry entry",
 	},
 	"environment/looking-glass/server": {
 		slots: "tls ip network-instance last:port -> ip port network-instance last:tls",
@@ -135,14 +143,12 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 			"the old rule and description under definition order",
 	},
 	"interface/wireguard": {
-		slots: "listen-port fwmark private-key -> listen-port fwmark private-key last:deny-from",
-		reason: "The firewall-wireguard augment appends uses policy:source-access " +
-			"(allow-from, deny-from) after interface/wireguard's own children, so " +
-			"deny-from is now the last child where name order ended on unit (a list " +
-			"that holds no inline value). Only a bracket reaches last:deny-from; " +
-			"all three plain positional slots (listen-port, fwmark, private-key) " +
-			"stay unchanged, and no repository config uses a bracketed positional " +
-			"line on interface wireguard",
+		slots: "listen-port fwmark private-key -> listen-port fwmark private-key last:source-address",
+		reason: "The ze-iface-vpp-conf augment appends source-address after the firewall-wireguard " +
+			"uses policy:source-access container leaves, so source-address is now the last child where " +
+			"name order ended on unit (a list that holds no inline value). Only a bracket reaches " +
+			"last:source-address; all three plain positional slots (listen-port, fwmark, private-key) " +
+			"stay unchanged, and no repository config uses a bracketed positional line on interface wireguard",
 	},
 	"interface/xfrm": {
 		slots: "if-id dev description disable mtu os-name -> if-id dev description mtu os-name disable",
@@ -177,12 +183,12 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 			"config package)",
 	},
 	"policy/address-group": {
-		slots: "cidr invert country dns dynamic external refresh-interval retry-interval ttl-floor last:url -> " +
-			"cidr invert country dns refresh-interval retry-interval ttl-floor url dynamic last:external",
+		slots: "cidr invert country dns dynamic external refresh-interval retry-interval source-address ttl-floor last:url -> " +
+			"cidr invert country dns refresh-interval retry-interval ttl-floor url source-address dynamic last:external",
 		reason: "The firewall augment appends the presence containers dynamic and external after the " +
 			"address-group augment leaves (country, dns, refresh-interval, " +
-			"retry-interval, ttl-floor, url), where name order placed dynamic and external between " +
-			"dns and refresh-interval. Refused: an address-group accepts at most one " +
+			"retry-interval, ttl-floor, url, source-address), where name order placed dynamic and external " +
+			"between dns and refresh-interval. Refused: an address-group accepts at most one " +
 			"source (cidr, country, dns, url, dynamic, or external), so any positional line " +
 			"populating multiple source slots is refused at verify; no repository " +
 			"config writes a positional one-line policy address-group",
@@ -233,6 +239,12 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 		slots: "port facility network-instance last:source-address -> port source-address facility last:network-instance",
 		reason: "uses zt:source-address stands between port and facility and network-instance was appended " +
 			"after facility; definition order preserves port, source-address, and facility ahead of network-instance",
+	},
+	"system/rir/delegation-source": {
+		slots: "url file source-address last:verify-md5 -> url source-address file last:verify-md5",
+		reason: "uses zt:source-address stands before the address-group augment leaves (file, verify-md5), " +
+			"so source-address takes the second slot ahead of file in definition order while verify-md5 remains " +
+			"last. No repository config writes a positional one-line system rir delegation-source entry",
 	},
 }
 
@@ -299,36 +311,54 @@ var sharedListSlots = map[string]string{
 	"interface/wireguard/unit":                                           interfaceUnitSlots,
 	"interface/xfrm/unit":                                                interfaceUnitSlots,
 	"isis/key-chains/key":                                                "algorithm secret",
-	"l2tp/auth/radius/server":                                            "address port accounting-port key last:require-message-authenticator",
+	"l2tp/auth/radius/server":                                            "address port accounting-port key require-message-authenticator source-address last:source-listener",
 	"mrt/routes/geo/peer":                                                geoPeerSlots,
+	"network/instance/bgp/group/bus/send/message":                        "to",
+	"network/instance/bgp/group/peer/bus/send/message":                   "to",
 	"network/instance/bgp/group/peer/session/capability/add-path/family": addPathSlots,
 	"network/instance/bgp/group/session/capability/add-path/family":      addPathSlots,
+	"network/instance/bgp/peer/bus/send/message":                         "to",
 	"network/instance/bgp/peer/session/capability/add-path/family":       addPathSlots,
-	"ospf/address-family/ipv4-multicast/areas/area":                      "area-type",
-	"ospf/address-family/ipv4-multicast/areas/area/virtual-link":         ospfVirtualLinkSlots,
-	"ospf/address-family/ipv4-multicast/interfaces/interface":            ospfInterfaceSlots,
-	"network/instance/static/route/next/hop":                             staticHopSlots,
-	"ospf/address-family/ipv4-unicast/areas/area":                        "area-type",
-	"ospf/address-family/ipv4-unicast/areas/area/virtual-link":           ospfVirtualLinkSlots,
-	"ospf/address-family/ipv4-unicast/interfaces/interface":              ospfInterfaceSlots,
-	"ospf/address-family/ipv6-multicast/areas/area":                      "area-type",
-	"ospf/address-family/ipv6-multicast/areas/area/virtual-link":         ospfVirtualLinkSlots,
-	"ospf/address-family/ipv6-multicast/interfaces/interface":            ospfInterfaceSlots,
-	"ospf/address-family/ipv6-unicast/areas/area":                        "area-type",
-	"ospf/address-family/ipv6-unicast/areas/area/virtual-link":           ospfVirtualLinkSlots,
-	"ospf/address-family/ipv6-unicast/interfaces/interface":              ospfInterfaceSlots,
-	"ospf/address-family/ipv6/areas/area":                                "area-type",
-	"ospf/address-family/ipv6/areas/area/virtual-link":                   ospfVirtualLinkSlots,
-	"ospf/address-family/ipv6/interfaces/interface":                      ospfInterfaceSlots,
-	"ospf/areas/area":                                                    "area-type no-summary default-cost",
-	"ospf/areas/area/virtual-link":                                       ospfVirtualLinkSlots,
-	"ospf/interfaces/interface":                                          ospfInterfaceSlots,
-	"ospf/key-chains/key":                                                "algorithm secret",
-	"network/instance/redistribute/destination/import":                   "filters last:final",
-	"redistribute/destination/import":                                    "filters last:final",
-	"routing/table/static/route/next/hop":                                staticHopSlots,
-	"static/table/route/next/hop":                                        staticHopSlots,
-	"system/authentication/radius/server":                                "port key require-message-authenticator source-address last:network-instance",
+	"network/instance/isis/key-chains/key":                               "algorithm secret",
+	"network/instance/ospf/address-family/ipv4-multicast/areas/area/virtual-link": ospfVirtualLinkSlots,
+	"network/instance/ospf/address-family/ipv4-multicast/interfaces/interface":    ospfInterfaceSlots,
+	"network/instance/ospf/address-family/ipv4-unicast/areas/area/virtual-link":   ospfVirtualLinkSlots,
+	"network/instance/ospf/address-family/ipv4-unicast/interfaces/interface":      ospfInterfaceSlots,
+	"network/instance/ospf/address-family/ipv6-multicast/areas/area/virtual-link": ospfVirtualLinkSlots,
+	"network/instance/ospf/address-family/ipv6-multicast/interfaces/interface":    ospfInterfaceSlots,
+	"network/instance/ospf/address-family/ipv6-unicast/areas/area/virtual-link":   ospfVirtualLinkSlots,
+	"network/instance/ospf/address-family/ipv6-unicast/interfaces/interface":      ospfInterfaceSlots,
+	"network/instance/ospf/address-family/ipv6/areas/area/virtual-link":           ospfVirtualLinkSlots,
+	"network/instance/ospf/address-family/ipv6/interfaces/interface":              ospfInterfaceSlots,
+	"network/instance/ospf/areas/area":                                            "area-type no-summary default-cost",
+	"network/instance/ospf/areas/area/virtual-link":                               ospfVirtualLinkSlots,
+	"network/instance/ospf/interfaces/interface":                                  ospfInterfaceSlots,
+	"network/instance/ospf/key-chains/key":                                        "algorithm secret",
+	"ospf/address-family/ipv4-multicast/areas/area":                               "area-type",
+	"ospf/address-family/ipv4-multicast/areas/area/virtual-link":                  ospfVirtualLinkSlots,
+	"ospf/address-family/ipv4-multicast/interfaces/interface":                     ospfInterfaceSlots,
+	"network/instance/static/route/next/hop":                                      staticHopSlots,
+	"ospf/address-family/ipv4-unicast/areas/area":                                 "area-type",
+	"ospf/address-family/ipv4-unicast/areas/area/virtual-link":                    ospfVirtualLinkSlots,
+	"ospf/address-family/ipv4-unicast/interfaces/interface":                       ospfInterfaceSlots,
+	"ospf/address-family/ipv6-multicast/areas/area":                               "area-type",
+	"ospf/address-family/ipv6-multicast/areas/area/virtual-link":                  ospfVirtualLinkSlots,
+	"ospf/address-family/ipv6-multicast/interfaces/interface":                     ospfInterfaceSlots,
+	"ospf/address-family/ipv6-unicast/areas/area":                                 "area-type",
+	"ospf/address-family/ipv6-unicast/areas/area/virtual-link":                    ospfVirtualLinkSlots,
+	"ospf/address-family/ipv6-unicast/interfaces/interface":                       ospfInterfaceSlots,
+	"ospf/address-family/ipv6/areas/area":                                         "area-type",
+	"ospf/address-family/ipv6/areas/area/virtual-link":                            ospfVirtualLinkSlots,
+	"ospf/address-family/ipv6/interfaces/interface":                               ospfInterfaceSlots,
+	"ospf/areas/area":                                  "area-type no-summary default-cost",
+	"ospf/areas/area/virtual-link":                     ospfVirtualLinkSlots,
+	"ospf/interfaces/interface":                        ospfInterfaceSlots,
+	"ospf/key-chains/key":                              "algorithm secret",
+	"network/instance/redistribute/destination/import": "filters last:final",
+	"redistribute/destination/import":                  "filters last:final",
+	"routing/table/static/route/next/hop":              staticHopSlots,
+	"static/table/route/next/hop":                      staticHopSlots,
+	"system/authentication/radius/server":              "port key require-message-authenticator source-address last:network-instance",
 }
 
 const (

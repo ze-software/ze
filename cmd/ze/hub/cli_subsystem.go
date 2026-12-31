@@ -274,7 +274,7 @@ func (b *cliSubsystemBackend) Hello(_ context.Context, req protocol.HelloRequest
 	case "":
 		mode, refusal := zessh.ResolveLoginMode(configuredLoginMode(b.params.RunningConfig))
 		if refusal != nil {
-			slogutil.Logger("cli.subsystem").Warn(
+			slogutil.Logger("cli.session").Warn(
 				refusal.Problem(),
 				"code", zessh.CodeSSHLoginModeInvalid,
 				"user", b.sessCtx.User,
