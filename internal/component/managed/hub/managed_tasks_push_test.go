@@ -362,9 +362,11 @@ func TestPushWriterIsTheActor(t *testing.T) {
 	// 3. Concurrent writers on edge-02: first writer (bob) returning must NOT clear second writer's (carol) mark.
 	bobEntered := make(chan struct{})
 	releaseBob := make(chan struct{})
+	bobDone := make(chan struct{})
 	var wg sync.WaitGroup
 	var errBob, errCarol error
 	wg.Go(func() {
+		defer close(bobDone)
 		_, errBob = srv.CommitDeviceConfig("edge-02", "bob", "web", func() (string, error) {
 			close(bobEntered)
 			<-releaseBob
@@ -390,7 +392,7 @@ func TestPushWriterIsTheActor(t *testing.T) {
 
 	// Bob returns with an error BEFORE Carol; Carol's mark MUST still remain and attribute v2-carol to carol!
 	close(releaseBob)
-	time.Sleep(10 * time.Millisecond)
+	<-bobDone
 	close(releaseCarol)
 	wg.Wait()
 	require.Error(t, errBob)

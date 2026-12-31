@@ -33,6 +33,9 @@ func TestModuleRegistry_AllRegistered(t *testing.T) {
 
 func TestModuleRegistry_NoDuplicates(t *testing.T) {
 	names := ModuleNames()
+	if len(names) == 0 {
+		t.Fatal("ModuleNames() returned no modules")
+	}
 	seen := make(map[string]bool, len(names))
 	for _, name := range names {
 		if seen[name] {

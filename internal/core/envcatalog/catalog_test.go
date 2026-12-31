@@ -79,6 +79,9 @@ func TestVisibleEntriesAreSorted(t *testing.T) {
 // PREVENTS: template-style "ze.log.<subsystem>" appearing in completion.
 func TestVisibleEntriesExcludeAngleBracketKeys(t *testing.T) {
 	entries := VisibleEntries()
+	if len(entries) == 0 {
+		t.Fatal("VisibleEntries() returned no entries")
+	}
 	for _, e := range entries {
 		for _, c := range e.Key {
 			if c == '<' || c == '>' {

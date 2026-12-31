@@ -543,11 +543,12 @@ func TestTaskRetryTwiceStartsOne(t *testing.T) {
 	})
 	<-firstEntered
 
+	secondDone := make(chan struct{})
 	wg.Go(func() {
+		defer close(secondDone)
 		res2, err2 = s.RetryTask(FleetTaskRetryRequest{TaskID: orig.ID, Actor: "bob"})
 	})
-	// Give second goroutine time to enter lock and be rejected before releasing first write.
-	time.Sleep(15 * time.Millisecond)
+	<-secondDone
 	close(releaseFirst)
 	wg.Wait()
 	store.setWriteHook(nil)
