@@ -20,6 +20,7 @@ import (
 const (
 	area           = "build vpp"
 	variantKeyword = "variant"
+	valueName      = "name"
 )
 
 // newImageBuilder keeps the action's real signal root in entrypoint tests.
@@ -31,7 +32,7 @@ var actions = leaction.New(area, leaction.Action{
 	Summary: "build the patched VPP PPPoE lab image",
 	Why:     "Build VPP v26.06 from source with the patches in third_party/vpp-patches-v26.06. The image includes af_packet, Linux CP, policer and PPPoE, and is not an appliance or DPDK package.",
 	Parameters: []leaction.Parameter{{Keyword: variantKeyword, Kind: leaction.KindEnum,
-		Value: "name", Values: []string{baselineVariantName, metadataVariantName},
+		Value: valueName, Values: []string{baselineVariantName, metadataVariantName},
 		ValueHelp: map[string]string{
 			baselineVariantName: "build the normal patched lab image",
 			metadataVariantName: "omit parsed metadata to test the runtime oracle",
@@ -44,7 +45,7 @@ var actions = leaction.New(area, leaction.Action{
 	Why:     "Build VPP v26.06 from source with the patches in third_party/vpp-patches-v26.06. The image has no dpdk plugin. `./le test deployment vpp` boots this image from the image cache and never builds it.",
 	Parameters: []leaction.Parameter{{
 		Keyword: variantKeyword, Kind: leaction.KindEnum,
-		Value: "name", Values: []string{baselineVariantName, DeploymentWithout0108Variant},
+		Value: valueName, Values: []string{baselineVariantName, DeploymentWithout0108Variant},
 		ValueHelp: map[string]string{
 			baselineVariantName:          "build the normal patched deployment image",
 			DeploymentWithout0108Variant: "reverse patch 0108 to show the failed linux-nl resync",
@@ -73,7 +74,7 @@ var actions = leaction.New(area, leaction.Action{
 		},
 		{
 			Keyword: platformKeyword, Kind: leaction.KindEnum,
-			Value: "name", Values: []string{"default", "octeon10"},
+			Value: valueName, Values: []string{"default", "octeon10"},
 			ValueHelp: map[string]string{
 				"default":  "portable generic bundle without vendor platform plugins",
 				"octeon10": "arm64 octeon10 bundle with Marvell octeon-roc",
@@ -82,7 +83,7 @@ var actions = leaction.New(area, leaction.Action{
 		},
 		{
 			Keyword: variantKeyword, Kind: leaction.KindEnum,
-			Value: "name", Values: []string{baselineVariantName, BundleWithout0107Variant},
+			Value: valueName, Values: []string{baselineVariantName, BundleWithout0107Variant},
 			ValueHelp: map[string]string{
 				baselineVariantName:      "build the normal self-contained VPP bundle",
 				BundleWithout0107Variant: "reverse patch 0107 for the DPDK max_mtu counterfactual",
