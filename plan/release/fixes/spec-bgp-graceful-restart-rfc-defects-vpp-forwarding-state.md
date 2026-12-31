@@ -45,6 +45,22 @@ routes in the Loc-RIB". A VPP that keeps its routes while Ze restarts makes that
 the MUST holds there. Child 1 fixed another breach of it on VPP: 30 seconds after the start Ze
 removed every route not learned again, although BGP still deferred its selection.
 
+**The kernel FIB alone has a gap of the same kind.** It needs no VPP. Read on 2026-12-31, not
+run. The start asks the kernel once which recorded routes it holds (`Start.judge`,
+`internal/component/bgp/retainedroutes/start.go`): for the default instance before any plugin
+runs, so before the start applies its interfaces, and for the named instances after that. When
+the kernel loses a route later, because an interface is set down or deleted, nothing in Ze
+notices:
+
+- The stale path stays the best one, and the system RIB programs nothing for it
+  (`retainedByKernel`). `fib-kernel` repairs only the routes that it installed in this run.
+- A worse OSPF, IS-IS or static route for the prefix stays hidden, and the BGP route does not
+  come back with the interface. This lasts until BGP has selected, 120 seconds at most by
+  default.
+- A later OPEN can still set the bit of the family (`forwardingStateKept`), because the count
+  of lost routes is final after the start. The VRF device of a named instance is checked for
+  each OPEN, and its routes are not.
+
 **The goal.** After a planned restart Ze asks VPP which of the recorded routes it still
 holds. It keeps those in VPP against the routes of other protocols until BGP has selected, and
 it sets the bit for a family when VPP kept all of them. A neighbor of a router with VPP then
@@ -90,7 +106,10 @@ is one.
   for the prefix until BGP has selected, 120 seconds at most by default. Found on 2026-12-31
   by the closing review of child 1 (d1-8), read and not run. Must a route count as held only
   when each writer that runs holds it, or must a stale winner be programmed in a plane that
-  lost it?
+  lost it? One repair could answer this and the gap of the kernel FIB alone (Task): ask the
+  planes again while the wait runs, and act on each recorded route that one of them lost. What
+  starts that question (an interface event, a route that the kernel reports as removed, a
+  timer), and does a lost route give way to the other protocol or get installed again?
 - A FIB plugin that is given both in a `fib` block and with `--plugin`, and that the start
   left off because it does not fit `interface { backend }`, still counts as a writer that the
   start loads (`FIBWritersThatWillRun`). After an edit of the backend between stop and start,
@@ -191,6 +210,12 @@ To be decided at design.
 ## Implementation Steps
 
 To be decided at design.
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `value-computed-once-never-refreshed.md` | 2026-12-31 | `Start.judge` asks the kernel once, so a route lost during the wait is not noticed |
 
 ## Checklist
 

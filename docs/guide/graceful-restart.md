@@ -546,6 +546,18 @@ most by default.
 <!-- source: internal/plugins/fib/kernel/fibkernel.go -- waitAndSweepStale -->
 <!-- test: internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go TestRouteRefreshedAfterTheCompletionIsNotSwept, TestUnansweredReplayIsAskedAgainAndBounded -->
 
+Ze asks the kernel only once, at the start, which of these routes it still holds. When an
+interface is set down or deleted after that, the kernel drops the routes that need it and Ze
+does not notice: the prefix has no BGP route in the kernel, also when the interface comes
+back, and an OSPF, IS-IS or static route that is ranked worse does not take its place. This
+ends when BGP has chosen its routes, 120 seconds at most by default (`max-delay`), and until
+then a session that opens can still have the Forwarding State bit at 1.
+<!-- source: internal/component/bgp/retainedroutes/start.go -- judge, JudgeNamedInstances, Lost, DefaultMaxDelay -->
+<!-- source: internal/component/sysrib/stale_winner.go -- retainedByKernel -->
+<!-- source: internal/plugins/fib/kernel/monitor.go -- handleExternalChange -->
+<!-- source: internal/plugins/fib/kernel/route_recovery.go -- recoverMissingRoutes -->
+<!-- source: internal/component/bgp/reactor/peer_gr_flags.go -- forwardingStateKept -->
+
 Ze does not keep FlowSpec filters over `ze request restart`, whichever FIB plugin runs. The
 stop removes them, or the next start when you set `firewall { flush-on-shutdown false; }`.
 They come back when BGP has chosen the routes of the FlowSpec family again. Until then,
