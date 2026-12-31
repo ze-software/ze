@@ -22,7 +22,7 @@ None. All six are answered.
 |---|---|
 | Delete the 14 November backup and `tmp/access-close/` on the server once nothing in them is unique | Done 2026-12-31: every added line of the backup's 155 files is in the history of main, and the folder held six lab logs of 11 November. Nothing of `plan/records/host-leftovers-2026-12-30.md` is left on the server; its Docker image on the Mac was not looked for |
 | Work on the two updater risks | Both real, fixed in 589e2fd987. `./le test qemu appliance-ota` passes from that commit on the Linux server |
-| VPP runs from the ze binary under systemd, without being unpacked (`plan/records/ruling-vpp-runs-from-the-ze-binary.md`, with the side test) | The side test works. The port has its design under way |
+| VPP runs from the ze binary under systemd, without being unpacked (`plan/records/ruling-vpp-runs-from-the-ze-binary.md`, with the side test) | Not this session's work. Handed over with its working side test in `plan/handover/2026-12-31-vpp-runs-from-the-ze-binary.md` |
 | A pushed configuration file runs once and is removed, with no automatic undo (`plan/records/ruling-pushed-config-runs-once.md`) | Under way in spec-pushed-config-boots-and-reverts, which owns it |
 | An appliance that accepted an update refuses another until it reboots | Done: 5a07f0b9d3, proven on Linux |
 | Rename `show system kernel-log` to `show system kernel log`, with no alias | Done: caa101e775, 6ae180d2de, proven on Linux |
