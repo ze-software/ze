@@ -359,7 +359,7 @@ empty endpoint name.
 A plugin session that a person opened over SSH (`ze bgp plugin cli`) is no such actor.
 Its commands and route updates carry the login name, so the server judges and records
 them like any other command of that person
-([process-protocol.md](api/process-protocol.md), "Whose rights an ad-hoc session has").
+(`docs/architecture/api/process-protocol.md`, "Whose rights an ad-hoc session has").
 The line that opens it, `plugin protocol`, is a stream: its START is sent before the
 judgment and its STOP when the session ends. An operation that such a session may not use
 is refused with no request to the server, and leaves a START and a STOP for `plugin
