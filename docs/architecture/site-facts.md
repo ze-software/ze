@@ -517,7 +517,8 @@ title, publication time, prerelease flag and page URL, and each asset's name,
 size, sha256 digest and download URL. It reads the list rather than
 `/releases/latest`, because the list answers `[]` while no release exists and
 `/latest` answers 404, so "none yet" is a state the file can commit. Drafts are
-left out: no reader can download one.
+left out: no reader can download one. So is a tag that starts with `vpp-`: it holds
+the files of VPP that Ze downloads, and is no release of Ze.
 
 The command refuses, and leaves the committed file as it was, when the forge
 cannot be reached or answers something the file must not hold: a URL that is

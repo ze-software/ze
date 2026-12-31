@@ -187,6 +187,26 @@ func TestReleaseUpdateCommitsTheReleasesTheForgeStates(t *testing.T) {
 		}
 	})
 
+	// VALIDATES: the files of VPP that Ze publishes under a vpp- tag are no
+	// release of Ze, also when they are the newest entry.
+	// PREVENTS: the site naming a VPP build as the newest Ze.
+	t.Run("the files of VPP are left out", func(t *testing.T) {
+		root := releaseCheckout(t, "")
+		vpp := `[{"tag_name":"vpp-26.06-20261231","name":"VPP 26.06","draft":false,"prerelease":true,
+			"published_at":"2026-12-31T15:41:00Z","html_url":"https://github.com/ze-software/ze/releases/tag/vpp-26.06-20261231","assets":[]},`
+		stubForge(t, []string{vpp + strings.TrimPrefix(isoRelease, "[")}, nil)
+		if _, code := update(root); code != 0 {
+			t.Fatalf("update answered %d", code)
+		}
+		content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(Path)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(content) != isoReleaseFile {
+			t.Errorf("the file reads\n%s\nwant\n%s", content, isoReleaseFile)
+		}
+	})
+
 	t.Run("a full page asks for the next", func(t *testing.T) {
 		root := releaseCheckout(t, "")
 		entries := make([]string, 0, pageEntries)

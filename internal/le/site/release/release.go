@@ -140,6 +140,10 @@ func render(file *File) ([]byte, error) {
 	return append(content, '\n'), nil
 }
 
+// vppFilesTag starts each tag that publishes the files of VPP which Ze
+// downloads. Such an entry of the list is no release of Ze.
+const vppFilesTag = "vpp-"
+
 // apiRelease is one entry of the forge's answer, as the forge states it.
 // Pointers mark the fields whose absence is an answer the record must keep
 // apart from a zero.
@@ -186,6 +190,9 @@ func fetch() (File, error) {
 			// A draft is not published: the forge shows it to the project's
 			// owners only, and no reader can download it.
 			if entries[index].Draft {
+				continue
+			}
+			if strings.HasPrefix(entries[index].TagName, vppFilesTag) {
 				continue
 			}
 			published, err := entries[index].record()
