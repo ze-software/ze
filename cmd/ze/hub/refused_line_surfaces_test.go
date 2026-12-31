@@ -19,6 +19,7 @@ import (
 	"sync"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	gossh "golang.org/x/crypto/ssh"
@@ -27,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/cli"
+	zecli "github.com/ze-software/ze/internal/component/cli/client"
 	"github.com/ze-software/ze/internal/component/command"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	zeconfigcmd "github.com/ze-software/ze/internal/component/config/cli"
@@ -720,7 +722,112 @@ func TestRefusedLineSurfaces(t *testing.T) {
 		assert.Equal(t, plugindispatch.RefusalUnavailable, got[0].Kind)
 	})
 
-	// 7. system command complete args never triggers refusal observer.
+	// 7. Interactive SSH cli.Model, attached console (zecli.NewAttachedModel),
+	// and standalone config-edit model (no refusal callback).
+	t.Run("interactive ssh model and attached console", func(t *testing.T) {
+		reporter := serverRefusalReporter(hubServer, audit.SSH)
+
+		// Interactive SSH cli.Model (daemon authority).
+		m := cli.NewCommandModel(cli.FilesystemAuthorityDaemon)
+		m.SetAuditRecorder(nil, audit.SSH, denyUser, "192.0.2.40:22")
+		m.SetLineResolver(disp.LineResolver())
+		m.SetRefusalReporter(reporter)
+		m.SetMonitorFactory(sshMonitorSessionFactory(hubServer, disp)(denyUser, "192.0.2.40:22", denyPolicy))
+		m.SetCommandExecutor(func(string) (cli.CommandOutput, error) {
+			return cli.CommandOutput{}, errors.New("not reached")
+		})
+
+		runModelCmd := func(model cli.Model, line string) cli.Model {
+			model.SetInput(line)
+			next, cmd := model.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}))
+			if updated, ok := next.(cli.Model); ok {
+				model = updated
+			}
+			if cmd != nil {
+				if msg := cmd(); msg != nil {
+					next2, _ := model.Update(msg)
+					if updated2, ok := next2.(cli.Model); ok {
+						model = updated2
+					}
+				}
+			}
+			return model
+		}
+
+		// Pipe error on finite command -> 1 report (RefusalLine).
+		m = runModelCmd(m, finiteCmd+" | unknownpipe")
+		got := obs.drain(t, disp)
+		require.Len(t, got, 1)
+		assert.Equal(t, finiteCmd, got[0].Path)
+		assert.Equal(t, plugindispatch.RefusalLine, got[0].Kind)
+
+		// Refused monitor via sshMonitorSessionFactory -> 1 report (NOT 2).
+		m = runModelCmd(m, monitorCmd)
+		got = obs.drain(t, disp)
+		require.Len(t, got, 1)
+		assert.Equal(t, monitorCmd, got[0].Path)
+		assert.Equal(t, plugindispatch.RefusalAuthorization, got[0].Kind)
+
+		// Nil command executor on operational command -> 1 report (RefusalUnavailable).
+		noExecModel := cli.NewCommandModel(cli.FilesystemAuthorityDaemon)
+		noExecModel.SetAuditRecorder(nil, audit.SSH, denyUser, "192.0.2.41:22")
+		noExecModel.SetLineResolver(disp.LineResolver())
+		noExecModel.SetRefusalReporter(reporter)
+		_ = runModelCmd(noExecModel, finiteCmd)
+		got = obs.drain(t, disp)
+		require.Len(t, got, 1)
+		assert.Equal(t, plugindispatch.RefusalUnavailable, got[0].Kind)
+
+		// Attached console (`ze start --cli`): reports refused pipes, denied
+		// commands via dispatcher, and monitors (`endpoint`) with no factory.
+		cliDispatch := serverDispatcher(hubServer, audit.CLI)
+		attachedDispatch := func(line string) (cli.CommandOutput, error) {
+			rendered, dErr := cliDispatch.Answer(t.Context(), plugin.CallerIdentity{
+				Username: "root", RemoteAddr: "local", Authorizer: denyPolicy, RendersResidualChain: true,
+			}, line)
+			if rendered == nil {
+				return cli.CommandOutput{}, dErr
+			}
+			return cli.CommandOutput{Text: rendered.Output, TransportComplete: rendered.TransportComplete}, dErr
+		}
+		attached, aErr := zecli.NewAttachedModel(
+			attachedDispatch,
+			attachedDispatch,
+			nil,
+			serverOperationalCommand(hubServer),
+			serverRefusalReporter(hubServer, audit.CLI),
+		)
+		require.NoError(t, aErr)
+		t.Cleanup(func() { _ = attached.Close() })
+		attached.SetLineResolver(disp.LineResolver())
+
+		attached = runModelCmd(attached, finiteCmd+" | unknownpipe")
+		got = obs.drain(t, disp)
+		require.Len(t, got, 1)
+		assert.Equal(t, plugindispatch.RefusalLine, got[0].Kind)
+
+		attached = runModelCmd(attached, finiteCmd)
+		got = obs.drain(t, disp)
+		require.Len(t, got, 1)
+		assert.Equal(t, plugindispatch.RefusalAuthorization, got[0].Kind)
+
+		attached = runModelCmd(attached, monitorCmd)
+		got = obs.drain(t, disp)
+		require.Len(t, got, 1)
+		assert.Equal(t, monitorCmd, got[0].Path)
+		assert.Equal(t, plugindispatch.RefusalEndpoint, got[0].Kind)
+
+		// Standalone `ze config edit` model (no SetRefusalReporter) answers as before with 0 reports.
+		standalone := cli.NewCommandModel(cli.FilesystemAuthorityOperatorLocal)
+		standalone.SetCommandExecutor(func(string) (cli.CommandOutput, error) {
+			return cli.CommandOutput{}, errors.New("ssh failed")
+		})
+		standalone = runModelCmd(standalone, finiteCmd+" | unknownpipe")
+		_ = runModelCmd(standalone, monitorCmd)
+		assert.Empty(t, obs.drain(t, disp))
+	})
+
+	// 8. system command complete args never triggers refusal observer.
 	t.Run("tab completion emits zero reports", func(t *testing.T) {
 		_, cErr := disp.Dispatch(&plugindispatch.CommandContext{
 			Server:     hubServer,

@@ -26,7 +26,6 @@ const (
 	reportsHere       callerAnswer = "it reports here"
 	reportedElsewhere callerAnswer = "its caller, or a function it calls, reports"
 	runsNoLine        callerAnswer = "it never executes a line in the daemon"
-	owedByWP3c        callerAnswer = "owed by WP3c"
 )
 
 const (
@@ -87,7 +86,7 @@ var lineCallers = map[sourceFunc]callerAnswer{
 	{dirAPI, "APIEngine.OpenSession"}:                             reportsHere,
 	{dirMCP, "Streamable.callTool"}:                               reportsHere,
 	{"internal/component/ssh", "Server.execMiddleware"}:           reportsHere,
-	{"internal/component/cli", "Model.executeOperationalCommand"}: owedByWP3c,
+	{"internal/component/cli", "Model.executeOperationalCommand"}: reportsHere,
 	{dirWeb, "executeTerminalOperationalResult"}:                  reportsHere,
 	{dirWeb, "dispatchToolCommand"}:                               reportsHere,
 	{dirWeb, "HandleRelatedToolRun"}:                              reportsHere,
@@ -220,7 +219,12 @@ func (scan lineCallerScan) faults(listed map[string][]string, rows map[sourceFun
 		found = append(found, call+" in "+caller.name+
 			", which says nowhere who reports a line it refuses\nfix: add a row to lineCallers, and call ReportRefusedLine if it can refuse a line; add it to resolvingFuncs when it hands the command back")
 	}
-	for row := range rows {
+	for row, answer := range rows {
+		switch answer {
+		case reportsHere, reportedElsewhere, runsNoLine:
+		default:
+			found = append(found, "lineCallers gives "+row.dir+" "+row.name+" unsupported answer "+string(answer))
+		}
 		if !scan.declared[row] {
 			found = append(found, "lineCallers names "+row.dir+" "+row.name+", which is gone\nfix: remove the row")
 			continue
@@ -294,7 +298,7 @@ func treeSources(t *testing.T) map[string][]goSource {
 //
 // VALIDATES: spec-fleet-9 AC-8: every function that holds a resolved command says
 // who reports the line it refuses, on a source of its own with each fault first
-// and then on the tree. "Owed by WP3c" names the callers that do not report yet.
+// and then on the tree, with nothing left owed.
 // PREVENTS: a new surface that refuses a line with no report. It cannot see
 // whether a declared answer is right, nor a surface that never asks for the
 // command of its line.
@@ -327,8 +331,8 @@ func TestEveryLineCallerIsDeclared(t *testing.T) {
 	}
 	broken := strings.Join(scan.faults(
 		map[string][]string{home: {"Resolve", "match", "Gone"}},
-		map[sourceFunc]callerAnswer{{other, "Missing"}: reportsHere, {other, "Own"}: reportsHere}, 100), "\n")
-	for _, want := range []string{"Missing, which is gone", "Own, which calls no listed function", "Gone, which is gone", "too few callers"} {
+		map[sourceFunc]callerAnswer{{other, "Missing"}: reportsHere, {other, "Own"}: reportsHere, {other, "Tagged"}: callerAnswer("owed by WP3c")}, 100), "\n")
+	for _, want := range []string{"Missing, which is gone", "Own, which calls no listed function", "Gone, which is gone", "unsupported answer", "too few callers"} {
 		assert.Contains(t, broken, want)
 	}
 

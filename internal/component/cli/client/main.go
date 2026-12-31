@@ -168,8 +168,14 @@ type CommandFunc func(command string) (unicli.CommandOutput, error)
 // A nil editor leaves the command-only console, which refuses `configure`.
 // The caller builds the editor, because this package is transport and has no
 // config storage of its own.
-func RunAttached(dispatch CommandFunc, ed *unicli.Editor, registered func(string) bool) int {
-	return runInteractiveWithDispatch(dispatch, ed, registered)
+func RunAttached(dispatch CommandFunc, ed *unicli.Editor, registered func(string) bool, refusal ...plugin.RefusedLineReporter) int {
+	return runInteractiveWithDispatch(dispatch, ed, registered, refusal...)
+}
+
+// NewAttachedModel exports attached-console model construction with optional
+// daemon refusal reporting for in-tree integration tests.
+func NewAttachedModel(dispatch CommandFunc, executor unicli.CommandExecutor, ed *unicli.Editor, registered func(string) bool, refusal ...plugin.RefusedLineReporter) (unicli.Model, error) {
+	return newAttachedModel(dispatch, executor, ed, registered, refusal...)
 }
 
 // newAttachedModel assembles the model the attached console runs. The executor
@@ -181,7 +187,7 @@ func RunAttached(dispatch CommandFunc, ed *unicli.Editor, registered func(string
 //
 // The error is the YANG loader's refusal of the schema: with no command tree
 // there is nothing to complete against, and the caller reports it.
-func newAttachedModel(dispatch CommandFunc, executor unicli.CommandExecutor, ed *unicli.Editor, registered func(string) bool) (unicli.Model, error) {
+func newAttachedModel(dispatch CommandFunc, executor unicli.CommandExecutor, ed *unicli.Editor, registered func(string) bool, refusal ...plugin.RefusedLineReporter) (unicli.Model, error) {
 	cmdTree, err := BuildRuntimeTreeFromDispatch(dispatch)
 	if err != nil {
 		return unicli.Model{}, err
@@ -199,6 +205,11 @@ func newAttachedModel(dispatch CommandFunc, executor unicli.CommandExecutor, ed 
 	m.SetCommitOrigin(sourceaccess.LocalCommitOrigin())
 	m.SetCommandExecutor(executor)
 	m.SetRegisteredOperational(registered)
+	if len(refusal) > 0 {
+		if refusal[0] != nil {
+			m.SetRefusalReporter(refusal[0])
+		}
+	}
 	m.SetStartMode(unicli.ModeOperational)
 	// A console that ended without committing left its pending changes behind:
 	// the next one opens on the offer to resume them.
@@ -218,17 +229,17 @@ func newAttachedModel(dispatch CommandFunc, executor unicli.CommandExecutor, ed 
 	return m, nil
 }
 
-func runInteractiveWithDispatch(dispatch CommandFunc, ed *unicli.Editor, registered func(string) bool) int {
-	return runInteractiveWithProgram(dispatch, ed, registered, runAttachedProgram)
+func runInteractiveWithDispatch(dispatch CommandFunc, ed *unicli.Editor, registered func(string) bool, refusal ...plugin.RefusedLineReporter) int {
+	return runInteractiveWithProgram(dispatch, ed, registered, runAttachedProgram, refusal...)
 }
 
 // runInteractiveWithProgram owns every successfully constructed attached model.
 // The terminal runner borrows it; this owner MUST close it before returning to
 // the caller that releases the editor/store, including terminal startup refusal.
-func runInteractiveWithProgram(dispatch CommandFunc, ed *unicli.Editor, registered func(string) bool, run func(*unicli.Model) error) int {
+func runInteractiveWithProgram(dispatch CommandFunc, ed *unicli.Editor, registered func(string) bool, run func(*unicli.Model) error, refusal ...plugin.RefusedLineReporter) int {
 	executor := unicli.CommandExecutor(dispatch)
 
-	m, err := newAttachedModel(dispatch, executor, ed, registered)
+	m, err := newAttachedModel(dispatch, executor, ed, registered, refusal...)
 	if err != nil {
 		var tb textbuf.Buffer
 		tb.Str("error: ").Err(err).Byte('\n').StdErr() //nolint:errcheck // one-shot error to stderr

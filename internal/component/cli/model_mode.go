@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -227,6 +228,7 @@ func (m Model) executeOperationalCommand(input string) tea.Cmd {
 	opts := command.RenderOptions{Width: m.width}
 	return func() tea.Msg {
 		if executor == nil {
+			m.reportRefusal(input, plugin.RefusalKindUnavailable)
 			return commandResultMsg{
 				err: errNoDaemonConnectionOperationalModeRequires,
 			}
@@ -242,6 +244,7 @@ func (m Model) executeOperationalCommand(input string) tea.Cmd {
 			_, formatFn, pipeErr = command.ProcessPipesDefaultFormatCheckedWithOptions(input, m.cliFormat, opts)
 		}
 		if pipeErr != "" {
+			m.reportRefusal(input, plugin.RefusalKindLine)
 			var tb2 textbuf.Buffer
 			return commandResultMsg{err: errors.New(tb2.Str("pipe error: ").Str(pipeErr).String())}
 		}

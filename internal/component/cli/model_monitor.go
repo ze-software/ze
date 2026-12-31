@@ -12,7 +12,9 @@ import (
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
+	"github.com/ze-software/ze/internal/core/audit"
 )
 
 // MonitorSession represents an active monitor streaming session inside the TUI.
@@ -46,6 +48,27 @@ func (m *Model) SetLineResolver(resolve command.CommandResolver) {
 	m.lineResolver = resolve
 }
 
+// SetRefusalReporter installs the observer callback used when the model
+// refuses an operational or monitor line before handing it to the daemon.
+func (m *Model) SetRefusalReporter(fn plugin.RefusedLineReporter) {
+	m.refusalReporter = fn
+}
+
+func (m Model) reportRefusal(line string, kind plugin.RefusalKind) {
+	if m.refusalReporter == nil {
+		return
+	}
+	surface := m.auditSurface
+	if surface == "" {
+		surface = audit.CLI
+	}
+	m.refusalReporter(m.dispatch.ctx, plugin.CallerIdentity{
+		Username:   m.auditUsername,
+		RemoteAddr: m.auditRemoteAddr,
+		Surface:    surface,
+	}, line, kind)
+}
+
 // startMonitorSession hands the typed streaming line, its pipe chain
 // included, to the monitor factory, which runs the typed command's own
 // streaming handler under the session's identity (contract.MonitorFactory).
@@ -54,6 +77,7 @@ func (m *Model) SetLineResolver(resolve command.CommandResolver) {
 // starts no session and its error is shown.
 func (m *Model) startMonitorSession(input string) tea.Cmd {
 	if m.monitorFactory == nil {
+		m.reportRefusal(input, plugin.RefusalKindEndpoint)
 		m.statusMessage = "monitor not available (no daemon connection)"
 		return nil
 	}

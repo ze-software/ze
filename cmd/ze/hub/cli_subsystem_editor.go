@@ -114,6 +114,7 @@ func (e *cliSubsystemEditor) Enter(_ context.Context, req protocol.ConfigEnterRe
 	if e.backend.sessCtx.Server != nil {
 		model.SetLineResolver(e.backend.sessCtx.Server.LineResolver())
 	}
+	model.SetRefusalReporter(sshModelRefusalReporter(e.backend.params.APIServer, e.backend.sessCtx.User, e.backend.sessCtx.RemoteAddr))
 	model.SetRegisteredOperational(e.backend.registeredOperational())
 
 	cfgHistory := cli.NewHistory(e.backend.params.Store, e.backend.sessCtx.User)

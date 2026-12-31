@@ -28,6 +28,7 @@ import (
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zessh "github.com/ze-software/ze/internal/component/ssh"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -226,6 +227,7 @@ func buildSessionModelFactoryWithHooks(
 					m.SetConfigAuthorizer(authorize, namedConfig)
 					m.SetCommandCompleter(cmdCompleter)
 					m.SetLineResolver(srv.LineResolver())
+					m.SetRefusalReporter(sshModelRefusalReporter(params.APIServer, username, remoteAddr))
 					m.SetRegisteredOperational(registered)
 					m.SetHistory(cli.NewHistory(params.Store, username))
 					if executor != nil {
@@ -271,6 +273,7 @@ func buildSessionModelFactoryWithHooks(
 		m.SetConfigAuthorizer(authorize, namedConfig)
 		m.SetCommandCompleter(cmdCompleter)
 		m.SetLineResolver(srv.LineResolver())
+		m.SetRefusalReporter(sshModelRefusalReporter(params.APIServer, username, remoteAddr))
 		m.SetRegisteredOperational(registered)
 		if params.Store != nil {
 			m.SetHistory(cli.NewHistory(params.Store, username))
@@ -286,6 +289,31 @@ func buildSessionModelFactoryWithHooks(
 		m.SetLiveViewAdmission(sshLiveViewAdmission(params.APIServer, username, remoteAddr, authorizer))
 		m.SetLoginWarnings(cliWarnings)
 		return m, nil
+	}
+}
+
+// sshModelRefusalReporter adapts serverRefusalReporter for interactive SSH and
+// subsystem models so refusals carry the authenticated SSH user and remote addr
+// even when the model is command-only without SetAuditRecorder.
+func sshModelRefusalReporter(apiServer func() *pluginserver.Server, username, remoteAddr string) plugin.RefusedLineReporter {
+	return func(ctx context.Context, caller plugin.CallerIdentity, line string, kind plugin.RefusalKind) {
+		if apiServer == nil {
+			return
+		}
+		srv := apiServer()
+		if srv == nil {
+			return
+		}
+		if caller.Username == "" {
+			caller.Username = username
+		}
+		if caller.RemoteAddr == "" {
+			caller.RemoteAddr = remoteAddr
+		}
+		if caller.Surface == "" {
+			caller.Surface = audit.SSH
+		}
+		serverRefusalReporter(srv, audit.SSH)(ctx, caller, line, kind)
 	}
 }
 

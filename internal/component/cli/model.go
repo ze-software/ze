@@ -23,6 +23,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -281,8 +282,11 @@ type Model struct {
 	// lineResolver is the daemon dispatcher's resolver (SetLineResolver): the
 	// formatter judges a line under the command the dispatcher runs. Nil in a
 	// process with no dispatcher.
-	lineResolver   command.CommandResolver
-	monitorSession *MonitorSession // Active monitor session (nil when not monitoring)
+	lineResolver command.CommandResolver
+	// refusalReporter reports lines refused before reaching the daemon executor
+	// or monitor factory (SetRefusalReporter). Nil in non-daemon processes.
+	refusalReporter plugin.RefusedLineReporter
+	monitorSession  *MonitorSession // Active monitor session (nil when not monitoring)
 
 	// Live view registry state. The dashboard/ping/traceroute rich live views
 	// register a viewSpec (view_registry.go) instead of each adding a field and
