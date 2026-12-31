@@ -1149,6 +1149,20 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			webEnabled = false
 		}
 	}
+	if pushed != nil {
+		// The hub's managed listener stays down for such a certificate too.
+		if _, certificate := managedListeners(&hubConfig); certificate != "" {
+			if _, _, certErr := zepki.ServerTLSMaterial(certificate); certErr != nil {
+				refusal := opererr.Wrap(certErr, "the plugin hub cannot present the certificate "+certificate,
+					"its managed listener would stay down, and Ze refuses a commit of this configuration",
+					"correct pki certificate "+certificate+", or name another one in the hub server")
+				fmt.Fprintln(os.Stderr, "error:", refusal.Error())
+				logStartupFailure("plugin hub certificate", refusal)
+				refusePushed(refusal)
+				return 1
+			}
+		}
+	}
 
 	// The looking glass resolves its own name when it starts (service_lg.go,
 	// startLGService): a name that does not resolve leaves down each entry that
@@ -1316,6 +1330,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		CandidateSelection:    loadResult.CandidateSelection,
 		HasCandidateSelection: loadResult.HasCandidateSelection,
 		Hub:                   &hubConfig,
+		// A pushed text that a plugin refuses is refused by each later commit too.
+		RefusedConfigEndsStart: pushed != nil,
 	}
 	apiServer, serverErr := pluginserver.NewServer(serverConfig, coordinator)
 	if serverErr != nil {
@@ -1626,6 +1642,11 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// file writes until the engine starts and the PID exists.
 	resolverErr := system.ProcessResolvers().Prepare(sc.NameServers, sc.DNSSource)
 	if err := eng.Start(startCtx); err != nil {
+		// Only a plugin's own answer about its configuration is a verdict on the
+		// text. A plugin that dies or does not answer ends the start as before.
+		if _, refused := errors.AsType[*rpc.RPCCallError](err); refused {
+			refusePushed(err)
+		}
 		if localCAIssuerRefused(err) {
 			return refuseBootLocalCA(err)
 		}

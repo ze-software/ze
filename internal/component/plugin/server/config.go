@@ -40,6 +40,11 @@ type ServerConfig struct {
 	// than resolving as though no need held. A reload resolves with its own
 	// new tree, never with this one.
 	ConfigNeedHolds registry.NeedHolds
-	Hub             *plugin.HubConfig // TLS transport config (nil = no TLS listener)
-	MetricsRegistry metrics.Registry  // Prometheus metrics registry (nil = metrics disabled)
+	// RefusedConfigEndsStart makes each refusal of the configuration by a plugin
+	// end the start, whatever the registration of the plugin asks for. The start
+	// of a pushed file sets it: beside that text there is a configuration that
+	// works, and a commit of the text would be refused.
+	RefusedConfigEndsStart bool
+	Hub                    *plugin.HubConfig // TLS transport config (nil = no TLS listener)
+	MetricsRegistry        metrics.Registry  // Prometheus metrics registry (nil = metrics disabled)
 }

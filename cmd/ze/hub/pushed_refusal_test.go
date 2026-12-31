@@ -111,3 +111,13 @@ func TestPushedConfigLeavesAServiceDown(t *testing.T) {
 		"set environment web enabled true\nset environment web certificate web\n"+
 		"set environment web server main ip 127.0.0.1\nset environment web server main port 18093\n", "private key")
 }
+
+// VALIDATES: AC-7. A pushed text whose plugin hub serves managed devices with a
+// certificate that has no private key gives way to the stored configuration.
+// PREVENTS: an active version whose managed listener stays down.
+func TestPushedConfigLeavesTheManagedListenerDown(t *testing.T) {
+	certificate := pushedTestCertificate(t, time.Hour)
+	requirePushedRefusal(t, "set pki ca issuer certificate "+certificate+"\nset pki certificate hub certificate "+certificate+"\n"+
+		"set bus hub server main ip 127.0.0.1\nset bus hub server main port 18091\nset bus hub server main certificate hub\n"+
+		"set bus hub server main client edge1 secret 0123456789abcdef0123456789abcdef\n", "private key")
+}

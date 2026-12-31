@@ -1,0 +1,83 @@
+# Test: a pushed file whose built-in plugin refuses its configuration
+#
+# QUESTION: an sFlow collector needs an agent address, which the flow-export plugin alone
+# checks. A start leaves that plugin out and serves, and a commit refuses the same text.
+# Does Ze refuse the pushed file and run the stored configuration?
+# WHY NOT A UNIT TEST: the plugin gives its verdict in its handshake with a running engine.
+# VALIDATES: AC-7.
+# PREVENTS: an active version that makes Ze refuse every later commit.
+
+option=storage:value=disk
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log:value=info
+option=env:var=ze.test.config.pushed.path:value=config-pushed.conf
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+router
+EOF_INIT
+
+tmpfs=good.conf:terminator=EOF_GOOD
+system {
+	host good-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_GOOD
+
+tmpfs=bad.conf:terminator=EOF_BAD
+system {
+	host bad-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+flow-export {
+	collector c1 {
+		address 192.0.2.10;
+		source-address auto;
+		protocol sflow;
+	}
+}
+EOF_BAD
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=ze config import --yes --name router.conf good.conf:exit=0
+cmd=background:seq=3:name=first:exec=ze start:ready=SSH server listening
+cmd=stop:seq=4:name=first:signal=term
+
+cmd=foreground:seq=5:exec=cp bad.conf config-pushed.conf:exit=0
+cmd=background:seq=6:name=stored:exec=ze start:ready=SSH server listening
+cmd=foreground:seq=7:exec=ze cli -c "show config running":exit=0
+expect=stdout:contains=good-router
+reject=stdout:contains=bad-router
+cmd=foreground:seq=9:exec=cmp bad.conf config-pushed.conf.refused:exit=0

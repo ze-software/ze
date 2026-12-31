@@ -1728,7 +1728,11 @@ func (s *Server) deliverConfigRPCWithRefresh(ctx context.Context, proc *process.
 			coord.PluginFailed(proc.Index(), tb.Str("configure failed: ").Err(err).String())
 		}
 		proc.Stop()
-		if configRefusalIsFatal(proc.RegistrationName(), err) && !recovering {
+		fatal := configRefusalIsFatal(proc.RegistrationName(), err)
+		if s.config.RefusedConfigEndsStart && isConfigRefusal(err) {
+			fatal = true
+		}
+		if fatal && !recovering {
 			s.recordStartupFailure(fmt.Errorf("%s: %w", proc.Name(), err))
 		}
 		return err

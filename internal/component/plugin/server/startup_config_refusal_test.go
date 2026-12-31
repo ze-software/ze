@@ -193,3 +193,47 @@ func TestConfigureSectionBuildFailure(t *testing.T) {
 	default:
 	}
 }
+
+// TestConfigRefusalEndsTheStartOfAPushedText proves RefusedConfigEndsStart.
+//
+// VALIDATES: a plugin that did not ask for a fatal refusal ends the start when it
+// refuses a configuration that must be whole, and a dead transport still does not.
+// PREVENTS: a pushed file that becomes the active version with a plugin left out, after
+// which each commit is refused.
+func TestConfigRefusalEndsTheStartOfAPushedText(t *testing.T) {
+	for name, refuses := range map[string]bool{"refusal": true, "dead transport": false} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			s, _, _ := newStage2Server(t, ctx)
+			s.config.RefusedConfigEndsStart = true
+			const name = "test-tolerant-in-a-try"
+			require.NoError(t, registry.Register(registry.Registration{
+				Name: name, Description: "runs ze on without it when it refuses its configuration",
+				RunEngine: func(net.Conn) int { return 0 }, CLIHandler: func([]string) int { return 0 },
+			}))
+			s.loadedPlugins[name] = true
+			engineConn, pluginMux := newDriverPipe(t)
+			proc := process.NewProcess(plugin.PluginConfig{Name: name})
+			proc.SetRegistration(&plugin.PluginRegistration{})
+			proc.SetConn(engineConn)
+			if refuses {
+				go func() {
+					select {
+					case req := <-pluginMux.Requests():
+						pluginMux.SendError(ctx, req.ID, "no") //nolint:errcheck // test plugin side
+					case <-ctx.Done():
+					}
+				}()
+			} else {
+				require.NoError(t, pluginMux.Close())
+			}
+			require.Error(t, s.deliverConfigRPC(ctx, proc))
+			if refuses {
+				require.ErrorContains(t, s.startupErr, name)
+			} else {
+				require.NoError(t, s.startupErr)
+			}
+		})
+	}
+}
