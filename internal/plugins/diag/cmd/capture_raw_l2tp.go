@@ -90,7 +90,7 @@ func captureRawL2TPDump(result map[string]any, protocol, format string, limit in
 	entries := svc.RawCaptureSnapshot(limit)
 	switch {
 	case entries == nil:
-		result["l2tp"] = "raw capture not enabled (use capture-raw start l2tp)"
+		result["l2tp"] = "raw capture not enabled (use show capture raw action start protocol l2tp)"
 	case format == fmtPcap:
 		pcapData, err := exportL2TPPcap(entries)
 		if err != nil {

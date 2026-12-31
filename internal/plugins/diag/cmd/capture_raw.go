@@ -150,11 +150,11 @@ func captureRawStartRefusal(protocol string, started []string) *plugin.Response 
 		return nil
 	}
 	if protocol == capBGP {
-		return &plugin.Response{Status: plugin.StatusError, Error: "capture-raw start bgp: no running " +
+		return &plugin.Response{Status: plugin.StatusError, Error: "show capture raw action start protocol bgp: no running " +
 			"BGP reactor offers raw capture, so nothing would be captured; check BGP is configured " +
 			"and its peers are up with `ze show bgp`"}
 	}
-	return &plugin.Response{Status: plugin.StatusError, Error: "capture-raw start bfd: the BFD plugin " +
+	return &plugin.Response{Status: plugin.StatusError, Error: "show capture raw action start protocol bfd: the BFD plugin " +
 		"is not loaded, so nothing would be captured; configure a `bfd` block, then check its " +
 		"sessions with `ze show bfd`"}
 }
@@ -230,7 +230,7 @@ func captureRawDump(ctx *plugindispatch.CommandContext, protocol, format string,
 				entries := rcp.BGPRawCaptureSnapshot(limit)
 				switch {
 				case entries == nil:
-					result["bgp"] = "raw capture not enabled (use capture-raw start bgp)"
+					result["bgp"] = "raw capture not enabled (use show capture raw action start protocol bgp)"
 				case format == fmtPcap:
 					pcapData, err := exportBGPPcap(entries)
 					if err != nil {
@@ -267,7 +267,7 @@ func captureRawDump(ctx *plugindispatch.CommandContext, protocol, format string,
 			entries := bfdRawCapture.BFDRawCaptureSnapshot(limit)
 			switch {
 			case entries == nil:
-				result["bfd"] = "raw capture not enabled (use capture-raw start bfd)"
+				result["bfd"] = "raw capture not enabled (use show capture raw action start protocol bfd)"
 			case format == fmtPcap:
 				pcapData, err := exportBFDPcap(entries)
 				if err != nil {
