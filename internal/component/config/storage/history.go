@@ -23,7 +23,7 @@ import (
 var ErrHistoryObject = errors.New("config history object mismatch")
 
 // entryDigestPrefix spells a digest the way the repository already does
-// (writeConfigActiveHash, meta/config/last-known-good).
+// (meta/config/last-known-good, written by the image assembler).
 const entryDigestPrefix = "sha256:"
 
 // digestHexLength is the length of a SHA-256 digest in hex characters.
