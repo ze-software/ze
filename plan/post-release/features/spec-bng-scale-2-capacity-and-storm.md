@@ -63,10 +63,21 @@ Limits still open:
 - Threads: closed on 2026-12-31. Each line used two OS threads, and Go ends a
   process at 10,000. The readers now wait in Go's poller. 6,000 lines, L2TP or
   PPPoE, used at most 111 threads through a mass disconnect and a power cut.
-- Each line that ends reads its final traffic counters through one lock and one
-  netlink socket. With 6,000 L2TP lines, Ze removed 400 to 600 interfaces a
-  second. When an L2TP and a PPPoE run shared the kernel, 650 interfaces were
-  left one minute after a disconnect.
+- Interface removal. In a mass disconnect of 8,000 L2TP lines, Ze removed about
+  260 to 375 interfaces a second on a busy server. One 8,192-line run left 1,597
+  interfaces one minute after the disconnect; a later one passed. Two changes to
+  Ze were measured with 8,000 lines and gave no gain: no final counter read, and
+  no address removal before the interface goes. Lines wait at the counter lock,
+  but with no counter read they wait in the kernel instead.
+  A test program that only closed PPP units, 64 at a time, removed 400 to 900 a
+  second. The same program put each interface in a group and deleted 256 with
+  one `RTM_DELLINK`: 1,400 to 1,800 a second, the group change included. This was
+  not measured in Ze, where each line also needs a disconnect.
+  Ze does not delete by group: `CreatedUnit.Close` ends an interface only through
+  its original file, never by name or index, so that Ze cannot delete an
+  interface it does not own. Ze's kernel patches could add one request that
+  takes many original files and removes their interfaces together, which keeps
+  that guarantee. PPP already needs those patches (`nativePPPCheckOwnerReply`).
 - Each line uses eight open files, so 50,000 lines need about 400,000.
 - Both access types connect about 80 to 95 lines a second. The L2TP worker spends about
   10 ms in the kernel for each line, one line at a time.
