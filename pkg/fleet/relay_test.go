@@ -161,6 +161,8 @@ func TestRelayRequestValidate(t *testing.T) {
 		{"empty run", func(r *RelayCommandRequest) { r.Command = "" }, false},
 		{"empty monitor", func(r *RelayCommandRequest) { r.Command, r.Kind = "", RelayKindMonitor }, false},
 		{"empty completion", func(r *RelayCommandRequest) { r.Command, r.Kind = "", RelayKindComplete }, true},
+		{"monitor completion", func(r *RelayCommandRequest) { r.Command, r.Kind, r.Monitor = "", RelayKindComplete, true }, true},
+		{"monitor flag on run", func(r *RelayCommandRequest) { r.Monitor = true }, false},
 		{"empty help", func(r *RelayCommandRequest) { r.Command, r.Kind = "", RelayKindHelp }, true},
 		{"no time left", func(r *RelayCommandRequest) { r.RemainingMilliseconds = 0 }, false},
 	} {

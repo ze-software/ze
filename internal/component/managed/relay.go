@@ -52,6 +52,10 @@ type RelayDaemon struct {
 	Dispatch plugin.CommandDispatcher
 	// Stream runs one streaming command for one caller and writes its output.
 	Stream plugin.CommandStreamDispatcher
+	// Complete answers live and static completion candidates for an inner line.
+	Complete func(ctx context.Context, caller plugin.CallerIdentity, line string, monitorOnly bool) ([]plugindispatch.Completion, error)
+	// Help answers the device's own command or prefix help for an inner line.
+	Help func(ctx context.Context, caller plugin.CallerIdentity, line string) (*plugin.Response, error)
 	// LocalAuthorizer answers the authorizer of the device's own users, which
 	// asks no RADIUS or TACACS+ server. It MUST answer nil until the daemon
 	// accepted its local users and profiles (AdmitRelayCommand).
@@ -592,7 +596,11 @@ func (s *relaySession) execute(op *relayOperation) *plugin.Response {
 	}
 	switch request.Kind {
 	case fleet.RelayKindRun:
-	case fleet.RelayKindMonitor, fleet.RelayKindComplete, fleet.RelayKindHelp, fleet.RelayKindUnspecified:
+	case fleet.RelayKindComplete:
+		return s.executeComplete(op, grant)
+	case fleet.RelayKindHelp:
+		return s.executeHelp(op, grant)
+	case fleet.RelayKindMonitor, fleet.RelayKindUnspecified:
 		op.setAuditResult(audit.OutcomeDenied, "relay kind not served")
 		return plugin.OperatorErrorResponse(relayKindNotServed())
 	default: // the kind arrives from the hub, so the set is open
@@ -610,6 +618,55 @@ func (s *relaySession) execute(op *relayOperation) *plugin.Response {
 	ctx := plugindispatch.WithInvocationWatch(op.ctx, &op.slot.watch)
 	resp, err := s.daemon.Dispatch(ctx, admitted.Caller(), request.Command)
 	answered := relayAnswer(admitted, resp, err)
+	recordRelayExecuteAudit(op, admitted, answered, err)
+	return op.stoppedAnswer(answered, err)
+}
+
+func (s *relaySession) executeComplete(op *relayOperation, grant RelayGrant) *plugin.Response {
+	admitted, refusal := AdmitRelayInspect(&RelayRequest{
+		Line: op.request.Command, Class: relayClassOf(op.request.Class), Client: s.client, HubAddress: s.hub,
+	}, grant, s.daemon.localAuthorizer(), s.daemon.dispatcher(), true)
+	if refusal != nil {
+		op.setAuditResult(audit.OutcomeDenied, "completion refused before dispatch")
+		return plugin.OperatorErrorResponse(refusal)
+	}
+	if s.daemon.Complete == nil {
+		op.setAuditResult(audit.OutcomeError, "completion not wired")
+		return plugin.OperatorErrorResponse(relayNotReady())
+	}
+	op.setCommandName("system command complete")
+	ctx := plugindispatch.WithInvocationWatch(op.ctx, &op.slot.watch)
+	candidates, err := s.daemon.Complete(ctx, admitted.Caller(), op.request.Command, op.request.Monitor)
+	var resp *plugin.Response
+	if err == nil {
+		resp = plugin.NewResponse(plugin.StatusDone, plugin.Map{"completions": candidates})
+	}
+	answered := relayAnswer(admitted, resp, err)
+	recordRelayExecuteAudit(op, admitted, answered, err)
+	return op.stoppedAnswer(answered, err)
+}
+
+func (s *relaySession) executeHelp(op *relayOperation, grant RelayGrant) *plugin.Response {
+	admitted, refusal := AdmitRelayInspect(&RelayRequest{
+		Line: op.request.Command, Class: relayClassOf(op.request.Class), Client: s.client, HubAddress: s.hub,
+	}, grant, s.daemon.localAuthorizer(), s.daemon.dispatcher(), false)
+	if refusal != nil {
+		op.setAuditResult(audit.OutcomeDenied, "help refused before dispatch")
+		return plugin.OperatorErrorResponse(refusal)
+	}
+	if s.daemon.Help == nil {
+		op.setAuditResult(audit.OutcomeError, "help not wired")
+		return plugin.OperatorErrorResponse(relayNotReady())
+	}
+	op.setCommandName("system command help")
+	ctx := plugindispatch.WithInvocationWatch(op.ctx, &op.slot.watch)
+	resp, err := s.daemon.Help(ctx, admitted.Caller(), op.request.Command)
+	answered := relayAnswer(admitted, resp, err)
+	recordRelayExecuteAudit(op, admitted, answered, err)
+	return op.stoppedAnswer(answered, err)
+}
+
+func recordRelayExecuteAudit(op *relayOperation, admitted *RelayCommand, answered *plugin.Response, err error) {
 	if err != nil {
 		switch {
 		case admitted.limitRefusal(err) != nil:
@@ -619,10 +676,11 @@ func (s *relaySession) execute(op *relayOperation) *plugin.Response {
 		default:
 			op.setAuditResult(audit.OutcomeError, "command failed")
 		}
-	} else if relayFailed(answered) {
+		return
+	}
+	if relayFailed(answered) {
 		op.setAuditResult(audit.OutcomeError, "command failed")
 	}
-	return op.stoppedAnswer(answered, err)
 }
 
 // relayClassOf answers the limit a class of the wire stands for. A word this
@@ -718,7 +776,7 @@ const relayRestartEnds = "If it never ends, a restart of ze on the device ends i
 
 func relayKindNotServed() *opererr.Error {
 	return opererr.New(
-		"this device did not run the command: its hub did not ask for a single answer",
-		"this version of Ze runs commands and monitors for its hub, and no completion or help",
+		"this device did not run the command: its hub sent an unsupported relay operation",
+		"this version of Ze runs finite commands, monitors, completion, and help for its hub",
 		"update Ze on this device, then send the command again")
 }

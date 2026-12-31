@@ -65,23 +65,9 @@ type RelayCommand struct {
 // would be read as the built-in one. d MUST be the dispatcher that then runs the
 // line. Anything missing refuses.
 func AdmitRelayCommand(request *RelayRequest, grant RelayGrant, local aaa.Authorizer, d *plugindispatch.Dispatcher) (*RelayCommand, *opererr.Error) {
-	if refusal := grant.refusal(); refusal != nil {
+	policy, refusal := admitRelayBase(request, grant, local, d)
+	if refusal != nil {
 		return nil, refusal
-	}
-	switch request.Class {
-	case RelayClassRead, RelayClassOperate:
-	case RelayClassUnspecified:
-		return nil, relayClassUnknown()
-	default: // the class arrives from the hub, so the set is open
-		return nil, relayClassUnknown()
-	}
-	if d == nil {
-		return nil, relayNotReady()
-	}
-	profile, _ := grant.Profile()
-	policy, bound := bindRelayProfile(local, profile)
-	if !bound {
-		return nil, relayNotReady()
 	}
 	words, err := command.TypedLineTokens(request.Line)
 	if err != nil {
@@ -113,6 +99,73 @@ func AdmitRelayCommand(request *RelayRequest, grant RelayGrant, local aaa.Author
 	case relayJudgmentNone, relayJudgmentProfile, relayJudgmentClass:
 	}
 	return admitted, nil
+}
+
+// AdmitRelayInspect judges a completion or help ask from the hub. Empty lines
+// are permitted, and allowOpenQuote permits unfinished double quotes during
+// completion.
+func AdmitRelayInspect(request *RelayRequest, grant RelayGrant, local aaa.Authorizer, d *plugindispatch.Dispatcher, allowOpenQuote bool) (*RelayCommand, *opererr.Error) {
+	policy, refusal := admitRelayBase(request, grant, local, d)
+	if refusal != nil {
+		return nil, refusal
+	}
+	admitted := &RelayCommand{
+		request: *request,
+		limit:   &relayAuthorizer{profile: policy, class: request.Class},
+	}
+	admitted.limit.kindOf = relayCommandKind(d, admitted.limit.noteName)
+	if strings.TrimSpace(request.Line) == "" {
+		return admitted, nil
+	}
+	words, err := inspectWords(request.Line, allowOpenQuote)
+	if err != nil {
+		return nil, opererr.Wrap(err,
+			"this device cannot read the command its hub sent",
+			"a quote or a backslash in it is not finished, so nothing ran",
+			"correct the quotes of the command, then ask again")
+	}
+	if len(words) == 0 {
+		return admitted, nil
+	}
+	switch judged := admitted.limit.judge(words, true); judged {
+	case relayJudgmentSession, relayJudgmentWorkspace, relayJudgmentRelay, relayJudgmentUnreadable:
+		return nil, admitted.refusalOf(judged)
+	case relayJudgmentNone, relayJudgmentProfile, relayJudgmentClass:
+	}
+	return admitted, nil
+}
+
+func admitRelayBase(request *RelayRequest, grant RelayGrant, local aaa.Authorizer, d *plugindispatch.Dispatcher) (relayPolicy, *opererr.Error) {
+	if refusal := grant.refusal(); refusal != nil {
+		return nil, refusal
+	}
+	switch request.Class {
+	case RelayClassRead, RelayClassOperate:
+	case RelayClassUnspecified:
+		return nil, relayClassUnknown()
+	default: // the class arrives from the hub, so the set is open
+		return nil, relayClassUnknown()
+	}
+	if d == nil {
+		return nil, relayNotReady()
+	}
+	profile, _ := grant.Profile()
+	policy, bound := bindRelayProfile(local, profile)
+	if !bound {
+		return nil, relayNotReady()
+	}
+	return policy, nil
+}
+
+func inspectWords(line string, allowOpenQuote bool) ([]string, error) {
+	if !allowOpenQuote {
+		return command.TypedLineTokens(line)
+	}
+	words, pipeAt, _, err := command.ScanInvocation(line)
+	if pipeAt >= 0 {
+		words, _, _, err = command.ScanInvocation(line[:pipeAt])
+	}
+	return words, err
 }
 
 // registeredName is the name of the builtin the line runs, with no argument, or

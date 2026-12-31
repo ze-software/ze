@@ -8,10 +8,14 @@ package managed
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/command"
@@ -20,20 +24,31 @@ import (
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/fleet"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 const (
 	wireFleetCommandDeviceRun        = "ze-managed:fleet-command-device-run"
 	wireFleetCommandDeviceOperate    = "ze-managed:fleet-command-device-operate"
+	wireFleetCommandDeviceHelp       = "ze-managed:fleet-command-device-help"
+	wireFleetCommandLabelRun         = "ze-managed:fleet-command-label-run"
 	wireMonitorFleetCommandDeviceRun = "ze-managed:monitor-fleet-command-device-run"
 
 	pathFleetCommandDeviceRun        = "request fleet command device run"
 	pathFleetCommandDeviceOperate    = "request fleet command device operate"
+	pathFleetCommandDeviceHelp       = "request fleet command device help"
+	pathFleetCommandLabelRun         = "request fleet command label run"
 	pathMonitorFleetCommandDeviceRun = "monitor fleet command device run"
 
 	leafRelayDeviceName = "name"
+	leafRelayLabel      = "label"
 	leafRelayCommand    = "command"
+
+	relayCompletionMaxCandidates = 1024
+	relayCompletionMaxBytes      = 256
+	relayGroupMaxConcurrent      = 8
 
 	// relayHubHandlerTimeout exceeds the hub's maximum relay wait (5m deadline
 	// + 5s wait grace) so the hub's built-in dispatcher limit never cuts off
@@ -49,6 +64,10 @@ func registerRelayCommands() {
 			HandlerTimeout:      relayCommandTimeout,
 			ObserveRefusal:      observeRelayCommandRefusal,
 			AnswersCallerAtOnce: true,
+			CompleteWithContext: completeRelayDeviceRead,
+			CompleteOnRequest:   true,
+			ArgumentCommandLine: true,
+			CompletePathValues:  []string{leafRelayDeviceName},
 		},
 		plugindispatch.RPCRegistration{
 			WireMethod:          wireFleetCommandDeviceOperate,
@@ -56,11 +75,40 @@ func registerRelayCommands() {
 			HandlerTimeout:      relayCommandTimeout,
 			ObserveRefusal:      observeRelayCommandRefusal,
 			AnswersCallerAtOnce: true,
+			CompleteWithContext: completeRelayDeviceOperate,
+			CompleteOnRequest:   true,
+			ArgumentCommandLine: true,
+			CompletePathValues:  []string{leafRelayDeviceName},
 		},
 		plugindispatch.RPCRegistration{
-			WireMethod:     wireMonitorFleetCommandDeviceRun,
-			Handler:        plugindispatch.StreamingOnlyRPC,
-			ObserveRefusal: observeRelayCommandRefusal,
+			WireMethod:          wireFleetCommandDeviceHelp,
+			Handler:             handleFleetCommandDeviceHelp,
+			HandlerTimeout:      relayCommandTimeout,
+			ObserveRefusal:      observeRelayCommandRefusal,
+			AnswersCallerAtOnce: true,
+			CompleteWithContext: completeRelayDeviceRead,
+			CompleteOnRequest:   true,
+			ArgumentCommandLine: true,
+			CompletePathValues:  []string{leafRelayDeviceName},
+		},
+		plugindispatch.RPCRegistration{
+			WireMethod:          wireFleetCommandLabelRun,
+			Handler:             handleFleetCommandLabelRun,
+			HandlerTimeout:      relayCommandTimeout,
+			ObserveRefusal:      observeRelayCommandRefusal,
+			CompleteWithContext: completeRelayLabelRun,
+			CompleteOnRequest:   true,
+			ArgumentCommandLine: true,
+			CompletePathValues:  []string{leafRelayLabel},
+		},
+		plugindispatch.RPCRegistration{
+			WireMethod:          wireMonitorFleetCommandDeviceRun,
+			Handler:             plugindispatch.StreamingOnlyRPC,
+			ObserveRefusal:      observeRelayCommandRefusal,
+			CompleteWithContext: completeRelayDeviceMonitor,
+			CompleteOnRequest:   true,
+			ArgumentCommandLine: true,
+			CompletePathValues:  []string{leafRelayDeviceName},
 		},
 	)
 	plugindispatch.RegisterStreamingHandler(
@@ -89,11 +137,27 @@ func relayCommandTimeout(command.ValidatedArgs) time.Duration {
 }
 
 func handleFleetCommandDeviceRun(cmdCtx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	return executeSingleDeviceRelay(cmdCtx, validated, managedhub.FleetRelayClassRead, pathFleetCommandDeviceRun)
+	return executeSingleDeviceRelay(cmdCtx, validated, managedhub.FleetRelayClassRead, pathFleetCommandDeviceRun, false)
 }
 
 func handleFleetCommandDeviceOperate(cmdCtx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	return executeSingleDeviceRelay(cmdCtx, validated, managedhub.FleetRelayClassOperate, pathFleetCommandDeviceOperate)
+	return executeSingleDeviceRelay(cmdCtx, validated, managedhub.FleetRelayClassOperate, pathFleetCommandDeviceOperate, false)
+}
+
+func handleFleetCommandDeviceHelp(cmdCtx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	return executeSingleDeviceRelay(cmdCtx, validated, managedhub.FleetRelayClassRead, pathFleetCommandDeviceHelp, true)
+}
+
+func relayCallerContext(cmdCtx *plugindispatch.CommandContext) (actor, surface string, ctx context.Context) {
+	if cmdCtx != nil {
+		actor = cmdCtx.Username
+		surface = cmdCtx.Surface
+		ctx = cmdCtx.Context()
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return actor, surface, ctx
 }
 
 func executeSingleDeviceRelay(
@@ -101,6 +165,7 @@ func executeSingleDeviceRelay(
 	validated command.ValidatedArgs,
 	class managedhub.FleetRelayClass,
 	cmdPath string,
+	helpMode bool,
 ) (*plugin.Response, error) {
 	device, hasDevice := validated.Value(leafRelayDeviceName)
 	innerLine, hasLine := validated.Value(leafRelayCommand)
@@ -110,22 +175,15 @@ func executeSingleDeviceRelay(
 			"name the managed device before the action word",
 			cmdPath+" <name> \"show fleet\"")), nil
 	}
-	if !hasLine {
-		return plugin.OperatorErrorResponse(opererr.New(
-			cmdPath+": no command was given for device "+configtext.QuoteCommandWord(device),
-			"specify a command line inside quotes to run on the device",
-			"request fleet command device "+configtext.QuoteCommandWord(device)+" run \"show fleet\"")), nil
+	if !helpMode {
+		if !hasLine {
+			return plugin.OperatorErrorResponse(opererr.New(
+				cmdPath+": no command was given for device "+configtext.QuoteCommandWord(device),
+				"specify a command line inside quotes to run on the device",
+				"request fleet command device "+configtext.QuoteCommandWord(device)+" run \"show fleet\"")), nil
+		}
 	}
-	var actor, surface string
-	var ctx context.Context
-	if cmdCtx != nil {
-		actor = cmdCtx.Username
-		surface = cmdCtx.Surface
-		ctx = cmdCtx.Context()
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	actor, surface, ctx := relayCallerContext(cmdCtx)
 	req := &managedhub.RelayExecuteRequest{
 		Scope:       managedhub.ResolveFleetDeviceScope(cmdCtx),
 		Actor:       actor,
@@ -135,11 +193,19 @@ func executeSingleDeviceRelay(
 		Class:       class,
 		Command:     innerLine,
 	}
-	if refusal := streamingOnlyRelayRefusal(device, innerLine); refusal != nil {
-		managedhub.ManagedRecordRelayRefusal(req, managedhub.FleetAuditOutcomeDenied, "streaming command requires monitor fleet command")
-		return plugin.OperatorErrorResponse(refusal), nil
+	if !helpMode {
+		if refusal := streamingOnlyRelayRefusal(device, innerLine); refusal != nil {
+			managedhub.ManagedRecordRelayRefusal(req, managedhub.FleetAuditOutcomeDenied, "streaming command requires monitor fleet command")
+			return plugin.OperatorErrorResponse(refusal), nil
+		}
 	}
-	resp, err := managedhub.ManagedRelayExecute(ctx, req)
+	var resp *plugin.Response
+	var err error
+	if helpMode {
+		resp, err = managedhub.ManagedRelayHelp(ctx, req)
+	} else {
+		resp, err = managedhub.ManagedRelayExecute(ctx, req)
+	}
 	if errors.Is(err, managedhub.ErrManagedNotServing) {
 		return plugin.OperatorErrorResponse(notServingRelayRefusal()), nil
 	}
@@ -349,4 +415,471 @@ func notServingRelayRefusal() *opererr.Error {
 		"this daemon runs no managed hub server",
 		"no hub server block declares a client on this daemon, or the managed server has not started",
 		"ze doctor")
+}
+
+// SanitizeRelayCompletions enforces relay candidate bounds: answers exceeding
+// 1,024 candidates are refused, entries with empty, over-long (>256B), non-UTF-8
+// or non-printable Value are dropped, and invalid ShortHelp strings are cleared
+// while preserving the candidate.
+func SanitizeRelayCompletions(items []plugindispatch.Completion) ([]plugindispatch.Completion, *opererr.Error) {
+	if len(items) > relayCompletionMaxCandidates {
+		var problem textbuf.Buffer
+		problem.Str("too many completion candidates (").Int(int64(len(items))).Str(")")
+		return nil, opererr.New(
+			problem.String(),
+			"completion lists are bounded to 1024 entries so interactive CLI prompts stay responsive",
+			"type more letters and press Tab again")
+	}
+	out := make([]plugindispatch.Completion, 0, len(items))
+	for _, item := range items {
+		if !validRelayCompletionText(item.Value, false) {
+			continue
+		}
+		clean := item
+		if !validRelayCompletionText(clean.ShortHelp, true) {
+			clean.ShortHelp = ""
+		}
+		out = append(out, clean)
+	}
+	return out, nil
+}
+
+func validRelayCompletionText(s string, allowEmpty bool) bool {
+	if s == "" {
+		return allowEmpty
+	}
+	if len(s) > relayCompletionMaxBytes {
+		return false
+	}
+	if !utf8.ValidString(s) {
+		return false
+	}
+	for _, r := range s {
+		if r == utf8.RuneError {
+			return false
+		}
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func sanitizeRelayValueCompletions(values []string, err error) ([]plugindispatch.Completion, error) {
+	if errors.Is(err, managedhub.ErrManagedNotServing) {
+		return nil, notServingRelayRefusal()
+	}
+	if err != nil {
+		return nil, err
+	}
+	raw := make([]plugindispatch.Completion, len(values))
+	for i, val := range values {
+		raw[i] = plugindispatch.Completion{Value: val}
+	}
+	clean, refusal := SanitizeRelayCompletions(raw)
+	if refusal != nil {
+		return nil, refusal
+	}
+	return clean, nil
+}
+
+func completeRelayDeviceRead(cmdCtx *plugindispatch.CommandContext, req plugindispatch.ArgCompletionRequest) ([]plugindispatch.Completion, error) {
+	return completeRelayDeviceWithClass(cmdCtx, req, managedhub.FleetRelayClassRead, false, pathFleetCommandDeviceRun)
+}
+
+func completeRelayDeviceOperate(cmdCtx *plugindispatch.CommandContext, req plugindispatch.ArgCompletionRequest) ([]plugindispatch.Completion, error) {
+	return completeRelayDeviceWithClass(cmdCtx, req, managedhub.FleetRelayClassOperate, false, pathFleetCommandDeviceOperate)
+}
+
+func completeRelayDeviceMonitor(cmdCtx *plugindispatch.CommandContext, req plugindispatch.ArgCompletionRequest) ([]plugindispatch.Completion, error) {
+	return completeRelayDeviceWithClass(cmdCtx, req, managedhub.FleetRelayClassRead, true, pathMonitorFleetCommandDeviceRun)
+}
+
+func completeRelayDeviceWithClass(
+	cmdCtx *plugindispatch.CommandContext,
+	req plugindispatch.ArgCompletionRequest,
+	class managedhub.FleetRelayClass,
+	monitor bool,
+	cmdPath string,
+) ([]plugindispatch.Completion, error) {
+	scope := managedhub.ResolveFleetDeviceScope(cmdCtx)
+	if req.Leaf == leafRelayDeviceName {
+		return sanitizeRelayValueCompletions(managedhub.ManagedCompleteRelayDevices(scope, class))
+	}
+	device := ""
+	if cmdCtx != nil {
+		if cmdCtx.Selectors != nil {
+			device = cmdCtx.Selectors[leafRelayDeviceName]
+		}
+	}
+	if device == "" {
+		return nil, opererr.New(
+			cmdPath+": no managed device was named",
+			"name the managed device before completing an inner command",
+			cmdPath+" <name> \"show \"")
+	}
+	actor, surface, ctx := relayCallerContext(cmdCtx)
+	relayReq := &managedhub.RelayExecuteRequest{
+		Scope:       scope,
+		Actor:       actor,
+		Surface:     surface,
+		CommandPath: cmdPath,
+		Device:      device,
+		Class:       class,
+		Command:     req.InnerLine,
+	}
+	resp, err := managedhub.ManagedRelayComplete(ctx, relayReq, monitor)
+	return decodeRelayCompletions(resp, err)
+}
+
+func completeRelayLabelRun(cmdCtx *plugindispatch.CommandContext, req plugindispatch.ArgCompletionRequest) ([]plugindispatch.Completion, error) {
+	scope := managedhub.ResolveFleetDeviceScope(cmdCtx)
+	if req.Leaf == leafRelayLabel {
+		return sanitizeRelayValueCompletions(managedhub.ManagedCompleteRelayLabels(scope))
+	}
+	label := ""
+	if cmdCtx != nil {
+		if cmdCtx.Selectors != nil {
+			label = cmdCtx.Selectors[leafRelayLabel]
+		}
+	}
+	if label == "" {
+		return nil, opererr.New(
+			pathFleetCommandLabelRun+": no label selector was named",
+			"specify a key=value label before completing an inner command",
+			pathFleetCommandLabelRun+" site=lon \"show \"")
+	}
+	device, refusal := managedhub.ManagedSelectRelayDeviceForLabel(scope, label)
+	if refusal != nil {
+		return nil, refusal
+	}
+	actor, surface, ctx := relayCallerContext(cmdCtx)
+	relayReq := &managedhub.RelayExecuteRequest{
+		Scope:       scope,
+		Actor:       actor,
+		Surface:     surface,
+		CommandPath: pathFleetCommandLabelRun,
+		Device:      device,
+		Label:       label,
+		Class:       managedhub.FleetRelayClassRead,
+		Command:     req.InnerLine,
+	}
+	resp, err := managedhub.ManagedRelayComplete(ctx, relayReq, false)
+	items, decodeErr := decodeRelayCompletions(resp, err)
+	if decodeErr != nil {
+		return nil, decodeErr
+	}
+	for i := range items {
+		if items[i].ShortHelp == "" {
+			items[i].ShortHelp = device
+		} else {
+			items[i].ShortHelp = device + ": " + items[i].ShortHelp
+		}
+	}
+	return items, nil
+}
+
+func decodeRelayCompletions(resp *plugin.Response, err error) ([]plugindispatch.Completion, error) {
+	if errors.Is(err, managedhub.ErrManagedNotServing) {
+		return nil, notServingRelayRefusal()
+	}
+	if err != nil {
+		return nil, err
+	}
+	if resp == nil {
+		return nil, errors.New("empty completion answer from relay")
+	}
+	if resp.Status == plugin.StatusError {
+		return nil, relayResponseFailure(resp)
+	}
+	if resp.Error != "" {
+		return nil, relayResponseFailure(resp)
+	}
+	rawJSON, jsonErr := plugin.ResponseJSON(resp, nil)
+	if jsonErr != nil {
+		return nil, jsonErr
+	}
+	var payload struct {
+		Completions []plugindispatch.Completion `json:"completions"`
+	}
+	if unmarshalErr := json.Unmarshal([]byte(rawJSON), &payload); unmarshalErr != nil {
+		return nil, opererr.Wrap(unmarshalErr,
+			"device returned unreadable completion candidates",
+			"the relay completion answer did not contain a valid candidate list",
+			"request fleet command device <name> help")
+	}
+	clean, refusal := SanitizeRelayCompletions(payload.Completions)
+	if refusal != nil {
+		return nil, refusal
+	}
+	return clean, nil
+}
+
+func relayResponseFailure(resp *plugin.Response) error {
+	if parsed, parseErr := opererr.FromRendered(resp.Error); parseErr == nil {
+		return parsed
+	}
+	if resp.Error != "" {
+		return errors.New(resp.Error)
+	}
+	return errors.New("completion request failed")
+}
+
+// RelayGroupDeviceResult is the answer or refusal returned for one device in a
+// group read operation.
+type RelayGroupDeviceResult struct {
+	Device    string          `json:"device"`
+	Status    string          `json:"status"`
+	Data      json.RawMessage `json:"data,omitempty"`
+	Error     string          `json:"error,omitempty"`
+	Truncated bool            `json:"truncated,omitempty"`
+}
+
+// RelayGroupResult holds all per-device outcomes of one group read command in
+// deterministic device-name order.
+type RelayGroupResult struct {
+	plugin.DataMarker
+	Label     string                   `json:"label"`
+	Command   string                   `json:"command"`
+	Devices   []RelayGroupDeviceResult `json:"devices"`
+	Truncated bool                     `json:"truncated,omitempty"`
+}
+
+// ExecuteRelayGroupRead fans a read-class command out across every declared
+// visible device matching label permitted to scope, keeping deterministic name
+// order, bounding concurrency to eight in-flight devices, and capping the total
+// result payload at 4 MiB. When srv is nil the currently serving ManagedServer
+// is used.
+func ExecuteRelayGroupRead(
+	ctx context.Context,
+	srv *managedhub.ManagedServer,
+	scope managedhub.FleetDeviceScope,
+	actor, surface, label, innerLine string,
+) (*RelayGroupResult, *opererr.Error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var targets []string
+	var resolveErr *opererr.Error
+	if srv != nil {
+		targets, resolveErr = srv.ResolveRelayLabelDevices(scope, label)
+	} else {
+		targets, resolveErr = managedhub.ManagedResolveRelayLabelDevices(scope, label)
+	}
+	if resolveErr != nil {
+		recordGroupRefusal(srv, scope, actor, surface, label, "label resolution refused")
+		return nil, resolveErr
+	}
+	if strings.TrimSpace(innerLine) == "" {
+		refusal := opererr.New(
+			pathFleetCommandLabelRun+": no command was given for label "+configtext.QuoteCommandWord(label),
+			"specify a read-only command line inside quotes to run on matching devices",
+			"request fleet command label "+configtext.QuoteCommandWord(label)+" run \"show fleet\"")
+		recordGroupRefusal(srv, scope, actor, surface, label, "empty command line")
+		return nil, refusal
+	}
+	if refusal := streamingOnlyRelayRefusal("", innerLine); refusal != nil {
+		recordGroupRefusal(srv, scope, actor, surface, label, "streaming command requires monitor fleet command")
+		return nil, refusal
+	}
+
+	results := make([]RelayGroupDeviceResult, len(targets))
+	sem := make(chan struct{}, relayGroupMaxConcurrent)
+	var wg sync.WaitGroup
+	wg.Add(len(targets))
+	for i, device := range targets {
+		go runRelayGroupWorker(relayGroupJob{
+			ctx:       ctx,
+			srv:       srv,
+			scope:     scope,
+			actor:     actor,
+			surface:   surface,
+			label:     label,
+			device:    device,
+			innerLine: innerLine,
+			sem:       sem,
+			out:       &results[i],
+			wg:        &wg,
+		})
+	}
+	wg.Wait()
+
+	result := &RelayGroupResult{
+		Label:   label,
+		Command: innerLine,
+		Devices: results,
+	}
+	boundGroupResultBytes(result)
+	return result, nil
+}
+
+type relayGroupJob struct {
+	ctx       context.Context //nolint:containedctx // bounded fan-out worker carries caller deadline/cancellation
+	srv       *managedhub.ManagedServer
+	scope     managedhub.FleetDeviceScope
+	actor     string
+	surface   string
+	label     string
+	device    string
+	innerLine string
+	sem       chan struct{}
+	out       *RelayGroupDeviceResult
+	wg        *sync.WaitGroup
+}
+
+func runRelayGroupWorker(job relayGroupJob) {
+	defer job.wg.Done()
+	select {
+	case job.sem <- struct{}{}:
+		defer func() { <-job.sem }()
+	case <-job.ctx.Done():
+		*job.out = RelayGroupDeviceResult{
+			Device: job.device,
+			Status: plugin.StatusError,
+			Error:  "group command canceled before reaching device " + configtext.QuoteCommandWord(job.device),
+		}
+		return
+	}
+
+	req := &managedhub.RelayExecuteRequest{
+		Scope:       job.scope,
+		Actor:       job.actor,
+		Surface:     job.surface,
+		CommandPath: pathFleetCommandLabelRun,
+		Device:      job.device,
+		Label:       job.label,
+		Class:       managedhub.FleetRelayClassRead,
+		Command:     job.innerLine,
+	}
+	var resp *plugin.Response
+	var err error
+	if job.srv != nil {
+		resp, err = job.srv.RelayExecute(job.ctx, req)
+	} else {
+		resp, err = managedhub.ManagedRelayExecute(job.ctx, req)
+	}
+	*job.out = groupDeviceResultFromResponse(job.device, resp, err)
+}
+
+func groupDeviceResultFromResponse(device string, resp *plugin.Response, err error) RelayGroupDeviceResult {
+	if errors.Is(err, managedhub.ErrManagedNotServing) {
+		return RelayGroupDeviceResult{
+			Device: device,
+			Status: plugin.StatusError,
+			Error:  notServingRelayRefusal().Error(),
+		}
+	}
+	if err != nil {
+		return RelayGroupDeviceResult{
+			Device: device,
+			Status: plugin.StatusError,
+			Error:  err.Error(),
+		}
+	}
+	if resp == nil {
+		return RelayGroupDeviceResult{
+			Device: device,
+			Status: plugin.StatusError,
+			Error:  "empty answer from hub relay",
+		}
+	}
+	row := RelayGroupDeviceResult{
+		Device: device,
+		Status: resp.Status,
+		Error:  resp.Error,
+	}
+	if resp.Data != nil {
+		if raw, jsonErr := plugin.ResponseJSON(resp, nil); jsonErr == nil {
+			row.Data = json.RawMessage(raw)
+		} else {
+			if encoded, mErr := json.Marshal(resp.Data); mErr == nil {
+				row.Data = json.RawMessage(encoded)
+			}
+		}
+	}
+	if row.Status == "" {
+		if row.Error != "" {
+			row.Status = plugin.StatusError
+		} else {
+			row.Status = plugin.StatusDone
+		}
+	}
+	return row
+}
+
+func boundGroupResultBytes(result *RelayGroupResult) {
+	var usedBytes int64
+	for i := range result.Devices {
+		if result.Truncated {
+			result.Devices[i] = truncatedGroupRow(result.Devices[i].Device)
+			continue
+		}
+		encoded, err := json.Marshal(result.Devices[i])
+		rowBytes := int64(len(encoded) + 1)
+		if err != nil {
+			rowBytes = int64(len(result.Devices[i].Data) + len(result.Devices[i].Error) + len(result.Devices[i].Device) + 64)
+		}
+		if usedBytes+rowBytes > fleet.RelayOutputBytesMax {
+			result.Truncated = true
+			result.Devices[i] = truncatedGroupRow(result.Devices[i].Device)
+			continue
+		}
+		usedBytes += rowBytes
+	}
+}
+
+func truncatedGroupRow(device string) RelayGroupDeviceResult {
+	return RelayGroupDeviceResult{
+		Device:    device,
+		Status:    rpc.VerdictTruncated,
+		Truncated: true,
+		Error:     "group output exceeded 4 MiB limit; remaining device answers were omitted",
+	}
+}
+
+func recordGroupRefusal(srv *managedhub.ManagedServer, scope managedhub.FleetDeviceScope, actor, surface, label, reason string) {
+	req := &managedhub.RelayExecuteRequest{
+		Scope:       scope,
+		Actor:       actor,
+		Surface:     surface,
+		CommandPath: pathFleetCommandLabelRun,
+		Label:       label,
+		Class:       managedhub.FleetRelayClassRead,
+	}
+	if srv != nil {
+		srv.RecordRelayRefusal(0, req, managedhub.FleetAuditOutcomeDenied, reason)
+		return
+	}
+	managedhub.ManagedRecordRelayRefusal(req, managedhub.FleetAuditOutcomeDenied, reason)
+}
+
+func handleFleetCommandLabelRun(cmdCtx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	label, hasLabel := validated.Value(leafRelayLabel)
+	innerLine, hasLine := validated.Value(leafRelayCommand)
+	if !hasLabel {
+		return plugin.OperatorErrorResponse(opererr.New(
+			pathFleetCommandLabelRun+": no label selector was named",
+			"specify a key=value label before run",
+			pathFleetCommandLabelRun+" site=lon run \"show fleet\"")), nil
+	}
+	if !hasLine {
+		return plugin.OperatorErrorResponse(opererr.New(
+			pathFleetCommandLabelRun+": no command was given for label "+configtext.QuoteCommandWord(label),
+			"specify a read-only command line inside quotes to run on matching devices",
+			"request fleet command label "+configtext.QuoteCommandWord(label)+" run \"show fleet\"")), nil
+	}
+	actor, surface, ctx := relayCallerContext(cmdCtx)
+	result, refusal := ExecuteRelayGroupRead(
+		ctx,
+		nil,
+		managedhub.ResolveFleetDeviceScope(cmdCtx),
+		actor,
+		surface,
+		label,
+		innerLine,
+	)
+	if refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), nil
+	}
+	return plugin.NewResponse(plugin.StatusDone, result), nil
 }

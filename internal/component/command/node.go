@@ -393,6 +393,59 @@ func WithoutCommandPaths(base *Node, paths []string) *Node {
 	return root
 }
 
+// OnlyCommandPaths answers base keeping only the nodes along paths and their
+// subtrees, leaving base untouched. Used by streaming relay completion so only
+// streaming-only commands appear.
+func OnlyCommandPaths(base *Node, paths []string) *Node {
+	if base == nil {
+		return nil
+	}
+	root := &Node{
+		Name:              base.Name,
+		ShortHelp:         base.ShortHelp,
+		Description:       base.Description,
+		Children:          make(map[string]*Node),
+		DynamicChildren:   base.DynamicChildren,
+		Inherit:           base.Inherit,
+		CompleteOnRequest: base.CompleteOnRequest,
+	}
+	for _, path := range paths {
+		parts := splitFields(path)
+		if len(parts) == 0 {
+			continue
+		}
+		orig := base
+		dst := root
+		for i, part := range parts {
+			if orig.Children == nil {
+				break
+			}
+			child, ok := orig.Children[part]
+			if !ok {
+				break
+			}
+			if i == len(parts)-1 {
+				dst.Children[part] = child
+				break
+			}
+			next, exists := dst.Children[part]
+			if !exists {
+				next = &Node{
+					Name:        child.Name,
+					ShortHelp:   child.ShortHelp,
+					Description: child.Description,
+					Children:    make(map[string]*Node),
+					Inherit:     child.Inherit,
+				}
+				dst.Children[part] = next
+			}
+			orig = child
+			dst = next
+		}
+	}
+	return root
+}
+
 // copyNodeForOverlay copies n with a children map of its own, so the overlay
 // can add a child without writing to n's map. The children themselves stay
 // shared until the overlay walks through them.

@@ -33,6 +33,7 @@ const (
 	HubRelayWaitGrace           = 5 * time.Second
 	HubRelayCancelTimeout       = 500 * time.Millisecond
 	HubRelayMonitorStallTimeout = 10 * time.Second
+	HubRelayCompletionTimeout   = 2 * time.Second
 
 	hubRelayDeviceErrorSummary = "device returned error"
 	hubRelayDevicesFix         = "show fleet devices"
@@ -59,6 +60,7 @@ type managedHubRelay struct {
 	maxTotal            int
 	outputCap           int64
 	waitGrace           time.Duration
+	completionTimeout   time.Duration
 	monitorStallTimeout time.Duration
 }
 
@@ -71,6 +73,7 @@ func newManagedHubRelay() *managedHubRelay {
 		maxTotal:            HubRelayMaxTotal,
 		outputCap:           fleet.RelayOutputBytesMax,
 		waitGrace:           HubRelayWaitGrace,
+		completionTimeout:   HubRelayCompletionTimeout,
 		monitorStallTimeout: HubRelayMonitorStallTimeout,
 	}
 }
@@ -110,6 +113,7 @@ type RelayExecuteRequest struct {
 	Surface     string
 	CommandPath string
 	Device      string
+	Label       string
 	Class       FleetRelayClass
 	Command     string
 	Deadline    time.Duration
@@ -133,6 +137,74 @@ func ManagedRelayExecute(ctx context.Context, req *RelayExecuteRequest) (*plugin
 // enforces the 4 MiB hub output cap with early detach and cancellation, and
 // records a command.relay hub audit entry for the attempt.
 func (s *ManagedServer) RelayExecute(ctx context.Context, req *RelayExecuteRequest) (*plugin.Response, error) {
+	return s.executeRelayRequest(ctx, req, relayDispatchOptions{
+		kind:                 fleet.RelayKindRun,
+		recordPreSendRefusal: true,
+	})
+}
+
+// RelayHelp runs a help query on req.Device under FleetRelayClassRead, allowing
+// an empty inner command line to list top-level commands.
+func (s *ManagedServer) RelayHelp(ctx context.Context, req *RelayExecuteRequest) (*plugin.Response, error) {
+	return s.executeRelayRequest(ctx, req, relayDispatchOptions{
+		kind:                 fleet.RelayKindHelp,
+		allowEmptyCommand:    true,
+		recordPreSendRefusal: true,
+	})
+}
+
+// RelayComplete sends a completion ask to req.Device with a bounded two-second
+// wait. Refusals detected on the hub before sending write zero audit entries;
+// requests sent to the device write one command.relay entry.
+func (s *ManagedServer) RelayComplete(ctx context.Context, req *RelayExecuteRequest, monitor bool) (*plugin.Response, error) {
+	timeout := HubRelayCompletionTimeout
+	if s.relay != nil {
+		if s.relay.completionTimeout > 0 {
+			timeout = s.relay.completionTimeout
+		}
+	}
+	return s.executeRelayRequest(ctx, req, relayDispatchOptions{
+		kind:                 fleet.RelayKindComplete,
+		monitorComplete:      monitor,
+		allowEmptyCommand:    true,
+		recordPreSendRefusal: false,
+		completionTimeout:    timeout,
+	})
+}
+
+// ManagedRelayHelp runs req as a help ask on the currently serving ManagedServer.
+func ManagedRelayHelp(ctx context.Context, req *RelayExecuteRequest) (*plugin.Response, error) {
+	managedRegistryReaders.RLock()
+	s := managedDoctorSource.Load()
+	managedRegistryReaders.RUnlock()
+	// refuse-by-default: guards ManagedRelayHelp -- no running hub server leaves no session to relay over
+	if s == nil {
+		return nil, ErrManagedNotServing
+	}
+	return s.RelayHelp(ctx, req)
+}
+
+// ManagedRelayComplete runs req as a completion ask on the currently serving ManagedServer.
+func ManagedRelayComplete(ctx context.Context, req *RelayExecuteRequest, monitor bool) (*plugin.Response, error) {
+	managedRegistryReaders.RLock()
+	s := managedDoctorSource.Load()
+	managedRegistryReaders.RUnlock()
+	// refuse-by-default: guards ManagedRelayComplete -- no running hub server leaves no session to relay over
+	if s == nil {
+		return nil, ErrManagedNotServing
+	}
+	return s.RelayComplete(ctx, req, monitor)
+}
+
+type relayDispatchOptions struct {
+	kind                 fleet.RelayKind
+	monitorComplete      bool
+	allowEmptyCommand    bool
+	recordPreSendRefusal bool
+	completionTimeout    time.Duration
+}
+
+func (s *ManagedServer) executeRelayRequest(ctx context.Context, req *RelayExecuteRequest, opts relayDispatchOptions) (*plugin.Response, error) {
 	if req == nil {
 		return plugin.OperatorErrorResponse(relayMissingRequestRefusal()), nil
 	}
@@ -144,21 +216,25 @@ func (s *ManagedServer) RelayExecute(ctx context.Context, req *RelayExecuteReque
 	}
 
 	opID := s.relay.nextID.Add(1)
-	if refusal := s.admitHubRelayCaller(opID, req); refusal != nil {
+	if refusal := s.admitHubRelayCaller(opID, req, opts.recordPreSendRefusal); refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
 
 	wireClass, refusal := wireRelayClass(req.Class)
 	if refusal != nil {
-		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "unknown relay class")
+		if opts.recordPreSendRefusal {
+			s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "unknown relay class")
+		}
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
-	if refusal := validateRelayCommandText(req); refusal != nil {
-		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, "invalid command line")
+	if refusal := validateRelayCommandText(req, opts.allowEmptyCommand); refusal != nil {
+		if opts.recordPreSendRefusal {
+			s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, "invalid command line")
+		}
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
 
-	mc, sessionDone, refusal := s.resolveRelaySession(opID, req)
+	mc, sessionDone, refusal := s.resolveRelaySession(opID, req, opts.recordPreSendRefusal)
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
@@ -169,57 +245,81 @@ func (s *ManagedServer) RelayExecute(ctx context.Context, req *RelayExecuteReque
 		if hitDevice {
 			reason = "per-device relay slots busy"
 		}
-		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, reason)
+		if opts.recordPreSendRefusal {
+			s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, reason)
+		}
 		return plugin.OperatorErrorResponse(hubRelayBusyRefusal(req.Device, hitDevice, hitTotal, s.relay.maxPerDevice, s.relay.maxTotal)), nil
 	}
 	defer s.relay.release(req.Device)
 
-	budget, refusal := relayExecutionBudget(ctx, req.Deadline)
+	requestedDeadline := req.Deadline
+	if opts.completionTimeout > 0 {
+		if requestedDeadline == 0 || requestedDeadline > opts.completionTimeout {
+			requestedDeadline = opts.completionTimeout
+		}
+	}
+	budget, refusal := relayExecutionBudget(ctx, requestedDeadline)
 	if refusal != nil {
-		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, "deadline already elapsed")
+		if opts.recordPreSendRefusal {
+			s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, "deadline already elapsed")
+		}
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
 
 	wireReq := fleet.RelayCommandRequest{
 		ID:                    opID,
-		Kind:                  fleet.RelayKindRun,
+		Kind:                  opts.kind,
 		Class:                 wireClass,
 		Actor:                 req.Actor,
 		Command:               req.Command,
+		Monitor:               opts.monitorComplete,
 		RemainingMilliseconds: max(uint64(1), uint64(budget/time.Millisecond)),
 	}
 
+	if opts.completionTimeout > 0 {
+		return s.dispatchRelayCompletionSession(ctx, mc, sessionDone, req, wireReq, budget), nil
+	}
 	return s.dispatchRelaySession(ctx, mc, sessionDone, req, wireReq, budget), nil
 }
 
-func (s *ManagedServer) admitHubRelayCaller(opID uint64, req *RelayExecuteRequest) *opererr.Error {
+func (s *ManagedServer) admitHubRelayCaller(opID uint64, req *RelayExecuteRequest, recordRefusal bool) *opererr.Error {
 	if !validRelayActor(req.Actor) {
-		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "caller identity missing or invalid")
+		if recordRefusal {
+			s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "caller identity missing or invalid")
+		}
 		return opererr.New(
 			"relay command refused: authenticated hub caller identity is required",
 			"every relayed command must carry the hub operator account for authorization and audit",
 			"authenticate to the hub before running a fleet command")
 	}
 	if req.Surface == RelaySurface {
-		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "nested command relay forbidden")
+		if recordRefusal {
+			s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "nested command relay forbidden")
+		}
 		return nestedRelayRefusal()
 	}
 	if req.Actor == aaa.ReservedInternalPrefix+RelaySurface {
-		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "nested command relay forbidden")
+		if recordRefusal {
+			s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "nested command relay forbidden")
+		}
 		return nestedRelayRefusal()
 	}
 	if !req.Scope.AllowsDevice(req.Device) {
-		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "device unknown or outside caller visibility")
+		if recordRefusal {
+			s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "device unknown or outside caller visibility")
+		}
 		return hubUnknownDeviceRefusal(req.Device)
 	}
 	if !req.Scope.AllowsRelayClass(req.Device, req.Class) {
-		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "relay class denied by hub policy")
+		if recordRefusal {
+			s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "relay class denied by hub policy")
+		}
 		return hubClassDeniedRefusal(req.Device, req.Class)
 	}
 	return nil
 }
 
-func (s *ManagedServer) resolveRelaySession(opID uint64, req *RelayExecuteRequest) (mc *rpc.MuxConn, sessionDone <-chan struct{}, refusal *opererr.Error) {
+func (s *ManagedServer) resolveRelaySession(opID uint64, req *RelayExecuteRequest, recordRefusal bool) (mc *rpc.MuxConn, sessionDone <-chan struct{}, refusal *opererr.Error) {
 	s.mu.Lock()
 	dev := s.visibleDeviceLocked(req.Device)
 	declared := dev != nil && dev.declared
@@ -232,22 +332,30 @@ func (s *ManagedServer) resolveRelaySession(opID uint64, req *RelayExecuteReques
 	s.mu.Unlock()
 
 	if !declared {
-		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "device not declared on hub")
+		if recordRefusal {
+			s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "device not declared on hub")
+		}
 		return nil, nil, hubUnknownDeviceRefusal(req.Device)
 	}
 	if mc == nil {
-		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, "device offline")
+		if recordRefusal {
+			s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, "device offline")
+		}
 		return nil, nil, opererr.New(
 			"device "+configtext.QuoteCommandWord(req.Device)+" is not connected to this hub",
 			"command relay requires an active managed connection to the device",
 			hubRelayDevicesFix)
 	}
 	if relayState.Grant == ManagedRelayUnsupported {
-		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, "device software does not support relay")
+		if recordRefusal {
+			s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, "device software does not support relay")
+		}
 		return nil, nil, hubRelayUnsupportedRefusal(req.Device)
 	}
 	if relayState.Grant == ManagedRelayUnknown {
-		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, "device relay capability unknown")
+		if recordRefusal {
+			s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, "device relay capability unknown")
+		}
 		return nil, nil, opererr.New(
 			"device "+configtext.QuoteCommandWord(req.Device)+" has not reported command relay capability yet",
 			"the hub has not yet received the device's config-fetch or ping capability advertisement on this session",
@@ -340,6 +448,103 @@ func (s *ManagedServer) dispatchRelaySession(
 	stopWatch()
 
 	return s.buildRelayResponse(req, wireReq.ID, answer, records, hubCut, relayEndCause(endCause.Load()), opCtx.Err() != nil, budget, mc, sessionDone, &cancelSent)
+}
+
+type relayCompletionOutcome struct {
+	answer  *rpc.Answer
+	records []rpc.Record
+	hubCut  bool
+	err     error
+}
+
+func callCompletionAndDrain(
+	opCtx context.Context,
+	mc *rpc.MuxConn,
+	wireReq fleet.RelayCommandRequest,
+	outputCap int64,
+	resultCh chan<- relayCompletionOutcome,
+) {
+	answer, err := mc.CallAnswer(opCtx, fleet.VerbRelayCommand, wireReq)
+	if err != nil {
+		resultCh <- relayCompletionOutcome{err: err}
+		return
+	}
+	records, hubCut := drainRelayRecords(answer, outputCap)
+	resultCh <- relayCompletionOutcome{answer: answer, records: records, hubCut: hubCut}
+}
+
+func (s *ManagedServer) dispatchRelayCompletionSession(
+	ctx context.Context,
+	mc *rpc.MuxConn,
+	sessionDone <-chan struct{},
+	req *RelayExecuteRequest,
+	wireReq fleet.RelayCommandRequest,
+	budget time.Duration,
+) *plugin.Response {
+	parentCtx := s.ctx
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	opCtx, opCancel := context.WithTimeout(parentCtx, budget)
+	defer opCancel()
+
+	var endCause atomic.Uint32
+	var cancelSent atomic.Bool
+	done := make(chan struct{})
+	watchDone := make(chan struct{})
+	go s.watchRelayCancel(relayCancelWatch{
+		callerCtx:   ctx,
+		parentCtx:   parentCtx,
+		opCancel:    opCancel,
+		mc:          mc,
+		sessionDone: sessionDone,
+		opID:        wireReq.ID,
+		endCause:    &endCause,
+		cancelSent:  &cancelSent,
+		done:        done,
+		watchDone:   watchDone,
+	})
+	stopWatch := func() {
+		close(done)
+		<-watchDone
+	}
+
+	resultCh := make(chan relayCompletionOutcome, 1)
+	go callCompletionAndDrain(opCtx, mc, wireReq, s.relay.outputCap, resultCh)
+
+	select {
+	case <-opCtx.Done():
+		stopWatch()
+		if cancelSent.CompareAndSwap(false, true) {
+			go s.sendRelayCancel(mc, sessionDone, wireReq.ID)
+		}
+		cause := relayEndCause(endCause.Load())
+		if cause != relayEndNone {
+			refusal, auditReason := relayInterruptionRefusal(req.Device, cause, false, budget, opCtx.Err())
+			s.recordRelayAudit(wireReq.ID, req, FleetAuditOutcomeError, auditReason)
+			return plugin.OperatorErrorResponse(refusal)
+		}
+		s.recordRelayAudit(wireReq.ID, req, FleetAuditOutcomeError, "completion timed out")
+		return plugin.OperatorErrorResponse(hubCompletionTimeoutRefusal(req.Device, budget))
+	case res := <-resultCh:
+		stopWatch()
+		if res.err != nil {
+			cause := relayEndCause(endCause.Load())
+			if cause == relayEndNone {
+				if opCtx.Err() != nil {
+					s.recordRelayAudit(wireReq.ID, req, FleetAuditOutcomeError, "completion timed out")
+					return plugin.OperatorErrorResponse(hubCompletionTimeoutRefusal(req.Device, budget))
+				}
+			}
+			return s.handleCallAnswerError(req, wireReq.ID, res.err, cause, opCtx.Err() != nil, budget)
+		}
+		if res.hubCut {
+			if cancelSent.CompareAndSwap(false, true) {
+				go s.sendRelayCancel(mc, sessionDone, wireReq.ID)
+			}
+		}
+		return s.buildRelayResponse(req, wireReq.ID, res.answer, res.records, res.hubCut, relayEndCause(endCause.Load()), opCtx.Err() != nil, budget, mc, sessionDone, &cancelSent)
+	}
 }
 
 func (s *ManagedServer) sendRelayCancel(mc *rpc.MuxConn, sessionDone <-chan struct{}, opID uint64) {
@@ -646,6 +851,9 @@ func buildRelayAuditEntry(opID uint64, req *RelayExecuteRequest, outcome, reason
 	if req.Class != "" {
 		meta["class"] = boundedAuditLabel(string(req.Class))
 	}
+	if req.Label != "" {
+		meta["label"] = boundedAuditLabel(req.Label)
+	}
 	return FleetAuditEntry{
 		Type:     FleetAuditCommandRelay,
 		Device:   device,
@@ -726,12 +934,14 @@ func wireRelayClass(class FleetRelayClass) (fleet.RelayClass, *opererr.Error) {
 		"use request fleet command device <name> run \"...\" or operate \"...\"")
 }
 
-func validateRelayCommandText(req *RelayExecuteRequest) *opererr.Error {
-	if strings.TrimSpace(req.Command) == "" {
-		return opererr.New(
-			"relayed command is empty",
-			"specify a command line inside the quotes to run on the device",
-			"request fleet command device "+configtext.QuoteCommandWord(req.Device)+" run \"show fleet\"")
+func validateRelayCommandText(req *RelayExecuteRequest, allowEmpty bool) *opererr.Error {
+	if !allowEmpty {
+		if strings.TrimSpace(req.Command) == "" {
+			return opererr.New(
+				"relayed command is empty",
+				"specify a command line inside the quotes to run on the device",
+				"request fleet command device "+configtext.QuoteCommandWord(req.Device)+" run \"show fleet\"")
+		}
 	}
 	if len(req.Command) > fleet.RelayCommandBytesMax {
 		var problem textbuf.Buffer
@@ -868,4 +1078,245 @@ func relayMissingRequestRefusal() *opererr.Error {
 		"relay command refused: empty request",
 		"no target device or command was given to the hub relay",
 		"request fleet command device <name> run \"show fleet\"")
+}
+
+func hubCompletionTimeoutRefusal(device string, budget time.Duration) *opererr.Error {
+	quoted := configtext.QuoteCommandWord(device)
+	return opererr.New(
+		"device "+quoted+" did not answer completion within "+budget.String(),
+		"the hub limits relay completion requests so interactive CLI editing does not stall on a slow or silent device",
+		"request fleet command device "+quoted+" help")
+}
+
+// IsReservedRelayDeviceName reports whether name collides with a child verb
+// under `request fleet command device <name>`.
+func IsReservedRelayDeviceName(name string) bool {
+	switch name {
+	case "run", "operate", "help":
+		return true
+	default:
+		return false
+	}
+}
+
+func splitRelayLabel(pair string) (key, value string, valid bool) {
+	key, value, _ = strings.Cut(pair, "=")
+	if key == "" {
+		return "", "", false
+	}
+	if value == "" {
+		return "", "", false
+	}
+	return key, value, true
+}
+
+func (s *ManagedServer) authorizedReadableRelayDeviceLocked(name string, scope FleetDeviceScope) *managedDevice {
+	// refuse-by-default: guards CompleteRelayDevices -- undeclared or hidden device is excluded
+	dev := s.visibleDeviceLocked(name)
+	// refuse-by-default: guards CompleteRelayDevices -- nil device leaves nothing to inspect
+	if dev == nil {
+		return nil
+	}
+	// refuse-by-default: guards CompleteRelayDevices -- undeclared device cannot be a target
+	if !dev.declared {
+		return nil
+	}
+	// refuse-by-default: guards CompleteRelayDevices -- caller visibility excludes device
+	if !scope.AllowsDevice(name) {
+		return nil
+	}
+	return dev
+}
+
+// CompleteRelayDevices returns the sorted declared device names visible to scope
+// and permitted for class, excluding reserved action words. It queries no devices.
+func (s *ManagedServer) CompleteRelayDevices(scope FleetDeviceScope, class FleetRelayClass) ([]string, error) {
+	if s == nil {
+		return nil, ErrManagedNotServing
+	}
+	s.mu.Lock()
+	names := make([]string, 0, len(s.devices))
+	for name := range s.devices {
+		if IsReservedRelayDeviceName(name) {
+			continue
+		}
+		if s.authorizedReadableRelayDeviceLocked(name, scope) == nil {
+			continue
+		}
+		if !scope.AllowsRelayClass(name, class) {
+			continue
+		}
+		names = append(names, name)
+	}
+	s.mu.Unlock()
+	slices.Sort(names)
+	return names, nil
+}
+
+// ManagedCompleteRelayDevices completes device names against the currently serving hub.
+func ManagedCompleteRelayDevices(scope FleetDeviceScope, class FleetRelayClass) ([]string, error) {
+	managedRegistryReaders.RLock()
+	s := managedDoctorSource.Load()
+	managedRegistryReaders.RUnlock()
+	if s == nil {
+		return nil, ErrManagedNotServing
+	}
+	return s.CompleteRelayDevices(scope, class)
+}
+
+// CompleteRelayLabels returns the sorted distinct key=value labels present on
+// declared visible devices permitted for the read relay class. It queries no devices.
+func (s *ManagedServer) CompleteRelayLabels(scope FleetDeviceScope) ([]string, error) {
+	if s == nil {
+		return nil, ErrManagedNotServing
+	}
+	seen := make(map[string]struct{})
+	s.mu.Lock()
+	for name := range s.devices {
+		dev := s.authorizedReadableRelayDeviceLocked(name, scope)
+		if dev == nil {
+			continue
+		}
+		if !scope.AllowsRelayClass(name, FleetRelayClassRead) {
+			continue
+		}
+		for k, v := range dev.labels {
+			if k == "" {
+				continue
+			}
+			if v == "" {
+				continue
+			}
+			seen[k+"="+v] = struct{}{}
+		}
+	}
+	s.mu.Unlock()
+	out := make([]string, 0, len(seen))
+	for pair := range seen {
+		out = append(out, pair)
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// ManagedCompleteRelayLabels completes label selectors against the currently serving hub.
+func ManagedCompleteRelayLabels(scope FleetDeviceScope) ([]string, error) {
+	managedRegistryReaders.RLock()
+	s := managedDoctorSource.Load()
+	managedRegistryReaders.RUnlock()
+	if s == nil {
+		return nil, ErrManagedNotServing
+	}
+	return s.CompleteRelayLabels(scope)
+}
+
+func (s *ManagedServer) matchingLabelDevicesLocked(scope FleetDeviceScope, key, val string, connectedGrantOnly bool) []string {
+	var targets []string
+	for name := range s.devices {
+		dev := s.authorizedReadableRelayDeviceLocked(name, scope)
+		if dev == nil {
+			continue
+		}
+		if dev.labels[key] != val {
+			continue
+		}
+		if !scope.AllowsRelayClass(name, FleetRelayClassRead) {
+			continue
+		}
+		if connectedGrantOnly {
+			if dev.conn == nil {
+				continue
+			}
+			if dev.Relay.Grant != ManagedRelayGranted {
+				continue
+			}
+		}
+		targets = append(targets, name)
+	}
+	slices.Sort(targets)
+	return targets
+}
+
+// SelectRelayDeviceForLabel picks the first connected relay-granting device in
+// name order matching label among devices the caller may read.
+func (s *ManagedServer) SelectRelayDeviceForLabel(scope FleetDeviceScope, label string) (string, *opererr.Error) {
+	if s == nil {
+		return "", opererr.New(
+			"this daemon runs no managed hub server",
+			"no hub server block declares a client on this daemon, or the managed server has not started",
+			"ze doctor")
+	}
+	key, val, valid := splitRelayLabel(label)
+	if !valid {
+		return "", opererr.New(
+			"invalid fleet label "+configtext.QuoteCommandWord(label),
+			"each managed device label has a key and a value separated by '='",
+			"request fleet command label site=lon run \"show fleet\"")
+	}
+	s.mu.Lock()
+	candidates := s.matchingLabelDevicesLocked(scope, key, val, true)
+	s.mu.Unlock()
+	if len(candidates) == 0 {
+		return "", opererr.New(
+			"no connected relay-capable device matches label "+configtext.QuoteCommandWord(label),
+			"completing a label command needs a visible declared device carrying that label that is connected, grants command relay, and permits the read class",
+			"show fleet devices | limit label "+configtext.QuoteCommandWord(label))
+	}
+	return candidates[0], nil
+}
+
+// ManagedSelectRelayDeviceForLabel picks the label completion device on the currently serving hub.
+func ManagedSelectRelayDeviceForLabel(scope FleetDeviceScope, label string) (string, *opererr.Error) {
+	managedRegistryReaders.RLock()
+	s := managedDoctorSource.Load()
+	managedRegistryReaders.RUnlock()
+	if s == nil {
+		return "", opererr.New(
+			"this daemon runs no managed hub server",
+			"no hub server block declares a client on this daemon, or the managed server has not started",
+			"ze doctor")
+	}
+	return s.SelectRelayDeviceForLabel(scope, label)
+}
+
+// ResolveRelayLabelDevices returns sorted visible declared devices carrying
+// label that scope allows for the read relay class.
+func (s *ManagedServer) ResolveRelayLabelDevices(scope FleetDeviceScope, label string) ([]string, *opererr.Error) {
+	if s == nil {
+		return nil, opererr.New(
+			"this daemon runs no managed hub server",
+			"no hub server block declares a client on this daemon, or the managed server has not started",
+			"ze doctor")
+	}
+	key, val, valid := splitRelayLabel(label)
+	if !valid {
+		return nil, opererr.New(
+			"invalid fleet label "+configtext.QuoteCommandWord(label),
+			"each managed device label has a key and a value separated by '='",
+			"request fleet command label site=lon run \"show fleet\"")
+	}
+	s.mu.Lock()
+	targets := s.matchingLabelDevicesLocked(scope, key, val, false)
+	s.mu.Unlock()
+	if len(targets) == 0 {
+		return nil, opererr.New(
+			"no authorized device matches label "+configtext.QuoteCommandWord(label),
+			"the hub has no visible declared device carrying that label that your account may run read commands on",
+			"show fleet devices | limit label "+configtext.QuoteCommandWord(label))
+	}
+	return targets, nil
+}
+
+// ManagedResolveRelayLabelDevices resolves group-read targets on the currently serving hub.
+func ManagedResolveRelayLabelDevices(scope FleetDeviceScope, label string) ([]string, *opererr.Error) {
+	managedRegistryReaders.RLock()
+	s := managedDoctorSource.Load()
+	managedRegistryReaders.RUnlock()
+	if s == nil {
+		return nil, opererr.New(
+			"this daemon runs no managed hub server",
+			"no hub server block declares a client on this daemon, or the managed server has not started",
+			"ze doctor")
+	}
+	return s.ResolveRelayLabelDevices(scope, label)
 }

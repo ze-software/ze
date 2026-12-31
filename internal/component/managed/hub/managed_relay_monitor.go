@@ -358,7 +358,7 @@ func (s *ManagedServer) RelayMonitor(ctx context.Context, req *RelayExecuteReque
 	}
 
 	opID := s.relay.nextID.Add(1)
-	if refusal := s.admitHubRelayCaller(opID, req); refusal != nil {
+	if refusal := s.admitHubRelayCaller(opID, req, true); refusal != nil {
 		return refusal
 	}
 
@@ -367,12 +367,12 @@ func (s *ManagedServer) RelayMonitor(ctx context.Context, req *RelayExecuteReque
 		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "unknown relay class")
 		return refusal
 	}
-	if refusal := validateRelayCommandText(req); refusal != nil {
+	if refusal := validateRelayCommandText(req, false); refusal != nil {
 		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, "invalid command line")
 		return refusal
 	}
 
-	mc, sessionDone, refusal := s.resolveRelaySession(opID, req)
+	mc, sessionDone, refusal := s.resolveRelaySession(opID, req, true)
 	if refusal != nil {
 		return refusal
 	}

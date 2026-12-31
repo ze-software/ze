@@ -192,6 +192,9 @@ type RelayCommandRequest struct {
 	// Command is the line as typed. It is empty only for RelayKindComplete and
 	// RelayKindHelp, which can ask for the first word.
 	Command string `json:"command"`
+	// Monitor asks RelayKindComplete to offer streaming-only monitor commands
+	// in place of finite commands.
+	Monitor bool `json:"monitor,omitempty"`
 	// RemainingMilliseconds is how long the hub still waits. A duration needs no
 	// common clock.
 	RemainingMilliseconds uint64 `json:"remaining-milliseconds"`
@@ -206,6 +209,9 @@ func (r *RelayCommandRequest) Validate() error {
 	}
 	if !relayWordKnown(relayKindWords, uint8(r.Kind)) {
 		return errors.New("fleet: relay kind is absent or unknown")
+	}
+	if r.Monitor && r.Kind != RelayKindComplete {
+		return errors.New("fleet: monitor completion flag requires relay kind complete")
 	}
 	if !relayWordKnown(relayClassWords, uint8(r.Class)) {
 		return errors.New("fleet: relay class is absent or unknown")

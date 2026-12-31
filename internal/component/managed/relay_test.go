@@ -247,16 +247,66 @@ func TestRelayGrantAndHubScope(t *testing.T) {
 		assert.Equal(t, []string{relayTestRead}, device.ran)
 	})
 
-	// MUTATION: run every kind as RelayKindRun.
-	t.Run("a kind this device does not serve", func(t *testing.T) {
+	t.Run("completion and help require wired handlers and respect class limit", func(t *testing.T) {
 		device := newRelayDevice(t)
-		hub, _ := relayHubSession(t, granted("admin"), device.daemon(), newTestRelayPool(t))
+		daemonNoInspect := device.daemon()
+		daemonNoInspect.Complete = nil
+		daemonNoInspect.Help = nil
+		hubNo, stopNo := relayHubSession(t, granted("admin"), daemonNoInspect, newTestRelayPool(t))
 		for id, kind := range []fleet.RelayKind{fleet.RelayKindComplete, fleet.RelayKindHelp} {
 			request := relayAsk(uint64(id)+1, fleet.RelayClassRead, relayTestRead)
 			request.Kind = kind
-			assert.Equal(t, relayKindNotServed().Error(), relayMessage(t, hub, request))
+			assert.Equal(t, relayNotReady().Error(), relayMessage(t, hubNo, request))
 		}
-		assert.Empty(t, device.ran)
+		stopNo()
+
+		daemonInspect := device.daemon()
+		daemonInspect.Complete = func(_ context.Context, caller plugin.CallerIdentity, line string, monitorOnly bool) ([]plugindispatch.Completion, error) {
+			if line == "request reboot " {
+				if !caller.Authorizer.Authorize(caller.Username, caller.RemoteAddr, "request reboot", false) {
+					return nil, plugindispatch.ErrUnauthorized
+				}
+			}
+			return []plugindispatch.Completion{{Value: "uptime", ShortHelp: "Uptime"}}, nil
+		}
+		daemonInspect.Help = func(_ context.Context, _ plugin.CallerIdentity, line string) (*plugin.Response, error) {
+			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"command": line}), nil
+		}
+		hub, _ := relayHubSession(t, granted("admin"), daemonInspect, newTestRelayPool(t))
+
+		compReq := relayAsk(10, fleet.RelayClassRead, "show ")
+		compReq.Kind = fleet.RelayKindComplete
+		compAns, compErr := hub.CallAnswer(t.Context(), fleet.VerbRelayCommand, compReq)
+		require.NoError(t, compErr)
+		var compItems []string
+		for rec := range compAns.Records {
+			compItems = append(compItems, string(rec.Item))
+		}
+		require.Len(t, compItems, 1)
+		assert.Contains(t, compItems[0], "uptime")
+
+		// Class limit read refuses mutating completion on request reboot.
+		deniedComp := relayAsk(11, fleet.RelayClassRead, "request reboot ")
+		deniedComp.Kind = fleet.RelayKindComplete
+		assert.Contains(t, relayMessage(t, hub, deniedComp), "can change the device")
+
+		// Class limit operate allows mutating completion.
+		opComp := relayAsk(12, fleet.RelayClassOperate, "request reboot ")
+		opComp.Kind = fleet.RelayKindComplete
+		opAns, opErr := hub.CallAnswer(t.Context(), fleet.VerbRelayCommand, opComp)
+		require.NoError(t, opErr)
+		var opItems []string
+		for rec := range opAns.Records {
+			opItems = append(opItems, string(rec.Item))
+		}
+		require.Len(t, opItems, 1)
+		assert.Contains(t, opItems[0], "uptime")
+
+		helpReq := relayAsk(13, fleet.RelayClassRead, "")
+		helpReq.Kind = fleet.RelayKindHelp
+		helpAns := askRelay(t.Context(), hub, helpReq)
+		require.NoError(t, helpAns.err)
+		assert.Equal(t, 1, helpAns.records)
 	})
 
 	// MUTATION: answer d.dispatcher with no check of Dispatch in

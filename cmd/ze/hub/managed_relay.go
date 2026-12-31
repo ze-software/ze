@@ -26,6 +26,8 @@ func wireManagedRelay(client *managed.ClientConfig, server *pluginserver.Server)
 		Dispatcher:      server.Dispatcher,
 		Dispatch:        serverDispatcher(server, managedhub.RelaySurface),
 		Stream:          serverStreamDispatcher(server),
+		Complete:        relayCommandCompleter(server),
+		Help:            relayCommandHelper(server),
 		LocalAuthorizer: relayLocalAuthorizer,
 		Audit: func() audit.Recorder {
 			if d := server.Dispatcher(); d != nil {

@@ -64,7 +64,28 @@ module ze-managed-cmd {
             mandatory true;
             ze:rest-of-line;
             description "The command line to run on the managed device, as typed. Quote the line when it carries a pipe that should run on the device.";
-            ze:help "Command line to run on the device";
+            ze:help "Command line to run on the device.";
+        }
+    }
+
+    grouping relay-command-line-optional {
+        leaf command {
+            type string { length "0..65536"; }
+            ze:rest-of-line;
+            description "The command prefix or path on the managed device to describe. Omit to list top-level commands.";
+            ze:help "Optional command line on the device.";
+        }
+    }
+
+    grouping relay-label-target {
+        leaf label {
+            type string {
+                length "1..128";
+                pattern "[^=]+=[^=]+";
+            }
+            mandatory true;
+            description "A label selector (key=value) matching declared managed devices on this hub.";
+            ze:help "Device label selector (key=value).";
         }
     }
 
@@ -167,6 +188,29 @@ module ze-managed-cmd {
                         ze:command "ze-managed:fleet-command-device-operate";
                         description "Run one state-changing command on the named managed device under the profile that device grants. Answers its caller at once and opens no task.";
                         ze:help "Run an operational command on a managed device.";
+                        uses relay-command-line;
+                    }
+
+                    container help {
+                        config false;
+                        ze:command "ze-managed:fleet-command-device-help";
+                        description "Return the managed device's own help for an optional command prefix or command path. Answers its caller at once and opens no task.";
+                        ze:help "Show command help from a managed device.";
+                        uses relay-command-line-optional;
+                    }
+                }
+
+                container label {
+                    config false;
+                    description "The device label selector selecting all matching managed devices before the action.";
+                    ze:help "Managed device label.";
+                    uses relay-label-target;
+
+                    container run {
+                        config false;
+                        ze:command "ze-managed:fleet-command-label-run";
+                        description "Run one read-only command on each authorized managed device carrying the named label and return one result per device.";
+                        ze:help "Run a read-only command on a labeled group of devices.";
                         uses relay-command-line;
                     }
                 }

@@ -85,9 +85,12 @@ func (relayAuditAllowAllScope) FleetScopeAuth() (aaa.Authorizer, string, bool) {
 func TestRelayRefusedLineAudit(t *testing.T) {
 	const (
 		deviceName    = "edge-01"
+		labelValue    = "site=lon"
 		innerSentinel = "show system status sentinel-never-in-audit-94827"
 		runLine       = `request fleet command device edge-01 run "` + innerSentinel + `"`
 		operateLine   = `request fleet command device edge-01 operate "` + innerSentinel + `"`
+		helpLine      = `request fleet command device edge-01 help "` + innerSentinel + `"`
+		labelLine     = `request fleet command label ` + labelValue + ` run "` + innerSentinel + `"`
 		monitorLine   = `monitor fleet command device edge-01 run "` + innerSentinel + `"`
 		allowUser     = "allow-audit-op"
 		readOnlyUser  = "ro-audit-op"
@@ -180,6 +183,12 @@ func TestRelayRefusedLineAudit(t *testing.T) {
 			assert.NotContains(t, v, innerSentinel)
 		}
 	}
+	assertDeniedLabelEntry := func(t *testing.T, entries []managedhub.FleetAuditEntry, wantKind, wantPathPrefix string) {
+		t.Helper()
+		assertDeniedRelayEntry(t, entries, "", wantKind, wantPathPrefix)
+		assert.Empty(t, entries[0].Device)
+		assert.Equal(t, labelValue, entries[0].Metadata["label"])
+	}
 
 	// Build shared SSH server (reused across SSH exec and ze cli -c).
 	sshAuth := relayAuditUserAuth{
@@ -246,9 +255,15 @@ func TestRelayRefusedLineAudit(t *testing.T) {
 			}{
 				{col: "run", line: runLine, cmd: "request fleet command device run"},
 				{col: "operate", line: operateLine, cmd: "request fleet command device operate"},
+				{col: "help", line: helpLine, cmd: "request fleet command device help"},
+				{col: "label", line: labelLine, cmd: "request fleet command label run"},
 				{col: "monitor", line: monitorLine, cmd: "monitor fleet command device run"},
 			} {
 				dialSSHExec(surfaceRow.user+"-"+tc.col, tc.line)
+				if tc.col == "label" {
+					assertDeniedLabelEntry(t, drainAudit(t), "authorization", tc.cmd)
+					continue
+				}
 				assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", tc.cmd)
 			}
 		})
@@ -290,9 +305,15 @@ func TestRelayRefusedLineAudit(t *testing.T) {
 		}{
 			{col: "run", line: runLine},
 			{col: "operate", line: operateLine},
+			{col: "help", line: helpLine},
+			{col: "label", line: labelLine},
 			{col: "monitor", line: monitorLine},
 		} {
 			runInteractive("deny-ssh-tui-"+tc.col, tc.line)
+			if tc.col == "label" {
+				assertDeniedLabelEntry(t, drainAudit(t), "authorization", "request fleet command label run")
+				continue
+			}
 			assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "")
 		}
 	})
@@ -330,6 +351,12 @@ func TestRelayRefusedLineAudit(t *testing.T) {
 
 		execAI("deny-ai-op", denyPolicy, true, operateLine)
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device operate")
+
+		execAI("deny-ai-help", denyPolicy, true, helpLine)
+		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device help")
+
+		execAI("deny-ai-label", denyPolicy, true, labelLine)
+		assertDeniedLabelEntry(t, drainAudit(t), "authorization", "request fleet command label run")
 
 		execAI("deny-ai-declined", denyPolicy, false, runLine)
 		assert.Empty(t, drainAudit(t))
@@ -378,6 +405,12 @@ func TestRelayRefusedLineAudit(t *testing.T) {
 		runAttached("deny-console-op", operateLine)
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device operate")
 
+		runAttached("deny-console-help", helpLine)
+		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device help")
+
+		runAttached("deny-console-label", labelLine)
+		assertDeniedLabelEntry(t, drainAudit(t), "authorization", "request fleet command label run")
+
 		runAttached("allow-console-mon", monitorLine)
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "endpoint", "monitor fleet command device run")
 	})
@@ -424,6 +457,12 @@ func TestRelayRefusedLineAudit(t *testing.T) {
 
 		postWeb("/cli/terminal", "deny-web-op", operateLine)
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device operate")
+
+		postWeb("/cli/terminal", "deny-web-help", helpLine)
+		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device help")
+
+		postWeb("/cli/terminal", "deny-web-label", labelLine)
+		assertDeniedLabelEntry(t, drainAudit(t), "authorization", "request fleet command label run")
 
 		postWeb("/cli/stream", "deny-webstream-run", runLine)
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device run")
@@ -521,6 +560,10 @@ func TestRelayRefusedLineAudit(t *testing.T) {
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device run")
 		callRESTExec("deny-rest-op", operateLine)
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device operate")
+		callRESTExec("deny-rest-help", helpLine)
+		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device help")
+		callRESTExec("deny-rest-label", labelLine)
+		assertDeniedLabelEntry(t, drainAudit(t), "authorization", "request fleet command label run")
 		callRESTExec(allowUser, monitorLine)
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "endpoint", "monitor fleet command device run")
 
@@ -529,12 +572,20 @@ func TestRelayRefusedLineAudit(t *testing.T) {
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "monitor fleet command device run")
 		callRESTStream(allowUser, runLine)
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "endpoint", "request fleet command device run")
+		callRESTStream(allowUser, helpLine)
+		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "endpoint", "request fleet command device help")
+		callRESTStream(allowUser, labelLine)
+		assertDeniedLabelEntry(t, drainAudit(t), "endpoint", "request fleet command label run")
 
 		// gRPC one-shot.
 		_, _ = grpcClient.Execute(grpcCtx("deny-grpc-run"), &zepb.CommandRequest{Command: runLine})
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device run")
 		_, _ = grpcClient.Execute(grpcCtx("deny-grpc-op"), &zepb.CommandRequest{Command: operateLine})
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device operate")
+		_, _ = grpcClient.Execute(grpcCtx("deny-grpc-help"), &zepb.CommandRequest{Command: helpLine})
+		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device help")
+		_, _ = grpcClient.Execute(grpcCtx("deny-grpc-label"), &zepb.CommandRequest{Command: labelLine})
+		assertDeniedLabelEntry(t, drainAudit(t), "authorization", "request fleet command label run")
 		_, _ = grpcClient.Execute(grpcCtx(allowUser), &zepb.CommandRequest{Command: monitorLine})
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "endpoint", "monitor fleet command device run")
 
@@ -557,11 +608,17 @@ func TestRelayRefusedLineAudit(t *testing.T) {
 		}{
 			{name: "run", line: runLine},
 			{name: "operate", line: operateLine},
+			{name: "help", line: helpLine},
+			{name: "label", line: labelLine},
 			{name: "monitor", line: monitorLine},
 		} {
 			_, _ = engine.OpenSession(t.Context(), api.CallerIdentity{
 				Username: allowUser, Surface: audit.GRPC, Authorizer: allowPolicy,
 			}, api.SessionOpenRequest{Command: tc.line}, nil)
+			if tc.name == "label" {
+				assertDeniedLabelEntry(t, drainAudit(t), "endpoint", "request fleet command label run")
+				continue
+			}
 			assertDeniedRelayEntry(t, drainAudit(t), deviceName, "endpoint", "")
 		}
 
@@ -641,6 +698,12 @@ func TestRelayRefusedLineAudit(t *testing.T) {
 		callMCP("read-secret", operateLine)
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device operate")
 
+		callMCP("read-secret", helpLine)
+		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device help")
+
+		callMCP("read-secret", labelLine)
+		assertDeniedLabelEntry(t, drainAudit(t), "authorization", "request fleet command label run")
+
 		callMCP("admin-secret", monitorLine)
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "endpoint", "monitor fleet command device run")
 	})
@@ -653,6 +716,12 @@ func TestRelayRefusedLineAudit(t *testing.T) {
 
 		dialSSHExec(readOnlyUser, operateLine)
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device operate")
+
+		dialSSHExec(readOnlyUser, helpLine)
+		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "authorization", "request fleet command device help")
+
+		dialSSHExec(readOnlyUser, labelLine)
+		assertDeniedLabelEntry(t, drainAudit(t), "authorization", "request fleet command label run")
 
 		dialSSHExec(readOnlyUser, monitorLine)
 		assertDeniedRelayEntry(t, drainAudit(t), deviceName, "", "monitor fleet command device run")
@@ -680,6 +749,30 @@ func TestRelayRefusedLineAudit(t *testing.T) {
 			Surface:    audit.SSH,
 			Authorizer: denyPolicy,
 		}, `system command complete args command "request fleet command device run" partial ""`)
+		assert.Empty(t, drainAudit(t))
+
+		for _, tabLine := range []string{
+			`system command complete args command "request fleet command device edge-01 run" partial "\"show "`,
+			`system command complete args command "request fleet command device edge-01 operate" partial "\"set "`,
+			`system command complete args command "request fleet command device edge-01 help" partial "\"show "`,
+			`system command complete args command "request fleet command label site=lon run" partial "\"show "`,
+		} {
+			_, _ = disp.Dispatch(&plugindispatch.CommandContext{
+				Server:     hubServer,
+				Username:   "zero-tab-policy",
+				Surface:    audit.SSH,
+				Authorizer: denyPolicy,
+			}, tabLine)
+			assert.Empty(t, drainAudit(t), tabLine)
+		}
+
+		// Hub-refused unknown device on Tab also writes zero audit entries.
+		_, _ = disp.Dispatch(&plugindispatch.CommandContext{
+			Server:     hubServer,
+			Username:   allowUser,
+			Surface:    audit.SSH,
+			Authorizer: allowPolicy,
+		}, `system command complete args command "request fleet command device nosuch run" partial "\"show "`)
 		assert.Empty(t, drainAudit(t))
 	})
 }

@@ -7,9 +7,13 @@ package managed
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -22,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -582,4 +587,466 @@ func TestRelayMonitorCommand(t *testing.T) {
 	require.False(t, hubDisp.HasAuthorizer())
 	require.NoError(t, streamHandler(t.Context(), hubServer, &buf, "full-user", streamArgs))
 	assert.Equal(t, "live-chunk\n", buf.String())
+}
+
+// VALIDATES: spec-fleet-9 AC-12 & AC-26 (WP12d): group read across label
+// targets with offline/denied resilience, read-only enforcement, 4 MiB group
+// output cap, 8-in-flight concurrency limit, AnswersCallerAtOnce declarations,
+// device help, device/label path-value completion with zero device RPCs and
+// reserved-name filtering, label completion first-connected-granting selection
+// + `<device>: ` summary prefix, 2-second completion timeout, class limits on
+// run vs operate completion, monitor completion, and candidate sanitization.
+func TestRelayGroupResult(t *testing.T) {
+	root := testRoot(t)
+	installCA(t, root)
+
+	// Declare 10 labeled devices (d01..d10) + offline/nogrant/reserved devices.
+	clients := make(map[string]string, 14)
+	labels := make(map[string]map[string]string, 14)
+	var groupDevices []string
+	for i := 1; i <= 10; i++ {
+		name := fmt.Sprintf("grp-%02d", i)
+		clients[name] = testHubToken
+		labels[name] = map[string]string{"rack": "r1"}
+		groupDevices = append(groupDevices, name)
+	}
+	clients["grp-00-offline"] = testHubToken
+	labels["grp-00-offline"] = map[string]string{"rack": "r1", "role": "edge"}
+	clients["grp-00-nogrant"] = testHubToken
+	labels["grp-00-nogrant"] = map[string]string{"rack": "r1"}
+	clients["grp-silent"] = testHubToken
+	clients["grp-nosupp"] = testHubToken
+	clients["run"] = testHubToken
+	labels["run"] = map[string]string{"rack": "bad"}
+	clients["operate"] = testHubToken
+	labels["operate"] = map[string]string{"rack": "bad"}
+	clients["help"] = testHubToken
+	labels["help"] = map[string]string{"rack": "bad"}
+
+	hubSrv, err := managedhub.NewManagedServer(managedhub.ManagedServerConfig{
+		Authority: root,
+		Listeners: []managedhub.ManagedListener{{
+			Addr:         "127.0.0.1:0",
+			Clients:      clients,
+			ClientLabels: labels,
+		}},
+		ReadConfig: func(string) ([]byte, error) { return []byte("/* cfg */"), nil },
+	})
+	require.NoError(t, err)
+	require.NoError(t, hubSrv.Start(t.Context()))
+	t.Cleanup(hubSrv.Stop)
+
+	hubServer, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	require.NoError(t, err)
+	t.Cleanup(hubServer.Stop)
+	hubDisp := hubServer.Dispatcher()
+
+	// AnswersCallerAtOnce: run, operate, help are true; label run & monitor are false.
+	for _, p := range []string{pathFleetCommandDeviceRun, pathFleetCommandDeviceOperate, pathFleetCommandDeviceHelp} {
+		reg := hubDisp.Lookup(p)
+		require.NotNil(t, reg, p)
+		assert.True(t, reg.AnswersCallerAtOnce, "%s must answer caller at once", p)
+		assert.True(t, reg.CompleteOnRequest, p)
+		assert.True(t, reg.ArgumentCommandLine, p)
+		assert.Equal(t, []string{leafRelayDeviceName}, reg.CompletePathValues, p)
+	}
+	labelReg := hubDisp.Lookup(pathFleetCommandLabelRun)
+	require.NotNil(t, labelReg)
+	assert.False(t, labelReg.AnswersCallerAtOnce, "group label command creates a task")
+	assert.True(t, labelReg.CompleteOnRequest)
+	assert.True(t, labelReg.ArgumentCommandLine)
+	assert.Equal(t, []string{leafRelayLabel}, labelReg.CompletePathValues)
+
+	monReg := hubDisp.Lookup(pathMonitorFleetCommandDeviceRun)
+	require.NotNil(t, monReg)
+	assert.False(t, monReg.AnswersCallerAtOnce)
+	assert.True(t, monReg.CompleteOnRequest)
+	assert.True(t, monReg.ArgumentCommandLine)
+	assert.Equal(t, []string{leafRelayDeviceName}, monReg.CompletePathValues)
+
+	// Shared device dispatcher with read, write, streaming, and heavy commands.
+	deviceDisp := plugindispatch.NewDispatcher()
+	const (
+		cmdGroupShow   = "show relay group"
+		cmdGroupWrite  = "request relay group reset"
+		cmdGroupBig    = "show relay big"
+		cmdGroupSlow   = "show relay slow"
+		cmdGroupStream = "monitor relay group"
+	)
+	var inFlight atomic.Int32
+	var maxInFlight atomic.Int32
+	var slowGate = make(chan struct{})
+	var rpcCalls atomic.Int32
+	var candidateMode atomic.Pointer[string]
+	defaultMode := "normal"
+	candidateMode.Store(&defaultMode)
+
+	require.NoError(t, deviceDisp.RegisterWithOptions(cmdGroupShow,
+		func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+			cur := inFlight.Add(1)
+			for {
+				prev := maxInFlight.Load()
+				if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			time.Sleep(35 * time.Millisecond)
+			inFlight.Add(-1)
+			rpcCalls.Add(1)
+			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"ok": true}), nil
+		}, "group show read", plugindispatch.RegisterOptions{ReadOnly: true}))
+	require.NoError(t, deviceDisp.RegisterWithOptions(cmdGroupWrite,
+		func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+			rpcCalls.Add(1)
+			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"mutated": true}), nil
+		}, "group mutating command", plugindispatch.RegisterOptions{ReadOnly: false}))
+	bigPayload := strings.Repeat("A", 512*1024)
+	require.NoError(t, deviceDisp.RegisterWithOptions(cmdGroupBig,
+		func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+			rpcCalls.Add(1)
+			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"blob": bigPayload}), nil
+		}, "large read", plugindispatch.RegisterOptions{ReadOnly: true}))
+	require.NoError(t, deviceDisp.RegisterWithOptions(cmdGroupSlow,
+		func(c *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+			rpcCalls.Add(1)
+			<-slowGate
+			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"slow": c != nil}), nil
+		}, "slow read", plugindispatch.RegisterOptions{ReadOnly: true}))
+	plugindispatch.RegisterStreamingHandler(cmdGroupStream, plugindispatch.OneShotStreamingOnly,
+		func(context.Context, plugindispatch.Runtime, io.Writer, string, command.ValidatedArgs) error {
+			return nil
+		})
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(cmdGroupStream) })
+
+	addr := hubSrv.Addrs()[0].String()
+	adminGrant := grantOf(t, "admin", "admin")
+	noGrant := ResolveRelayGrant([]plugin.HubClientConfig{{Name: "grp-00-nogrant"}}, []string{"admin"})
+
+	connectDevice := func(name string, grant *RelayGrant, silentComplete bool) {
+		mc := connectReportCommandClient(t, addr, name)
+		t.Cleanup(func() { _ = mc.Close() })
+		pool := newTestRelayPool(t)
+		cfg := ClientConfig{
+			Name:       name,
+			RelayPool:  pool,
+			RelayGrant: func() RelayGrant { return *grant },
+			Relay: RelayDaemon{
+				Dispatcher: func() *plugindispatch.Dispatcher { return deviceDisp },
+				Dispatch: func(ctx context.Context, caller plugin.CallerIdentity, line string) (*plugin.Response, error) {
+					return deviceDisp.Dispatch(&plugindispatch.CommandContext{
+						RequestContext: ctx, Username: caller.Username, RemoteAddr: caller.RemoteAddr,
+						Surface: caller.Surface, Authorizer: caller.Authorizer,
+					}, line)
+				},
+				Complete: func(ctx context.Context, caller plugin.CallerIdentity, line string, monitor bool) ([]plugindispatch.Completion, error) {
+					rpcCalls.Add(1)
+					if silentComplete {
+						<-ctx.Done()
+						return nil, ctx.Err()
+					}
+					mode := *candidateMode.Load()
+					switch mode {
+					case "too-many":
+						many := make([]plugindispatch.Completion, 1025)
+						for i := range many {
+							many[i] = plugindispatch.Completion{Value: fmt.Sprintf("cand-%04d", i)}
+						}
+						return many, nil
+					case "dirty":
+						return []plugindispatch.Completion{
+							{Value: "", ShortHelp: "empty-dropped"},
+							{Value: strings.Repeat("x", 257), ShortHelp: "too-long-dropped"},
+							{Value: "bad\nline", ShortHelp: "ctrl-dropped"},
+							{Value: string([]byte{0xff, 0xfe}), ShortHelp: "utf8-dropped"},
+							{Value: "kept-bad-help", ShortHelp: "bad\x00summary"},
+							{Value: "kept-good", ShortHelp: "healthy summary"},
+						}, nil
+					}
+					var cands []plugindispatch.Completion
+					if monitor {
+						if caller.Authorizer == nil || caller.Authorizer.Authorize(caller.Username, caller.RemoteAddr, cmdGroupStream, true) {
+							cands = append(cands, plugindispatch.Completion{Value: cmdGroupStream, ShortHelp: "stream monitor"})
+						}
+						return cands, nil
+					}
+					if caller.Authorizer == nil || caller.Authorizer.Authorize(caller.Username, caller.RemoteAddr, cmdGroupShow, true) {
+						cands = append(cands, plugindispatch.Completion{Value: cmdGroupShow, ShortHelp: name + " read"})
+					}
+					if caller.Authorizer == nil || caller.Authorizer.Authorize(caller.Username, caller.RemoteAddr, cmdGroupWrite, false) {
+						cands = append(cands, plugindispatch.Completion{Value: cmdGroupWrite, ShortHelp: "mutating op"})
+					}
+					return cands, nil
+				},
+				Help: func(_ context.Context, caller plugin.CallerIdentity, line string) (*plugin.Response, error) {
+					rpcCalls.Add(1)
+					trimmed := strings.TrimSpace(line)
+					if trimmed == "" {
+						return plugin.NewResponse(plugin.StatusDone, plugin.Map{"commands": []string{cmdGroupShow, cmdGroupWrite}}), nil
+					}
+					if trimmed == cmdGroupStream || strings.HasPrefix(trimmed, "request fleet command") {
+						return plugin.OperatorErrorResponse(opererr.New("unavailable", "forbidden", "show")), nil
+					}
+					if cmd := deviceDisp.Lookup(trimmed); cmd != nil {
+						if caller.Authorizer != nil && !caller.Authorizer.Authorize(caller.Username, caller.RemoteAddr, cmd.Name, cmd.ReadOnly) {
+							return nil, plugindispatch.ErrUnauthorized
+						}
+						return plugin.NewResponse(plugin.StatusDone, plugin.Map{"name": cmd.Name, "source": "built-in"}), nil
+					}
+					return plugin.NewResponse(plugin.StatusDone, plugin.Map{"command": trimmed, "commands": []string{cmdGroupShow}}), nil
+				},
+				LocalAuthorizer: func() aaa.Authorizer { return relayAdmin },
+			},
+		}
+		stopRelay, sErr := startRelaySession(t.Context(), mc, &cfg, addr)
+		require.NoError(t, sErr)
+		t.Cleanup(stopRelay)
+		adv := fleet.RelayAdvertisement{Version: fleet.RelayVersion, Grant: fleet.RelayGrantNone}
+		if grant.profile != "" {
+			adv.Grant = fleet.RelayGrantGranted
+			adv.Profile = "admin"
+		}
+		callResyncFetch(t, mc, fleet.ConfigFetchRequest{Relay: &adv})
+	}
+
+	// Connect grp-01..grp-10.
+	for _, name := range groupDevices {
+		connectDevice(name, &adminGrant, false)
+	}
+	connectDevice("grp-00-nogrant", &noGrant, false)
+	// grp-00-offline intentionally not connected.
+
+	store := authz.NewStore()
+	store.AddProfile(authz.Profile{
+		Name: "full-op",
+		Run:  authz.Section{Default: authz.Allow},
+		Edit: authz.Section{Default: authz.Allow},
+	})
+	store.AssignProfiles("full-user", []string{"full-op"})
+	store.AddProfile(authz.Profile{
+		Name: "edge-ro",
+		Run:  authz.Section{Default: authz.Allow},
+		Edit: authz.Section{Default: authz.Deny},
+	})
+	store.AssignProfiles("ro-user", []string{"edge-ro"})
+	fullAuth := authz.StoreAuthorizer{Store: store}
+
+	// 1. Device & label path-value completion perform 0 device RPCs and exclude reserved names.
+	rpcCalls.Store(0)
+	fullScope := managedhub.ResolveFleetDeviceScope(&plugindispatch.CommandContext{Username: "full-user", Authorizer: fullAuth})
+	devNames, dErr := hubSrv.CompleteRelayDevices(fullScope, managedhub.FleetRelayClassRead)
+	require.NoError(t, dErr)
+	assert.Zero(t, rpcCalls.Load(), "device name completion must send zero RPCs")
+	assert.Contains(t, devNames, "grp-01")
+	assert.Contains(t, devNames, "grp-00-offline")
+	for _, reserved := range []string{"run", "operate", "help"} {
+		assert.NotContains(t, devNames, reserved)
+	}
+
+	labelCands, lErr := hubSrv.CompleteRelayLabels(fullScope)
+	require.NoError(t, lErr)
+	assert.Zero(t, rpcCalls.Load(), "label completion must send zero RPCs")
+	assert.Contains(t, labelCands, "rack=r1")
+	assert.Contains(t, labelCands, "role=edge")
+	// Reserved device label "rack=bad" must also wait on reserved devices? Resolved device checks visibility;
+	// verify selected label device picks first CONNECTED GRANTING device (skipping grp-00-nogrant and grp-00-offline):
+	picked, selErr := hubSrv.SelectRelayDeviceForLabel(fullScope, "rack=r1")
+	require.Nil(t, selErr)
+	assert.Equal(t, "grp-01", picked)
+
+	// 2. SanitizeRelayCompletions unit bounds (>1024 refused, bad Value dropped, bad ShortHelp cleared).
+	tooMany := make([]plugindispatch.Completion, 1025)
+	for i := range tooMany {
+		tooMany[i] = plugindispatch.Completion{Value: fmt.Sprintf("v-%d", i)}
+	}
+	_, tooManyErr := SanitizeRelayCompletions(tooMany)
+	require.NotNil(t, tooManyErr)
+	assert.Contains(t, tooManyErr.Error(), "1025")
+
+	// 3. Label inner-line completion via Registered dispatcher hits grp-01, sanitizes, and prepends `grp-01: `.
+	dirtyMode := "dirty"
+	candidateMode.Store(&dirtyMode)
+	labelCompItems, compErr := labelReg.CompleteWithContext(&plugindispatch.CommandContext{
+		Username:   "full-user",
+		Surface:    "ssh",
+		Authorizer: fullAuth,
+		Selectors:  map[string]string{leafRelayLabel: "rack=r1"},
+	}, plugindispatch.ArgCompletionRequest{InnerLine: "kept"})
+	candidateMode.Store(&defaultMode)
+	require.NoError(t, compErr)
+	require.Len(t, labelCompItems, 2)
+	assert.Equal(t, plugindispatch.Completion{Value: "kept-bad-help", ShortHelp: "grp-01"}, labelCompItems[0])
+	assert.Equal(t, plugindispatch.Completion{Value: "kept-good", ShortHelp: "grp-01: healthy summary"}, labelCompItems[1])
+
+	tooManyMode := "too-many"
+	candidateMode.Store(&tooManyMode)
+	_, manyCompErr := labelReg.CompleteWithContext(&plugindispatch.CommandContext{
+		Username:   "full-user",
+		Surface:    "ssh",
+		Authorizer: fullAuth,
+		Selectors:  map[string]string{leafRelayLabel: "rack=r1"},
+	}, plugindispatch.ArgCompletionRequest{InnerLine: ""})
+	candidateMode.Store(&defaultMode)
+	require.Error(t, manyCompErr)
+
+	// 4. Completion class enforcement: run hides write command, operate includes it, monitor returns monitor-only.
+	runReg := hubDisp.Lookup(pathFleetCommandDeviceRun)
+	opReg := hubDisp.Lookup(pathFleetCommandDeviceOperate)
+	runCands, rErr := runReg.CompleteWithContext(&plugindispatch.CommandContext{
+		Username: "full-user", Surface: "ssh", Authorizer: fullAuth,
+		Selectors: map[string]string{leafRelayDeviceName: "grp-01"},
+	}, plugindispatch.ArgCompletionRequest{InnerLine: ""})
+	require.NoError(t, rErr)
+	assert.Len(t, runCands, 1)
+	assert.Equal(t, cmdGroupShow, runCands[0].Value)
+
+	opCands, oErr := opReg.CompleteWithContext(&plugindispatch.CommandContext{
+		Username: "full-user", Surface: "ssh", Authorizer: fullAuth,
+		Selectors: map[string]string{leafRelayDeviceName: "grp-01"},
+	}, plugindispatch.ArgCompletionRequest{InnerLine: ""})
+	require.NoError(t, oErr)
+	assert.Len(t, opCands, 2)
+
+	monCands, mErr := monReg.CompleteWithContext(&plugindispatch.CommandContext{
+		Username: "full-user", Surface: "ssh", Authorizer: fullAuth,
+		Selectors: map[string]string{leafRelayDeviceName: "grp-01"},
+	}, plugindispatch.ArgCompletionRequest{InnerLine: ""})
+	require.NoError(t, mErr)
+	require.Len(t, monCands, 1)
+	assert.Equal(t, cmdGroupStream, monCands[0].Value)
+
+	// 5. Device help over hub server.
+	helpResp, hErr := hubSrv.RelayHelp(t.Context(), &managedhub.RelayExecuteRequest{
+		Scope: fullScope, Actor: "full-user", Surface: "ssh",
+		CommandPath: pathFleetCommandDeviceHelp, Device: "grp-01",
+		Class: managedhub.FleetRelayClassRead, Command: "",
+	})
+	require.NoError(t, hErr)
+	require.NotNil(t, helpResp)
+	assert.Equal(t, plugin.StatusDone, helpResp.Status)
+
+	helpExactResp, heErr := hubSrv.RelayHelp(t.Context(), &managedhub.RelayExecuteRequest{
+		Scope: fullScope, Actor: "full-user", Surface: "ssh",
+		CommandPath: pathFleetCommandDeviceHelp, Device: "grp-01",
+		Class: managedhub.FleetRelayClassRead, Command: cmdGroupShow,
+	})
+	require.NoError(t, heErr)
+	assert.Equal(t, plugin.StatusDone, helpExactResp.Status)
+
+	// 6. ExecuteRelayGroupRead: sorted order (12 targets: grp-00-nogrant, grp-00-offline, grp-01..grp-10),
+	//    max 8 concurrent, offline/nogrant keep individual refusals while healthy targets succeed.
+	inFlight.Store(0)
+	maxInFlight.Store(0)
+	grpRes, grpErr := ExecuteRelayGroupRead(t.Context(), hubSrv, fullScope, "full-user", "ssh", "rack=r1", cmdGroupShow)
+	require.Nil(t, grpErr)
+	require.Len(t, grpRes.Devices, 12)
+	assert.Equal(t, "grp-00-nogrant", grpRes.Devices[0].Device)
+	assert.Equal(t, plugin.StatusError, grpRes.Devices[0].Status)
+	assert.Equal(t, "grp-00-offline", grpRes.Devices[1].Device)
+	assert.Equal(t, plugin.StatusError, grpRes.Devices[1].Status)
+	for i := 2; i < 12; i++ {
+		assert.Equal(t, fmt.Sprintf("grp-%02d", i-1), grpRes.Devices[i].Device)
+		assert.Equal(t, plugin.StatusDone, grpRes.Devices[i].Status)
+		assert.Contains(t, string(grpRes.Devices[i].Data), `"ok":true`)
+	}
+	assert.LessOrEqual(t, maxInFlight.Load(), int32(8), "group fan-out must cap concurrency at 8")
+
+	// 7. Read-only enforcement: mutating command under label run is refused per-device.
+	mutRes, mutErr := ExecuteRelayGroupRead(t.Context(), hubSrv, fullScope, "full-user", "ssh", "rack=r1", cmdGroupWrite)
+	require.Nil(t, mutErr)
+	require.Len(t, mutRes.Devices, 12)
+	assert.Equal(t, plugin.StatusError, mutRes.Devices[0].Status)
+	assert.Contains(t, mutRes.Devices[0].Error, "relay-profile")
+	assert.Equal(t, plugin.StatusError, mutRes.Devices[1].Status)
+	assert.Contains(t, mutRes.Devices[1].Error, "not connected")
+	for _, row := range mutRes.Devices[2:] {
+		assert.Equal(t, plugin.StatusError, row.Status)
+		assert.Contains(t, row.Error, "operate")
+	}
+
+	// 8. 4 MiB total cap across group read truncates overflow device rows cleanly.
+	bigRes, bigErr := ExecuteRelayGroupRead(t.Context(), hubSrv, fullScope, "full-user", "ssh", "rack=r1", cmdGroupBig)
+	require.Nil(t, bigErr)
+	assert.True(t, bigRes.Truncated)
+	var sawTruncatedRow bool
+	for _, row := range bigRes.Devices {
+		if row.Truncated {
+			sawTruncatedRow = true
+			assert.Empty(t, row.Data)
+		}
+	}
+	assert.True(t, sawTruncatedRow)
+
+	// 9. 2s completion timeout on silent device, plus no-grant, unsupported, and busy refusals.
+	connectDevice("grp-silent", &adminGrant, true)
+
+	mcNosupp := connectReportCommandClient(t, addr, "grp-nosupp")
+	t.Cleanup(func() { _ = mcNosupp.Close() })
+	callResyncFetch(t, mcNosupp, fleet.ConfigFetchRequest{})
+	noSuppResp, nsErr := hubSrv.RelayComplete(t.Context(), &managedhub.RelayExecuteRequest{
+		Scope: fullScope, Actor: "full-user", Surface: "ssh",
+		CommandPath: pathFleetCommandDeviceRun, Device: "grp-nosupp",
+		Class: managedhub.FleetRelayClassRead, Command: "sh",
+	}, false)
+	require.NoError(t, nsErr)
+	assert.Equal(t, plugin.StatusError, noSuppResp.Status)
+	assert.Contains(t, noSuppResp.Error, "does not support command relay")
+
+	// Reserved device name collides with child verbs; never declared or reachable.
+	assert.True(t, managedhub.IsReservedRelayDeviceName("run"))
+	assert.True(t, managedhub.IsReservedRelayDeviceName("operate"))
+	assert.True(t, managedhub.IsReservedRelayDeviceName("help"))
+	assert.False(t, managedhub.IsReservedRelayDeviceName("grp-01"))
+
+	startTimeout := time.Now()
+	silentResp, sErr := hubSrv.RelayComplete(t.Context(), &managedhub.RelayExecuteRequest{
+		Scope: fullScope, Actor: "full-user", Surface: "ssh",
+		CommandPath: pathFleetCommandDeviceRun, Device: "grp-silent",
+		Class: managedhub.FleetRelayClassRead, Command: "sh",
+	}, false)
+	elapsed := time.Since(startTimeout)
+	require.NoError(t, sErr)
+	require.NotNil(t, silentResp)
+	assert.Equal(t, plugin.StatusError, silentResp.Status)
+	assert.Contains(t, silentResp.Error, "grp-silent")
+	assert.Contains(t, silentResp.Error, "2s")
+	assert.Contains(t, silentResp.Error, "request fleet command device grp-silent help")
+	assert.Less(t, elapsed, 4*time.Second)
+
+	noGrantResp, ngErr := hubSrv.RelayComplete(t.Context(), &managedhub.RelayExecuteRequest{
+		Scope: fullScope, Actor: "full-user", Surface: "ssh",
+		CommandPath: pathFleetCommandDeviceRun, Device: "grp-00-nogrant",
+		Class: managedhub.FleetRelayClassRead, Command: "sh",
+	}, false)
+	require.NoError(t, ngErr)
+	assert.Equal(t, plugin.StatusError, noGrantResp.Status)
+	assert.Contains(t, noGrantResp.Error, "relay-profile")
+
+	// Occupy all 4 hub device slots on grp-01, then verify completion sees busy refusal.
+	rpcCalls.Store(0)
+	busyCtx, busyCancel := context.WithCancel(t.Context())
+	var busyWG sync.WaitGroup
+	busyWG.Add(4)
+	runSlow := func() {
+		defer busyWG.Done()
+		_, _ = hubSrv.RelayExecute(busyCtx, &managedhub.RelayExecuteRequest{
+			Scope: fullScope, Actor: "full-user", Surface: "ssh",
+			CommandPath: pathFleetCommandDeviceRun, Device: "grp-01",
+			Class: managedhub.FleetRelayClassRead, Command: cmdGroupSlow,
+		})
+	}
+	for range 4 {
+		go runSlow()
+	}
+	require.Eventually(t, func() bool { return rpcCalls.Load() >= 4 }, 2*time.Second, 10*time.Millisecond)
+	busyCompResp, bErr := hubSrv.RelayComplete(t.Context(), &managedhub.RelayExecuteRequest{
+		Scope: fullScope, Actor: "full-user", Surface: "ssh",
+		CommandPath: pathFleetCommandDeviceRun, Device: "grp-01",
+		Class: managedhub.FleetRelayClassRead, Command: "sh",
+	}, false)
+	require.NoError(t, bErr)
+	assert.Equal(t, plugin.StatusError, busyCompResp.Status)
+	assert.Contains(t, busyCompResp.Error, "hub relay busy")
+	busyCancel()
+	close(slowGate)
+	busyWG.Wait()
 }

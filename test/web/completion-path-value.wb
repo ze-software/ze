@@ -38,3 +38,11 @@ action=press:id=terminal-input:key=Tab
 expect=html:contains=class="terminal-completions is-hidden" id="terminal-completions"
 action=press:id=terminal-input:key=Tab
 expect=html:contains=<b>network</b>
+action=press:id=terminal-input:key=Escape:wait=none
+
+# 3. Tab on a refused relay inner line shows the failure line and keeps typed input.
+action=fill:id=terminal-input:value=request fleet command device nosuch run "show
+action=press:id=terminal-input:key=Space
+action=press:id=terminal-input:key=Tab
+expect=element:text=Completion failed:
+expect=element:text=request fleet command device nosuch run "show
