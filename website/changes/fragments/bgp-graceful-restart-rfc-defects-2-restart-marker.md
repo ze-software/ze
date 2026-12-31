@@ -2,8 +2,8 @@
 spec: bgp-graceful-restart-rfc-defects-2-restart-marker
 topic: Graceful Restart
 feature: bgp-protocol
-pages: docs/guide/graceful-restart.md, docs/guide/configuration.md, docs/guide/quickstart.md, docs/guide/plugins.md, docs/guide/route-reflection.md, docs/guide/bgp-resilience.md, docs/features/bgp-protocol.md
-compare: none: no comparison page says when a router sends its End-of-RIB
+pages: docs/guide/graceful-restart.md, docs/guide/configuration.md, docs/guide/quickstart.md, docs/guide/plugins.md, docs/guide/route-reflection.md, docs/guide/bgp-resilience.md, docs/guide/tacacs.md, docs/plugin-development/protocol.md, docs/features/bgp-protocol.md
+compare: website/compare/bgp.md
 ---
 
 ## Before
