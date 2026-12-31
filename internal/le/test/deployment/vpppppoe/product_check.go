@@ -29,12 +29,15 @@ const (
 	// database.lock. The directory dies with the container.
 	productStoreDirectory = "/var/lib/ze-product"
 	productPortsCLI       = productStoreDirectory + "/ports.cli"
-	// productStartCommand copies the configuration and optional VPP ports CLI
-	// file the host wrote to /evidence into productStoreDirectory and starts
-	// the daemon on the copy. Its log stays on /evidence, so the Suite collects it.
+	productLocalFolder    = productStoreDirectory + "/folder"
+	// productStartCommand copies the configuration, optional VPP ports CLI
+	// file, and unpacked VPP bundle from 9p mounts into container-local
+	// productStoreDirectory so VPP binary and plugin loading stays local
+	// inside the 9s connect window before starting the daemon.
 	productStartCommand = "mkdir -p -m 0700 " + productStoreDirectory + " " + productRunDir + " /var/log/ze-vpp" +
 		" && cp /evidence/product.conf " + productStoreDirectory + "/product.conf" +
 		" && if [ -f /evidence/" + productPortsCLIEvidence + " ]; then cp /evidence/" + productPortsCLIEvidence + " " + productPortsCLI + "; fi" +
+		" && if [ -d " + productFolderTarget + " ]; then rm -rf " + productLocalFolder + " && cp -a " + productFolderTarget + " " + productLocalFolder + "; fi" +
 		" && exec /product/ze start " + productStoreDirectory + "/product.conf > /evidence/product-ze.log 2>&1"
 )
 
@@ -46,7 +49,7 @@ func startProductDaemon(ctx context.Context, check *interoplab.CheckContext, con
 		return err
 	}
 	env := []interoplab.EnvironmentVariable{
-		{Name: "ZE_FOLDER", Value: productFolderTarget},
+		{Name: "ZE_FOLDER", Value: productLocalFolder},
 		{Name: "ZE_LOG_PPPOE", Value: productLogLevelInfo},
 		{Name: "ZE_LOG_VPP", Value: productLogLevelInfo},
 	}
