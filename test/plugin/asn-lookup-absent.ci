@@ -69,34 +69,38 @@ system {
 EOF_182
 
 # 1. 182-character zone is refused at parse time by validate and by start (no earlier config -> exit 1).
-cmd=foreground:seq=1:exec=ze config validate zone-182.conf:exit=1
+# The mock DNS logs from the first step, so no query of any later step is missed.
+cmd=background:seq=1:exec=le mock dns --port 53 --log-queries:ready=le mock dns: listening on port
+cmd=foreground:seq=2:exec=ze config validate zone-182.conf:exit=1
 expect=stdout:contains=zone
 
-cmd=foreground:seq=2:exec=sh -c "ze start zone-182.conf; rc=\$?; test \$rc -eq 1":exit=0:timeout=15s
+cmd=foreground:seq=3:exec=le test fixture runner/run-to-file run ze start zone-182.conf:exit=1
+expect=stderr:contains=is outside the accepted length (182 characters)
+expect=stderr:contains=no earlier configuration is recorded
 
 # 2. Absent zone: Ze starts, looking glass renders bare AS numbers with no warning and zero DNS queries.
-cmd=foreground:seq=3:exec=ze init --batch:stdin=init-answers:exit=0
-cmd=background:seq=4:exec=le mock dns --port 53 --log-queries:ready=le mock dns: listening on port
+cmd=foreground:seq=4:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=5:exec=ze start no-asn-lookup.conf:name=daemon:ready=Ze running.
 
 http=wait:seq=1:url=http://127.0.0.1:$PORT2/lg/peers:status=200:contains=65001:timeout=20s
 
 # No warning on report bus or doctor about AS lookup / DNS resolver.
-cmd=foreground:seq=6:exec=ze cli -p $PORT -u admin -c "show warnings"
+cmd=foreground:seq=6:exec=ze cli -c "show warnings"
 expect=exit:code=0
 reject=stdout:contains=doctor-dns-resolver
 reject=stdout:contains=as-names
 
 # 3. Daemon `resolve cymru asn-name` refuses with exact fix line.
-cmd=foreground:seq=7:exec=ze cli -p $PORT -u admin -c "resolve cymru asn-name 65001":exit=1
+cmd=foreground:seq=7:exec=ze cli -c "resolve cymru asn-name 65001":exit=1
 expect=stderr:contains=set system asn-lookup zone asn.cymru.com
 
 # 4. `| origin` refuses with exact fix line.
-cmd=foreground:seq=8:exec=ze cli -p $PORT -u admin -c "show bgp peer | origin":exit=1
+cmd=foreground:seq=8:exec=ze cli -c "show bgp peer | origin":exit=1
 expect=stderr:contains=set system asn-lookup zone asn.cymru.com
 
 # 5. Positive control: explicit lookup reaches mock DNS while zero asn.cymru.com queries were sent.
 cmd=foreground:seq=9:exec=le dns query --server 127.0.0.1:53 --name v4only.example.test --type A --rd
 expect=stdout:contains=rcode NOERROR
 expect=stderr:pattern=mock dns. query v4only\.example\.test\. A
-reject=stderr:contains=asn.cymru.com
+reject=stderr:pattern=mock dns. query [^ ]*asn\.cymru\.com
+reject=stderr:pattern=mock dns. query [^ ]*aaaaaaaaaa

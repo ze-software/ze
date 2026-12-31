@@ -27,16 +27,12 @@ answered or recorded in the spec they belong to.
 
 | Work | State |
 |---|---|
-| 19 tests rewritten without a shell, as drafts under `test/draft/` (the files newer than 2026-12-31 04:30 there), plus the older draft `policy/policy-flush-persist` | First server run: 10 of 20 pass (`D/sh19/`). Ten were corrected and wait for a server slot: `~/tmp/hand14-fix10.sh`, log `D/server-both.log` (one job runs `hand14-grp.sh` first, then this), results in `~/tmp/hand14-fix10-logs/` on the server. Its `ipsec-arrives-later-showlog` MUST fail: it exists to print the initiator's log. When green: `mv` each draft to its suite, run `TestNoPythonLeRemains` and `TestRepositoryConfigsValidate`, commit |
-| Judge `a9c50f96b669f02ea` | Stage 1 is back for `ipsec-local-address-arrives-later`, `vpp-numa-doctor`, the two `country-start-*` tests and `asn-lookup-absent`. Send stage 2: the drafts, the logs of the run, and for the VPP test doctor's full answer |
-| Firewall finding for a held table: it names the source owner's commands (`PartialSource.Fix`) when the registries of a country group are not written | Code, unit tests and lint done. `~/tmp/hand14-last4.sh`, log `D/server-last4.log`, proves it with `country-start-without-files` beside the other three drafts that failed the second run. Commit after it |
-| `docs/architecture/testing/ci-format.md` | Five rows added for shell-free forms. Commit with the tests. `./le doc check all` is red, and no line of it names this page |
+| Firewall finding for a held table: it names the source owner's commands (`PartialSource.Fix`) when the registries of a country group are not written, and the report-bus warning names `show doctor` when they do not fit | Code, unit tests, lint and the judge's row for `country-start-without-files` done. `~/tmp/hand14-fin.sh`, log `D/server-fin.log`, runs the three packages and both country tests on Linux. When green, commit the uncommitted files of `policygroup`, `addressgroup` and the firewall component, the address-group owner page and the `.ci` together. Do not edit the `.ci`: its approval is for the text as it stands |
 
 ## Pages
 
 | Page | What still holds it |
 |---|---|
-| `2026-12-19-ci-green-10.md` | The 19 tests and `policy-flush-persist`, above, and the name of `show system kernel-log` (question 5). The web goldens pass, and Thomas has the five notices |
 | `2026-12-21-website-comparisons-and-command-equivalents.md` | The site check and the browser tests, tied to the next weekly update by Thomas. Item 6 is done but for the lint of the YANG contract checks |
 | `2026-11-30-first-release-bgp-bmp-7.md` | The `bgp-protocol` feature run (question 2) |
 | `2026-12-30-test-sleeps-and-pool-shards.md` | A quiet Mac, and Docker for its second item |
@@ -51,6 +47,8 @@ answered or recorded in the spec they belong to.
 - Security, no owner yet: after a switch and before the reboot, a holder of a second
   signed statement can overwrite the chosen root slot of an appliance with unsigned
   bytes, because `/update/root` writes before it checks.
+- `TestNoPythonLeRemains` names one file, the `vppcard.sh` helper of the VPP work
+  (fc0890d4cc). That work owns the answer.
 - `./le lab pin check` lists newer releases than the lab images hold. Raising them
   needs Docker.
 
