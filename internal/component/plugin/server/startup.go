@@ -1729,7 +1729,7 @@ func (s *Server) deliverConfigRPCWithRefresh(ctx context.Context, proc *process.
 		}
 		proc.Stop()
 		fatal := configRefusalIsFatal(proc.RegistrationName(), err)
-		if s.config.RefusedConfigEndsStart && isConfigRefusal(err) {
+		if s.config != nil && s.config.RefusedConfigEndsStart && isConfigRefusal(err) {
 			fatal = true
 		}
 		if fatal && !recovering {
