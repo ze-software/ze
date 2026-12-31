@@ -84,6 +84,10 @@ know nothing of VPP. It works for a program that uses the C library for its file
 A program linked without shared libraries needs no wrapper: it is one file, and starts
 from one memory file.
 
+The wrapper is part of `ze`. Its library is embedded in the binary, goes into a memory
+file of its own, and reaches the loader as the first `--preload` path. `ze` stays the
+only file on the drive, and the command that fills the memory files is a `ze` command.
+
 **A call the wrapper misses gives no error.** The first version did not answer
 `readlink`, and VPP ran with no crypto engine. So Ze checks after each start that the
 engines and the plugins it asked for are loaded, and a new version of VPP needs that
@@ -136,6 +140,7 @@ The appliance does not need this: its VPP is a set of files in a read-only image
 |-----|---------|
 | Jump to the bytes where they lie in the ze file | Linux starts a program only from the start of a file, and the loader needs each library as a file. Doing the kernel's and the loader's work in Ze would also put VPP in a Go process that has threads of its own |
 | A patch to VPP that takes the path of each plugin from `startup.conf` | It would fail loudly when VPP changes, but it helps VPP alone. Thomas chose the wrapper |
+| A `ze` process beside the daemon that answers its file calls from outside, through seccomp user notification | It works, all in Go: the same day, real VPP started this way with its crypto engines, and `ze` answered 114 of its 146 file calls. It also needs no preloaded library, so it could serve a daemon that makes its system calls without the C library. But the process must stay for as long as the daemon runs (175 MB in that rough test). When it was killed, VPP ran on and answered its CLI, but every later `open` failed with `ENOSYS`, because Linux never removes the filter. Thomas chose the library inside `ze` |
 | Mount a squashfs that lies inside the ze binary | It works, and was tested the same day (`plan/records/ruling-vpp-runs-from-the-ze-binary.md`). It needs root to mount, so it fits only installs where root owns the ze file. Thomas refused it |
 | Unpack to a private tmpfs | Needs a user namespace, and holds the whole bundle in memory |
 | Link VPP and its plugins into one program | A large change to how VPP is built, to carry through each new version |

@@ -27,7 +27,12 @@ Thomas Mangin, 2026-12-31 (voice-transcribed).
   VPP or that wrapper: "if it can work with an unmodified VPP why did you do it that
   way?", then "that way we can use it with other daemons" and "yes it would allow us
   to start other daemons with virtual FS unmodified"
-- on what starts it: "the wrapper can be another ze ... command correct?"
+- on what starts it: "the wrapper can be another ze ... command correct?" and "I want the
+  interceptor to be ze"
+- told that the interceptor is a library: "you used that trick to have a path to a file,
+  what would stop you to have this library in the binary open it and use the fd trick for
+  the ld file again?"; shown that version beside a ze process that answers from outside,
+  with the library in ze recommended: "lgtm"
 
 So a preloaded wrapper answers the file calls, VPP is not patched for this, and the
 mechanism is not tied to VPP: another daemon that Ze carries can start the same way.
