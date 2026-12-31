@@ -4,7 +4,7 @@ topic: CLI
 feature: cli-commands
 pages: docs/features/cli-commands.md, docs/guide/cli.md, docs/guide/config-editor.md, docs/guide/ssh-ai-assistant.md, docs/guide/bgp-policy.md, docs/guide/operations.md, docs/guide/ze-install.md, docs/plugin-development/commands.md
 compare: none: rg across docs/comparison.md and website/compare/ found no comparison row describing ze cli local rendering vs ze ssh server PTY
-checked: website/compare/nos/management.md, docs/guide/command-reference.md, docs/architecture/api/commands.md
+checked: website/compare/nos/management.md, docs/guide/command-reference.md, docs/architecture/api/commands.md, website/faq/faq.md, website/guides/index.md
 ---
 
 ## Before
