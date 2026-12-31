@@ -102,15 +102,17 @@ var newsPageAnswers = []newsPageAnswer{
 //   - feature names a declaration the tree holds, so a new feature cannot
 //     close without its entry on the feature status page;
 //   - each path under pages and compare is a page of the right kind, present
-//     in the tree, published by the website, and changed by this spec's work,
-//     because a page nobody can open, or one the work never touched, tells no
+//     in the tree, published by the website, and changed by this spec's work
+//     or under its umbrella, because a page nobody can open, or one the work never touched, tells no
 //     operator about the change;
 //   - each owed page the work left alone is under checked, or named by the
 //     reason of a none (newsOwedPages).
 //
-// changed is the spec's whole change set (closureChangeSet).
-func newsClosurePagesProblem(root, tree string, fragment *newsFragment, changed []string) error {
-	reach, err := newNewsReach(root, tree, changed)
+// changed is the spec's whole change set (closureChangeSet). credited is that of its
+// umbrella (umbrellaChangeSet): it proves that a named page was updated, and adds no
+// page that the closure owes.
+func newsClosurePagesProblem(root, tree string, fragment *newsFragment, changed, credited []string) error {
+	reach, err := newNewsReach(root, tree, changed, credited)
 	if err != nil {
 		return err
 	}
@@ -214,7 +216,7 @@ func newsPagesProblems(reach *newsReach, answer *newsPageAnswer, value string) (
 				"open it: add its row to "+siteManifestFile+" in commit A, or name the published page")
 			continue
 		}
-		if !reach.edited(page) {
+		if !reach.updated(page) {
 			problems = append(problems, answer.Key+" names "+page+", which no work of this spec changed: update the page in "+
 				"commit A, or, when other work already described this change there, write `"+answer.Key+": "+newsNoneReason+
 				" "+page+" was updated by <commit or spec>`; when the key names other pages too, move this one to `"+

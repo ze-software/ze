@@ -54,7 +54,7 @@ reason becomes a `No-news:` trailer; never write that line by hand.
 | `spec`, `journal` or `change` | exactly one of the three | `spec`: the canonical spec stem without `spec-` or `.md`, matching the fragment's filename stem. `journal`: the journal row the fix closes (class file and date). `change`: the fragment's filename stem, for a change with neither |
 | `topic` | yes | A tag family from `website/data/topics.json`. Add a missing family there, in the same commit |
 | `feature` | at a spec closure | The feature id under `features/` the change belongs to. A new feature adds its declaration first. Name it; do not restate its level or scope |
-| `pages` | at a spec closure | The published pages under `docs/` or `website/` this spec updated to describe the change, separated by commas. A new guide is published by adding its row to `internal/le/site/docsmanifest.go` |
+| `pages` | at a spec closure | The published pages under `docs/` or `website/` this spec updated to describe the change, separated by commas. For a child spec, a page updated in a commit under its umbrella counts too. A new guide is published by adding its row to `internal/le/site/docsmanifest.go` |
 | `compare` | at a spec closure | The pages this spec updated that compare Ze with other router software: `website/compare/bgp.md` (with its source `docs/comparison.md`), `website/compare/nos.md` |
 | `checked` | when a spec closure leaves an owed page alone | The published pages tied to the change that you read against it and found still right, separated by commas. Only pages this spec did not change |
 | `found-by` | no | For a fix: what surfaced the defect. One of `rfc-check`, `interop`, `test-judge`, `review`, `operator-report`, `upstream` |
@@ -75,7 +75,7 @@ compare: website/compare/nos.md
 ```
 
 Every page named under `pages` and `compare` must be one this spec's own commits
-changed. `compare` also accepts a page whose data file under
+changed, or, for a child spec, a commit under its umbrella. `compare` also accepts a page whose data file under
 `website/data/comparisons/` changed. When other work already described the
 change there, write `none: <page> was updated by <commit or spec>`, which answers
 for the page it names. When the key already names other pages, put that page

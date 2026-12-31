@@ -326,7 +326,7 @@ func replayClosureOne(root string, one *replayCommit, started time.Time) replayC
 		return res
 	}
 	changed := unique(slices.Concat(population.Paths, facts.Paths, facts.Removed))
-	reach, err := newNewsReach(root, facts.SHA, changed)
+	reach, err := newNewsReach(root, facts.SHA, changed, nil)
 	if err != nil {
 		res.reachStep = "read owed-page reach"
 		res.reachErr = err

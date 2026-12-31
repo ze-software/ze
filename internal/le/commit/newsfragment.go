@@ -160,7 +160,7 @@ func newsFragmentOwed(stem string) error {
 //
 // A closure (closedSpecStem) then owes exactly one of two statements: the
 // spec's fragment at newsFragmentPath, naming the spec, written by its work
-// (closureChangeSet) and saying which public pages the change reached
+// (closureChangeSet) or under its umbrella (umbrellaChangeSet), and saying which public pages the change reached
 // (newsClosurePagesProblem), or the no-news reason, which names each module
 // and package whose settings or commands the work changed
 // (newsClosureReasonProblem) and becomes the No-news: trailer. Both together
@@ -195,17 +195,25 @@ func newsFragmentRefusal(root string, options *Options, paths, removed []string,
 		if err != nil {
 			return "", err
 		}
+		closed, found := closedSpecPath(removed, stem)
+		if !found {
+			return "", couldNotRun(errors.New("the closed spec spec-" + stem + ".md is not among the removed paths"))
+		}
+		_, credited, err := umbrellaChangeSet(root, closed, content)
+		if err != nil {
+			return "", err
+		}
 		// A same-named fragment no work of this spec touched belongs to an
 		// earlier spec that used the stem. It is not this closure's news, so
 		// no-news leaves it alone, and without no-news the closure is refused
 		// rather than satisfied by another spec's text.
-		if slices.Contains(changed, path) {
+		if slices.Contains(slices.Concat(changed, credited), path) {
 			if noNews {
 				return "", errors.New("closing spec " + stem + " carries both the news fragment " + path + " and " +
 					keywordNoNews + ", which say opposite things about what operators see: drop " + keywordNoNews +
 					" to publish the fragment, or remove the fragment in commit A to keep " + keywordNoNews)
 			}
-			return "", newsFragmentClosureProblem(root, stem, path, text, content.tree, changed)
+			return "", newsFragmentClosureProblem(root, stem, path, text, content.tree, changed, credited)
 		}
 		if !noNews {
 			return "", errors.New("closing spec " + stem + " finds " + path + ", but no commit attributed to the spec " +
@@ -230,8 +238,9 @@ func newsFragmentRefusal(root string, options *Options, paths, removed []string,
 // newsFragmentClosureProblem judges the closing spec's own fragment: it must
 // parse, its spec key must name the spec it closes, because the path alone
 // does not say which spec wrote the text, and it must say which public pages
-// the change reached. changed is the spec's change set.
-func newsFragmentClosureProblem(root, stem, path, text, tree string, changed []string) error {
+// the change reached. changed is the spec's change set, and credited is that of
+// its umbrella (umbrellaChangeSet).
+func newsFragmentClosureProblem(root, stem, path, text, tree string, changed, credited []string) error {
 	vocabulary, err := newsTopicVocabulary(root, tree)
 	if err != nil {
 		return err
@@ -244,7 +253,7 @@ func newsFragmentClosureProblem(root, stem, path, text, tree string, changed []s
 		return errors.New(path + " is the news fragment of spec " + stem + ", but its front matter names " +
 			newsFragmentOwner(fragment) + ": set " + newsKeySpec + ": " + stem + " in its front matter")
 	}
-	return newsClosurePagesProblem(root, tree, &fragment, changed)
+	return newsClosurePagesProblem(root, tree, &fragment, changed, credited)
 }
 
 // newsFragmentOwner names what a fragment's front matter says it answers.

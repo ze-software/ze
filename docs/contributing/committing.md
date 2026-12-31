@@ -609,10 +609,24 @@ carries `departs` rows, and refuses each row in one of two ways:
   its section, and says to commit the correction under the spec before
   preparing the closure again.
 
+Two rules decide what counts as that correction:
+
+- **A child spec may use a correction of its umbrella.** One commit names one
+  spec, and work on a set is often committed under the umbrella, so a commit
+  with `Spec-work: <umbrella stem>` corrects the page for the child too
+  (`umbrellaChangeSet`). The commits of a sibling or of any other spec do not.
+  The umbrella is the one `GroupSets` names, read from the tree before the
+  commit ([spec-workflow.md](spec-workflow.md), "Spec sets"), so close the
+  children before their umbrella.
+- **A departure from a published standard is corrected in Ze's summary of it.**
+  Nobody edits `standards/rfc/full/rfc4271.txt`, so the check asks for
+  `standards/rfc/short/rfc4271.md` (`correctablePage`). The same holds for
+  every publisher under `standards/`, and for `standards/rfc/drafts/`.
+
 A closure of a spec with no `departs` row, and a commit that closes no spec,
 owe nothing here. A spec, a record or a history the check cannot read answers
 exit 3, never a pass.
-<!-- source: internal/le/commit/designapproval.go -- departureRefusal, closedSpecPath, closureChangeSet -->
+<!-- source: internal/le/commit/designapproval.go -- departureRefusal, closedSpecPath, closureChangeSet, umbrellaChangeSet, correctablePage -->
 
 `rfcGapsRefusal` (`internal/le/commit/rfcgaps.go`) runs right after it. It
 reads the `RFC gaps` row of every spec the commit closes, moves, renames,
@@ -678,7 +692,9 @@ never a pass.
 "Written by this spec's work" means a commit carrying `Spec-work: <stem>`
 touched the fragment, an earlier block of the script the closure appends to
 carries it, or the closure commit itself does: the same population the closure
-review covers. The closure's fragment must also name the stem in its `spec`
+review covers. For a child spec, a commit under its umbrella counts too, for the
+fragment and for the pages it names. It adds no page to those the child's closure
+owes. The closure's fragment must also name the stem in its `spec`
 key. Four more refusals follow from that rule. A fragment at the stem's path
 that no work of the spec touched is stale, left by an earlier spec of the same
 name; the refusal names the path, and a closure that gives `no-news` instead
@@ -728,7 +744,7 @@ Three front matter keys each take a value or `none: <reason>`:
 | Key | Value | What refuses it |
 |-----|-------|-----------------|
 | `feature` | The id of the `features/<id>.md` declaration the change belongs to, which the feature status page is rendered from | No such declaration in the tree the commit produces, so a new feature lands its declaration first |
-| `pages` | The pages under `docs/` or `website/` that now describe the change, separated by commas | A path that is not such a page (`website/changes/` is news and `website/blog/` holds articles), a comparison page, one the tree does not hold, one the website does not publish, or one no work of the spec changed |
+| `pages` | The pages under `docs/` or `website/` that now describe the change, separated by commas | A path that is not such a page (`website/changes/` is news and `website/blog/` holds articles), a comparison page, one the tree does not hold, one the website does not publish, or one that no work of the spec or its umbrella changed |
 | `compare` | The pages under `website/compare/` the change made different. `docs/comparison.md` is not published, so its website copy `website/compare/bgp.md` is updated beside it and named | A path outside `website/compare/`, or any of the last three reasons above. A page counts as changed when the data file its tables come from changed (`website/data/comparisons/`) |
 
 The website publishes a guide only when `internal/le/site/docsmanifest.go`
@@ -760,6 +776,7 @@ that has none of these answers, with what ties it and the line to write:
 | Answer | Meaning |
 |--------|---------|
 | the work changed the page, or the data file of a comparison page | the page is up to date |
+| for a child spec, a commit under its umbrella changed the page, and `pages` or `compare` names it | the page is up to date. Unnamed, it is still asked about |
 | `checked: <page>, <page>` | somebody read the page against the change, and it is still right |
 | `none: <page> was updated by <commit or spec>` under `pages` or `compare` | other work updated the page the reason names whole. A reason that names no owed page answers for none |
 
@@ -819,7 +836,7 @@ a heading that is missing, empty, unknown, repeated or out of order, and
 `none` alone under `## Before` or `## After`. `none` is accepted under the
 other four.
 <!-- source: internal/le/commit/newsfragment.go -- newsFragmentRefusal, newsHeadings, newsFragmentOwed, newsFragmentClosureProblem -->
-<!-- source: internal/le/commit/designapproval.go -- closureChangeSet -->
+<!-- source: internal/le/commit/designapproval.go -- closureChangeSet, umbrellaChangeSet -->
 <!-- source: internal/le/commit/newsfragment.go -- newsFragmentsCarried, parseNewsFragment, newsIdentityKeys, newsFoundBy -->
 <!-- source: internal/le/commit/newssurface.go -- newsChangeNameProblem -->
 <!-- source: internal/le/site/topics/topics.go -- Parse -->

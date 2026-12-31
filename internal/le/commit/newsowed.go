@@ -40,6 +40,8 @@ type newsReach struct {
 	root    string
 	tree    string
 	changed []string
+	// credited is the change set of the spec's umbrella, or nil (updated).
+	credited []string
 	// held maps each regular file of the tree to its blob.
 	held map[string]string
 	// dataFiles maps a comparison page to the data file it renders. It is nil
@@ -55,8 +57,9 @@ type newsReach struct {
 }
 
 // newNewsReach lists tree, and reads the data files of the comparison pages
-// when the work changed one. changed is the spec's change set.
-func newNewsReach(root, tree string, changed []string) (*newsReach, error) {
+// when the work changed one. changed is the spec's change set, and credited that of its
+// umbrella.
+func newNewsReach(root, tree string, changed, credited []string) (*newsReach, error) {
 	resolved, err := objects.ResolveTree(context.Background(), root, tree)
 	if err != nil {
 		return nil, couldNotRun(fmt.Errorf("find the tree this commit produces: %w", err))
@@ -65,13 +68,14 @@ func newNewsReach(root, tree string, changed []string) (*newsReach, error) {
 	if err != nil {
 		return nil, couldNotRun(fmt.Errorf("list the pages of the tree this commit produces: %w", err))
 	}
-	reach := &newsReach{root: root, tree: tree, changed: changed, held: make(map[string]string, len(entries))}
+	reach := &newsReach{root: root, tree: tree, changed: changed, credited: credited, held: make(map[string]string, len(entries))}
 	for _, entry := range entries {
 		if entry.Regular() {
 			reach.held[entry.Path] = entry.ID
 		}
 	}
-	if !slices.ContainsFunc(changed, func(path string) bool { return strings.HasPrefix(path, newsComparisonData) }) {
+	isComparisonData := func(path string) bool { return strings.HasPrefix(path, newsComparisonData) }
+	if !slices.ContainsFunc(changed, isComparisonData) && !slices.ContainsFunc(credited, isComparisonData) {
 		return reach, nil
 	}
 	manifest, _, problem := committedText(root, tree, docreach.ManifestFile)
@@ -100,11 +104,22 @@ func (r *newsReach) sitePages() (func(page string) bool, error) {
 
 // edited reports whether the work changed page, or the data file it renders.
 func (r *newsReach) edited(page string) bool {
-	if slices.Contains(r.changed, page) {
+	return r.pageIn(r.changed, page)
+}
+
+// updated reports whether page may be named as updated for this change: the work edited
+// it, or a commit under the spec's umbrella did.
+func (r *newsReach) updated(page string) bool {
+	return r.edited(page) || r.pageIn(r.credited, page)
+}
+
+// pageIn reports whether paths holds page, or the data file it renders.
+func (r *newsReach) pageIn(paths []string, page string) bool {
+	if slices.Contains(paths, page) {
 		return true
 	}
 	data, renders := r.dataFiles[page]
-	return renders && slices.Contains(r.changed, data)
+	return renders && slices.Contains(paths, data)
 }
 
 // pages reads each file of the tree that accept takes, by path.
@@ -251,6 +266,11 @@ func newsOwedPages(reach *newsReach, fragment *newsFragment, featureKnown bool) 
 		if newsDeclinedNaming(fragment, page.Path) {
 			continue
 		}
+		// Updated under the umbrella, and named: an umbrella's page that the
+		// fragment does not mention is still asked about.
+		if reach.updated(page.Path) && newsAnswerNames(fragment, page.Path) {
+			continue
+		}
 		unanswered = append(unanswered, page)
 	}
 	if len(unanswered) == 0 {
@@ -259,8 +279,20 @@ func newsOwedPages(reach *newsReach, fragment *newsFragment, featureKnown bool) 
 	var summary textbuf.Buffer
 	question.Problems = append(question.Problems, summary.Str("it leaves out ").Int(int64(len(unanswered))).
 		Str(" published page(s) tied to the change, which this work did not update").String())
-	question.Details = newsOwedText(unanswered, checked)
+	question.Details = newsOwedText(unanswered, checked, reach.updated)
 	return question, nil
+}
+
+// newsAnswerNames reports whether pages or compare lists page.
+func newsAnswerNames(fragment *newsFragment, page string) bool {
+	for index := range newsPageAnswers {
+		for item := range strings.SplitSeq(fragment.pageAnswers[newsPageAnswers[index].Key], ",") {
+			if strings.TrimSpace(item) == page {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // newsDeclinedNaming reports whether pages or compare says none with a reason
@@ -341,8 +373,9 @@ func (r *newsReach) checkedProblem(page string, published func(page string) bool
 
 // newsOwedText lists each unanswered page with what ties it to the change, and
 // ends with the checked line that answers for them all, beside the entries
-// already valid.
-func newsOwedText(unanswered []docreach.Page, checked []string) string {
+// already valid. updated says that a commit under the umbrella updated the page, so
+// the fragment has only to name it.
+func newsOwedText(unanswered []docreach.Page, checked []string, updated func(page string) bool) string {
 	var text textbuf.Buffer
 	names := slices.Clone(checked)
 	reviewed := false
@@ -350,6 +383,9 @@ func newsOwedText(unanswered []docreach.Page, checked []string) string {
 		page := &unanswered[index]
 		names = append(names, page.Path)
 		text.Str("\n  page: ").Str(page.Path).Str("\n    tied by: ").Str(newsTiesText(page.Ties))
+		if updated(page.Path) {
+			text.Str("\n    fix: a commit under the umbrella updated it, so name it under " + newsKeyPages + " or " + newsKeyCompare)
+		}
 		reviewed = reviewed || slices.ContainsFunc(page.Ties, func(tie docreach.Tie) bool { return tie.Kind == docreach.TieDocs })
 	}
 	text.Str("\n  why: the website publishes each page, and it may still describe what this work changed" +

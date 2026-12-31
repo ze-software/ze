@@ -750,7 +750,7 @@ the commit that carries it.
 |------|-----------------|
 | `./le spec claim` (`Claim`) | A `ready` spec whose design text `Admit` does not admit. Checked before the WIP cap. The spec stays `ready` and the session keeps its previous claim. The refusal says when the design changed after an approval Thomas recorded, lists what the check or the judge still owes, and names the check and judge commands. An admitted claim reports `judged: <date> "<the judge's sentence>"`, or `approved: <date> "<owner words>"` for an approval of Thomas's, followed for a carried one by the day it was carried and the judge's sentence |
 | `writeSpecReady` (pre-write hook) | An edit that makes a spec `ready`, from another Status or as a new file: from a subagent always, from the main session when `Admit` does not admit the proposed text. An edit of a spec already `ready` is not judged |
-| `./le commit create` | A hand-written `Design-approved:` body line. When closing a spec: a `departs` row its approval does not list, and an approved `departs` row whose page the spec's change set does not modify |
+| `./le commit create` | A hand-written `Design-approved:` body line. When closing a spec: a `departs` row its approval does not list, and an approved `departs` row whose page neither the spec's change set nor, for a child spec, a commit under its umbrella modifies. For a published standard the page is Ze's summary of it (`docs/contributing/committing.md`, "What the command refuses") |
 | `./le doc consistency`, on commit | A changed or removed row of a page's `## Design decisions` section, unless an approval lists a departure naming that page and decision, or Thomas ran the commit with `decision-change "<his words>"` |
 
 <!-- source: internal/le/spec/session.go -- Claim -->
@@ -2013,8 +2013,8 @@ destroys.
 
 Every closure says whether operators see a change. `./le commit create`
 refuses commit B unless the prospective tree holds a valid
-`website/changes/fragments/<stem>.md` that this spec's work or this script
-wrote, or the commit carries `no-news "<reason>"`, which becomes a `No-news:`
+`website/changes/fragments/<stem>.md` that this spec's work, this script or, for
+a child spec, a commit under its umbrella wrote, or the commit carries `no-news "<reason>"`, which becomes a `No-news:`
 trailer. The reason names each YANG module and Go package whose settings or
 commands the spec's work changed, and one that leaves a name out is refused with
 the names. Carrying both a fragment and a reason is refused. A fragment also

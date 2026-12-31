@@ -51,7 +51,7 @@ func newsUnknownLine(err error) string {
 // newsPagesReport answers the pages tied to the work that the closure's gate
 // does not ask about.
 func newsPagesReport(root, stem string, options *Options, changed []string, content prospectiveContent) ([]string, error) {
-	reach, err := newNewsReach(root, content.tree, changed)
+	reach, err := newNewsReach(root, content.tree, changed, nil)
 	if err != nil {
 		return nil, err
 	}
