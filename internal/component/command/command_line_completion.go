@@ -344,7 +344,7 @@ func commandLineOuterState(
 ) (restActive, closedQuote, wholeOuterQuoted bool, innerLine string) {
 	allArgs := append(slices.Clone(res.arguments), partial)
 	defs := argDefsForCompletion(textbuf.Join(res.registered, " "), res.node)
-	start, from := RestOfLineRange(allArgs, defs, res.bound)
+	start, from, _ := CommandLineArgRange(res.typed, allArgs, defs, res.bound)
 	if start < 0 {
 		return false, false, false, ""
 	}
@@ -364,6 +364,68 @@ func commandLineOuterState(
 		}
 	}
 	return true, false, wholeOuterQuoted, strings.Join(allArgs[from:], " ")
+}
+
+// CommandLineArgRange answers the argument-slice indices of the command-line
+// argument (start before any keyword introducing it, [from:end) holding the
+// inner command text). When defs declares a ze:rest-of-line leaf, RestOfLineRange
+// decides it; otherwise a trailing non-path string leaf (when every other
+// mandatory leaf is already bound in preMatched) is matched either by its
+// keyword pair or as a lone bare token.
+func CommandLineArgRange(pathWords, args []string, defs []ArgDef, preMatched map[string]string) (start, from, end int) {
+	if s, f := RestOfLineRange(args, defs, preMatched); s >= 0 {
+		return s, f, len(args)
+	}
+	var cmdLeaf *ArgDef
+	for i := range defs {
+		def := &defs[i]
+		if def.Kind() == ArgFlag {
+			continue
+		}
+		if def.PositionalOnly() {
+			continue
+		}
+		if _, isBound := preMatched[def.Name()]; isBound {
+			continue
+		}
+		if isPathPlacedDef(pathWords, def) {
+			if def.Mandatory() {
+				return -1, -1, -1
+			}
+			continue
+		}
+		if cmdLeaf == nil && def.Kind() == ArgString {
+			cmdLeaf = def
+			continue
+		}
+		if def.Mandatory() {
+			return -1, -1, -1
+		}
+	}
+	if cmdLeaf == nil {
+		return -1, -1, -1
+	}
+	if len(args) >= 2 {
+		if strings.EqualFold(args[0], cmdLeaf.Name()) {
+			return 0, 1, 2
+		}
+	}
+	if len(args) == 1 {
+		return 0, 0, 1
+	}
+	return -1, -1, -1
+}
+
+func isPathPlacedDef(typedPath []string, def *ArgDef) bool {
+	if def.Anchor() != "" {
+		return true
+	}
+	for _, tok := range typedPath {
+		if strings.EqualFold(tok, def.Name()) {
+			return true
+		}
+	}
+	return false
 }
 
 // GhostTextFromAnswer derives the inline ghost text from a CompletionAnswer.

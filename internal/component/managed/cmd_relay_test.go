@@ -301,12 +301,12 @@ func TestRelayCommandGrantAndHubScope(t *testing.T) {
 
 	// Device-name leaf refuses run, operate, and help in any letter case.
 	for _, reservedLine := range []string{
-		`request fleet command device run operate "show fleet"`,
-		`request fleet command device operate run "show fleet"`,
-		`request fleet command device help run "show fleet"`,
-		`request fleet command device run run "show fleet"`,
-		`request fleet command device RUN operate "show fleet"`,
-		`request fleet command device run operate show fleet`,
+		`request fleet command device run name operate "show fleet"`,
+		`request fleet command device operate name run "show fleet"`,
+		`request fleet command device help name run "show fleet"`,
+		`request fleet command device run name run "show fleet"`,
+		`request fleet command device RUN name operate "show fleet"`,
+		`request fleet command device run name help "show fleet"`,
 	} {
 		beforeReserved := deviceOps.Load()
 		resp, reservedErr := dispatchHub("admin-user", hubAuth, reservedLine)
@@ -317,6 +317,20 @@ func TestRelayCommandGrantAndHubScope(t *testing.T) {
 		assert.Contains(t, resp.Error, "help", reservedLine)
 		assert.Contains(t, resp.Error, "rename the device", reservedLine)
 		assert.Equal(t, beforeReserved, deviceOps.Load(), reservedLine)
+	}
+	for _, unkeyedReservedLine := range []string{
+		`request fleet command device run operate "show fleet"`,
+		`request fleet command device operate run "show fleet"`,
+		`request fleet command device help run "show fleet"`,
+		`request fleet command device run run "show fleet"`,
+		`request fleet command device RUN operate "show fleet"`,
+		`request fleet command device run operate show fleet`,
+	} {
+		beforeReserved := deviceOps.Load()
+		resp, reservedErr := dispatchHub("admin-user", hubAuth, unkeyedReservedLine)
+		require.Error(t, reservedErr, unkeyedReservedLine)
+		require.NotNil(t, resp, unkeyedReservedLine)
+		assert.Equal(t, beforeReserved, deviceOps.Load(), unkeyedReservedLine)
 	}
 
 	// AC-18 & AC-2: relay-profile read-only with NO system authorization block
@@ -1070,4 +1084,284 @@ func TestRelayGroupResult(t *testing.T) {
 	busyCancel()
 	close(slowGate)
 	busyWG.Wait()
+}
+
+// VALIDATES: spec-fleet-9 security -- an authz deny entry on a device or label
+// (`request fleet command device edge-01`, `monitor fleet command device edge-01`,
+// `request fleet command label env=prod`) cannot be bypassed by placing the target
+// name or label after the command or by repeating its keyword.
+func TestRelayDenyEntryBlocksEveryPostCommandSpelling(t *testing.T) {
+	root := testRoot(t)
+	installCA(t, root)
+
+	hubSrv, err := managedhub.NewManagedServer(managedhub.ManagedServerConfig{
+		Authority: root,
+		Listeners: []managedhub.ManagedListener{{
+			Addr: "127.0.0.1:0",
+			Clients: map[string]string{
+				"edge-01": testHubToken,
+				"edge-02": testHubToken,
+			},
+			ClientLabels: map[string]map[string]string{
+				"edge-01": {"env": "prod"},
+				"edge-02": {"env": "stage"},
+			},
+		}},
+		ReadConfig: func(string) ([]byte, error) { return []byte("/* cfg */"), nil },
+	})
+	require.NoError(t, err)
+	require.NoError(t, hubSrv.Start(t.Context()))
+	t.Cleanup(hubSrv.Stop)
+
+	deviceDisp := plugindispatch.NewDispatcher()
+	const (
+		devReadCmd   = "show relay sample"
+		devWriteCmd  = "request relay sample reset"
+		devStreamCmd = "monitor relay denytest"
+	)
+	require.NoError(t, deviceDisp.RegisterWithOptions(devReadCmd,
+		func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"ok": true}), nil
+		}, "sample read", plugindispatch.RegisterOptions{ReadOnly: true}))
+	require.NoError(t, deviceDisp.RegisterWithOptions(devWriteCmd,
+		func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"mutated": true}), nil
+		}, "sample write", plugindispatch.RegisterOptions{ReadOnly: false}))
+
+	var edge01StreamHits atomic.Int32
+	plugindispatch.RegisterStreamingHandler(devStreamCmd, plugindispatch.OneShotStreamingOnly,
+		func(_ context.Context, _ plugindispatch.Runtime, w io.Writer, _ string, _ command.ValidatedArgs) error {
+			_, _ = io.WriteString(w, "stream-chunk\n")
+			return nil
+		})
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(devStreamCmd) })
+
+	hubServer, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	require.NoError(t, err)
+	t.Cleanup(hubServer.Stop)
+	hubDisp := hubServer.Dispatcher()
+
+	var edge01Touched atomic.Int32
+	var edge02Touched atomic.Int32
+	addr := hubSrv.Addrs()[0].String()
+	adminGrant := grantOf(t, "admin", "admin")
+
+	connectDevice := func(name string, touchCounter *atomic.Int32, isEdge01 bool) {
+		mc := connectReportCommandClient(t, addr, name)
+		t.Cleanup(func() { _ = mc.Close() }) //nolint:errcheck // test teardown
+		stopRelay, sErr := startRelaySession(t.Context(), mc, &ClientConfig{
+			Name:       name,
+			RelayPool:  newTestRelayPool(t),
+			RelayGrant: func() RelayGrant { return adminGrant },
+			Relay: RelayDaemon{
+				Dispatcher: func() *plugindispatch.Dispatcher { return deviceDisp },
+				Dispatch: func(ctx context.Context, caller plugin.CallerIdentity, line string) (*plugin.Response, error) {
+					touchCounter.Add(1)
+					return deviceDisp.Dispatch(&plugindispatch.CommandContext{
+						RequestContext: ctx, Username: caller.Username, RemoteAddr: caller.RemoteAddr,
+						Surface: caller.Surface, Authorizer: caller.Authorizer,
+					}, line)
+				},
+				Help: func(_ context.Context, _ plugin.CallerIdentity, _ string) (*plugin.Response, error) {
+					touchCounter.Add(1)
+					return plugin.NewResponse(plugin.StatusDone, plugin.Slice[plugin.Map]{
+						{"value": devReadCmd, "short-help": "sample read"},
+					}), nil
+				},
+				Stream: func(ctx context.Context, caller plugin.CallerIdentity, line string, w io.Writer) (bool, error) {
+					touchCounter.Add(1)
+					if isEdge01 {
+						edge01StreamHits.Add(1)
+					}
+					return testStreamDispatcher(deviceDisp)(ctx, caller, line, w)
+				},
+				LocalAuthorizer: func() aaa.Authorizer { return relayAdmin },
+			},
+		}, addr)
+		require.NoError(t, sErr)
+		t.Cleanup(stopRelay)
+		callResyncFetch(t, mc, fleet.ConfigFetchRequest{
+			Relay: &fleet.RelayAdvertisement{Version: fleet.RelayVersion, Grant: fleet.RelayGrantGranted, Profile: "admin"},
+		})
+	}
+	connectDevice("edge-01", &edge01Touched, true)
+	connectDevice("edge-02", &edge02Touched, false)
+
+	store := authz.NewStore()
+	store.AddProfile(authz.Profile{
+		Name: "deny-edge01",
+		Run: authz.Section{
+			Default: authz.Allow,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Deny, Match: "request fleet command device edge-01"},
+				{Number: 20, Action: authz.Deny, Match: "monitor fleet command device edge-01"},
+				{Number: 30, Action: authz.Deny, Match: "request fleet command label env=prod"},
+			},
+		},
+		Edit: authz.Section{
+			Default: authz.Allow,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Deny, Match: "request fleet command device edge-01"},
+				{Number: 20, Action: authz.Deny, Match: "monitor fleet command device edge-01"},
+				{Number: 30, Action: authz.Deny, Match: "request fleet command label env=prod"},
+			},
+		},
+	})
+	store.AssignProfiles("op", []string{"deny-edge01"})
+	hubAuth := authz.StoreAuthorizer{Store: store}
+	hubDisp.SetAuthorizer(hubAuth)
+
+	dispatchAsOp := func(line string) (*plugin.Response, error) {
+		return hubDisp.Dispatch(&plugindispatch.CommandContext{
+			Server:         hubServer,
+			RequestContext: t.Context(),
+			Username:       "op",
+			Surface:        "ssh",
+			Authorizer:     hubAuth,
+		}, line)
+	}
+
+	deniedOneShotLines := []string{
+		// device run
+		`request fleet command device edge-01 run "` + devReadCmd + `"`,
+		`request fleet command device run name edge-01 "` + devReadCmd + `"`,
+		`request fleet command device run edge-01 "` + devReadCmd + `"`,
+		`request fleet command device run name edge-01 name "` + devReadCmd + `"`,
+		`request fleet command device run "` + devReadCmd + `" name edge-01`,
+		`request fleet command device run line "` + devReadCmd + `" name edge-01`,
+		`request fleet command device run name edge-01 line "` + devReadCmd + `"`,
+		`request fleet command device run edge-02 name edge-01`,
+		// device operate
+		`request fleet command device edge-01 operate "` + devWriteCmd + `"`,
+		`request fleet command device operate name edge-01 "` + devWriteCmd + `"`,
+		`request fleet command device operate edge-01 "` + devWriteCmd + `"`,
+		`request fleet command device operate name edge-01 name "` + devWriteCmd + `"`,
+		`request fleet command device operate "` + devWriteCmd + `" name edge-01`,
+		`request fleet command device operate line "` + devWriteCmd + `" name edge-01`,
+		`request fleet command device operate name edge-01 line "` + devWriteCmd + `"`,
+		`request fleet command device operate edge-02 name edge-01`,
+		// device help
+		`request fleet command device edge-01 help "` + devReadCmd + `"`,
+		`request fleet command device help name edge-01 "` + devReadCmd + `"`,
+		`request fleet command device help edge-01 "` + devReadCmd + `"`,
+		`request fleet command device help name edge-01 name "` + devReadCmd + `"`,
+		`request fleet command device help "` + devReadCmd + `" name edge-01`,
+		`request fleet command device help edge-02 name edge-01`,
+		`request fleet command device edge-01 help`,
+		`request fleet command device help name edge-01`,
+		`request fleet command device help edge-01`,
+		// label run
+		`request fleet command label env=prod run "` + devReadCmd + `"`,
+		`request fleet command label run label env=prod "` + devReadCmd + `"`,
+		`request fleet command label run env=prod "` + devReadCmd + `"`,
+		`request fleet command label run label env=prod label "` + devReadCmd + `"`,
+		`request fleet command label run env=prod label "` + devReadCmd + `"`,
+		`request fleet command label run "` + devReadCmd + `" label env=prod`,
+	}
+
+	for _, line := range deniedOneShotLines {
+		before := edge01Touched.Load()
+		resp, dErr := dispatchAsOp(line)
+		assert.Error(t, dErr, "denied line must be refused before reaching device: %s (resp=%+v)", line, resp)
+		if resp != nil {
+			assert.Equal(t, plugin.StatusError, resp.Status, "denied line must not succeed: %s", line)
+		}
+		assert.Equal(t, before, edge01Touched.Load(), "denied line must not reach edge-01: %s", line)
+	}
+
+	// Syntactically naming the inner command after `name` names a nonexistent device
+	// rather than edge-01; it must still fail with StatusError and never touch edge-01.
+	for _, line := range []string{
+		`request fleet command device run edge-01 name "` + devReadCmd + `"`,
+		`request fleet command device operate edge-01 name "` + devWriteCmd + `"`,
+		`request fleet command device help edge-01 name "` + devReadCmd + `"`,
+	} {
+		before := edge01Touched.Load()
+		resp, _ := dispatchAsOp(line)
+		require.NotNil(t, resp, line)
+		assert.Equal(t, plugin.StatusError, resp.Status, line)
+		assert.Equal(t, before, edge01Touched.Load(), "line must not reach edge-01: %s", line)
+	}
+
+	deniedMonitorLines := []struct {
+		line        string
+		mustRewrite bool
+	}{
+		{`monitor fleet command device edge-01 run "` + devStreamCmd + `"`, true},
+		{`monitor fleet command device run name edge-01 "` + devStreamCmd + `"`, true},
+		{`monitor fleet command device run "` + devStreamCmd + `" name edge-01`, true},
+		{`monitor fleet command device run line "` + devStreamCmd + `" name edge-01`, true},
+		{`monitor fleet command device run name edge-01 line "` + devStreamCmd + `"`, true},
+		{`monitor fleet command device run edge-02 name edge-01`, true},
+		{`monitor fleet command device run edge-01 "` + devStreamCmd + `"`, false},
+		{`monitor fleet command device run name edge-01 name "` + devStreamCmd + `"`, false},
+	}
+	for _, tc := range deniedMonitorLines {
+		streamLine, readErr := hubDisp.ReadStreamLine(tc.line, command.StreamRenderingEngine)
+		if readErr != nil {
+			continue
+		}
+		authOK := hubAuth.Authorize("op", "", streamLine.Text(), true)
+		if tc.mustRewrite {
+			assert.False(t, authOK,
+				"monitor stream line %q rewritten to %q must be denied by hub authz", tc.line, streamLine.Text())
+		}
+		handler, args, gErr := plugindispatch.GetStreamingHandlerRendered(&streamLine)
+		if !tc.mustRewrite && authOK {
+			assert.Error(t, gErr, "unrewritten monitor line %q must be refused at arg validation", tc.line)
+		}
+		if gErr == nil && handler != nil {
+			var out bytes.Buffer
+			before := edge01Touched.Load()
+			beforeStream := edge01StreamHits.Load()
+			streamErr := handler(plugin.WithCallerAuthorizer(t.Context(), hubAuth), hubServer, &out, "op", args)
+			assert.Error(t, streamErr, "monitor handler must refuse denied line: %s", tc.line)
+			assert.Equal(t, before, edge01Touched.Load(), "monitor line must not reach edge-01: %s", tc.line)
+			assert.Equal(t, beforeStream, edge01StreamHits.Load(), "monitor line must not stream edge-01: %s", tc.line)
+		}
+	}
+	// Syntactically naming the inner command after `name` on monitor asks for a nonexistent device.
+	{
+		monNonexistent := `monitor fleet command device run edge-01 name "` + devStreamCmd + `"`
+		streamLine, readErr := hubDisp.ReadStreamLine(monNonexistent, command.StreamRenderingEngine)
+		if readErr == nil {
+			handler, args, gErr := plugindispatch.GetStreamingHandlerRendered(&streamLine)
+			if gErr == nil && handler != nil {
+				var out bytes.Buffer
+				before := edge01Touched.Load()
+				beforeStream := edge01StreamHits.Load()
+				streamErr := handler(plugin.WithCallerAuthorizer(t.Context(), hubAuth), hubServer, &out, "op", args)
+				assert.Error(t, streamErr, monNonexistent)
+				assert.Equal(t, before, edge01Touched.Load(), monNonexistent)
+				assert.Equal(t, beforeStream, edge01StreamHits.Load(), monNonexistent)
+			}
+		}
+	}
+
+	// Control: allowed device edge-02 and label env=stage succeed in-place and post-command.
+	for _, line := range []string{
+		`request fleet command device edge-02 run "` + devReadCmd + `"`,
+		`request fleet command device run name edge-02 "` + devReadCmd + `"`,
+		`request fleet command device edge-02 operate "` + devWriteCmd + `"`,
+		`request fleet command device operate name edge-02 "` + devWriteCmd + `"`,
+		`request fleet command device edge-02 help "` + devReadCmd + `"`,
+		`request fleet command device help name edge-02`,
+		`request fleet command label env=stage run "` + devReadCmd + `"`,
+		`request fleet command label run label env=stage "` + devReadCmd + `"`,
+	} {
+		resp, dErr := dispatchAsOp(line)
+		require.NoError(t, dErr, "allowed control line must succeed: %s", line)
+		require.NotNil(t, resp, line)
+		assert.Equal(t, plugin.StatusDone, resp.Status, line)
+	}
+
+	monAllowed, readErr := hubDisp.ReadStreamLine(`monitor fleet command device edge-02 run "`+devStreamCmd+`"`, command.StreamRenderingEngine)
+	require.NoError(t, readErr)
+	require.True(t, hubAuth.Authorize("op", "", monAllowed.Text(), true))
+	monHandler, monArgs, gErr := plugindispatch.GetStreamingHandlerRendered(&monAllowed)
+	require.NoError(t, gErr)
+	var monOut bytes.Buffer
+	require.NoError(t, monHandler(plugin.WithCallerAuthorizer(t.Context(), hubAuth), hubServer, &monOut, "op", monArgs))
+	assert.Equal(t, "stream-chunk\n", monOut.String())
+	assert.Greater(t, edge02Touched.Load(), int32(0))
 }

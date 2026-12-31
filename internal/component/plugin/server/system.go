@@ -933,11 +933,11 @@ func prepareBuiltinArgAuthz(builtin *dispatch.Command, completedArgs []string, p
 	allArgs := make([]string, 0, len(completedArgs)+1)
 	allArgs = append(allArgs, completedArgs...)
 	allArgs = append(allArgs, partial)
-	start, from := command.RestOfLineRange(allArgs, builtin.ArgDefs, selectors)
+	start, from, end := command.CommandLineArgRange(strings.Fields(builtin.Name), allArgs, builtin.ArgDefs, selectors)
 	if start < 0 {
 		return completedArgs, "", partial, nil
 	}
-	innerLine = strings.Join(allArgs[from:], " ")
+	innerLine = strings.Join(allArgs[from:end], " ")
 	innerAuthz, err := command.ScanInvocationAuthzTokens(innerLine)
 	if err != nil {
 		return nil, "", "", err

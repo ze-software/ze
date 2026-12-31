@@ -120,17 +120,32 @@ func relayLikeTestDefs() []command.ArgDef {
 	return []command.ArgDef{deviceName, inner}
 }
 
+func relaySingleArgTestDefs() []command.ArgDef {
+	deviceName := commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true}))
+	deviceName = deviceName.WithAnchor("device")
+	inner := commandtest.Must(command.NewStringArg("line", nil, nil, command.ArgOptions{Mandatory: true}))
+	return []command.ArgDef{deviceName, inner}
+}
+
 func TestArgumentCommandLineRequiresRestLeaf(t *testing.T) {
 	d := NewDispatcher()
 	name := commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true}))
+	name = name.WithAnchor("device")
 	err := d.RegisterWithOptions("request test device run", kioskDone, "Run command", RegisterOptions{
 		ArgDefs:             []command.ArgDef{name},
+		CompletePathValues:  []string{"name"},
 		ArgumentCommandLine: true,
 	})
 	require.ErrorIs(t, err, ErrArgumentCommandLineRequiresRestLeaf)
 
 	require.NoError(t, d.RegisterWithOptions("request test device run", kioskDone, "Run command", RegisterOptions{
 		ArgDefs:             relayLikeTestDefs(),
+		ArgumentCommandLine: true,
+	}))
+
+	dSingle := NewDispatcher()
+	require.NoError(t, dSingle.RegisterWithOptions("request test device run", kioskDone, "Run command", RegisterOptions{
+		ArgDefs:             relaySingleArgTestDefs(),
 		ArgumentCommandLine: true,
 	}))
 }
@@ -329,6 +344,29 @@ func TestArgumentCommandLineInnerWordAuthz(t *testing.T) {
 		require.Error(t, err)
 		assert.Empty(t, authz.typedCalls, "authorizer must not be called for an unparseable inner line")
 		assert.Implements(t, (*aaa.CommandArgsAuthorizer)(nil), authz)
+	})
+
+	t.Run("single argument command line without rest leaf", func(t *testing.T) {
+		d := NewDispatcher()
+		var gotLine string
+		handler := func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+			val, ok := validated.Value("line")
+			require.True(t, ok)
+			gotLine = val
+			return &plugin.Response{Status: plugin.StatusDone}, nil
+		}
+		require.NoError(t, d.RegisterWithOptions("request test device run", handler, "Run", RegisterOptions{
+			ArgDefs:             relaySingleArgTestDefs(),
+			ArgumentCommandLine: true,
+		}))
+		authz := &recordingCommandArgsAuthz{}
+		d.SetAuthorizer(authz)
+		resp, err := d.Dispatch(kioskCaller(), `request test device edge-01 run "show bgp peer | count"`)
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusDone, resp.Status)
+		assert.Equal(t, "show bgp peer | count", gotLine)
+		require.Len(t, authz.typedCalls, 1)
+		assert.Equal(t, []string{"test", "device", "edge-01", "run", "show", "bgp", "peer", "|", "count"}, authz.typedCalls[0].args)
 	})
 }
 

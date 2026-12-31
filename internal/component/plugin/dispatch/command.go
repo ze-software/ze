@@ -1089,7 +1089,7 @@ func (d *Dispatcher) RegisterWithOptions(name string, handler Handler, help stri
 			"Contact your Ze maintainer for a corrected build.")
 	}
 	if cmd.ArgumentCommandLine {
-		if !hasRestOfLineLeaf(cmd.ArgDefs) {
+		if !hasCommandLineLeaf(name, cmd.ArgDefs, cmd.CompletePathValues) {
 			var problem textbuf.Buffer
 			problem.Str("This Ze build cannot serve the builtin command ").Quoted(name)
 			if cmd.Owner != "" {
@@ -1604,11 +1604,31 @@ func applyExtractedSelectors(ctx *CommandContext, selectors map[string]string) {
 	}
 }
 
-func hasRestOfLineLeaf(defs []command.ArgDef) bool {
+func hasCommandLineLeaf(name string, defs []command.ArgDef, pathValues []string) bool {
 	for i := range defs {
 		if defs[i].Rest() {
 			return true
 		}
+	}
+	pathWords := strings.Fields(name)
+	for i := range defs {
+		def := &defs[i]
+		if def.Kind() != command.ArgString {
+			continue
+		}
+		if def.PositionalOnly() {
+			continue
+		}
+		if def.Anchor() != "" {
+			continue
+		}
+		if slices.ContainsFunc(pathWords, func(tok string) bool { return strings.EqualFold(tok, def.Name()) }) {
+			continue
+		}
+		if slices.ContainsFunc(pathValues, func(pv string) bool { return strings.EqualFold(pv, def.Name()) }) {
+			continue
+		}
+		return true
 	}
 	return false
 }
@@ -1688,22 +1708,24 @@ func ExpandCommandLineAuthzWords(
 	if !cmd.ArgumentCommandLine {
 		return combineAuthzTokens(pathWords, argWords, outerPipe, instance), nil
 	}
-	start, from := command.RestOfLineRange(argWords, cmd.ArgDefs, selectors)
+	start, from, end := command.CommandLineArgRange(strings.Fields(cmd.Name), argWords, cmd.ArgDefs, selectors)
 	if start < 0 {
 		return combineAuthzTokens(pathWords, argWords, outerPipe, instance), nil
 	}
 	var innerTokens []string
-	if from < len(argWords) {
+	if from < end && end <= len(argWords) {
 		var err error
-		innerTokens, err = command.TypedLineTokens(strings.Join(argWords[from:], " "))
+		innerTokens, err = command.TypedLineTokens(strings.Join(argWords[from:end], " "))
 		if err != nil {
 			return nil, err
 		}
 	}
-	bare := make([]string, 0, len(pathWords)+start+len(innerTokens))
+	trailing := argWords[min(end, len(argWords)):]
+	bare := make([]string, 0, len(pathWords)+start+len(innerTokens)+len(trailing))
 	bare = append(bare, pathWords...)
 	bare = append(bare, argWords[:start]...)
 	bare = append(bare, innerTokens...)
+	bare = append(bare, trailing...)
 	return append(command.WithInstance(bare, instance), outerPipe...), nil
 }
 

@@ -41,6 +41,8 @@ func sampleValues(def *command.ArgDef) (denied, allowed string, ok bool) {
 		{"192.0.2.0/24", "198.51.100.0/24"},
 		{"192.0.2.9", "198.51.100.9"},
 		{"ipv4/unicast", "ipv6/unicast"},
+		{"env=denied", "env=allowed"},
+		{"task-1", "task-2"},
 		{strings.Repeat("a", 16), strings.Repeat("b", 16)},
 		{strings.Repeat("a", 64), strings.Repeat("b", 64)},
 		{"QUJD", "REVG"},
@@ -240,9 +242,23 @@ func TestDenyEntryCoversAPathValueWhereverItIsTyped(t *testing.T) {
 				assert.ErrorIs(t, err, plugindispatch.ErrUnauthorized, line)
 				assert.Empty(t, ran, "the profile denies the value and the command ran: %s", line)
 			}
+			streamingOnly := plugindispatch.StreamingOnlyRefusal(c.path, c.path) != nil
 			served := append([]string{c.inPlace(c.allowed)}, c.spellings(c.allowed)...)
 			for _, line := range served {
 				ran, err := dispatch(line)
+				if streamingOnly {
+					var streamErr *plugindispatch.StreamingOnlyError
+					assert.ErrorAs(t, err, &streamErr, line)
+					sl, readErr := d.ReadStreamLine(line, command.StreamRenderingEngine)
+					require.NoError(t, readErr, line)
+					mCmd, mArgs, mSel, mOK := d.MatchBuiltinTokens(sl.Words())
+					require.True(t, mOK, line)
+					mVal, vErr := command.ValidateCommandArgs(mCmd.Name, mArgs, mCmd.ArgDefs, mSel)
+					require.NoError(t, vErr, line)
+					gotVal, _ := mVal.Value(c.leaf)
+					assert.Equal(t, c.allowed, gotVal, line)
+					continue
+				}
 				assert.NoError(t, err, line)
 				assert.Equal(t, []string{c.allowed}, ran, line)
 			}

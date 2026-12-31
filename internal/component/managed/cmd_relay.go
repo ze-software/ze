@@ -42,9 +42,10 @@ const (
 	pathFleetCommandLabelRun         = "request fleet command label run"
 	pathMonitorFleetCommandDeviceRun = "monitor fleet command device run"
 
-	leafRelayDeviceName = "name"
-	leafRelayLabel      = "label"
-	leafRelayCommand    = "command"
+	leafRelayDeviceName  = "name"
+	leafRelayLabel       = "label"
+	leafRelayCommand     = "command"
+	leafRelayCommandLine = "line"
 
 	relayCompletionMaxCandidates = 1024
 	relayCompletionMaxBytes      = 256
@@ -168,7 +169,7 @@ func executeSingleDeviceRelay(
 	helpMode bool,
 ) (*plugin.Response, error) {
 	device, hasDevice := validated.Value(leafRelayDeviceName)
-	innerLine, hasLine := validated.Value(leafRelayCommand)
+	innerLine, hasLine := validated.Value(leafRelayCommandLine)
 	if !hasDevice {
 		return plugin.OperatorErrorResponse(opererr.New(
 			cmdPath+": no managed device was named",
@@ -229,7 +230,7 @@ func handleMonitorFleetCommandDeviceRun(
 		ctx = context.Background()
 	}
 	device, hasDevice := validated.Value(leafRelayDeviceName)
-	innerLine, hasLine := validated.Value(leafRelayCommand)
+	innerLine, hasLine := validated.Value(leafRelayCommandLine)
 	if !hasDevice {
 		return opererr.New(
 			pathMonitorFleetCommandDeviceRun+": no managed device was named",
@@ -864,7 +865,7 @@ var labelTaskStarter func(cmdCtx *plugindispatch.CommandContext, label, innerLin
 
 func handleFleetCommandLabelRun(cmdCtx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	label, hasLabel := validated.Value(leafRelayLabel)
-	innerLine, hasLine := validated.Value(leafRelayCommand)
+	innerLine, hasLine := validated.Value(leafRelayCommandLine)
 	if !hasLabel {
 		return plugin.OperatorErrorResponse(opererr.New(
 			pathFleetCommandLabelRun+": no label selector was named",

@@ -237,6 +237,23 @@ func UnregisterStreamingHandler(prefix string) {
 // then looks the handler up from that same line (GetStreamingHandlerRendered),
 // so the line accounted, authorized and run is one line.
 func (d *Dispatcher) ReadStreamLine(input string, rendering command.StreamRendering) (command.StreamLine, error) {
+	if d != nil {
+		var match lineMatch
+		line, err := command.ReadDispatchLineWith(input, func(words []string) (command.CommandResolution, error) {
+			resolved, resolveErr := d.resolveLine(words, &match)
+			if resolveErr == nil {
+				guardAwaitedSelector(nil, &resolved, &match)
+			}
+			return resolved, resolveErr
+		})
+		if err != nil {
+			return command.StreamLine{}, err
+		}
+		if err := placeValues(nil, &line, &match); err != nil {
+			return command.StreamLine{}, err
+		}
+		input = line.Text()
+	}
 	return command.ReadStreamLineWith(input, rendering, d.LineCommand)
 }
 
