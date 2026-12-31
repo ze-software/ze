@@ -74,7 +74,7 @@ policy {
 		interface eth0;
 		rule steer {
 			when { source-address @good_net; }
-			then { table 100; }
+			then { table 100; accept; }
 		}
 	}
 }
@@ -114,14 +114,14 @@ policy {
 		interface eth0;
 		rule steer {
 			when { source-address @good_net; }
-			then { table 100; }
+			then { table 100; accept; }
 		}
 	}
 	route bad {
 		interface eth0;
 		rule broken {
 			when { source-address @broken_net; }
-			then { table 101; }
+			then { table 101; accept; }
 		}
 	}
 }
@@ -179,8 +179,9 @@ expect=stdout:contains=includes a mask
 cmd=foreground:seq=8:exec=ze start start-scope.conf
 expect=exit:code=1
 expect=file:path=start-scope.conf:contains=route bad
-expect=stderr:contains=policy route bad
-expect=stderr:contains=names @broken_net, the address group this start left out
+expect=stderr:contains=policy/route[bad]/rule[broken]/when/source-address: names @broken_net: this start left out the address group broken_net
 expect=stderr:contains=has host bits set
+expect=stderr:contains=fix: delete policy address-group broken_net cidr 10.0.0.1/8, then set policy address-group broken_net cidr 10.0.0.0/8
+expect=stderr:contains=no earlier configuration is recorded
 reject=stderr:contains=no address group broken_net is defined
 reject=stderr:pattern=panic
