@@ -131,7 +131,10 @@ const findingDetailIndent = "    "
 
 // repairFixPeerReference is the repair ID of every finding whose fix is a
 // corrected peer setting or cross-reference.
-const repairFixPeerReference = "fix-peer-reference"
+const (
+	repairFixPeerReference        = "fix-peer-reference"
+	repairFixPeerReferenceSummary = "Correct peer settings or cross-reference"
+)
 
 // writeFindingDetail writes, after the message already in b, why the finding
 // matters and the command that fixes it, each on a line of its own opened by
@@ -808,7 +811,7 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 		absences, peersErr := infra.ValidateBGPPeersWithPolicy(tree)
 		if peersErr != nil {
 			result.addErrorWithRepair("config-bgp-peer", peersErr.Error(),
-				&diagnostic.Repair{ID: repairFixPeerReference, Summary: "Correct peer settings or cross-reference"}, diagnostic.SafetyRequiresHumanReview)
+				&diagnostic.Repair{ID: repairFixPeerReference, Summary: repairFixPeerReferenceSummary}, diagnostic.SafetyRequiresHumanReview)
 			return result
 		}
 		for _, a := range absences {
@@ -820,7 +823,7 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 		peers, summaryErr := infra.SummarizeBGPPeers(tree)
 		if summaryErr != nil {
 			result.addErrorWithRepair("config-bgp-peer", summaryErr.Error(),
-				&diagnostic.Repair{ID: repairFixPeerReference, Summary: "Correct peer settings or cross-reference"}, diagnostic.SafetyRequiresHumanReview)
+				&diagnostic.Repair{ID: repairFixPeerReference, Summary: repairFixPeerReferenceSummary}, diagnostic.SafetyRequiresHumanReview)
 			return result
 		}
 		result.Config = buildValidationSummary(bgpTree, peers, tree)
@@ -830,7 +833,7 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 		peers, summaryErr := infra.SummarizeBGPPeers(tree)
 		if summaryErr != nil {
 			result.addErrorWithRepair("config-bgp-peer", summaryErr.Error(),
-				&diagnostic.Repair{ID: repairFixPeerReference, Summary: "Correct peer settings or cross-reference"}, diagnostic.SafetyRequiresHumanReview)
+				&diagnostic.Repair{ID: repairFixPeerReference, Summary: repairFixPeerReferenceSummary}, diagnostic.SafetyRequiresHumanReview)
 			return result
 		}
 		addMissingPeerSettings(result, peers.Refused)
