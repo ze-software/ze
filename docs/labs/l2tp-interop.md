@@ -810,6 +810,22 @@ readiness, kernel prerequisite and cleanup.
 <!-- source: internal/le/interoplab/l2tp/l2tp.go -- LabBinaries, prepareScenario -->
 <!-- source: internal/le/interoplab/l2tp/scenarios.go -- scenarioCheckerMap -->
 
+### l2tp-many-lines-bngblaster
+
+BNG Blaster is the LAC and carries many simulated homes in one L2TP tunnel to
+Ze. The steps, the variables (`ZE_LAB_LINES`, `ZE_LAB_CYCLES` and
+`ZE_LAB_LINE_RATE`) and the limits are those of
+[pppoe-many-lines-bngblaster](pppoe-interop.md#pppoe-many-lines-bngblaster).
+
+```
+ZE_LAB_LINES=1000 ZE_LAB_CYCLES=3 \
+  ZE_L2TP_INTEROP_SCENARIO=l2tp-many-lines-bngblaster ./le test deployment docker-l2tp-ppp
+```
+
+BNG Blaster answers for 172.29.0.21, an address that its container does not
+own, so the container's kernel does not answer Ze in its place.
+<!-- source: internal/le/interoplab/l2tp/register_bngblaster.go -- manyLinesPlan, checkManyLines -->
+
 ## Relationship to Other Evidence
 
 | Action | What it proves | PPPoL2TP required |

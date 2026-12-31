@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/le/interoplab"
+	"github.com/ze-software/ze/internal/le/interoplab/bngblaster"
 	"github.com/ze-software/ze/internal/le/interoplab/grantcheck"
 )
 
@@ -61,6 +62,10 @@ func TestL2TPLabPeersRunWithoutPrivilege(t *testing.T) {
 				want = grantcheck.Grants{Capabilities: []string{"NET_ADMIN"}, Devices: []string{"/dev/ppp"}}
 			case imageFRR:
 				want = grantcheck.Grants{Capabilities: []string{"NET_ADMIN", "SYS_ADMIN"}}
+			case bngblaster.ImageName:
+				// BNG Blaster runs PPP in its own process: no PPP device.
+				want = grantcheck.Grants{Capabilities: []string{"NET_ADMIN"},
+					Sysctls: grantcheck.Parse(nil, bngblaster.PeerArguments()).Sysctls}
 			}
 			for _, problem := range grantcheck.Problems(grantcheck.ParsePeer(peer, grantcheck.StagedRoots(t)...), want) {
 				t.Errorf("%s: peer %s %s", plan.Source.Name, peer.Name, problem)

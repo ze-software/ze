@@ -13,12 +13,14 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/interoplab"
+	"github.com/ze-software/ze/internal/le/interoplab/bngblaster"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
@@ -112,6 +114,9 @@ func RunAt(ctx context.Context, root string, options Options) interoplab.SuiteRe
 	}
 	if options.Scenario == "" {
 		sources = withoutAwaiting(sources, os.Stderr)
+		sources = slices.DeleteFunc(sources, func(source interoplab.ScenarioSource) bool {
+			return source.Name == blasterScenario && bngblaster.LeaveOut(source.Name, runtime.GOARCH, os.Stderr)
+		})
 	}
 	plans := make([]interoplab.ScenarioPlan, 0, len(sources))
 	for _, source := range sources {

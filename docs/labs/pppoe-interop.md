@@ -732,6 +732,43 @@ role its images support. Both checkers return a citing error at the first
 missing wire evidence rather than passing vacuously.
 `plan/post-release/features/spec-l2tp-ipv6-subscriber.md` is what switches them on.
 
+### pppoe-many-lines-bngblaster
+
+RtBrick's [BNG Blaster](https://github.com/rtbrick/bngblaster) simulates many
+homes on one Ethernet segment, and Ze is the access concentrator. The scenario
+checks the control plane only: no subscriber traffic passes.
+
+```
+ZE_LAB_LINES=1000 ZE_LAB_CYCLES=3 \
+  ZE_PPPOE_INTEROP_SCENARIO=pppoe-many-lines-bngblaster ./le test deployment docker-pppoe-accel
+```
+
+| Variable | Meaning | Default | Range |
+|----------|---------|---------|-------|
+| `ZE_LAB_LINES` | Number of homes | 100 | 1 to 65000; the check needs 2 |
+| `ZE_LAB_CYCLES` | Times all homes connect and disconnect | 3 | 1 to 1000 |
+| `ZE_LAB_LINE_RATE` | Homes started or stopped in one second | 400 | 1 to 65535 |
+
+<!-- source: internal/le/interoplab/bngblaster/bngblaster.go -- ReadOptions -->
+
+Each run does these steps, and prints the time of each one:
+
+1. All homes connect. BNG Blaster, Ze's own session count and the PPP
+   interfaces in the kernel must agree, and each home must have its own address.
+2. One home disconnects. All others must stay connected.
+3. All homes disconnect. Ze must hold no session and no PPP interface.
+4. Steps 1 and 3 repeat for each cycle.
+5. BNG Blaster is killed while all homes are connected, as in a power cut. Ze
+   must notice and remove every session by itself. Then all homes return.
+6. At the end, Ze must not hold more open files than after the first cycle.
+
+<!-- source: internal/le/interoplab/bngblaster/cycle.go -- Run.Check -->
+
+All homes and Ze share one machine, so the times show a trend on that machine
+and are not a performance figure. The BNG Blaster image is for amd64 only. On
+another host, a run with no selector prints `LEFT OUT` for this scenario.
+<!-- source: internal/le/interoplab/bngblaster/bngblaster.go -- LeaveOut -->
+
 ## Relationship to other evidence
 
 | Evidence | Ze role | Independent peer | Kernel PPPoE |

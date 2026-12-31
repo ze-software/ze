@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/le/interoplab"
+	"github.com/ze-software/ze/internal/le/interoplab/bngblaster"
 	"github.com/ze-software/ze/internal/le/interoplab/grantcheck"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
@@ -71,10 +72,15 @@ func TestPPPoELabPeersRunWithoutPrivilege(t *testing.T) {
 // forwarding on each session device it creates. accel-ppp writes no sysctl
 // the scenario relies on, so it never gets the write grant. FreeRADIUS, the
 // server of pppoe-accounting-freeradius, answers UDP and writes files in its
-// own container, so it holds no grant at all.
+// own container, so it holds no grant at all. BNG Blaster runs PPP in its own
+// process, so it holds NET_ADMIN and no PPP device.
 func peerGrants(peer string, ipv6 bool) grantcheck.Grants {
-	if peer == radiusPeerName {
+	switch peer {
+	case radiusPeerName:
 		return grantcheck.Grants{}
+	case bngblaster.PeerName:
+		return grantcheck.Grants{Capabilities: []string{"NET_ADMIN"},
+			Sysctls: grantcheck.Parse(nil, bngblaster.PeerArguments()).Sysctls}
 	}
 	grants := grantcheck.Grants{Capabilities: []string{"NET_ADMIN"}, Devices: []string{"/dev/ppp"}}
 	if !ipv6 {

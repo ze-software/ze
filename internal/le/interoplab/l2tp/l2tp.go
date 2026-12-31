@@ -10,12 +10,14 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/interoplab"
+	"github.com/ze-software/ze/internal/le/interoplab/bngblaster"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
@@ -136,6 +138,11 @@ func runAt(ctx context.Context, root, selector string, docker *interoplab.Docker
 	plans, standardFlow, err := plansAt(root, selector, environment)
 	if err != nil {
 		return interoplab.SuiteReport{SetupError: err.Error(), Code: 1}
+	}
+	if selector == "" {
+		plans = slices.DeleteFunc(plans, func(plan interoplab.ScenarioPlan) bool {
+			return plan.Source.Name == scenarioBNGBlaster && bngblaster.LeaveOut(plan.Source.Name, runtime.GOARCH, os.Stderr)
+		})
 	}
 
 	images := imageBuilds(root, plans, environment.Image)
