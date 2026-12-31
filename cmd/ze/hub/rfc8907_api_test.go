@@ -595,7 +595,7 @@ func TestAPIStreamLineWriterFlushesOnClose(t *testing.T) {
 	assert.Equal(t, []string{"line one", "no newline"}, lines)
 }
 
-// VALIDATES: Panic in streaming handler is recovered and reported as an error.
+// VALIDATES: Panic in streaming handler is recovered and reported as an operator error without exposing internal panic text.
 // PREVENTS: process crash from a misbehaving streaming handler.
 func TestAPIStreamSourceRecoversPanic(t *testing.T) {
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
@@ -610,7 +610,8 @@ func TestAPIStreamSourceRecoversPanic(t *testing.T) {
 	stream := apiStreamSource(server)
 	_, _, err = stream(context.Background(), api.CallerIdentity{Username: "alice"}, command)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "handler exploded")
+	assert.Contains(t, err.Error(), "monitor failed inside Ze: "+command)
+	assert.NotContains(t, err.Error(), "handler exploded")
 }
 
 type apiStreamTestAuthorizer struct {

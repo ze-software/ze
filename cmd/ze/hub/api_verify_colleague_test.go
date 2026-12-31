@@ -1,3 +1,5 @@
+//go:build ze_bgp && ze_ssh
+
 // Design: docs/architecture/api/architecture.md -- "API Config Session Delta Commits", the verify
 // Related: api.go -- buildAPIShared, the same session factory over the same editor
 
