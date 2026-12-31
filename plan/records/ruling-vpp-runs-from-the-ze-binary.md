@@ -18,6 +18,21 @@ Thomas Mangin, 2026-12-31 (voice-transcribed).
   directly. And if you can't, you must explain you why you can't."
 - after the direct start worked: "Document how it works, so it's well documented in
   our knowledge base and you can refer to it when you're looking at the code."
+- on how many programs there are: "I want ONE ze not two"; "you can have two services
+  but one binary, you can not have ze-vpp and ze on the disk you have only ze"
+- shown the design, with the refusal on a host that forbids programs in memory and
+  without the package's 30 second wait: "that's good and what I wanted"
+- on how VPP finds its plugins: "I would have probably tried to write an
+  LD_PRELOAD wrapper intercepting the calls to the file myself"; offered a patch to
+  VPP or that wrapper: "if it can work with an unmodified VPP why did you do it that
+  way?", then "that way we can use it with other daemons" and "yes it would allow us
+  to start other daemons with virtual FS unmodified"
+- on what starts it: "the wrapper can be another ze ... command correct?"
+
+So a preloaded wrapper answers the file calls, VPP is not patched for this, and the
+mechanism is not tied to VPP: another daemon that Ze carries can start the same way.
+Ze checks after the start that the crypto engines and the plugins really loaded,
+because a call the wrapper misses gives no error.
 
 ## What it settles
 

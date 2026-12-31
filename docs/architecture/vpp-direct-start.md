@@ -53,7 +53,10 @@ bundle: `libvcl_ldpreload.so` exists to take over the socket calls of a program,
 and preloading it would do that to VPP.
 
 The bundle's own `libc.so.6` is one of the preloaded libraries, so VPP uses no
-library of the host.
+library of the host. The loader does not enforce that: glibc 2.39 searches `/lib` and
+`/usr/lib` last, whatever `--library-path` says, and takes a library from there without
+a message. So Ze MUST refuse to start when the bundle lacks a library that a chosen file
+needs.
 
 ### What VPP itself needs
 
@@ -70,11 +73,21 @@ From memory, `/proc/self/exe` is `/memfd:ld.so (deleted)`. VPP then finds no cry
 engine **and says nothing**: `show crypto engines` is empty, and IPsec and WireGuard
 have nothing to encrypt with. Any test of this path MUST check that list.
 
-The side test answered these calls (`opendir`, `readdir`, `stat`, `open`, `dlopen`,
-`readlink`) from a small preloaded library, which read the pairs of name and memory
-file from an environment variable. That proves the method with VPP unchanged. The
-place for it in Ze is a patch in `third_party/vpp-patches-v26.06/`, because a
-library that replaces `open` for the whole of VPP hides what it does from a reader.
+A small preloaded library, the wrapper, answers these calls (`opendir`, `readdir`,
+`closedir`, `stat`, `open`, `dlopen`, `readlink`) from the memory files. It reads the
+pairs of name and memory file that Ze gives it, and passes every other call on. VPP
+itself is unchanged.
+
+Thomas chose the wrapper over a patch to VPP, because another daemon that Ze carries
+can then start the same way. So the wrapper and the code that fills the memory files
+know nothing of VPP. It works for a program that uses the C library for its file calls.
+A program linked without shared libraries needs no wrapper: it is one file, and starts
+from one memory file.
+
+**A call the wrapper misses gives no error.** The first version did not answer
+`readlink`, and VPP ran with no crypto engine. So Ze checks after each start that the
+engines and the plugins it asked for are loaded, and a new version of VPP needs that
+check before Ze carries it.
 
 ## Rules for the code
 
@@ -88,7 +101,11 @@ library that replaces `open` for the whole of VPP hides what it does from a read
 - **Do not set close-on-exec** on these files. VPP opens them by number after
   `execve`.
 - **Load what the configuration enables.** Each file costs its size in memory while
-  VPP runs. The test's choice was 56 MB, and the whole bundle is 84 MB.
+  VPP runs. The test's choice was 56 MB without DPDK, which Ze enables by default. With
+  it the figure is about 79 MB on amd64 and 65 MB on arm64.
+- **Name the memory file of the loader `vpp`.** `/proc/<pid>/exe` then reads
+  `/memfd:vpp (deleted)`. Linux adds "(deleted)" to every file that was never on a
+  drive, and an operator will ask about it.
 - **`/proc` must be mounted** in the place where VPP starts.
 
 ## What it does not need
@@ -105,8 +122,11 @@ library that replaces `open` for the whole of VPP hides what it does from a read
 |------|-----|
 | `vm.memfd_noexec` is 2 | The kernel refuses every executable memory file |
 | A security policy that forbids executing memory files, such as an SELinux policy | The policy refuses the `execve` or the mapping. Not tested |
+| A kernel older than 6.9 | Ze needs pidfs to manage VPP, whichever way VPP starts |
 
-What Ze does there, refuse or unpack to a drive, is open.
+Ze refuses there and names the setting. It does not unpack. A security tool that
+watches for programs started from memory can also raise an alert or block VPP, and
+must then be told to allow Ze.
 
 The appliance does not need this: its VPP is a set of files in a read-only image.
 
@@ -115,6 +135,7 @@ The appliance does not need this: its VPP is a set of files in a read-only image
 | Way | Why not |
 |-----|---------|
 | Jump to the bytes where they lie in the ze file | Linux starts a program only from the start of a file, and the loader needs each library as a file. Doing the kernel's and the loader's work in Ze would also put VPP in a Go process that has threads of its own |
+| A patch to VPP that takes the path of each plugin from `startup.conf` | It would fail loudly when VPP changes, but it helps VPP alone. Thomas chose the wrapper |
 | Mount a squashfs that lies inside the ze binary | It works, and was tested the same day (`plan/records/ruling-vpp-runs-from-the-ze-binary.md`). It needs root to mount, so it fits only installs where root owns the ze file. Thomas refused it |
 | Unpack to a private tmpfs | Needs a user namespace, and holds the whole bundle in memory |
 | Link VPP and its plugins into one program | A large change to how VPP is built, to carry through each new version |
@@ -197,3 +218,5 @@ The functions a change starts from:
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | Ze starts VPP directly from the bytes in the ze binary. In Thomas's words (voice-transcribed), on the design that mounted an image from the ze file as root: "This is not the design I want. I want you to try to pass it through directly. And if you can't, you must explain you why you can't." | A design that mounts VPP, or that needs root to start it, while the direct start works | plan/records/ruling-vpp-runs-from-the-ze-binary.md | 2026-12-31 |
+| A preloaded wrapper answers the file calls of a program that starts from memory, and the mechanism is not tied to VPP. In Thomas's words (voice-transcribed), offered a patch to VPP or the wrapper: "that way we can use it with other daemons" | A change to VPP for this purpose, and a wrapper or a start that names VPP in shared code | plan/records/ruling-vpp-runs-from-the-ze-binary.md | 2026-12-31 |
+| One program is on the disk, `ze`. Two services may run it. In Thomas's words (voice-transcribed): "you can have two services but one binary, you can not have ze-vpp and ze on the disk you have only ze" | A second Ze program on the disk for VPP | plan/records/ruling-vpp-runs-from-the-ze-binary.md | 2026-12-31 |
