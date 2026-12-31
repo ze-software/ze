@@ -5445,17 +5445,21 @@ pipe operator is specified. The default is `text`. Override per-session with
 `set cli format <value>` in operational mode; explicit pipe operators always win.
 
 The `cli { transcript }` leaf enables transcript recording. When set to
-`enabled`, `ze cli` and `ze config edit` sessions write all commands and their
-output to `$XDG_DATA_HOME/ze/transcripts/` (defaults to
-`~/.local/share/ze/transcripts/`). The process that runs the session's model
-writes the file: the daemon, for a session on a stored configuration (the
-daemon owns the editor, `docs/guide/config-editor.md`), so the file is on the
+`enabled`, sessions write all commands and their output to
+`$XDG_DATA_HOME/ze/transcripts/` (defaults to `~/.local/share/ze/transcripts/`).
+The process that draws the session writes the file: the daemon, for a session
+opened with `ssh <router>` or `ze ssh`, so the file is on the
 daemon host, one per session, named `transcript-<stamp>-<pid>-<n>.log`; the
 client, for `ze cli -c <command>` and for a loose-file `ze config edit`, named
 `transcript-<stamp>-<pid>.log`. Transcripts include a header with timestamp,
 username, and remote host. A locally served `ze cli -c` command also records its
 command with its pipe operators and the rendered answer, without loading SSH
 credentials or contacting a daemon. Its transcript host is `local`.
+
+An interactive `ze cli`, or a `ze config edit` of a stored configuration, is drawn
+on your own machine and is not recorded yet. The commands it runs are still judged and
+accounted on the router ([audit](audit.md)). To keep a transcript, open the session
+with `ssh <router>`.
 <!-- source: internal/component/cli/client/main.go -- runBGP, openOneShotTranscript, emitLocalResult -->
 
 A transcript write error does not fail the command. The default is
@@ -5850,7 +5854,8 @@ listens with an empty `server` list (`ssh`, `web`, `looking-glass`, `gnmi`,
 listeners would bind overlapping `ip:port` pairs in the same network instance.
 When an address comes from an empty `server` list, the error states that fact
 explicitly. Wildcard addresses (`0.0.0.0`, `::`) conflict with any address in
-the same family; cross-family entries (`0.0.0.0` vs `::1`) never conflict.
+the same family, and `::` also conflicts with any IPv4 address unless the service
+binds it for IPv6 alone; other cross-family entries (`0.0.0.0` vs `::1`) never conflict.
 
 At daemon start, Ze does not refuse to start on an empty-list default conflict:
 the service that binds second stays down and reports the collision under

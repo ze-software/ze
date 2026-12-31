@@ -233,10 +233,10 @@ ze.log.config=debug ze bgp server config.conf
 Set debug per-module with filters and named profiles (verb-first, VyOS-style):
 
 ```bash
-ze set debug module bgp.reactor                        # Enable debug
-ze set debug module bgp.reactor flag update            # Add a flag filter
-ze set debug module bgp.reactor scope neighbor 192.0.2.1  # Add a scope filter
-ze delete debug module bgp.reactor                     # Disable debug
+ze set debug module bgp.peer                        # Enable debug
+ze set debug module bgp.peer flag update            # Add a flag filter
+ze set debug module bgp.peer scope neighbor 192.0.2.1  # Add a scope filter
+ze delete debug module bgp.peer                     # Disable debug
 ze show debug profile '|' limit name default                   # Show stored profile (offline)
 show debug                                              # Show live daemon state (YANG RPC)
 ze set debug profile name deep-trace                   # Save named profile
