@@ -204,7 +204,7 @@ func (r *Run) ensureDebianImage(ctx context.Context, pin debianImagePin, rerun s
 	}
 	os.Stderr.WriteString("Downloading " + pin.url + " (about 415 MB)...\n") //nolint:errcheck // progress output
 	result, err := r.runCommand(ctx, commandSpec{
-		Name: "curl", Args: []string{"-fSL", "--progress-bar", "-o", part.Name(), pin.url},
+		Name: vppUnitCurlBin, Args: []string{vppUnitCurlFlags, "--progress-bar", "-o", part.Name(), pin.url},
 		Env: r.ops.Environ(), Stdout: os.Stderr, Stderr: os.Stderr,
 	})
 	if err != nil {

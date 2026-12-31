@@ -81,7 +81,7 @@ func (r *Run) ensureISO(ctx context.Context, arch string) (string, error) {
 	fmt.Fprintln(os.Stderr, "Downloading Alpine virt ISO...") //nolint:errcheck // progress output
 	part := b.Str(iso).Str(".part").String()
 	result, err := r.runCommand(ctx, commandSpec{
-		Name: "curl", Args: []string{"-fSL", "--progress-bar", "-o", part, url},
+		Name: vppUnitCurlBin, Args: []string{vppUnitCurlFlags, "--progress-bar", "-o", part, url},
 		Env: r.ops.Environ(), Stdout: os.Stderr, Stderr: os.Stderr,
 	})
 	if err != nil {
@@ -115,7 +115,7 @@ func (r *Run) publishedSHA256(ctx context.Context, url string) (string, error) {
 	var b textbuf.Buffer
 	checksumURL := b.Str(url).Str(".sha256").String()
 	result, err := r.runCommand(ctx, commandSpec{
-		Name: "curl", Args: []string{"-fSL", checksumURL}, Env: r.ops.Environ(),
+		Name: vppUnitCurlBin, Args: []string{vppUnitCurlFlags, checksumURL}, Env: r.ops.Environ(),
 	})
 	if err != nil {
 		return "", err
