@@ -325,9 +325,11 @@ to.
 
 ## How agents work
 
-- Keep moving when authorized: at a context handoff point while Thomas's order
-  stands, write the per-spec state file, land or record agent work, start the
-  next session naming that file, release the claim, tell him, and stop. Up to
+- Keep moving when authorized, in the session you are in. Never start another
+  session because the context fills up or a token limit is near, in Rex or
+  anywhere else: each new one pays again to read what the last one knew. Write
+  the per-spec state file and go on. The harness compacts by itself, and the
+  session recovers from that file. Start a session only when Thomas asks. Up to
   three spec closures may run in parallel (one claim and agent each; main thread
   runs all tests), and each session runs one CPU-intensive job at a time.
 - When Thomas sets a multi-phase goal and says he is away, run to completion

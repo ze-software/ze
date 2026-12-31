@@ -1,6 +1,6 @@
 ---
 name: ze-rex
-description: Use the Rex terminal for Ze work. Run a test, daemon or log in a pane Thomas can watch. Start the next Claude session at a handoff. Test a commit on the other development machine. Use when work belongs in a Rex pane, a new session or another host.
+description: Use the Rex terminal for Ze work. Run a test, daemon or log in a pane Thomas can watch. Start another Claude session when Thomas asks for one. Test a commit on the other development machine. Use when work belongs in a Rex pane, a new session or another host.
 ---
 
 # Rex for Ze
@@ -89,11 +89,11 @@ Take the `ze` binary path from the owning `./le test` action, never `bin/ze`
 say so. Stop it with `rex send-key -b "$bid" ctrl+c` and close the tab with
 `rex block close "$bid"` as soon as the daemon is no longer needed.
 
-## continue: start the next Claude session
+## continue: start another Claude session
 
-Only when this session must hand off and Thomas's order to keep going stands
-(`ai/META-DECISIONS.md`, "How agents work"). Otherwise write the handoff and
-stop.
+Only when Thomas asks for a new session. A context that fills up is no reason:
+this session writes its state file and goes on, and the harness compacts it
+(`ai/META-DECISIONS.md`, "How agents work").
 
 1. Write the per-spec state file (`./le spec state current` prints its path),
    with a `RESUME HERE` section: every next step, the claim command and his

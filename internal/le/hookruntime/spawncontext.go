@@ -11,14 +11,14 @@ import (
 	"github.com/ze-software/ze/internal/le/ai/tokens/contextsize"
 )
 
-// handoffContextTokens is the main thread's handoff threshold: "A main thread
-// past 400k context MUST write its per-spec state file and hand off"
-// (ai/rules/planning.md, the main thread supervises and verifies what comes
-// back). The figure is decimal thousands, as the token report prints it.
+// stateFileContextTokens is the context size past which the main thread has to write
+// its per-spec state file, because the harness can compact it from then on
+// (ai/META-DECISIONS.md, "How agents work"). It goes on in the same session: Thomas
+// ruled on 2026-12-31 that a full context starts no other one. The figure is decimal thousands, as the token report prints it.
 // Thomas lowered it from 600k on 2026-11-20: over 2026-11-15..20 main threads
 // averaged 315k per call, and 42% of their context was fed in calls at
 // 400k to 600k.
-const handoffContextTokens = 400_000
+const stateFileContextTokens = 400_000
 
 // hookNotice is text a hook that lets the call through gives the model as
 // additional context, under the hook event that carries it. The zero value
@@ -72,15 +72,14 @@ func spawnContextNotice(ctx context) string {
 	if err != nil {
 		return ""
 	}
-	if tokens <= handoffContextTokens {
+	if tokens <= stateFileContextTokens {
 		return ""
 	}
 	var text textbuf.Buffer
 	text.Str("Context check: this session's last recorded context is ").Int(tokens / 1000).
-		Str("k tokens, past the ").Int(handoffContextTokens / 1000).
-		Str("k handoff threshold (ai/rules/planning.md).\n").
-		Str("  -- Every call re-feeds that context, so the work left costs more here than in a fresh session.\n").
+		Str("k tokens, past the ").Int(stateFileContextTokens / 1000).
+		Str("k at which the state file is due (ai/META-DECISIONS.md, \"How agents work\").\n").
 		Str("  -- Write the per-spec state file now: `./le spec state current` prints its path.\n").
-		Str("  -- Then hand off. One spec per session: the next spec starts in a fresh session.")
+		Str("  -- Then go on in this session. The harness compacts it by itself. Start no other session for it.")
 	return text.String()
 }

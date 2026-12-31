@@ -82,10 +82,10 @@ func TestAgentSpawnReportsContextPastTheHandoffThreshold(t *testing.T) {
 	notice := runSpawn(t, spawnPayload(transcript))
 	for _, want := range []string{
 		"last recorded context is 713k tokens",
-		"past the 400k handoff threshold",
-		"ai/rules/planning.md",
+		"past the 400k at which the state file is due",
+		"ai/META-DECISIONS.md",
 		"./le spec state current",
-		"One spec per session: the next spec starts in a fresh session.",
+		"Start no other session for it.",
 	} {
 		if !strings.Contains(notice, want) {
 			t.Errorf("notice lacks %q:\n%s", want, notice)
@@ -94,26 +94,26 @@ func TestAgentSpawnReportsContextPastTheHandoffThreshold(t *testing.T) {
 }
 
 func TestAgentSpawnIsSilentAtOrBelowTheHandoffThreshold(t *testing.T) {
-	for _, tokens := range []int64{45000, handoffContextTokens} {
+	for _, tokens := range []int64{45000, stateFileContextTokens} {
 		transcript := spawnTranscript(t, usageLine(0, 0, tokens))
 		if notice := runSpawn(t, spawnPayload(transcript)); notice != "" {
 			t.Errorf("context %d: notice %q, want silence", tokens, notice)
 		}
 	}
-	transcript := spawnTranscript(t, usageLine(0, 0, handoffContextTokens+1))
+	transcript := spawnTranscript(t, usageLine(0, 0, stateFileContextTokens+1))
 	if notice := runSpawn(t, spawnPayload(transcript)); !strings.Contains(notice, "400k tokens, past") {
-		t.Errorf("context %d: notice %q, want the handoff notice", handoffContextTokens+1, notice)
+		t.Errorf("context %d: notice %q, want the notice", stateFileContextTokens+1, notice)
 	}
 }
 
 // TestAgentSpawnReportsContextBetween400kAnd600k pins the threshold Thomas set
 // on 2026-11-20: a main thread at 450k, which the earlier 600k threshold let
-// pass in silence, is told to hand off.
+// pass in silence, is told to write its state file.
 func TestAgentSpawnReportsContextBetween400kAnd600k(t *testing.T) {
 	transcript := spawnTranscript(t, usageLine(0, 0, 450000))
 	notice := runSpawn(t, spawnPayload(transcript))
-	if !strings.Contains(notice, "last recorded context is 450k tokens, past the 400k handoff threshold") {
-		t.Fatalf("context 450000: notice %q, want the handoff notice at the 400k threshold", notice)
+	if !strings.Contains(notice, "last recorded context is 450k tokens, past the 400k at which the state file is due") {
+		t.Fatalf("context 450000: notice %q, want the notice at 400k", notice)
 	}
 }
 
