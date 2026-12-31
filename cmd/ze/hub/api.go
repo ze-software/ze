@@ -344,7 +344,7 @@ func apiStreamSource(s *pluginserver.Server) api.StreamSource {
 			return nil, nil, fmt.Errorf("unknown streaming command: %q", command)
 		}
 
-		streamCtx, cancel := context.WithCancel(ctx)
+		streamCtx, cancel := context.WithCancel(plugin.WithCallerAuthorizer(ctx, caller.Authorizer))
 		ch := make(chan string, apiStreamBuffer)
 		done := make(chan struct{})
 		writer := newAPIStreamLineWriter(streamCtx, ch)

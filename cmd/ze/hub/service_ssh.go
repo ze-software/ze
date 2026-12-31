@@ -68,7 +68,8 @@ func sshStreamingExecutorFactory(apiServer *pluginserver.Server, d *plugindispat
 				return err
 			}
 			defer stream.end()
-			return stream.handler(ctx, runtimeOf(apiServer), w, username, stream.args)
+			streamCtx := plugin.WithCallerAuthorizer(ctx, stream.authorizer)
+			return stream.handler(streamCtx, runtimeOf(apiServer), w, username, stream.args)
 		}
 	}
 }
@@ -93,10 +94,11 @@ func sshStreamCaller(ctx context.Context, apiServer *pluginserver.Server, userna
 // handler with args, and MUST call end once, after the handler returned, to
 // close the accounting interval the admission opened.
 type sshAdmittedStream struct {
-	line    command.StreamLine
-	handler plugindispatch.StreamingHandler
-	args    command.ValidatedArgs
-	end     func()
+	line       command.StreamLine
+	handler    plugindispatch.StreamingHandler
+	args       command.ValidatedArgs
+	authorizer plugin.Authorizer
+	end        func()
 }
 
 // admitSSHStream is the admission every SSH stream shares, the exec channel's
@@ -145,7 +147,7 @@ func admitSSHStream(d *plugindispatch.Dispatcher, cmdCtx *plugindispatch.Command
 		end()
 		return nil, fmt.Errorf("unknown streaming command: %q", input)
 	}
-	return &sshAdmittedStream{line: line, handler: handler, args: validated, end: end}, nil
+	return &sshAdmittedStream{line: line, handler: handler, args: validated, authorizer: cmdCtx.Authorizer, end: end}, nil
 }
 
 // sshBuildImpl builds, wires, and starts the single unified hub-owned SSH

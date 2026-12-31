@@ -1856,7 +1856,10 @@ accounts and authorizes the line as read (`command.StreamLine.Text`), chain
 tokens included, as `Dispatch` does: `monitor interface rate eth0` is
 accounted and authorized as `monitor interface rate | limit name eth0`. A line for one
 network instance is accounted whole and authorized as the bare command ("A line for
-one network instance"). A
+one network instance"). Each stream surface (`serverStreamDispatcher`,
+`sshStreamingExecutorFactory`, `handlerMonitorSession.run`, and
+`apiStreamSource`) places the accepted caller authorizer on the handler's
+context via `plugin.WithCallerAuthorizer`. A
 line the read refuses is accounted as typed and refused before
 authorization, and no stream opens.
 `TestEveryPipeSplitGoesThroughThePartition` refuses a reader of the streaming

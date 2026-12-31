@@ -21,6 +21,7 @@ import (
 func serverStreamDispatcher(s *pluginserver.Server) plugin.CommandStreamDispatcher {
 	return func(ctx context.Context, caller plugin.CallerIdentity, input string, output io.Writer) (bool, error) {
 		return serverStreamCommand(s, ctx, caller, input, func(streamCtx context.Context, accepted plugin.CallerIdentity, handler plugindispatch.StreamingHandler, args command.ValidatedArgs) error {
+			streamCtx = plugin.WithCallerAuthorizer(streamCtx, accepted.Authorizer)
 			return handler(streamCtx, runtimeOf(s), output, accepted.Username, args)
 		})
 	}
