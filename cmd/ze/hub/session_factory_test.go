@@ -398,7 +398,7 @@ func TestSessionEditorRefusesUndeclaredClient(t *testing.T) {
 			t.Cleanup(func() { storagecli.InstallDataRPC(nil) })
 			factory := clientSessionFactory(t, "client-ghost.conf")
 
-			model, err := factory(t.Context(), "operator", "192.0.2.10:2222", nil,
+			model, err := factory(t.Context(), "operator", "192.0.2.10:2222", &infraBootAuthorizer{allow: true},
 				zessh.SessionRequest{ConfigName: "client-ghost.conf", Mode: "edit"})
 
 			require.Nil(t, model)
