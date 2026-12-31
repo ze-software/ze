@@ -87,7 +87,7 @@ func TestDoctorLogSyslogPendingDeviceReportAndClear(t *testing.T) {
 		Fix:             networkinstance.MissingDeviceFix(),
 	}})
 
-	issue, found := findReportWarning(codeDoctorLogSyslogPending, "192.0.2.50:514")
+	issue, found := findReportWarning("192.0.2.50:514")
 	require.True(t, found)
 	assert.Equal(t, "mgmt", issue.NetworkInstance)
 	assert.Contains(t, issue.Message, "network-instance mgmt device")
@@ -96,7 +96,7 @@ func TestDoctorLogSyslogPendingDeviceReportAndClear(t *testing.T) {
 
 	// Clearing resolves the instance-scoped warning cleanly.
 	syncSyslogPendingReports(nil)
-	_, found = findReportWarning(codeDoctorLogSyslogPending, "192.0.2.50:514")
+	_, found = findReportWarning("192.0.2.50:514")
 	assert.False(t, found)
 }
 
@@ -169,7 +169,7 @@ func TestRegisterSyslogVRFFollowerWakesInstanceOnArrivalAndRecreation(t *testing
 		return hookCalls.Load() > beforeRecreate
 	}, 2*time.Second, 20*time.Millisecond)
 
-	issue, found := findReportWarning(codeDoctorLogSyslogPending, "192.0.2.51:514")
+	issue, found := findReportWarning("192.0.2.51:514")
 	require.True(t, found)
 	assert.Equal(t, testHubSyslogVRF, issue.NetworkInstance)
 }

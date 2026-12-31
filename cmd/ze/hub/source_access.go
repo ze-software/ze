@@ -570,7 +570,7 @@ func planMCPStartup(tree *zeconfig.Tree, excludedBlocks map[string]bool, mcpAddr
 // flag, and ze.ssh.ephemeral. When excluded is true, neither configured SSH
 // nor the ephemeral loopback fallback starts (AC-33). Fails closed when the
 // source-access policy cannot be built.
-func planSSHStartup(tree *zeconfig.Tree, excluded, allowEphemeral bool, configPath string) (infra.SSHExtractedConfig, *sourceaccess.Policy, *serviceNotStarted) {
+func planSSHStartup(tree *zeconfig.Tree, excluded bool, configPath string) (infra.SSHExtractedConfig, *sourceaccess.Policy, *serviceNotStarted) {
 	if excluded {
 		return infra.SSHExtractedConfig{}, nil, nil
 	}
@@ -579,7 +579,7 @@ func planSSHStartup(tree *zeconfig.Tree, excluded, allowEphemeral bool, configPa
 		sshCfg = infra.ExtractSSHConfig(tree)
 	}
 	ephemeralFile := env.Get("ze.ssh.ephemeral")
-	if !sshCfg.HasConfig && allowEphemeral {
+	if !sshCfg.HasConfig {
 		if ephemeralFile != "" {
 			var sshSettings infra.SSHExtractedConfig
 			if tree != nil {

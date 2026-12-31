@@ -131,7 +131,7 @@ func TestRefusalNamesTheListenerEntry(t *testing.T) {
 // Reconfigure in the undo of reloadSSHListener ("undo, management") or in
 // rollbackAppliedListeners ("undo, listeners").
 func TestRevertWaitsForDevice(t *testing.T) {
-	inMgmt := endpointList{namedEndpoint(t, "mgmt", "192.0.2.10:22")}
+	inMgmt := endpointList{namedEndpoint(t, "192.0.2.10:22")}
 	reverts := transaction.WithReloadOrigin(t.Context(), transaction.ReloadOrigin{Cause: transaction.ReloadReverts})
 
 	t.Run("reverts", func(t *testing.T) {
@@ -317,7 +317,7 @@ func TestNameRefusedEntryMapsAllPhase4Services(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			ep := namedEndpoint(t, "mgmt", tc.address)
+			ep := namedEndpoint(t, tc.address)
 			cause := &vrffollow.NoDeviceError{Endpoint: ep}
 			raw := opererr.Wrap(cause, tc.name+" cannot listen on "+ep.String(), "device missing", "ze request restart")
 			got := nameRefusedEntry(&serviceChange{name: tc.migrator, tree: tc.buildTree()}, raw)

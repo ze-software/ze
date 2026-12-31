@@ -677,7 +677,7 @@ func (a *apiStreamTestAccountant) CommandStop(_, _, _, command string) {
 // -- which would make the test pass for the wrong reason, proving only that
 // parsing failed rather than that validation ran.
 func TestConfigValidationHookRunsFullValidation(t *testing.T) {
-	hook := configValidationHook("test.conf")
+	hook := configValidationHook()
 	const good = `interface { ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } } }`
 	const bad = `interface { ethernet eth0 { unit 0 { ipv4 { address [ not-an-address ]; } } } }`
 	err := hook(good, bad)

@@ -51,7 +51,7 @@ func commitVerdictsAfterBoot(t *testing.T, store storage.Storage, config, mcpTok
 
 	var verdicts []error
 	registerService("commit-check", func(deps *serviceDeps) (Service, error) {
-		check := configValidationHook("test.conf")
+		check := configValidationHook()
 		for _, candidate := range candidates {
 			verdicts = append(verdicts, check(config, candidate))
 		}

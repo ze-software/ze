@@ -272,7 +272,7 @@ func startHubManagement(owner *pluginserver.Server, cfg hubManagementConfig, cal
 	// opening the listening socket). A dropped environment/ssh block keeps
 	// both configured SSH and ze.ssh.ephemeral down (AC-33).
 	sshExcluded := cfg.LM != nil && cfg.LM.isSSHExcluded()
-	sshCfg, sshSourceAccess, sshDown := planSSHStartup(cfg.ConfigTree, sshExcluded, true, cfg.ConfigPath)
+	sshCfg, sshSourceAccess, sshDown := planSSHStartup(cfg.ConfigTree, sshExcluded, cfg.ConfigPath)
 	if sshDown != nil {
 		reportServiceNotStarted(log, os.Stderr, *sshDown)
 	}

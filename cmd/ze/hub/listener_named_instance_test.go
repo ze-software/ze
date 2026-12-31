@@ -108,7 +108,7 @@ func TestServersRefuseANamedInstanceListener(t *testing.T) {
 			require.Len(t, before, 1)
 			address := lgFreeAddr(t)
 
-			err := server.Reconfigure(t.Context(), endpointList{before[0], namedEndpoint(t, "mgmt", address)})
+			err := server.Reconfigure(t.Context(), endpointList{before[0], namedEndpoint(t, address)})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), address+" in network instance mgmt")
 			assert.Equal(t, before, server.Addresses())

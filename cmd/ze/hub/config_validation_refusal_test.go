@@ -29,7 +29,7 @@ import (
 // The fixture uses an always-on root (interface), not bgp, for the reason
 // TestConfigValidationHookRunsFullValidation gives.
 func TestConfigValidationHookEnumRefusal(t *testing.T) {
-	hook := configValidationHook("test.conf")
+	hook := configValidationHook()
 	const good = `interface { backend kernel; ethernet eth0 { unit 0 { ipv4 { rpf-check strict; } } } }`
 	const bad = `interface { backend kernel; ethernet eth0 { unit 0 { ipv4 { rpf-check stict; } } } }`
 	require.NoError(t, hook(good, good), "the control candidate is accepted")

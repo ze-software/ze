@@ -88,7 +88,7 @@ func TestDroppedBlockKeepsSurfaceDown(t *testing.T) {
 		t.Setenv("ze.ssh.ephemeral", ephemeralPath)
 		env.ResetCache()
 
-		cfg, pol, down := planSSHStartup(zeconfig.NewTree(), true, true, "test.conf")
+		cfg, pol, down := planSSHStartup(zeconfig.NewTree(), true, "test.conf")
 		assert.False(t, cfg.HasConfig, "dropped environment/ssh block must keep ephemeral SSH down")
 		assert.Nil(t, pol)
 		assert.Nil(t, down)
@@ -593,7 +593,7 @@ func TestPlanSSHStartupEnabledGate(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg, pol, down := planSSHStartup(tc.tree, false, true, "test.conf")
+			cfg, pol, down := planSSHStartup(tc.tree, false, "test.conf")
 			assert.Nil(t, down)
 			assert.Equal(t, tc.wantStart, cfg.HasConfig)
 			assert.Equal(t, tc.wantAddr, cfg.Listen)
@@ -624,7 +624,7 @@ func TestPlanSSHStartupEnabledGate(t *testing.T) {
 		env.ResetCache()
 
 		tree := buildSSH("false", "192.0.2.10", "2222", []string{"198.51.100.0/24"}, []string{"198.51.100.9/32"})
-		cfg, pol, down := planSSHStartup(tree, false, true, "test.conf")
+		cfg, pol, down := planSSHStartup(tree, false, "test.conf")
 		require.Nil(t, down)
 		require.True(t, cfg.HasConfig)
 		assert.Equal(t, "127.0.0.1:0", cfg.Listen)
@@ -634,7 +634,7 @@ func TestPlanSSHStartupEnabledGate(t *testing.T) {
 		assert.False(t, pol.Allows(netip.MustParseAddr("127.0.0.1")))
 
 		badTree := buildSSH("false", "", "", []string{"@missing"}, nil)
-		badCfg, badPol, badDown := planSSHStartup(badTree, false, true, "test.conf")
+		badCfg, badPol, badDown := planSSHStartup(badTree, false, "test.conf")
 		assert.False(t, badCfg.HasConfig, "invalid allow-from must fail closed for ephemeral SSH")
 		assert.Nil(t, badPol)
 		require.NotNil(t, badDown)

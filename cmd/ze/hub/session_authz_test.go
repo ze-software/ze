@@ -199,7 +199,7 @@ func newAuthzDaemon(t *testing.T, authorization bool) *authzDaemon {
 	// The reload a running daemon performs after a commit: it accepts the
 	// staged candidate, so the store's active config is what would run.
 	d.server.SetSessionModelFactory(buildSessionModelFactory(d.server,
-		infra.HookParams{Store: d.store, ConfigPath: authzConfigPath}, nil, d.reload))
+		infra.HookParams{Store: d.store, ConfigPath: authzConfigPath}, d.reload))
 	return d
 }
 

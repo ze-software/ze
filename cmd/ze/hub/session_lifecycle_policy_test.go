@@ -61,7 +61,7 @@ func TestSessionFactoryLifecycleUsesCallerDispatcher(t *testing.T) {
 					policy := &lifecycleSessionPolicy{policy: authz.StoreAuthorizer{
 						Store: daemonRestartSurfacePolicy(),
 					}}
-					created, err := buildSessionModelFactory(sshServer, params, nil, nil)(
+					created, err := buildSessionModelFactory(sshServer, params, nil)(
 						t.Context(), user, "192.0.2.45:2200", policy, zessh.SessionRequest{})
 					require.NoError(t, err)
 					model, ok := created.(cli.Model)
@@ -135,7 +135,7 @@ func TestSessionFactoryLifecycleCancellationUsesSessionContext(t *testing.T) {
 			return &plugin.RenderedResponse{}, session.Err()
 		}
 	})
-	created, err := buildSessionModelFactory(server, infra.HookParams{}, nil, nil)(ctx,
+	created, err := buildSessionModelFactory(server, infra.HookParams{}, nil)(ctx,
 		"admin", "192.0.2.45:2200", authz.StoreAuthorizer{Store: daemonRestartSurfacePolicy()}, zessh.SessionRequest{})
 	require.NoError(t, err)
 	model, ok := created.(cli.Model)

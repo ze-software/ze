@@ -282,7 +282,7 @@ func TestDoctorLogSyslogPendingReportAndClear(t *testing.T) {
 		NoDNSServer:  true,
 	}})
 
-	issue, found := findReportWarning(codeDoctorLogSyslogPending, "logs.example:514")
+	issue, found := findReportWarning("logs.example:514")
 	require.True(t, found, "doctor-log-syslog-pending warning must be raised on report bus")
 	assert.Contains(t, issue.Message, "logs.example:514")
 	assert.Contains(t, issue.Message, "awaiting DNS resolution")
@@ -298,7 +298,7 @@ func TestDoctorLogSyslogPendingReportAndClear(t *testing.T) {
 		DroppedCount: 1,
 	}})
 
-	issue, found = findReportWarning(codeDoctorLogSyslogPending, "logs.example:514")
+	issue, found = findReportWarning("logs.example:514")
 	require.True(t, found)
 	assert.Contains(t, issue.Message, "awaiting connection")
 	assert.Contains(t, issue.Message, "5 buffered entries")
@@ -307,15 +307,15 @@ func TestDoctorLogSyslogPendingReportAndClear(t *testing.T) {
 
 	// Clearing all pending targets removes the warning from the report bus.
 	syncSyslogPendingReports(nil)
-	_, found = findReportWarning(codeDoctorLogSyslogPending, "logs.example:514")
+	_, found = findReportWarning("logs.example:514")
 	assert.False(t, found, "doctor-log-syslog-pending must clear once backlog flushes")
 }
 
-func findReportWarning(code, subject string) (report.Issue, bool) {
+func findReportWarning(subject string) (report.Issue, bool) {
 	warnings := report.Warnings()
 	for i := range warnings {
 		issue := &warnings[i]
-		if issue.Code == code && issue.Subject == subject {
+		if issue.Code == codeDoctorLogSyslogPending && issue.Subject == subject {
 			return *issue, true
 		}
 	}

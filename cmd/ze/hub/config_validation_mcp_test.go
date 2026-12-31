@@ -49,7 +49,7 @@ func TestConfigValidationHookReadsTheDaemonMCPSecret(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			require.NoError(t, env.Set("ze.mcp.secret", tt.env))
 			t.Cleanup(zeconfig.SetDaemonMCPSecret(tt.flag))
-			err := configValidationHook("test.conf")(base, base+"\n"+tt.candidate)
+			err := configValidationHook()(base, base+"\n"+tt.candidate)
 			if tt.refused == "" {
 				assert.NoError(t, err)
 				return

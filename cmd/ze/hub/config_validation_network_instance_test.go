@@ -30,7 +30,7 @@ import (
 func TestConfigValidationHookJudgesNetworkInstance(t *testing.T) {
 	// The hook also asks the kernel, and a build host can have no VRF.
 	judgeAsLinuxRouter(t)
-	hook := configValidationHook("test.conf")
+	hook := configValidationHook()
 	const good = `interface { backend kernel; ethernet eth0 { } } network { }`
 	require.NoError(t, hook(good, good), "the control candidate is accepted")
 

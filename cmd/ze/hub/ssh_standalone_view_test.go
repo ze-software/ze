@@ -50,7 +50,7 @@ func TestStandaloneSSHLiveViewAdmission(t *testing.T) {
 			srv.SetLineResolver(server.Dispatcher().LineResolver())
 			factory := buildSessionModelFactory(srv, infra.HookParams{
 				APIServer: func() *pluginserver.Server { return server },
-			}, nil, nil)
+			}, nil)
 			_, generic := srv.MonitorFactoryForUser(tc.user, remote, tc.policy)
 			require.False(t, generic)
 			created, err := factory(t.Context(), tc.user, remote, tc.policy, zessh.SessionRequest{})
@@ -126,7 +126,7 @@ func TestStandaloneSSHCompletesRuntimeArguments(t *testing.T) {
 	wireSSHServer(srv, server, nil)
 	factory := buildSessionModelFactory(srv, infra.HookParams{
 		APIServer: func() *pluginserver.Server { return server },
-	}, nil, nil)
+	}, nil)
 
 	created, err := factory(t.Context(), "operator", "192.0.2.25:1234", standaloneCompletionPolicy{}, zessh.SessionRequest{})
 	require.NoError(t, err)

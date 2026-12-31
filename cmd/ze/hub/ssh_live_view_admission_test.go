@@ -41,7 +41,7 @@ func liveViewSession(t *testing.T, apiServer *pluginserver.Server, authorizer pl
 	})
 	factory := buildSessionModelFactory(srv, infra.HookParams{
 		APIServer: func() *pluginserver.Server { return apiServer },
-	}, nil, nil)
+	}, nil)
 	created, err := factory(t.Context(), user, "192.0.2.25:1234", authorizer, zessh.SessionRequest{})
 	require.NoError(t, err)
 	model, ok := created.(cli.Model)

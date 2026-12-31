@@ -40,8 +40,8 @@ import (
 // createSessionModel, moved here to decouple ssh from cli.
 // reloadFn is wired into every session editor as the reload notifier
 // (see newSessionEditor); nil leaves commits non-transactional.
-func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, recorder audit.Recorder, reloadFn func() error) zessh.SessionModelFactory {
-	return buildSessionModelFactoryWithHooks(srv, params, recorder, reloadFn, nil, nil)
+func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, reloadFn func() error) zessh.SessionModelFactory {
+	return buildSessionModelFactoryWithHooks(srv, params, nil, reloadFn, nil, nil)
 }
 
 func buildSessionModelFactoryWithHooks(

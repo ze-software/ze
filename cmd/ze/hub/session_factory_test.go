@@ -51,7 +51,7 @@ func TestSessionCompletionWithNoAPIServerYet(t *testing.T) {
 					return &plugin.RenderedResponse{Output: `{}`}, nil
 				}
 			})
-			created, createErr := buildSessionModelFactory(server, params, nil, nil)(
+			created, createErr := buildSessionModelFactory(server, params, nil)(
 				t.Context(), "operator", "192.0.2.10:2222", nil, zessh.SessionRequest{})
 			require.NoError(t, createErr)
 			model, ok := created.(cli.Model)
@@ -107,7 +107,7 @@ func TestSessionFactoryModelRefusesSaveBeforeDispatch(t *testing.T) {
 			}
 		},
 	)
-	factory := buildSessionModelFactory(server, infra.HookParams{}, nil, nil)
+	factory := buildSessionModelFactory(server, infra.HookParams{}, nil)
 	created, createErr := factory(t.Context(), "operator", "192.0.2.10:2222", nil, zessh.SessionRequest{})
 	require.NoError(t, createErr)
 	model, ok := created.(cli.Model)
@@ -188,7 +188,7 @@ func TestSessionFactoryLoginMode(t *testing.T) {
 				ConfigPath:    configPath,
 				Store:         store,
 				RunningConfig: func() map[string]any { return running },
-			}, nil, nil)
+			}, nil)
 
 			created, err := factory(t.Context(), "operator", "192.0.2.10:2222", &infraBootAuthorizer{allow: true}, zessh.SessionRequest{Mode: tt.mode})
 			require.NoError(t, err)
@@ -247,7 +247,7 @@ func TestSessionFactoryOperationalLoginCarriesWelcome(t *testing.T) {
 				ConfigPath:    configPath,
 				Store:         store,
 				RunningConfig: func() map[string]any { return map[string]any{} },
-			}, nil, nil)
+			}, nil)
 
 			created, err := factory(t.Context(), "operator", "192.0.2.10:2222", &infraBootAuthorizer{allow: true}, zessh.SessionRequest{Mode: tt.mode})
 			require.NoError(t, err)
@@ -292,7 +292,7 @@ func TestSessionFactoryEditorModelRefusesSaveBeforeDispatch(t *testing.T) {
 	factory := buildSessionModelFactory(server, infra.HookParams{
 		ConfigPath: configPath,
 		Store:      store,
-	}, nil, nil)
+	}, nil)
 	created, createErr := factory(t.Context(), "operator", "192.0.2.10:2222", &infraBootAuthorizer{allow: true}, zessh.SessionRequest{Mode: sshclient.CLIModeEdit})
 	require.NoError(t, createErr)
 	model, ok := created.(cli.Model)
@@ -332,11 +332,11 @@ func TestSessionFactoryRefusesUnavailableEditTarget(t *testing.T) {
 	require.NoError(t, store.WriteFile("router.conf", nil, 0o600))
 	server, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})
 	require.NoError(t, err)
-	factory := buildSessionModelFactory(server, infra.HookParams{Store: store, ConfigPath: "router.conf"}, nil, nil)
+	factory := buildSessionModelFactory(server, infra.HookParams{Store: store, ConfigPath: "router.conf"}, nil)
 	model, err := factory(t.Context(), "operator", "192.0.2.10:2222", nil, zessh.SessionRequest{ConfigName: "missing.conf", Mode: "edit"})
 	require.Error(t, err)
 	require.Nil(t, model)
-	storeless := buildSessionModelFactory(server, infra.HookParams{}, nil, nil)
+	storeless := buildSessionModelFactory(server, infra.HookParams{}, nil)
 	model, err = storeless(t.Context(), "operator", "192.0.2.10:2222", nil, zessh.SessionRequest{Mode: "edit"})
 	require.Error(t, err)
 	require.Nil(t, model)
@@ -354,7 +354,7 @@ func clientSessionFactory(t *testing.T, clientConfigs ...string) zessh.SessionMo
 	}
 	server, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})
 	require.NoError(t, err)
-	return buildSessionModelFactory(server, infra.HookParams{Store: store, ConfigPath: "router.conf"}, nil, nil)
+	return buildSessionModelFactory(server, infra.HookParams{Store: store, ConfigPath: "router.conf"}, nil)
 }
 
 // TestSessionEditorRefusesUndeclaredClient opens the session editor on
@@ -517,7 +517,7 @@ func TestSessionFactoryFailsClosedWithoutAuthorizer(t *testing.T) {
 	require.NoError(t, store.WriteFile("router.conf", []byte(authzSeedConfig), 0o600))
 	server, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})
 	require.NoError(t, err)
-	factory := buildSessionModelFactory(server, infra.HookParams{Store: store, ConfigPath: "router.conf"}, nil, nil)
+	factory := buildSessionModelFactory(server, infra.HookParams{Store: store, ConfigPath: "router.conf"}, nil)
 	created, err := factory(t.Context(), "operator", "192.0.2.10:2222", nil, zessh.SessionRequest{})
 	require.NoError(t, err)
 	model, ok := created.(cli.Model)
@@ -564,7 +564,7 @@ func TestSessionFactoryRecordsTranscript(t *testing.T) {
 			return &plugin.RenderedResponse{Output: `{"version":"transcribed"}`}, nil
 		}
 	})
-	factory := buildSessionModelFactory(server, infra.HookParams{}, nil, nil)
+	factory := buildSessionModelFactory(server, infra.HookParams{}, nil)
 	created, createErr := factory(t.Context(), "../../x", "192.0.2.10:2222", nil, zessh.SessionRequest{})
 	require.NoError(t, createErr)
 	model, ok := created.(cli.Model)
@@ -623,7 +623,7 @@ func TestSessionEditorScopesRunningPasswordSource(t *testing.T) {
 					called = true
 					return nil
 				},
-			}, nil, nil)
+			}, nil)
 			var policy plugin.Authorizer = entryOnlyPolicy{allowed: "config enter"}
 			if tc.edit {
 				policy = &infraBootAuthorizer{allow: true}
@@ -669,7 +669,7 @@ func TestSessionEditorScopesCommitLockoutToDaemonOwnConfig(t *testing.T) {
 			factory := buildSessionModelFactory(server, infra.HookParams{
 				ConfigPath: "router.conf",
 				Store:      store,
-			}, nil, nil)
+			}, nil)
 			created, createErr := factory(t.Context(), "operator", "198.51.100.7:54321",
 				&infraBootAuthorizer{allow: true}, zessh.SessionRequest{ConfigName: tc.configName, Mode: "edit"})
 			require.NoError(t, createErr)

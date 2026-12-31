@@ -33,7 +33,7 @@ func TestSessionEditorCommitCarriesLocalAddr(t *testing.T) {
 	_, err = storage.RestoreConfig(store, "router.conf",
 		[]byte("bgp {\n\trouter-id 10.0.0.1\n\tsession {\n\t\tasn {\n\t\t\tlocal 65000\n\t\t}\n\t}\n}\n"))
 	require.NoError(t, err)
-	factory := buildSessionModelFactory(server, infra.HookParams{ConfigPath: "router.conf", Store: store}, nil, nil)
+	factory := buildSessionModelFactory(server, infra.HookParams{ConfigPath: "router.conf", Store: store}, nil)
 	ctx := sourceaccess.WithCommitOrigin(t.Context(),
 		sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:54321", false, true).WithLocalAddr("10.255.0.1:22"))
 	created, err := factory(ctx, "operator", "198.51.100.7:54321",

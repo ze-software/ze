@@ -35,8 +35,8 @@ var errServerNotReady = errors.New("server not ready")
 // apiHasNonLoopback helper was folded into that single classifier so exactly
 // one non-loopback rule exists across every management surface.
 
-func configValidationHook(configPath string) api.ConfigValidationHook {
-	return configValidationHookWithStore(true, configPath)
+func configValidationHook() api.ConfigValidationHook {
+	return configValidationHookWithStore(true, "test.conf")
 }
 
 func configValidationHookWithStore(hasStore bool, configPath string) api.ConfigValidationHook {

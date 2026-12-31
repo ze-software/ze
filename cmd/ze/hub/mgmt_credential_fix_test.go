@@ -178,11 +178,11 @@ func TestConfigValidationHookReadsTheStoredUser(t *testing.T) {
 
 	restore := zeconfig.SetDaemonStoredUser(false)
 	t.Cleanup(restore)
-	err := configValidationHook("test.conf")(base, candidate)
+	err := configValidationHook()(base, candidate)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `refusing to start API on listener "127.0.0.1:8081" without authentication`)
 	assert.Contains(t, err.Error(), zeconfig.APICredentialFix)
 
 	zeconfig.SetDaemonStoredUser(true)
-	assert.NoError(t, configValidationHook("test.conf")(base, candidate))
+	assert.NoError(t, configValidationHook()(base, candidate))
 }

@@ -78,7 +78,7 @@ func TestSSHCompletionBindsCallerContextAndLiveRegistry(t *testing.T) {
 			return dispatch.Answer(ctx, plugin.CallerIdentity{Username: username, RemoteAddr: remote, Authorizer: policy}, line)
 		}
 	})
-	factory := buildSessionModelFactory(sshServer, infra.HookParams{APIServer: func() *pluginserver.Server { return server }}, nil, nil)
+	factory := buildSessionModelFactory(sshServer, infra.HookParams{APIServer: func() *pluginserver.Server { return server }}, nil)
 	makeModel := func(username string) cli.Model {
 		created, createErr := factory(sessionCtx, username, "203.0.113.9:4567", sshCompletionPolicy{t}, zessh.SessionRequest{})
 		require.NoError(t, createErr)

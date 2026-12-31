@@ -28,10 +28,10 @@ func boundAddresses(server interface{ Addresses() endpointList }) []string {
 	return endpointTexts(server.Addresses())
 }
 
-// namedEndpoint is a listener at address in the network instance instance.
-func namedEndpoint(t *testing.T, instance, address string) vrfnet.Endpoint {
+// namedEndpoint is a listener at address in the mgmt network instance.
+func namedEndpoint(t *testing.T, address string) vrfnet.Endpoint {
 	t.Helper()
-	scope, err := networkinstance.NamedScope(instance)
+	scope, err := networkinstance.NamedScope("mgmt")
 	require.NoError(t, err)
 	endpoint, err := vrfnet.NewEndpoint(scope, address)
 	require.NoError(t, err)
@@ -64,7 +64,7 @@ func (s *instanceServer) Reconfigure(_ context.Context, endpoints endpointList) 
 func TestListenerMigrateNetworkInstanceChange(t *testing.T) {
 	const address = "0.0.0.0:2222"
 	before := defaultEndpoints([]string{address})
-	after := endpointList{namedEndpoint(t, "mgmt", address)}
+	after := endpointList{namedEndpoint(t, address)}
 	server := &instanceServer{endpoints: before}
 	migrator := newListenerMigrator()
 

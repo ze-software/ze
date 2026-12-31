@@ -41,7 +41,7 @@ func TestConfigValidationHookRefusesATemplate(t *testing.T) {
 		good = `template-check { template edge { source "template-check {\n  box {\n    port 22;\n  }\n}"; } }`
 		bad  = `template-check { template edge { source "template-check {\n  box {\n    port hunter2;\n  }\n}"; } }`
 	)
-	hook := configValidationHook("test.conf")
+	hook := configValidationHook()
 	require.NoError(t, hook(good, good), "the control candidate is accepted")
 
 	err := hook(good, bad)
