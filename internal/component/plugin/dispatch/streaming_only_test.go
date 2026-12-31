@@ -72,6 +72,46 @@ func TestStreamingOnlyCommandRefusesOneShot(t *testing.T) {
 	}
 }
 
+// TestStreamingOnlyCommandWithMandatoryArgsRefusesOneShotBeforeArgValidation
+// proves a streaming-only command with mandatory arguments is refused as
+// streaming-only on one-shot surfaces even when dispatched without arguments.
+func TestStreamingOnlyCommandWithMandatoryArgsRefusesOneShotBeforeArgValidation(t *testing.T) {
+	withStreamingRegistry(t)
+	noStream := func(context.Context, Runtime, io.Writer, string, command.ValidatedArgs) error { return nil }
+	RegisterStreamingHandler("monitor device feed", OneShotStreamingOnly, noStream)
+
+	nameArg, err := command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true})
+	if err != nil {
+		t.Fatalf("new string arg: %v", err)
+	}
+
+	d := NewDispatcher()
+	var ran bool
+	if err := d.RegisterWithOptions("monitor device feed", handlerMarking(&ran), "feed", RegisterOptions{
+		ArgDefs: []command.ArgDef{nameArg},
+	}); err != nil {
+		t.Fatalf("register monitor device feed: %v", err)
+	}
+
+	resp, err := d.Dispatch(&CommandContext{}, "monitor device feed")
+	refusal, ok := errors.AsType[*StreamingOnlyError](err)
+	if !ok {
+		t.Fatalf("monitor device feed one-shot: got error %v, want a StreamingOnlyError", err)
+	}
+	if refusal.Path != "monitor device feed" {
+		t.Errorf("refusal path %q, want monitor device feed", refusal.Path)
+	}
+	if !strings.Contains(err.Error(), "'ze monitor device feed'") {
+		t.Errorf("refusal %q does not name the command that streams it", err)
+	}
+	if resp == nil || resp.Error != err.Error() {
+		t.Errorf("response %+v does not carry the refusal", resp)
+	}
+	if ran {
+		t.Error("the streaming-only command's RPC handler ran: its reply would carry no data")
+	}
+}
+
 // TestStreamingOnlyRPCNeverAnswers proves the shared RPC handler of a
 // streaming-only command answers an error, so a route that skipped the
 // refusal still cannot hand back a reply shaped like success.

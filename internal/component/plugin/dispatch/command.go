@@ -2455,9 +2455,20 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 			return plugin.OperatorErrorResponse(refusal), refusal
 		}
 
+		// A streaming-only command has no one-shot answer: refuse it here,
+		// where every one-shot surface dispatches, rather than ask for
+		// arguments or run a handler whose reply would carry no data.
+		if refusal := StreamingOnlyRefusal(matchedCmd.Name, input); refusal != nil {
+			handoff.kind = RefusalEndpoint
+			return &plugin.Response{
+				Status: plugin.StatusError,
+				Error:  refusal.Error(),
+			}, refusal
+		}
+
 		// Report the argument-validation verdict computed above. It is raised
-		// here, not where it was computed, so authorization and the flag check
-		// keep answering first.
+		// here, not where it was computed, so authorization, the flag check,
+		// and streaming-only refusal keep answering first.
 		if argErr != nil {
 			if matchedCmd.RequireExplicitAuthz {
 				d.RecordCommandAuditOutcome(ctx, matchedCmd.AuditAction, input, audit.OutcomeDenied)
@@ -2476,17 +2487,6 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 				Status: plugin.StatusError,
 				Error:  argErr.Error(),
 			}, argErr
-		}
-
-		// A streaming-only command has no one-shot answer: refuse it here,
-		// where every one-shot surface dispatches, rather than run a handler
-		// whose reply would carry no data.
-		if refusal := StreamingOnlyRefusal(matchedCmd.Name, input); refusal != nil {
-			handoff.kind = RefusalEndpoint
-			return &plugin.Response{
-				Status: plugin.StatusError,
-				Error:  refusal.Error(),
-			}, refusal
 		}
 
 		// Interactive commands run their derived bounded form on one-shot
