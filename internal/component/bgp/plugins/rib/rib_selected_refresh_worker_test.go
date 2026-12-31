@@ -20,7 +20,7 @@ import (
 )
 
 func selectedRefreshReceipt(input rpc.SelectRefreshInput) *rpc.SelectRefreshOutput {
-	return &rpc.SelectRefreshOutput{Destination: input.Destination, PeerOwner: input.PeerOwner,
+	return &rpc.SelectRefreshOutput{NetworkInstance: input.NetworkInstance, Destination: input.Destination, PeerOwner: input.PeerOwner,
 		DestinationSession: input.DestinationSession, Family: input.Family, Action: input.Action,
 		Outcome: rpc.SelectedRefreshWritten}
 }

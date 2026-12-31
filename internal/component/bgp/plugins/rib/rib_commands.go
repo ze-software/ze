@@ -271,7 +271,7 @@ func doRegisterBuiltinCommands() {
 				if err != nil {
 					return statusError, "", err
 				}
-				return clearOutResult(r.outboundResend(args[0], family))
+				return clearOutResult(r.networkInstance, r.outboundResend(args[0], family))
 			}},
 		{[]string{ownerExcludedResendCommand}, (*RIBManager).ownerExcludedResendCommand},
 		{[]string{boundReplayCommand}, (*RIBManager).boundReplayCommand},
@@ -1052,8 +1052,9 @@ func (r *RIBManager) resendFamilyBracketed(target replayDestination, asked refre
 
 // clearOutResult is the answer of `clear bgp rib out`: an error when a refresh of
 // a family failed, once every destination was served. The counts stay beside it.
-// The error names each failure in its own text, so it wraps none of them.
-func clearOutResult(answer any) (string, any, error) {
+// The error names each failure in its own text, so it wraps none of them. instance is
+// the network instance of the command.
+func clearOutResult(instance string, answer any) (string, any, error) {
 	rows, isObject := answer.(map[string]any)
 	if !isObject {
 		return statusError, nil, errors.New("BUG: clear bgp rib out answered no object")
@@ -1078,7 +1079,7 @@ func clearOutResult(answer any) (string, any, error) {
 	} else {
 		problem.Str(" families")
 	}
-	return statusError, rows, opererr.New(problem.String(), why.String(), failures[0].repair())
+	return statusError, rows, opererr.New(problem.String(), why.String(), failures[0].repair(instance))
 }
 
 // sendRoutes sends routes to a peer without the "plugin session ready" signal.
@@ -2571,7 +2572,7 @@ func (r *RIBManager) refreshSelected(ctx context.Context, req boundFamilyRequest
 				failure,
 				"selected family refresh ended without its end marker (EoRR)",
 				"A route that was sent before the refresh was not recorded in time, so the neighbor keeps the routes it was not sent again.",
-				failure.repair(),
+				failure.repair(r.networkInstance),
 			)
 		}
 	}

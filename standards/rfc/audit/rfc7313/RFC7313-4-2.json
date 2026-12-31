@@ -8,11 +8,12 @@
     "internal/component/bgp/plugins/rib/rfc7313_test.go::rfc7313ReadyRIB": "abca2c9a8eb36177",
     "internal/component/bgp/plugins/rib/rib.go::RIBManager.handleRefresh": "5be1b744b9d19c6c",
     "internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.sendRoutes": "4123c41f8638a6d7",
-    "internal/component/bgp/plugins/rib/rib_refresh_offers.go::RIBManager.finishRefresh": "22305ea0170d5229",
+    "internal/component/bgp/plugins/rib/rib_refresh_offers.go::RIBManager.finishRefresh": "660ac17d7c83c7b0",
     "internal/component/bgp/plugins/rib/rib_refresh_sent_order.go::RIBManager.startOwedRefreshesLocked": "02b4f84386d83924",
-    "internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go::ownerExcludedResend.resendExcludedFamily": "859dc0201c06eee2",
+    "internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go::RIBManager.endExcludedFamily": "951ac99f9508549c",
+    "internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go::ownerExcludedResend.resendExcludedFamily": "32bf6447c6cf31fa",
     "internal/component/bgp/plugins/rib/rib_selected_first.go::selectedDispatch.configuredRecorded": "05e9a1f26b98d364",
-    "internal/component/bgp/plugins/rib/rib_selected_first.go::selectedDispatch.endUnrecordedRefresh": "172a12d494544803",
+    "internal/component/bgp/plugins/rib/rib_selected_first.go::selectedDispatch.endUnrecordedRefresh": "fd14b97b80312025",
     "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.answerOpened": "d705d80135d011d8",
     "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.answerRefresh": "949999ac2d364d20",
     "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.currentRefreshSession": "e3f099b5ab39201a",
@@ -30,9 +31,9 @@
     "internal/component/bgp/reactor/rfc7313_refresh_order_test.go::answerRefresh": "1dd5ef91f2373a49",
     "internal/component/bgp/reactor/rfc7313_refresh_order_test.go::refreshWireLabels": "43926236814a47bc",
     "internal/component/bgp/reactor/selected_refresh.go::Session.sendEngineRefreshMarker": "140d857ca2f936ba",
-    "internal/component/bgp/reactor/session_handlers.go::Session.handleRouteRefresh": "7527ccb5df115306"
+    "internal/component/bgp/reactor/session_handlers.go::Session.handleRouteRefresh": "47fc9acd59553229"
   },
-  "note": "Independent re-judgement 2026-12-31 of the working tree, by reading; no test was run. RFC 7313 Section 4. Tested \"it MUST send an EoRR message\"; Gap \"After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer\"; producer internal/component/bgp/plugins/rib/rib_selected_refresh.go::selectedDispatch.refreshStep. The enforced verdict before this one was too wide: it left out a bgp-rib that is started again while sessions run (G-7). bgp-rib then does not know the configured and direct routes sent before. Until it has applied a sent event as late as the UPDATE that the BoRR names, no EoRR leaves and none is owed, also when every route was sent again (endUnrecordedRefresh returns early on an attached session). After that the EoRR leaves without those routes, and the neighbor removes them. Outside that case the change keeps the sentence: when the sent event is late, Ze cannot say that the re-advertisement is complete, sends no EoRR, and sends one whole new refresh with BoRR and EoRR once the event is applied. The tagged tests prove Tested: one EoRR, last, on both bgp-rib rails, the selecting owner, the reactor and the wire, and none while a route is owed, unanswered or refused, or after a later BoRR or an ended session. The late event has only untagged tests (rib_refresh_sent_order_test.go).",
+  "note": "Independent re-judgement 2026-12-31 of the uncommitted working tree, by reading; no test was run. RFC 7313 Section 4. Tested \"it MUST send an EoRR message\"; Gap \"After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer\"; producer internal/component/bgp/plugins/rib/rib_selected_refresh.go::selectedDispatch.refreshStep. The gap is still there. attachReplacedProcess tells a restarted bgp-rib nothing of the configured and direct routes sent before. While no late enough sent event is applied, endUnrecordedRefresh sends no EoRR and owes none on such a session; after one, refreshStep sends the EoRR without those routes. plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-client-copies-out-of-step.md owns it as G-7, and is a skeleton with no fix written. What changed is text: finishRefresh, resendExcludedFamily, endUnrecordedRefresh and handleRouteRefresh pass the network instance to the command that a log line or an error names. The conditions for the EoRR are the same, and refreshAnswerError wraps the error, so errors.Is still finds errRefreshUnanswered. The tagged tests are unchanged and prove Tested: one EoRR, last, on both bgp-rib rails, the selecting owner, the reactor and the wire, and none while a route is owed, unanswered or refused. Every tag has a mutant record. The late sent event has only untagged tests (rib_refresh_sent_order_test.go).",
   "requirement_sha": "30ffc9c374ed9c4e",
   "tests": {
     "internal/component/bgp/message/routerefresh_test.go::TestRouteRefreshSubtypes": "30b8b3abfb09b975",

@@ -2293,8 +2293,8 @@ route is still queued.
 
 ## Design decisions
 
-The replay-fence owners (`bgp-rib`, `bgp-rs`, `bgp-rr`) are no such process: they send
-the part of Ze's own table that the initial sync does not hold. That the marker waits
+The replay-fence owners (`bgp-rib`, `bgp-rs`, `bgp-rr`) are not processes that only
+create routes: they send the part of Ze's own table that the initial sync does not hold. That the marker waits
 for them follows from RFC 4724 Section 4 and is no ruling of Thomas
 (["What the End-of-RIB marker orders, and what it does not"](#what-the-end-of-rib-marker-orders-and-what-it-does-not)).
 <!-- source: internal/component/bgp/reactor/initial_sync_marker.go -- awaitFirstRoutes -->

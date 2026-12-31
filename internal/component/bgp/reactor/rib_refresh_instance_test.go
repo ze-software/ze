@@ -1,10 +1,11 @@
 // Design: docs/architecture/update-building.md -- clear bgp rib out for a peer that bgp-rib does not feed, in one network instance.
-// Related: reactor_rib_refresh.go -- ResendRIBFromDisabledPeersInInstance
+// Related: reactor_rib_refresh.go -- ResendRIBFromDisabledPeersInInstance, refreshAnswerError
 
 package reactor
 
 import (
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -88,6 +89,58 @@ func TestClearRIBOutStaysInItsNetworkInstance(t *testing.T) {
 			resent, refused, peers, err := api.ResendRIBFromDisabledPeersFamily(t.Context(), asked.instance, other.name, family.IPv4Unicast)
 			require.NoError(t, err)
 			require.Equal(t, []int{0, 0, 0}, []int{resent, refused, peers})
+		})
+	}
+}
+
+// TestUnansweredRefreshNamesItsInstance resends to a peer with `rib from disable` whose
+// export filter gives no answer about the route that the peer holds.
+//
+// VALIDATES: the error ends with the whole command for that peer and family, with the
+// network instance after the verb for a peer of red, and without one for a peer of the
+// default instance.
+// PREVENTS: `clear bgp rib out` with no peer, which Ze refuses, or a command that reaches
+// the peer of the default instance.
+// Break: in refreshAnswerError, give bgp.ResendCommand "" in place of the instance.
+func TestUnansweredRefreshNamesItsInstance(t *testing.T) {
+	const address = "192.0.2.10"
+	for _, tt := range []struct{ name, instance, path, command string }{
+		{"default instance", "", "/bgp/peer/edge", "ze clear bgp rib out 192.0.2.10 family ipv4/unicast"},
+		{"instance red", "red", "/network/instance/red/bgp/peer/edge",
+			"ze clear network instance red bgp rib out 192.0.2.10 family ipv4/unicast"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := New(&Config{LocalAS: 65000})
+			require.NoError(t, r.ConfigureInstance("red", 1002, "", nil, &Config{LocalAS: 65000, RouterID: 0x01020304}))
+			peer, _ := setupRIBFromDisableRefreshPeer(t, address, true, mustPolicy(t, nil, policy.FinalAccept))
+			peer.settings.NetworkInstance = tt.instance
+			peer.settings.StaticRoutes = []StaticRoute{staticRouteAt(withheldFirst, "192.0.2.252")}
+			peer.reactor = r
+			r.mu.Lock()
+			r.peerMapLocked(tt.instance)[peer.settings.PeerKey()] = peer
+			r.mu.Unlock()
+			graph, err := busgraph.BuildDeliveryGraph("bgp",
+				[]busgraph.DeliveryPeer{{Addr: address, NetworkInstance: tt.instance, Path: tt.path}},
+				plugin.BusConfig{Participants: map[string]plugin.BusParticipantOverride{tt.path: {
+					Path:  tt.path,
+					Block: plugin.BusBlock{RIB: plugin.BusRIBConfig{From: plugin.BusRIBDisable}},
+				}}}, nil)
+			require.NoError(t, err)
+			r.SetDeliveryGraph(graph)
+
+			installed := peer.sendStaticRoutes(peer.session, peer.settings.StaticRoutes, false, 4096)
+			require.Len(t, installed, 1)
+			peer.staticWire = staticWireSet{session: peer.session, routes: installed}
+			session := peer.session
+			session.egressRouteFilter = func([]byte) (bool, []byte, [][]byte) {
+				session.gateFailed = true
+				return true, nil, nil
+			}
+
+			_, _, peers, err := r.ResendRIBFromDisabledPeersInInstance(t.Context(), tt.instance, address, family.IPv4Unicast)
+			require.Equal(t, 1, peers)
+			require.ErrorIs(t, err, errRefreshUnanswered)
+			require.True(t, strings.HasSuffix(err.Error(), "then run '"+tt.command+"'"), err.Error())
 		})
 	}
 }

@@ -306,7 +306,7 @@ func (d *selectedDispatch) endUnrecordedRefresh(destination *selectedDestination
 	d.signalReportLocked()
 	d.mu.Unlock()
 	target := replayDestination{peer: destination.peer, owner: destination.owner, session: destination.session}
-	logRefreshFailure(target, refresh.family, newRefreshFailure(destination.peer, refresh.family, errSentRoutesUnrecorded))
+	logRefreshFailure(d.networkInstance, target, refresh.family, newRefreshFailure(destination.peer, refresh.family, errSentRoutesUnrecorded))
 	if attached {
 		return
 	}

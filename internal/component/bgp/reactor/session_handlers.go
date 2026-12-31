@@ -842,7 +842,7 @@ func (s *Session) handleRouteRefresh(body []byte) error {
 			}
 			if resendErr != nil {
 				sessionLogger().Warn("route-refresh answer for rib-from-disable peer failed",
-					"code", codeDoctorBGPRouteNotSent, "peer", s.settings.Address, "family", fam, "error", resendErr)
+					"code", codeDoctorBGPRouteNotSent, "peer", s.settings.Address, "family", fam, "error", refreshAnswerError(p, fam, resendErr))
 			}
 		}
 	}

@@ -53,7 +53,7 @@ func (p RefreshPostponement) Texts() (reason, answeredWhen string) {
 			"Ze sends the whole refresh again within a few seconds."
 	case RefreshPostponedForSentRoutes:
 		return "Ze has not recorded all the routes that it sent on this session yet.",
-			"The refresh goes on at once when they are recorded, or within about 11 seconds. On a session with graceful restart it never starts before Ze has sent its End-of-RIB."
+			"The refresh goes on at once when they are recorded, and within about 20 seconds when they are not. On a session with graceful restart it never starts before Ze has sent its End-of-RIB."
 	case RefreshPostponementUnspecified:
 		return "BUG: the refresh is kept for no recorded reason.", "BUG: nothing recorded ends this wait."
 	}

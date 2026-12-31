@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -75,7 +76,7 @@ func (r *RIBManager) readvertisePhysicalSourceCommand(_ string, args []string) (
 	ctx, cancel := context.WithTimeout(context.Background(), rpc.CancellableRequestTimeout)
 	defer cancel()
 	r.readvertise(ctx, source, *selected, clients)
-	if err := readvertiseRefusal(source, *selected, clients); err != nil {
+	if err := readvertiseRefusal(r.networkInstance, source, *selected, clients); err != nil {
 		return statusError, nil, err
 	}
 	settled := 0
@@ -260,8 +261,8 @@ func (r *RIBManager) storedStaleLevelLocked(source ribPhysicalSource, fam family
 }
 
 // readvertiseRefusal answers one error that names each client with a failed route,
-// nil when there is none.
-func readvertiseRefusal(source ribPhysicalSource, fam family.Family, clients []readvertiseClient) error {
+// nil when there is none. instance is the network instance of source and clients.
+func readvertiseRefusal(instance string, source ribPhysicalSource, fam family.Family, clients []readvertiseClient) error {
 	var why textbuf.Buffer
 	routes, neighbors := 0, 0
 	var first replayDestination
@@ -283,14 +284,12 @@ func readvertiseRefusal(source ribPhysicalSource, fam family.Family, clients []r
 	if neighbors == 0 {
 		return nil
 	}
-	var fix textbuf.Buffer
+	fix := bgp.ResendExcludingOwnerCommand(instance, source.owner, fam.String())
 	if neighbors == 1 {
-		fix.Str("ze clear bgp rib out ").Str(first.peer.String()).Str(" family ").Str(fam.String())
-	} else {
-		fix.Str("ze ").Str(ownerExcludedResendCommand).Str(" owner ").Uint(source.owner).Str(" family ").Str(fam.String())
+		fix = bgp.ResendCommand(instance, first.peer.String(), fam.String())
 	}
 	var problem textbuf.Buffer
 	appendCounted(problem.Str("Ze could not send "), routes, "long-lived stale route")
 	appendCounted(problem.Str(" (").Str(fam.String()).Str(") again to "), neighbors, "neighbor")
-	return opererr.New(problem.String(), why.String(), fix.String())
+	return opererr.New(problem.String(), why.String(), fix)
 }

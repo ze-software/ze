@@ -346,7 +346,9 @@ While the hold can run, `bgp-rib` also defers best-path selection per address
 family when Ze starts, for the same time at most, as RFC 4724 Section 4.1
 requires of a restarting speaker. A family is selected once every configured peer has negotiated and
 each one that advertised Graceful Restart without the Restart State bit has
-sent its End-of-RIB marker for that family, or once `max-delay` expires. A peer
+sent its End-of-RIB marker for that family, or once `max-delay` expires. The
+same marker is awaited from each other peer that is up with Graceful Restart and
+without that bit, such as a dynamic member, until its session ends. A peer
 that advertised no graceful-restart capability, and a peer whose capability
 carries the Restart State bit because it is restarting itself, are not waited
 for. The deferral is armed once per start of BGP. A reload does not arm it again,

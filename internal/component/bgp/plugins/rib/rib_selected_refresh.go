@@ -799,7 +799,7 @@ func (r *RIBManager) replayLegacyRefresh(peer netip.Addr, owner, session uint64,
 func (r *RIBManager) beginRefresh(target replayDestination, fam family.Family) (refreshTurn, error) {
 	turn, err := r.openRefresh(target, fam)
 	if !isReplaySessionEnded(err) {
-		logRefreshFailure(target, fam, err)
+		logRefreshFailure(r.networkInstance, target, fam, err)
 		return turn, err
 	}
 	if errors.Is(err, rpc.ErrTargetSessionRetired) {

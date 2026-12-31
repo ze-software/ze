@@ -26,9 +26,43 @@ func PeerInInstance(instance, peer string) string {
 // subcode 4 is the Cease subcode Administrative Reset (RFC 4486).
 func ResetPeerCommand(instance, peer string) string {
 	var command textbuf.Buffer
-	command.Str("ze request ")
-	if instance != "" && instance != networkinstance.DefaultName {
-		command.Str("network instance ").Str(instance).Byte(' ')
-	}
+	writeInstance(command.Str("ze request "), instance)
 	return command.Str("peer ").Str(peer).Str(" teardown 4").String()
+}
+
+// ResendCommand answers the command that sends peer of network instance instance its
+// routes of fam again, alone on one line. The default instance is "" or "default", and
+// an empty fam is every family.
+func ResendCommand(instance, peer, fam string) string {
+	var command textbuf.Buffer
+	writeInstance(command.Str("ze clear "), instance)
+	writeFamily(command.Str("bgp rib out ").Str(peer), fam)
+	return command.String()
+}
+
+// ResendExcludingOwnerCommand is ResendCommand for every peer of the instance but the
+// one that owner names.
+func ResendExcludingOwnerCommand(instance string, owner uint64, fam string) string {
+	var command textbuf.Buffer
+	writeInstance(command.Str("ze clear "), instance)
+	writeFamily(command.Str("bgp rib out-excluding-owner owner ").Uint(owner), fam)
+	return command.String()
+}
+
+// writeInstance writes the words that follow the verb of a command for network instance
+// instance: none for the default one. A name needs no quotes (networkinstance.ValidateName).
+func writeInstance(command *textbuf.Buffer, instance string) {
+	if instance == "" {
+		return
+	}
+	if instance == networkinstance.DefaultName {
+		return
+	}
+	command.Str("network instance ").Str(instance).Byte(' ')
+}
+
+func writeFamily(command *textbuf.Buffer, fam string) {
+	if fam != "" {
+		command.Str(" family ").Str(fam)
+	}
 }

@@ -1493,11 +1493,21 @@ covers four route classes:
 - Non-selected local `bgp-rib` `ribOut` entries through hidden
   `request bgp rib reconcile-export-local` (`ribevents.ReconcileExportLocalCommand`).
 
-Import-policy edits remain next-update-only, and rolled-back reloads send no
-UPDATEs or withdrawals.
+Import-policy edits remain next-update-only. When a reload is rolled back, these
+edits send no UPDATEs or withdrawals.
+
+A non-selected RS/RR destination can get one more pass, after a rollback too.
+A transaction can make its export `final` accept again, by a change or by the
+undo of one, while the import policy of a source is being changed in the same
+transaction. The destination is then sent the stored routes of the other
+sources at once, and is owed a pass (`oweExportReconcile`). The end of the
+transaction queues that pass, accepted or not, and it offers the routes under
+the policies then in force. After an abort it therefore sends the routes of the
+source that was left out. The end of a section reload does not queue it.
 <!-- source: internal/component/bgp/reactor/policy_reload.go -- policyReplayOwner, reconcileExportFinalKinds, replayNonSelectedRoutes, drainReceiveStore -->
 <!-- source: internal/component/bgp/reactor/policy_final_kinds.go -- reconcileSelectedExport -->
-<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy, reconcileLocalRIBOutExport, CompleteExportReconcileTx -->
+<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy, reconcileLocalRIBOutExport, oweExportReconcile, CompleteExportReconcileTx -->
+<!-- test: internal/component/bgp/reactor/export_policy_fence_test.go TestRestoredExportDoesNotWaitForItsTransaction -->
 <!-- source: internal/component/bgp/server/export_policy_event.go -- OnPeerExportPolicy -->
 <!-- source: internal/core/bgp/ribevents/replay.go -- ReconcileExportLocalCommand -->
 

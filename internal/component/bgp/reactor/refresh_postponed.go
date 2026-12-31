@@ -109,6 +109,6 @@ func (p *Peer) answerPostponedRefreshes(ctx context.Context) {
 			return // The session ended, and what it was owed with it.
 		}
 		sessionLogger().Warn("postponed route-refresh answer for rib-from-disable peer failed",
-			"code", codeDoctorBGPRouteNotSent, "peer", p.addrString, "family", fam, "error", err)
+			"code", codeDoctorBGPRouteNotSent, "peer", p.addrString, "family", fam, "error", refreshAnswerError(p, fam, err))
 	}
 }

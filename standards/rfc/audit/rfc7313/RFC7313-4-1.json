@@ -10,7 +10,7 @@
     "internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.sendRoutes": "4123c41f8638a6d7",
     "internal/component/bgp/plugins/rib/rib_refresh_offers.go::RIBManager.openRefresh": "2dbd17c1c281fffd",
     "internal/component/bgp/plugins/rib/rib_replay_destination.go::RIBManager.sendRefreshMarkerAnswer": "c51d46f6427f33ae",
-    "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.beginRefresh": "d21aa89410a62a0e",
+    "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.beginRefresh": "2dc62bed6522acad",
     "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.currentRefreshSession": "e3f099b5ab39201a",
     "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.queueSelectedRefresh": "23716a3a45cdaeb1",
     "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.replayLegacyRefresh": "5dce24d9d38b313a",
@@ -18,9 +18,9 @@
     "internal/component/bgp/plugins/rib/ribout_entry.go::RIBManager.collectRefreshRoutesLocked": "c9b2cbce21dfee4e",
     "internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendDirectAndConfiguredForPeer": "507d91fed9a26c93",
     "internal/component/bgp/reactor/selected_refresh.go::Session.sendEngineRefreshMarker": "140d857ca2f936ba",
-    "internal/component/bgp/reactor/session_handlers.go::Session.handleRouteRefresh": "7527ccb5df115306"
+    "internal/component/bgp/reactor/session_handlers.go::Session.handleRouteRefresh": "47fc9acd59553229"
   },
-  "note": "Independent re-judgement 2026-12-31 of the working tree, by reading; no test was run. RFC 7313 Section 4: a BoRR before the answer to a normal refresh request, for a peer that sent capability 70. openRefresh now reads the ID of the last UPDATE from the answer to the BoRR; it still asks for the BoRR first and returns before any route when that is refused. A refresh that waited goes on under the BoRR it sent, and an owed one gets a BoRR of its own. The tagged units are unchanged. TestRFC7313BoRRRoutesEoRRInOneSequence requires the BoRR first on both rails, the rib-from-disable test and refresh-on-peer-rib-does-not-feed.ci read the wire order, a refused BoRR lets no route and no EoRR leave, and a peer without capability 70 gets the route alone. Limits: no tag of this row drives refreshStep of the selecting owner, and TestRouteRefreshSubtypes and refresh-on-peer-rib-does-not-feed.ci had no discrimination record at this judgement.",
+  "note": "Independent re-judgement 2026-12-31 of the uncommitted working tree, by reading; no test was run. RFC 7313 Section 4: a BoRR before the answer to a normal route refresh request, for a peer that sent capability 70. In the cited code beginRefresh now gives logRefreshFailure the network instance, and handleRouteRefresh adds repair text to a logged error. openRefresh and sendEngineRefreshMarker still ask for the BoRR first, and no route follows a refused one. TestRFC7313BoRRRoutesEoRRInOneSequence requires the BoRR first on both event rails, the rib-from-disable test and refresh-on-peer-rib-does-not-feed.ci read the order on the wire, a refused BoRR lets no route and no EoRR leave, and a peer without capability 70 gets the route alone. Every tag has a mutant record. Limits: no tag of this row drives refreshStep of the selecting owner; TestRFC2545SelectedRefreshOnFlip, tagged for RFC7313-4-2, requires one BoRR there.",
   "requirement_sha": "217c600dede3bfbf",
   "tests": {
     "internal/component/bgp/message/routerefresh_test.go::TestRouteRefreshSubtypes": "30b8b3abfb09b975",

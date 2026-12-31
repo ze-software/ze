@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"sync"
 
+	"github.com/ze-software/ze/internal/component/bgp"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -375,10 +376,11 @@ func (failure *refreshFailure) Error() string {
 
 func (failure *refreshFailure) Unwrap() error { return failure.cause }
 
-// repair is the command that asks for the same refresh again.
-func (failure *refreshFailure) repair() string {
-	var tb textbuf.Buffer
-	return tb.Str("ze clear bgp rib out ").Str(failure.Address).Str(" family ").Str(failure.Family).String()
+// repair is the command that asks for the same refresh again. instance MUST be the
+// network instance of the RIB that ran the refresh: another one can have a peer at the
+// same address.
+func (failure *refreshFailure) repair(instance string) string {
+	return bgp.ResendCommand(instance, failure.Address, failure.Family)
 }
 
 // finishRefresh ends a refresh of fam whose routes were all offered. The EoRR
@@ -390,7 +392,7 @@ func (failure *refreshFailure) repair() string {
 //
 // RFC 7313 Section 4: "After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer, it MUST send an EoRR message."
 func (r *RIBManager) finishRefresh(target replayDestination, fam family.Family, offers *refreshOffers) error {
-	offers.logStillWithdrawn(target, fam)
+	offers.logStillWithdrawn(r.networkInstance, target, fam)
 	switch {
 	case offers.ended != nil:
 		return offers.ended
@@ -586,14 +588,14 @@ func (o *refreshOffers) noteStillWithdrawn(routes int, why error) {
 
 // logStillWithdrawn reports once what noteStillWithdrawn recorded since the last
 // call: no answer names those routes.
-func (o *refreshOffers) logStillWithdrawn(target replayDestination, fam family.Family) {
+func (o *refreshOffers) logStillWithdrawn(instance string, target replayDestination, fam family.Family) {
 	if o.stillWithdrawn == 0 {
 		return
 	}
 	retry := refreshFailure{Address: target.peer.String(), Family: fam.String()}
 	logger().Warn("route refresh left out routes that policy withdrew earlier: the peer does not hold them, and the next refresh offers them again",
 		"peer", target.peer, "session", target.session, "family", fam, "routes", o.stillWithdrawn, "first-error", o.stillWithdrawnWhy,
-		"code", codeDoctorBGPSelectedOutput, "fix", retry.repair())
+		"code", codeDoctorBGPSelectedOutput, "fix", retry.repair(instance))
 	o.stillWithdrawn, o.stillWithdrawnWhy = 0, nil
 }
 
@@ -712,18 +714,18 @@ func (r *RIBManager) finishAnswer(ctx context.Context, target replayDestination,
 			"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 		return err
 	}
-	logRefreshFailure(target, fam, err)
+	logRefreshFailure(r.networkInstance, target, fam, err)
 	return err
 }
 
 // logRefreshFailure reports err when it is a refreshFailure, for a refresh that has
 // nobody to tell.
-func logRefreshFailure(target replayDestination, fam family.Family, err error) {
+func logRefreshFailure(instance string, target replayDestination, fam family.Family, err error) {
 	failure, failed := errors.AsType[*refreshFailure](err)
 	if !failed {
 		return
 	}
 	logger().Warn("route refresh failed: no EoRR was sent, so the peer keeps the routes it was not sent again",
 		"peer", target.peer, "session", target.session, "family", fam, "error", failure.cause,
-		"code", codeDoctorBGPSelectedOutput, "fix", failure.repair())
+		"code", codeDoctorBGPSelectedOutput, "fix", failure.repair(instance))
 }

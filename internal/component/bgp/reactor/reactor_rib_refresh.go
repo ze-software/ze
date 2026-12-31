@@ -12,8 +12,10 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 
+	"github.com/ze-software/ze/internal/component/bgp"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -137,6 +139,17 @@ func (r *Reactor) ResendDirectAndConfiguredForPeer(ctx context.Context, peer *Pe
 	return resent, refused, errors.Join(errs...)
 }
 
+// refreshAnswerError is err, the failure of ResendDirectAndConfiguredForPeer for peer
+// and fam, as an operator reads it. One that holds errRefreshUnanswered also gets the
+// command that repeats the refresh of that peer in its own network instance.
+func refreshAnswerError(peer *Peer, fam family.Family, err error) error {
+	if !errors.Is(err, errRefreshUnanswered) {
+		return err
+	}
+	return fmt.Errorf("%w: find the filter with 'ze show errors', then run '%s'", err,
+		bgp.ResendCommand(peer.networkInstance(), peer.addrString, fam.String()))
+}
+
 // ResendRIBFromDisabledPeers is ResendRIBFromDisabledPeersInInstance for every
 // negotiated family of the default instance. Safe for concurrent use.
 func (r *Reactor) ResendRIBFromDisabledPeers(ctx context.Context, rawSel string) (resent, refused, peers int, err error) {
@@ -238,7 +251,7 @@ func (r *Reactor) ResendRIBFromDisabledPeersInInstance(ctx context.Context, inst
 				continue
 			}
 			if fErr != nil {
-				errs = append(errs, fErr)
+				errs = append(errs, refreshAnswerError(peer, fam, fErr))
 			}
 		}
 	}

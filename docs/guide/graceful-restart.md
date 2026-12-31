@@ -100,20 +100,31 @@ Until Ze has sent its End-of-RIB for a family, it may not start a refresh of tha
 family toward a neighbor with Enhanced Route Refresh (RFC 7313 Section 4). When
 the neighbor asks for one earlier, or you run `clear bgp rib out`, Ze postpones
 the refresh and sends all of it after the End-of-RIB. The command lists the
-family under `postponed`. The request of a neighbor is also kept when it comes while
+family under `postponed`. For a peer whose routes `bgp-rib` selects, it only queues the
+refresh and lists nothing: the refresh waits in the same way. The request of a neighbor is also kept when it comes while
 Ze waits after a restart and has sent the neighbor nothing yet. With
 `behavior { manual-eor true; }` the wait lasts
 until the End-of-RIB is requested. Only the refresh waits: new routes and withdrawals
 still leave, and neither a commit nor the removal of stale routes waits for it.
 
-With or without graceful restart, a refresh toward such a neighbor at the start of a
-session also waits until `bgp-rib` has recorded the routes that Ze sent first. The
-neighbor would otherwise drop the missing ones at the end of the refresh. That takes
-about 11 seconds at most when Ze has sent its End-of-RIB.
-`clear bgp rib out-excluding-owner` does not wait: it fails, and its error names the
-command that does.
+With or without graceful restart, a refresh toward such a neighbor also waits until
+`bgp-rib` has recorded the routes that Ze sent before it. This holds at any time in a
+session. The neighbor would otherwise drop the missing routes at the end of the refresh.
+When a record is still missing 10 seconds after the start marker (BoRR), Ze sends the
+routes it has and no end marker (EoRR), and logs it. The neighbor then keeps the routes
+that it was not sent again. Ze sends the whole refresh again when the record arrives.
+At the start of a session, `clear bgp rib out-excluding-owner` does not wait: it fails,
+and its error names the command that does.
+
+After a restart of the `bgp-rib` process alone, `bgp-rib` does not know the routes that Ze
+itself announced on the sessions that stayed up. A refresh can then make such a neighbor
+drop these routes, until Ze sends them again or the session restarts. This is a known
+defect.
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_barrier.go -- eventsSettledLocked, outputSettledLocked -->
 <!-- source: internal/component/bgp/plugins/rib/rib_refresh_postponed.go -- postponeUnfinished -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- requestLocalRefresh -->
+<!-- source: internal/component/bgp/plugins/rib/rib_refresh_sent_order.go -- oweRefreshLocked, startOwedRefreshesLocked -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_first.go -- endUnrecordedRefresh -->
 <!-- source: internal/component/bgp/reactor/refresh_postponed.go -- answerPostponedRefreshes -->
 
 ## How It Works

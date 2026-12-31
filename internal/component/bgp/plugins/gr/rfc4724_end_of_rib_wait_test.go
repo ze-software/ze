@@ -98,6 +98,8 @@ func waitLogged(logs *bytes.Buffer) []string {
 //
 // RFC requirement: RFC4724-4.2-13 positive -- with end-of-rib-wait 20 and no End-of-RIB from the returned peer, the stale routes of each family still waiting are purged exactly 20 seconds after the return.
 // RFC requirement: RFC4724-4.2-13 negative -- the timer removes nothing once the End-of-RIB of each family arrived, once the session was lost again, or for a family in its long-lived period.
+// RFC requirement: RFC8538-4.1-2 positive -- with end-of-rib-wait 20 and no End-of-RIB from the returned peer, the stale routes of each family still waiting are purged exactly 20 seconds after the return.
+// RFC requirement: RFC8538-4.1-2 negative -- the timer removes nothing once the End-of-RIB of each family arrived, once the session was lost again, or for a family in its long-lived period.
 //
 // VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-15 (a) to (c), (e) and (f), and
 // a reload that changes end-of-rib-wait while the timer runs.

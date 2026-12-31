@@ -298,11 +298,18 @@ families plus FlowSpec), and non-selected local `bgp-rib` `ribOut` entries.
 Import-policy edits — including editing a `policy address-group` referenced by
 an import `prefix-list` or `statement` — still apply only to routes received on
 the next UPDATE after the reload, leaving earlier import decisions intact until
-then. Rolled-back reloads send no UPDATEs or withdrawals, and unaffected peers
-stay silent.
+then. When a reload is rolled back, these edits send no UPDATEs or withdrawals.
+Unaffected peers stay silent.
+
+A route server or route reflector client can still get routes after a rollback,
+when the same reload changed two things: it set `final deny` in the export policy
+of the client, and it changed the import policy of another neighbor. The
+rollback accepts routes for the client again, and sends it the stored ones. If
+the import policy of that neighbor is not restored yet, its routes are left out
+at first. Ze sends them when the rollback has ended.
 <!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds, replayNonSelectedRoutes, policyReplayOwner -->
 <!-- source: internal/component/bgp/reactor/policy_final_kinds.go -- exportFinalDisposition, reconcileSelectedExport -->
-<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy, CompleteExportReconcileTx -->
+<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy, oweExportReconcile, CompleteExportReconcileTx -->
 <!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- onFilterDefinitionChanged -->
 <!-- source: internal/component/bgp/reactor/origin_grants.go -- replayPeerOrigins -->
 

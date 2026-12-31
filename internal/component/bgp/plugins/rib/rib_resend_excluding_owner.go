@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -522,8 +523,8 @@ func (request *ownerExcludedResend) buildFailureError(r *RIBManager, failures []
 		case errors.Is(failure.cause, errBoRRHeldForSentRoutes):
 			// The repair is named here too. With several failed peers the fix is to repeat
 			// this command, which does not end the wait for an event that never comes.
-			why.Str("; nothing of this family was sent to this peer, and this command does not send it later; ze clear bgp rib out ").
-				Str(failure.peer.String()).Str(" family ").Str(famText).Str(" waits for those routes, and with graceful restart for the End-of-RIB of Ze, and then sends it")
+			why.Str("; nothing of this family was sent to this peer, and this command does not send it later; ").
+				Str(bgp.ResendCommand(r.networkInstance, failure.peer.String(), famText)).Str(" waits for those routes, and with graceful restart for the End-of-RIB of Ze, and then sends it")
 		case errors.Is(failure.cause, errBoRRNotSent):
 			why.Str("; nothing of this family was sent to this peer, which keeps the routes it has, and no EoRR follows")
 		case errors.Is(failure.cause, errBoRRUnanswered):
@@ -538,22 +539,20 @@ func (request *ownerExcludedResend) buildFailureError(r *RIBManager, failures []
 	case hasFatal:
 		fix = r.advertiseRepair()
 	case failedDestinations(liveFailures) == 1:
-		var fb textbuf.Buffer
-		fb.Str("ze clear bgp rib out ").Str(liveFailures[0].peer.String())
+		failedFamily := ""
 		// The command takes one family, so several failed ones are repaired without
 		// it. The family leaf is keyword-only: a bare family after the selector is
 		// refused, so the fix types its keyword.
 		if len(liveFailures) == 1 && liveFailures[0].family != (family.Family{}) {
-			fb.Str(" family ").Str(liveFailures[0].family.String())
+			failedFamily = liveFailures[0].family.String()
 		}
-		fix = fb.String()
+		fix = bgp.ResendCommand(r.networkInstance, liveFailures[0].peer.String(), failedFamily)
 	case len(liveFailures) >= 2:
-		var fb textbuf.Buffer
-		fb.Str("ze ").Str(ownerExcludedResendCommand).Str(" owner ").Uint(request.owner)
+		askedFamily := ""
 		if request.family != (family.Family{}) {
-			fb.Str(" family ").Str(request.family.String())
+			askedFamily = request.family.String()
 		}
-		fix = fb.String()
+		fix = bgp.ResendExcludingOwnerCommand(r.networkInstance, request.owner, askedFamily)
 	default:
 		var fb textbuf.Buffer
 		fb.Str(fixShowBGPPeerPrefix).Str(failures[0].peer.String())
@@ -872,7 +871,7 @@ func (request *ownerExcludedResend) resendExcludedFamily(ctx context.Context, r 
 	}
 
 	r.offerWithdrawnRoutes(ctx, target, fam, withdrawn, open.offers)
-	open.offers.logStillWithdrawn(target, fam)
+	open.offers.logStillWithdrawn(r.networkInstance, target, fam)
 	if open.offers.ended != nil {
 		open.fail(open.offers.ended)
 	}

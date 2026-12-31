@@ -1282,8 +1282,9 @@ func (p *Peer) configuredSlotRevision(session *Session, update *message.Update) 
 
 // errRefreshUnanswered reports a refresh that left out a route the peer holds,
 // because the export filter of that route did not answer. Each of the three sends of
-// a refresh answers it, and Reactor.ResendDirectAndConfiguredForPeer reads it.
-var errRefreshUnanswered = errors.New("a route the peer holds was not sent again, because its export filter did not answer; the peer keeps the route and the refresh stays open: find the filter with 'ze show errors', then run 'clear bgp rib out'")
+// a refresh answers it, and Reactor.ResendDirectAndConfiguredForPeer reads it. It names no
+// repair: refreshAnswerError adds the command, which names the peer.
+var errRefreshUnanswered = errors.New("a route the peer holds was not sent again, because its export filter did not answer; the peer keeps the route and the refresh stays open")
 
 // refreshStaticRoutesForFamily re-advertises configured static routes of fam on
 // session during a reactor-answered refresh for a peer with `rib from disable`
