@@ -27,9 +27,13 @@ const (
 	// file, even one root creates in the container, the host user's uid, so
 	// a daemon started on /evidence/product.conf refuses its own
 	// database.lock. The directory dies with the container.
-	productStoreDirectory = "/var/lib/ze-product"
-	productPortsCLI       = productStoreDirectory + "/ports.cli"
-	productLocalFolder    = productStoreDirectory + "/folder"
+	// productLinuxDropPriority orders the eth0 blackhole rule after the local
+	// table's rule (0), so the container's own addresses still answer while
+	// Linux drops its duplicate AF_PACKET copy of forwarded IPv4 frames.
+	productLinuxDropPriority = "100"
+	productStoreDirectory    = "/var/lib/ze-product"
+	productPortsCLI          = productStoreDirectory + "/ports.cli"
+	productLocalFolder       = productStoreDirectory + "/folder"
 	// productStartCommand copies the configuration, optional VPP ports CLI
 	// file, and unpacked VPP bundle from 9p mounts into container-local
 	// productStoreDirectory so VPP binary and plugin loading stays local
@@ -323,6 +327,15 @@ func prepareProduct(ctx context.Context, check *interoplab.CheckContext, mode me
 		return access, control, namespace, err
 	}
 	if _, err = query(ctx, lab, vppPeer, "ip", "-4", addressToken, "flush", "dev", accessDevice); err != nil {
+		return access, control, namespace, err
+	}
+	// VPP reads eth0 through AF_PACKET with eth0's own MAC, so Linux in this
+	// container also receives every frame forwarded to VPP. With host-eth0
+	// mirrored by LCP onto Linux, the kernel would route those frames and
+	// answer pings to subscribers with ICMP Destination Net Unreachable before
+	// VPP's reply arrives. /proc/sys is read-only here, so a blackhole rule on
+	// eth0 ingress discards Linux's copy without touching VPP's AF_PACKET copy.
+	if _, err = query(ctx, lab, vppPeer, "ip", "rule", "add", "iif", accessDevice, "priority", productLinuxDropPriority, "blackhole"); err != nil {
 		return access, control, namespace, err
 	}
 	access, control = hostAccessInterface, hostAccessInterface
