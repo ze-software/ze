@@ -511,8 +511,8 @@ Every request to VPP waits at most `ze.vpp.reply-timeout`, 10 seconds by default
 `vppStaticBackend` marks a missing answer with `errBackendReplyTimeout`, beside
 the GoVPP error it wraps, so the always-on code can tell it from a refusal and
 import no GoVPP package. A request that fails because the connection is gone gets
-`errBackendLost`. It is no answer either, because an external VPP can run on with
-the routes it has. A refusal and a non-zero `Retval` never match one of the two.
+`errBackendLost`. It is no answer either, because a VPP process that is later
+adopted can run on with the routes it has. A refusal and a non-zero `Retval` never match one of the two.
 
 **Static sends nothing more in a pass once one request got no answer.** A
 pass is one hold of `routeManager.mu`: a commit, a VPP reconnect, a BFD or device

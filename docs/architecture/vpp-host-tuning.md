@@ -141,7 +141,7 @@ Single-node hosts and devices whose
 PCI `numa_node` is `-1` or absent remain silent.
 <!-- source: internal/component/vpp/doctor_numa_linux.go -- vppNUMAAlignmentDoctorCheck, checkVPPNUMAAlignment -->
 
-When starting managed VPP (`!m.settings.External`), `VPPManager` inspects
+When starting VPP (`vpp { enabled true; }`), `VPPManager` inspects
 `host.Detector{Root: vppHostRoot()}.DetectCPU()` and requests
 `kernel.numa_balancing = "0"` through sysctl (`sysctl.SetDefaultNow` / EventBus)
 only when `len(cpu.NUMANodes) > 1` and `<root>/proc/sys/kernel/numa_balancing`
@@ -180,7 +180,7 @@ LCP pass.
 <!-- source: internal/component/vpp/sysctl_floor.go -- verifyVPPSysctlFloors -->
 <!-- test: internal/component/vpp/sysctl_floor_test.go TestVerifyVPPSysctlFloorsRefusesLowRmemMax -->
 
-Before starting managed VPP with `LCP.Enabled` (`!m.settings.External`),
+Before starting VPP with `LCP.Enabled`,
 `VPPManager.ensureSysctlFloor` calls `sysctlreg.SetFloorDefaultNow` (or emits
 `sysctl:default` with `"floor": true` when `ErrDefaultNowNotRegistered`), reads
 back `<vppHostRoot()>/proc/sys/net/core/rmem_max` when present to verify the

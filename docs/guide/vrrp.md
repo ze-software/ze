@@ -670,7 +670,7 @@ never disagree. It also asks the running daemon about checksum modes and filters
 | `doctor-vrrp-checksum-mismatch` | An IPv4 VRRPv3 group discarded advertisements whose checksum verified under the opposite mode (`rfc5798-compatible` vs `rfc9568`), such as a keepalived or VyOS peer sending the RFC 5798 pseudo-header checksum while Ze defaults to RFC 9568. |
 | `doctor-vrrp-filter-waiting` | The firewall did not add or remove a [dataplane filter](#operating) of a group. The message gives the effect and the firewall's answer. A table named in that answer can belong to another feature. |
 | `doctor-vrrp-raw-socket` | The raw socket VRRP needs cannot be opened, usually missing `CAP_NET_RAW`. On a host that is not Linux the transport cannot run at all, and the message names the host's OS. |
-| `doctor-vpp-vrrp-plugin` | VRRP groups exist under `interface backend vpp` while VPP's `vrrp_plugin.so` binary APIs are unavailable on the live VPP API socket (or `vpp_plugin.so` was not loaded in an external VPP's `startup.conf`). |
+| `doctor-vpp-vrrp-plugin` | VRRP groups exist under `interface backend vpp` while VPP's `vrrp_plugin.so` binary APIs are unavailable on the live VPP API socket (or `vpp_plugin.so` failed to load). |
 
 A build without `ze_vpp`, or a `veth`/VRRPv2/default-IPv4-checksum VRRP config under `interface backend vpp`, is rejected at validation and reported by `ze doctor`. Run `ze show diagnostic <code>` for the remediation.
 

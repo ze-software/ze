@@ -857,6 +857,8 @@ logic use this receipt snapshot instead of deriving publication from State.
 
 ## Design decisions
 
+The 2026-11-23 `Adoption happens only inside the single VPP loss timer` row below is superseded by the `D-1 (a VPP API loss with the process alive)` two-form recovery row (`Form (1)` `vpp/adopted` inside `verify-time` without full readback; `Form (2)` `vpp/reconnected` forced restart). Under the settled lifecycle rules (`B-3`, `AC-33`), any VPP not Ze's own is reported under `doctor-vpp-not-ours` and never used, programmed, or signalled, so PPPoE admits no sessions on it; when Ze's own VPP started outside `ze-vpp@<release>.service` by another user refuses `SIGKILL` through its retained pidfd, Ze starts no second VPP beside it, withdraws at `deadline`, and waits for that process to exit before starting `ze-vpp@<release>.service` (`<!-- source: internal/component/vpp/process_identity.go -- classifyPeerIdentity -->`). Removing the superseded single-timer row waits for Thomas's `decision-change`.
+
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | D-1, a VPP API loss with the process alive, is resolved by the VPP lifecycle rules: a live VPP that Ze cannot adopt is killed and restarted, so its exit proof always arrives and retires the retained owners | Holding PPPoE service fenced until an external VPP happens to exit, or releasing retained owners on an API reconnection alone | plan/release/features/spec-pppoe-vpp-dataplane.md, plan/release/fixes/spec-vpp-failure-lifecycle.md | 2026-11-23 |

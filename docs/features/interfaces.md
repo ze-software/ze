@@ -2550,7 +2550,7 @@ routes, stats, counter reset, neighbour table, mirrors, and STP are the
 main gaps against feature parity.
 
 Across VPP failure-lifecycle events (`docs/guide/vpp.md`,
-`plan/release/fixes/spec-vpp-failure-lifecycle.md`):
+`docs/research/vpp-deployment-reference.md`):
 
 - On `vpp/withdrawn`, the monitor publishes sorted `addr-removed` /
   `instance-addr-removed` followed by sorted `down` events while retaining

@@ -701,9 +701,10 @@ System replay requests admit both `replay.Broadcast` and non-zero targeted
 writer tokens (bounded at 64 queued requests, `routeViewReplayQueueMax`), while
 zero (`0`) is still refused before queue mutation or wakeup, in either
 placement. Requests received during synchronization coalesce until the complete
-view can answer them. When a replay pass completes, sysrib publishes
-`system-rib/replay-complete` carrying each satisfied request token so
-recovering writers such as `fib-vpp` know their targeted replay has drained.
+view can answer them. When a replay pass completes, sysrib emits `system-rib/replay-complete` over
+`route-view-publish` (`RouteViewPublishInput`, `routeViewWorker.publishReplayComplete`,
+`routeViewAuthority.publish`, `routeViewPublication`) carrying each satisfied request
+token so recovering writers such as `fib-vpp` know their targeted replay has drained.
 
 The answer promises more than the end of the pass: every change that the daemon's
 Loc-RIB took before the request arrived was passed on. `fib-kernel` and `fib-vpp`
@@ -715,6 +716,8 @@ read before the request can miss a change. A writer takes its tokens from
 `NewReplayToken`, because every writer hears every answer. It takes a new token
 when an answer to an earlier request must not count.
 <!-- source: internal/component/sysrib/route_view_worker.go -- Start, readSelected, drainSelected, HandleEvent, replay -->
+<!-- source: internal/component/sysrib/route_view_worker_output.go -- routeViewWorker.publishReplayComplete, routeViewWorker.sendPublication -->
+<!-- source: internal/component/sysrib/route_view_output.go -- routeViewPublication, routeViewAuthority.publish -->
 <!-- source: internal/component/sysrib/events/events.go -- EventReplayComplete, ReplayComplete, NewReplayToken -->
 <!-- test: internal/component/sysrib/route_view_replay_admission_test.go -- TestSysRIBReplayCompleteCarriesRequestToken -->
 <!-- test: internal/component/sysrib/rfc4724_replay_answer_test.go -- TestReplayAnswerFollowsEveryEarlierChange -->
