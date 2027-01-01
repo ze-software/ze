@@ -230,6 +230,13 @@ to.
   (`ai/rules/user-facing-errors.md`). Commands given to Thomas are ready to
   paste verbatim with no placeholders, and pages to open are Markdown links to
   their viewing URL (not file paths or bare URLs).
+- Examples use names an operator chooses for what the thing is: an interface is
+  `uplink` or `printer`, a BGP router is `paris`. Never show `eth0` or another
+  name of the operating system as the name of an interface, in a message to
+  Thomas, a page, a spec, help text or a sample configuration: Ze does not
+  expose or support those names, and an example that carries one tells people
+  that it does. Such a name appears only where the text is about the operating
+  system itself, such as what Linux calls a card.
 
 ## How agents work
 
