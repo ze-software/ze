@@ -12,7 +12,7 @@ Owns Ze's compile-out-able (`ze_vpp`) VPP dataplane supervisor and runtime integ
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and compile-tag boundary contracts |
 | `docs/research/vpp-deployment-reference.md` | VPP process supervision, GoVPP sockets, DPDK binding, and startup.conf details |
-| `docs/architecture/vpp-direct-start.md` | How VPP can start straight from the bytes in the ze binary: memory files, the loader, plugins, limits and measurements |
+| `docs/architecture/vpp-direct-start.md` | How VPP starts straight from the bytes in the ze binary: memory files, the loader, the files in `/run/ze-vpp`, the check after the start, limits and measurements |
 | `docs/architecture/plugin/feature-gates.md` | Compile-out rules for the `ze_vpp` feature gate |
 | `docs/architecture/doctor-and-health-checks.md` | Hugepage, CPU isolation, DPDK, and runtime-stats doctor checks |
 | `docs/architecture/diagnostics/production-diagnostics.md` | VPP packet trace capture and diagnostic conventions |
@@ -25,6 +25,6 @@ Owns Ze's compile-out-able (`ze_vpp`) VPP dataplane supervisor and runtime integ
 
 ## Packages here
 
-- `.` (`internal/component/vpp`) -- VPP settings and `startup.conf` emitter, host CPU/hugepage inventory, DPDK binder, managed process and peer-lease supervisor, GoVPP API/stats connections, runtime telemetry, packet trace, doctor checks, and the fail-closed `vpp` `ReloadConformance` fixture (`register_reload_conformance.go`, `ConformanceEmulatorStarter`, `TestVPPConformanceHotReloadStatsInPlace`)
+- `.` (`internal/component/vpp`) -- VPP settings and `startup.conf` emitter, host CPU/hugepage inventory, DPDK binder, where VPP comes from and the start command (`bundle.go`, `startcommand.go`, `memorystart.go`), the check of what VPP loaded (`modulecheck.go`), managed process and peer-lease supervisor, GoVPP API/stats connections, runtime telemetry, packet trace, doctor checks, and the fail-closed `vpp` `ReloadConformance` fixture (`register_reload_conformance.go`, `ConformanceEmulatorStarter`, `TestVPPConformanceHotReloadStatsInPlace`)
 - `incarnation` -- `Tracker`, which tells a VPP backend whether the connected VPP is the process its remembered indexes came from
 - `yang` -- Compiled `ze-vpp-conf.yang` schema registration

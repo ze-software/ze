@@ -431,7 +431,7 @@ host-tuning and DPDK readiness checks in `post-config`, and its
 
 | Check | Reports | Codes |
 |-------|---------|-------|
-| `vpp-bundle` | missing VPP runtime bundle in Ze folder, identity mismatch, altered/unlisted/missing file checksums, or unpack disk-space / read-only write errors | `doctor-vpp-bundle-missing`, `doctor-vpp-bundle-mismatch`, `doctor-vpp-bundle-damaged`, `doctor-vpp-files-write` |
+| `vpp-bundle` | why the last start of VPP was refused (`/run/ze-vpp/start-refusal`), a running VPP that was not checked (`/run/ze-vpp/start-check`, a warning), and what would refuse the next start: no VPP in `ze` or in the folder, a folder whose bundle has another identity or whose files differ from their checksums, or a host that refuses an executable memory file. A start that lacked memory, a VPP that did not load what it was given, and a damaged VPP inside `ze` are known only once a start was tried ([vpp-direct-start.md](vpp-direct-start.md)) | `doctor-vpp-bundle-missing`, `doctor-vpp-bundle-mismatch`, `doctor-vpp-bundle-damaged`, `doctor-vpp-memory-refused`, `doctor-vpp-memory-short`, `doctor-vpp-module-missing`, `doctor-vpp-not-checked`, `doctor-vpp-process` |
 | `vpp-unit` | missing `ze-vpp@.service` template unit, missing polkit rule or polkit `< 0.106` unit control, Ze VPP running outside `ze-vpp@<release>.service` (with PID, cgroup/unit, start-record/manifest match, and restart fix), or foreign VPP on Ze API socket (with PID, socket path, cgroup/unit, start-record/digest status, D-5 refusal to program/signal, and fix; never reads `/proc/<pid>/exe`) | `doctor-vpp-unit-missing`, `doctor-vpp-unit-control`, `doctor-vpp-outside-unit`, `doctor-vpp-not-ours` |
 | `vpp-start-method` | detected start-method prerequisites (`CAP_NET_ADMIN`/`CAP_NET_RAW` or `RLIMIT_MEMLOCK < 256 MiB` without `CAP_IPC_LOCK` under `exec`; `ze-vpp@<release>.service` `User=` mismatch or signal-0 pidfd failure, `RestartUSec > vpp.recovery.deadline`, or `ze.service` `Requires=`/`BindsTo=`/`PartOf=` coupling under `systemd`), deferring unit/polkit faults to `vpp-unit` | `doctor-vpp-start-method` |
 | `vpp-recovery` | active failure recovery (loss cause, since when, D-4 state, next step, including `ops.runOnce` crash-loop backoff), withdrawal (`recovery-deadline` or `crash-loop`, restarts inside window, next attempt), remaining crash-loop stability wait on return, or `interface backend vpp` configured while `vpp` is not running (`runtime`) | `doctor-vpp-recovery` |
@@ -455,6 +455,7 @@ instead of blocking boot, and `config-semantics` maps `diagnostic.IsHostVerdict`
 verifier refusals to `config-host-backend` so `ze doctor` agrees with
 `ze config validate`.
 <!-- source: internal/component/vpp/register_linux.go -- vppLinuxDoctorChecks -->
+<!-- source: internal/component/vpp/bundle.go -- vppBundleDoctorCheck, checkVPPBundle, storedStartFindings, nextStartRefusal -->
 <!-- source: internal/component/vpp/register_doctor_codes.go -- doctorDiagnosticCodes -->
 <!-- source: internal/component/vpp/doctor_dpdk_linux.go -- vppDPDKDoctorCheck, checkVPPDPDK -->
 <!-- source: internal/component/vpp/doctor_numa_linux.go -- vppNUMAAlignmentDoctorCheck -->

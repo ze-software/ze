@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	frrVPPBundleBin     = localFolderDir + "/vpp/runtime/bin/vpp"
-	frrVPPBundleBinBack = localFolderDir + "/vpp/runtime/bin/vpp.real"
+	frrVPPBundleBin     = localFolderDir + "/vpp/bin/vpp"
+	frrVPPBundleBinBack = localFolderDir + "/vpp/bin/vpp.real"
 	frrWithdrawPrefix   = "192.0.2.0/24"
 	frrExternalPeerIP   = "10.200.2.3"
 	frrZeKernelPeerIP   = "10.200.2.10"

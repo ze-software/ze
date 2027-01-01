@@ -26,6 +26,13 @@ import (
 const (
 	vppProcessExitedMsg   = "vpp: process exited unexpectedly"
 	vppAPILossDeclaredMsg = "vpp: API loss declared"
+
+	// ownProgramPath is the program of this process, also after an update deleted
+	// its file.
+	ownProgramPath = "/proc/self/exe"
+	ownProgramName = "ze"
+
+	unusableVPPExitTimeout = 5 * time.Second
 )
 
 // LifecycleState identifies the current phase of VPPManager's lifecycle loop.
@@ -455,11 +462,89 @@ func peerExitProof(peer *ProcessLease) (ProcessExit, error) {
 	return peer.Exit()
 }
 
+// startVPPInstance starts VPP or adopts the one that runs. The start command is
+// another process, so its refusal comes back through the run folder.
 func (m *VPPManager) startVPPInstance(ctx context.Context, confPath, readyEvent string) (*activeVPPInstance, error) {
-	if m.unitName != "" {
-		return m.startSystemdVPPInstance(ctx, readyEvent)
+	var before os.FileInfo
+	if m.startFiles != nil {
+		before = m.startFiles.refusalMark()
 	}
-	return m.startExecVPPInstance(ctx, confPath, readyEvent)
+	start := m.startExecVPPInstance
+	if m.unitName != "" {
+		start = func(ctx context.Context, _, readyEvent string) (*activeVPPInstance, error) {
+			return m.startSystemdVPPInstance(ctx, readyEvent)
+		}
+	}
+	active, err := start(ctx, confPath, readyEvent)
+	if err == nil {
+		return active, nil
+	}
+	if ctx.Err() != nil {
+		return nil, err
+	}
+	return nil, m.refusalBehind(err, before)
+}
+
+// refusalBehind answers the refusal that the start command stored since before, or
+// err when it stored none. err stays the cause, because it can hold a failed
+// cleanup that MUST stop the next start.
+func (m *VPPManager) refusalBehind(err error, before os.FileInfo) error {
+	if m.startFiles == nil {
+		return err
+	}
+	if _, known := errors.AsType[*bundleRefusalError](err); known {
+		return err
+	}
+	if !m.startFiles.refusalChanged(before) {
+		return err
+	}
+	stored, readErr := m.startFiles.readRefusal()
+	if readErr != nil {
+		return errors.Join(err, readErr)
+	}
+	refusal := stored.asError()
+	refusal.Cause = err
+	return refusal
+}
+
+// reportStartFailure tells the lifecycle why the first start failed, which raises
+// a refusal itself. Every later one is raised here, and logged when it differs
+// from the last.
+func (m *VPPManager) reportStartFailure(err error) {
+	refusal, refused := errors.AsType[*bundleRefusalError](err)
+	first := m.startup != nil
+	m.notifyStartup(err)
+	if !refused {
+		return
+	}
+	key := refusal.Code + refusal.Message
+	if !first && refusal.Code != doctorVPPNotOursCode {
+		raiseBundleRefusal(refusal, key != m.loggedRefusal)
+	}
+	m.loggedRefusal = key
+}
+
+// checkStartFromMemory asks the kernel, just before a start, whether it lets VPP
+// run from memory. An adopted VPP runs already, so nothing is asked for it.
+func (m *VPPManager) checkStartFromMemory() error {
+	if m.startsFromMemory == nil {
+		return nil
+	}
+	return m.startsFromMemory()
+}
+
+// stopUnusableVPP ends a VPP that the check refused, through the retained pidfd,
+// so that the next start gets a new process.
+func stopUnusableVPP(err error, peer *processWitness) error {
+	if _, unusable := errors.AsType[*unusableVPPError](err); !unusable {
+		return err
+	}
+	if killErr := terminateWitnessFn(peer); killErr != nil {
+		return errors.Join(err, opererr.Wrap(killErr, "Ze cannot stop the VPP that it does not use",
+			"The next start needs the sockets of this one.", processReportFix))
+	}
+	waitPeerExited(peer, unusableVPPExitTimeout)
+	return err
 }
 
 func (m *VPPManager) startExecVPPInstance(ctx context.Context, confPath, readyEvent string) (*activeVPPInstance, error) {
@@ -469,10 +554,16 @@ func (m *VPPManager) startExecVPPInstance(ctx context.Context, confPath, readyEv
 	if len(m.vppCommand) == 0 {
 		return nil, errors.New("start vpp: no program command resolved")
 	}
-	argv := make([]string, 0, len(m.vppCommand)+2)
+	if err := m.checkStartFromMemory(); err != nil {
+		return nil, err
+	}
+	argv := make([]string, 0, len(m.vppCommand))
 	argv = append(argv, m.vppCommand[1:]...)
-	argv = append(argv, "-c", confPath)
+	argv = append(argv, confPath)
 	cmd := exec.CommandContext(ctx, m.vppCommand[0], argv...) //nolint:gosec // vppCommand comes from validated bundle resolution or caller
+	if m.vppCommand[0] == ownProgramPath {
+		cmd.Args[0] = ownProgramName
+	}
 	configureManagedChildProcessGroup(cmd)
 	stop := trackManagedChildStop(cmd)
 	cmd.Stdout = os.Stdout
@@ -591,6 +682,9 @@ func (m *VPPManager) startSystemdVPPInstance(ctx context.Context, readyEvent str
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			if err := m.checkStartFromMemory(); err != nil {
+				return nil, err
+			}
 			if _, err := m.prepareSystemdUnitForConnect(ctx, isRestart, prevInv); err != nil {
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
@@ -694,6 +788,7 @@ func (m *VPPManager) startSystemdVPPInstance(ctx context.Context, readyEvent str
 		return connectStats(path, m.connector, gen)
 	}, readyEvent)
 	if err != nil {
+		err = stopUnusableVPP(err, peer)
 		m.connector.retireManagedConnection(owned)
 		if mgrLease != nil {
 			_ = mgrLease.Close()
@@ -1100,7 +1195,7 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 		var startErr error
 		active, startErr = ops.startVPP(ctx, confPath, firstEvent)
 		if startErr != nil {
-			m.notifyStartup(startErr)
+			m.reportStartFailure(startErr)
 			if ctx.Err() != nil {
 				return errors.Join(startErr, cleanupOnExit())
 			}
@@ -1544,6 +1639,7 @@ func (m *VPPManager) restartLoop(
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		m.reportStartFailure(err)
 		history.logs.recordFailure(lg, startErrorKey(err), "vpp: restart attempt failed", err)
 		maybeWithdrawDeadline(ops.now())
 	}

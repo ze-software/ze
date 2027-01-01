@@ -1,9 +1,12 @@
-// Design: docs/research/vpp-deployment-reference.md -- VPP bundle start command (verify, write start record, exec VPP) and unpack helper.
-// Design: docs/architecture/vpp-direct-start.md -- how VPP can start from the bytes in the ze binary, with no unpacking.
+// Design: docs/research/vpp-deployment-reference.md -- the VPP start command: check VPP, record the start, become VPP.
+// Design: docs/architecture/vpp-direct-start.md -- VPP starts from the bytes in the ze binary.
+// Related: bundle.go -- where VPP comes from
+// Related: memorystart.go -- the load into memory, and what each refusal says
+// Related: startupchoice.go -- what the command reads from startup.conf
+// Related: startfiles.go -- the files that the daemon and ze doctor read afterwards
 package vpp
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,24 +15,24 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 
+	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/programbundle"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
-	vppRuntimeSub        = "bundle"
-	vppRuntimeExecSub    = "exec"
-	vppRuntimeUnpackSub  = "unpack"
-	vppRuntimeInfoSub    = "info"
-	vppRuntimeExecPath   = "vpp bundle exec"
-	vppRuntimeUnpackPath = "vpp bundle unpack"
-	vppRuntimeInfoPath   = "vpp bundle info"
+	vppRuntimeSub      = "bundle"
+	vppRuntimeExecSub  = "exec"
+	vppRuntimeInfoSub  = "info"
+	vppRuntimeExecPath = "vpp bundle exec"
+	vppRuntimeInfoPath = "vpp bundle info"
 )
 
 // StartRecord records the identity of the VPP process started through
@@ -45,9 +48,8 @@ type StartRecord struct {
 }
 
 var (
-	execProcessFn       = syscall.Exec
+	execProcessFn       = crashlog.Exec
 	currentPidfdInodeFn = currentPidfdInode
-	unpackArchiveFn     = programbundle.Unpack
 )
 
 func runVPPCommand(args []string, stdout, stderr io.Writer) int {
@@ -85,15 +87,13 @@ func runVPPRuntime(args []string, stdout, stderr io.Writer) int {
 	switch action {
 	case vppRuntimeExecSub:
 		return runVPPRuntimeExec(args[1:], stdout, stderr)
-	case vppRuntimeUnpackSub:
-		return runVPPRuntimeUnpack(args[1:], stdout, stderr)
 	case vppRuntimeInfoSub:
 		return runVPPRuntimeInfo(args[1:], stdout, stderr)
 	default:
 		writeVPPOperErr(stderr, opererr.New(
 			"unknown vpp bundle action "+strconv.Quote(action),
-			"only 'exec', 'unpack', and 'info' are supported under 'ze vpp bundle'",
-			"ze vpp bundle exec",
+			"only 'exec' and 'info' are supported under 'ze vpp bundle'",
+			"ze vpp bundle info",
 		))
 		writeVPPRuntimeUsage(stderr)
 		return 1
@@ -133,102 +133,203 @@ func runVPPRuntimeExec(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	if err := executeVerifiedVPP(*confPath, *startRecordPath, *bundleDir); err != nil {
-		writeVPPOperErr(stderr, opererr.New(
-			err.Error(),
-			"Verify or repair the VPP bundle with 'ze doctor'",
-			"ze doctor",
-		))
-		return 1
-	}
-	return 0
+	command := startVPPCommand{confPath: *confPath, startRecordPath: *startRecordPath, bundleDir: *bundleDir, stderr: stderr}
+	command.reportRefusal(command.run())
+	return 1
 }
 
-func executeVerifiedVPP(confPath, startRecordPath, bundleDir string) error {
-	if strings.TrimSpace(confPath) == "" {
-		return errors.New("vpp startup configuration path is empty")
-	}
-	wantPin, wantEmbedded, err := expectedPinForBundle()
-	if err != nil {
-		return fmt.Errorf("embedded VPP bundle manifest is invalid: %w", err)
-	}
+// startVPPCommand is one run of `ze vpp bundle exec`.
+type startVPPCommand struct {
+	confPath        string
+	startRecordPath string
+	bundleDir       string
+	stderr          io.Writer
+}
 
-	found, manifestBytes, err := resolveStartCommandBundle(strings.TrimSpace(bundleDir))
-	if err != nil {
-		return err
-	}
-	if err := checkBundleIdentity(found.Manifest, wantPin); err != nil {
-		return err
-	}
-
-	wantManifest := found.Manifest
-	if wantEmbedded != nil {
-		wantManifest = wantEmbedded
-	}
-	if err := verifyBundleDirFn(found.Dir, wantManifest); err != nil {
-		return fmt.Errorf("VPP bundle verification failed: %w", err)
-	}
-
-	manifestDigest, err := computeBundleManifestDigest(manifestBytes, wantManifest)
+// run becomes VPP, so it returns only with the reason why it did not, which holds
+// a *bundleRefusalError. Every refusal except one of the start itself comes before the start record is written,
+// so no record names a VPP that never ran.
+func (c startVPPCommand) run() error {
+	choice, err := c.readChoice()
 	if err != nil {
 		return err
+	}
+	bundle, err := startCommandBundle(strings.TrimSpace(c.bundleDir), c.confPath, choice)
+	if err != nil {
+		return err
+	}
+	if err := checkVPPFiles(bundle); err != nil {
+		return err
+	}
+	asked, files, err := bundle.modules(choice.plugins)
+	if err != nil {
+		return memoryStartRefusal(err, bundle, choice)
+	}
+	if !bundle.fromMemory() {
+		if err := c.writeRecords(bundle, asked); err != nil {
+			return err
+		}
+		return c.becomeVPPFromFiles(bundle)
+	}
+
+	program, err := c.loadVPP(bundle, files)
+	if err != nil {
+		return memoryStartRefusal(err, bundle, choice)
+	}
+	if err := c.writeRecords(bundle, asked); err != nil {
+		return errors.Join(err, program.Close())
+	}
+	err = program.Become(os.Environ(), "-c", c.confPath)
+	return errors.Join(memoryStartRefusal(err, bundle, choice), program.Close())
+}
+
+func (c startVPPCommand) readChoice() (startupChoice, error) {
+	if strings.TrimSpace(c.confPath) == "" {
+		return startupChoice{}, &bundleRefusalError{
+			Code:    codeDoctorVPPProcess,
+			Message: "VPP cannot start: the path of its startup configuration is empty",
+			Why:     "VPP reads its plugins and its sockets from that file.",
+			Fix:     "ze vpp bundle exec --config " + DefaultRunDir + "/startup.conf",
+		}
+	}
+	text, err := os.ReadFile(c.confPath)
+	if err != nil {
+		return startupChoice{}, c.unreadableConf(err)
+	}
+	choice, err := parseStartupChoice(string(text))
+	if err != nil {
+		return startupChoice{}, c.unreadableConf(err)
+	}
+	return choice, nil
+}
+
+func (c startVPPCommand) unreadableConf(cause error) *bundleRefusalError {
+	return &bundleRefusalError{
+		Code:    codeDoctorVPPProcess,
+		Message: "VPP cannot start: Ze cannot read its startup configuration " + c.confPath,
+		Fix:     "ls -l " + c.confPath,
+		Cause:   cause,
+	}
+}
+
+// loadVPP puts VPP into sealed memory files and checks them. A test build can
+// hide one module: VPP then lacks it, and the check after the start has to find
+// that out.
+func (c startVPPCommand) loadVPP(bundle vppBundle, files []string) (memoryProgram, error) {
+	archive, ok := EmbeddedBundleArchive()
+	if !ok {
+		return nil, fmt.Errorf("%w: this ze has the manifest of VPP and not its files", programbundle.ErrBundleAltered)
+	}
+	program, err := loadMemoryFn(memoryRequest(bundle, withoutHiddenModule(files), archive))
+	if err != nil {
+		return nil, err
+	}
+	count, size := program.Size()
+	var line textbuf.Buffer
+	line.Str("vpp: ").Int(int64(count)).Str(" files in memory, ").Int(megabytesUp(size)).Str(" MB\n")
+	if _, err := io.WriteString(c.stderr, line.String()); err != nil {
+		return nil, errors.Join(fmt.Errorf("write to the log: %w", err), program.Close())
+	}
+	return program, nil
+}
+
+// withoutHiddenModule leaves out the module that a test build was told to hide.
+func withoutHiddenModule(files []string) []string {
+	hidden := hiddenVPPModule()
+	if hidden == "" {
+		return files
+	}
+	return slices.DeleteFunc(slices.Clone(files), func(file string) bool {
+		switch path.Base(file) {
+		case hidden, hidden + vppCryptoEngineSuffix, hidden + vppDriverSuffix:
+			return true
+		}
+		return false
+	})
+}
+
+// writeRecords stores what this process is about to give VPP, and then who it is.
+// The start record comes last: a daemon that finds it finds the list too.
+func (c startVPPCommand) writeRecords(bundle vppBundle, asked vppModules) error {
+	files := c.startFiles()
+	digest, err := bundle.manifestDigest()
+	if err != nil {
+		return unstoredStart(files, "the start record", err)
 	}
 	inode, err := currentPidfdInodeFn()
 	if err != nil {
-		return fmt.Errorf("capture pidfd identity for VPP start record: %w", err)
+		return &bundleRefusalError{
+			Code:    codeDoctorVPPProcess,
+			Message: "VPP cannot start: this kernel gives Ze no identity for the process",
+			Fix:     processReportFix,
+			Cause:   err,
+		}
 	}
-	rec := StartRecord{
+	if err := writeStartFile(files.path(vppStartModulesFile), startModules{PidfdInode: inode, Modules: asked}); err != nil {
+		return unstoredStart(files, "the list of what VPP is given", err)
+	}
+	record := StartRecord{
 		PID:            os.Getpid(),
 		PidfdInode:     inode,
-		Version:        wantManifest.Version,
-		SourceCommit:   wantManifest.SourceCommit,
-		PatchDigest:    wantManifest.PatchDigest,
-		ManifestSHA256: manifestDigest,
+		Version:        bundle.manifest.Version,
+		SourceCommit:   bundle.manifest.SourceCommit,
+		PatchDigest:    bundle.manifest.PatchDigest,
+		ManifestSHA256: digest,
 	}
-	if err := writeStartRecordAtomic(startRecordPath, rec); err != nil {
-		return fmt.Errorf("write VPP start record %s: %w", startRecordPath, err)
-	}
-
-	bin, cmdArgs, err := programbundle.Command(found.Dir, wantManifest, "-c", confPath)
-	if err != nil {
-		return fmt.Errorf("assemble VPP bundle command: %w", err)
-	}
-	argv := make([]string, 0, 1+len(cmdArgs))
-	argv = append(argv, bin)
-	argv = append(argv, cmdArgs...)
-	if err := execProcessFn(bin, argv, os.Environ()); err != nil {
-		return fmt.Errorf("exec VPP process %s: %w", bin, err)
+	if err := writeStartRecordAtomic(c.startRecordPath, record); err != nil {
+		return unstoredStart(files, "the start record", err)
 	}
 	return nil
 }
 
-func resolveStartCommandBundle(bundleDir string) (*programbundle.FoundBundle, []byte, error) {
-	if bundleDir != "" {
-		cleanDir := filepath.Clean(bundleDir)
-		data, err := os.ReadFile(filepath.Join(cleanDir, programbundle.ManifestFileName)) //nolint:gosec // G304: explicit bundle-dir flag path.
-		if err != nil {
-			return nil, nil, fmt.Errorf("read VPP bundle manifest in %s: %w", cleanDir, err)
-		}
-		manifest, err := programbundle.ParseManifest(data)
-		if err != nil {
-			return nil, nil, err
-		}
-		return &programbundle.FoundBundle{
-			Name:     componentVPP,
-			Dir:      cleanDir,
-			Manifest: manifest,
-		}, data, nil
+func unstoredStart(files vppStartFiles, what string, cause error) *bundleRefusalError {
+	return &bundleRefusalError{
+		Code:    codeDoctorVPPProcess,
+		Message: "VPP cannot start: Ze cannot store " + what,
+		Why:     "Ze uses only a VPP that it can prove to be its own and that it can check (" + cause.Error() + ")",
+		Fix:     "df -h " + files.dir,
 	}
+}
 
-	found, err := findProgramBundleFn(componentVPP)
+func (c startVPPCommand) startFiles() vppStartFiles {
+	return vppStartFiles{dir: filepath.Dir(filepath.Clean(c.startRecordPath))}
+}
+
+func (c startVPPCommand) becomeVPPFromFiles(bundle vppBundle) error {
+	bin, args, err := programbundle.Command(bundle.dir, bundle.manifest, "-c", c.confPath)
 	if err != nil {
-		return nil, nil, fmt.Errorf("locate VPP bundle: %w", err)
+		return damagedFolderRefusal(bundle.dir, err)
 	}
-	data, err := os.ReadFile(filepath.Join(found.Dir, programbundle.ManifestFileName)) //nolint:gosec // G304: manifest path inside resolved bundle directory.
-	if err != nil {
-		return nil, nil, fmt.Errorf("read VPP bundle manifest: %w", err)
+	err = execProcessFn(bin, append([]string{bin}, args...), os.Environ())
+	return &bundleRefusalError{
+		Code:    codeDoctorVPPProcess,
+		Message: "VPP cannot start: Linux did not run " + bin,
+		Fix:     "ls -l " + bin,
+		Cause:   err,
 	}
-	return found, data, nil
+}
+
+// reportRefusal prints why VPP did not start, and stores it for the daemon and
+// for ze doctor, which are other processes.
+//
+// A start that Linux refused went through crashlog.Exec. That closed the pipe
+// behind the os.Stderr of before and put the real standard error back, so a
+// message to the old one is lost without a word. os.Stderr is therefore read again
+// here. In the unit it is the journal. A writer that is no file is the buffer of a
+// test, and stays.
+func (c startVPPCommand) reportRefusal(err error) {
+	out := c.stderr
+	if _, isFile := out.(*os.File); isFile {
+		out = os.Stderr
+	}
+	refusal, ok := errors.AsType[*bundleRefusalError](err)
+	if !ok {
+		refusal = &bundleRefusalError{Code: codeDoctorVPPProcess, Message: "VPP did not start", Fix: processReportFix, Cause: err}
+	}
+	writeVPPOperErr(out, opererr.New(refusal.Message, refusal.reason(), refusal.Fix))
+	if err := c.startFiles().writeRefusal(refusal); err != nil {
+		_, _ = fmt.Fprintln(out, "the daemon and ze doctor cannot see this refusal, because Ze could not store it:", err)
+	}
 }
 
 func computeBundleManifestDigest(raw []byte, m *programbundle.Manifest) (string, error) {
@@ -245,50 +346,7 @@ func computeBundleManifestDigest(raw []byte, m *programbundle.Manifest) (string,
 }
 
 func writeStartRecordAtomic(path string, rec StartRecord) error {
-	clean := filepath.Clean(strings.TrimSpace(path))
-	if clean == "." {
-		return errors.New("start record path is empty")
-	}
-	dir := filepath.Dir(clean)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return err
-	}
-	payload, err := json.Marshal(rec)
-	if err != nil {
-		return err
-	}
-	payload = append(payload, '\n')
-
-	tmp, err := os.CreateTemp(dir, ".start-record-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = tmp.Close()
-			_ = os.Remove(tmpName)
-		}
-	}()
-
-	if _, err := tmp.Write(payload); err != nil {
-		return err
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpName, clean); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
+	return writeStartFile(path, rec)
 }
 
 func readStartRecord(path string) (StartRecord, error) {
@@ -301,75 +359,6 @@ func readStartRecord(path string) (StartRecord, error) {
 		return StartRecord{}, fmt.Errorf("parse VPP start record: %w", err)
 	}
 	return rec, nil
-}
-
-func runVPPRuntimeUnpack(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 1 {
-		if isVPPHelpArg(args[0]) {
-			writeVPPRuntimeUnpackUsage(stdout)
-			return 0
-		}
-	}
-
-	fs := flag.NewFlagSet("ze "+vppRuntimeUnpackPath, flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() { writeVPPRuntimeUnpackUsage(stderr) }
-	destDir := fs.String("dest", "", "destination program directory for unpacked VPP runtime")
-
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
-		}
-		return 1
-	}
-	if fs.NArg() > 0 {
-		writeVPPOperErr(stderr, opererr.New(
-			"unexpected argument "+strconv.Quote(fs.Arg(0)),
-			"ze vpp bundle unpack accepts only --dest <dir>",
-			"ze vpp bundle unpack --dest /usr/lib/ze/vpp",
-		))
-		return 1
-	}
-
-	runtimeDir, err := unpackEmbeddedVPPTo(*destDir)
-	if err != nil {
-		writeVPPOperErr(stderr, opererr.New(
-			err.Error(),
-			"Check permissions and free disk space under the Ze installation directory",
-			"ze doctor",
-		))
-		return 1
-	}
-	_, _ = fmt.Fprintln(stdout, runtimeDir)
-	return 0
-}
-
-func unpackEmbeddedVPPTo(destDir string) (string, error) {
-	manifestBytes, ok := EmbeddedBundleManifest()
-	if !ok {
-		return "", errors.New("this ze binary carries no embedded VPP bundle manifest")
-	}
-	archiveBytes, ok := EmbeddedBundleArchive()
-	if !ok {
-		return "", errors.New("this ze binary carries no embedded VPP bundle archive")
-	}
-	manifest, err := programbundle.ParseManifest(manifestBytes)
-	if err != nil {
-		return "", err
-	}
-
-	target := strings.TrimSpace(destDir)
-	if target == "" {
-		folder, err := zeFolderFn()
-		if err != nil {
-			return "", fmt.Errorf("determine Ze folder for VPP unpack: %w", err)
-		}
-		target, err = programbundle.ProgramDir(folder, componentVPP)
-		if err != nil {
-			return "", err
-		}
-	}
-	return unpackArchiveFn(target, bytes.NewReader(archiveBytes), manifest, programbundle.UnpackOptions{})
 }
 
 type bundleInfoOutput struct {
@@ -463,19 +452,15 @@ func writeVPPOperErr(w io.Writer, err error) {
 }
 
 func writeVPPUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "Usage: ze vpp bundle <exec|unpack|info> [flags]")
+	_, _ = fmt.Fprintln(w, "Usage: ze vpp bundle <exec|info> [flags]")
 }
 
 func writeVPPRuntimeUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "Usage: ze vpp bundle <exec|unpack|info> [flags]")
+	_, _ = fmt.Fprintln(w, "Usage: ze vpp bundle <exec|info> [flags]")
 }
 
 func writeVPPRuntimeExecUsage(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "Usage: ze vpp bundle exec [--config <path>] [--start-record <path>] [--bundle-dir <dir>]")
-}
-
-func writeVPPRuntimeUnpackUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "Usage: ze vpp bundle unpack [--dest <dir>]")
 }
 
 func writeVPPRuntimeInfoUsage(w io.Writer) {

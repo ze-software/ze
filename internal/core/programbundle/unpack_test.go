@@ -90,7 +90,7 @@ func TestUnpackWritesWholeRuntimeOrNone(t *testing.T) {
 				t.Fatalf("expected sentinel at %s, got %v", stopAt, err)
 			}
 
-			runtimeDir := filepath.Join(parent, RuntimeSubdir)
+			runtimeDir := filepath.Join(parent, runtimeSubdir)
 			_, statErr := os.Stat(runtimeDir)
 			if statErr == nil {
 				if vErr := VerifyDir(runtimeDir, m); vErr != nil {
@@ -113,7 +113,7 @@ func TestUnpackWritesWholeRuntimeOrNone(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, e := range entries {
-				if e.Name() != RuntimeSubdir {
+				if e.Name() != runtimeSubdir {
 					t.Fatalf("leftover entry %q in %s after recovery", e.Name(), parent)
 				}
 			}
@@ -186,7 +186,7 @@ func TestUnpackRefusesUnlistedEntry(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("UnpackFile error = %v, want %q", err, tc.wantErr)
 			}
-			runtimeDir := filepath.Join(parent, RuntimeSubdir)
+			runtimeDir := filepath.Join(parent, runtimeSubdir)
 			if _, statErr := os.Stat(runtimeDir); !errors.Is(statErr, os.ErrNotExist) {
 				t.Fatalf("expected %s absent after failure, statErr=%v", runtimeDir, statErr)
 			}

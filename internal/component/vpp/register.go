@@ -6,7 +6,6 @@ package vpp
 import (
 	"context"
 	"net"
-	"path/filepath"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
@@ -152,6 +151,9 @@ func liveVPPConfigVerifyHandler(cfgTx *sdk.ConfigTx[*VPPSettings]) sdk.ConfigVer
 		if err := checkVPPStartMethodForCommit(settings); err != nil {
 			return nil, err
 		}
+		if err := checkVPPMemoryStartForCommit(settings); err != nil {
+			return nil, err
+		}
 		return warnings, nil
 	}
 }
@@ -173,11 +175,7 @@ func runVPPEngineWithOptions(conn net.Conn, runner vppRun, checkLiveStartMethod 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	if runner == nil {
-		repair := &bundleRepairState{}
-		runner = func(runCtx context.Context, settings *VPPSettings, requirements *startupRequirements,
-			reconnected bool, receipt chan<- error) error {
-			return runConfiguredVPPWithRepair(runCtx, settings, requirements, reconnected, receipt, repair)
-		}
+		runner = runConfiguredVPP
 	}
 	runtime := newVPPLifecycle(ctx, runner)
 	cfgTx := newVPPConfigTx(runtime)
@@ -212,72 +210,68 @@ func runVPPEngineWithOptions(conn net.Conn, runner vppRun, checkLiveStartMethod 
 	return rc
 }
 
-func runConfiguredVPPWithRepair(ctx context.Context, settings *VPPSettings, requirements *startupRequirements,
-	reconnected bool, receipt chan<- error, repair *bundleRepairState) error {
-	var command []string
-	var unitName string
-	var manifestSHA string
-	effective := *settings
+// runConfiguredVPP resolves where VPP comes from and runs its manager. Both start
+// methods run `ze vpp bundle exec`: systemd through the unit, and Ze as its own
+// child on a host without systemd.
+func runConfiguredVPP(ctx context.Context, settings *VPPSettings, requirements *startupRequirements,
+	reconnected bool, receipt chan<- error) (failure error) {
+	sent := false
+	defer func() {
+		if failure != nil && !sent && receipt != nil {
+			receipt <- failure
+		}
+	}()
+	unitName := ""
 	if vppUsesSystemdUnit() {
 		if uErr := checkVPPUnitSetup(); uErr != nil {
-			if receipt != nil {
-				receipt <- uErr
-			}
 			return uErr
 		}
 		resolvedUnit, unitErr := resolveVPPUnitName()
 		if unitErr != nil {
-			refusal := &bundleRefusalError{
+			return &bundleRefusalError{
 				Code:    doctorVPPUnitControlCode,
 				Message: unitErr.Error(),
 				Fix:     vppInstallFix,
-				Cause:   unitErr,
 			}
-			if receipt != nil {
-				receipt <- refusal
-			}
-			return refusal
 		}
 		unitName = resolvedUnit
 	}
-	resolved, err := resolveVPPBundle(ctx, &effective, repair)
+	bundle, err := resolveVPPBundle()
 	if err != nil {
-		if receipt != nil {
-			receipt <- err
-		}
 		return err
 	}
-	if resolved.Found.Manifest.PluginDir != "" {
-		effective.PluginDir = filepath.Join(resolved.Found.Dir, filepath.FromSlash(resolved.Found.Manifest.PluginDir))
-	}
-	command = append([]string{resolved.Command}, resolved.Args...)
-	sha, shaErr := manifestFileSHA256(resolved.Found)
-	if shaErr != nil {
-		if unitName != "" {
-			refusal := &bundleRefusalError{
-				Code:    doctorVPPBundleDamagedCode,
-				Message: "cannot compute VPP manifest digest: " + shaErr.Error(),
-				Fix:     bundleDoctorFixCommand,
-				Cause:   shaErr,
-			}
-			if receipt != nil {
-				receipt <- refusal
-			}
-			return refusal
+	manifestSHA, err := bundle.manifestDigest()
+	if err != nil {
+		return &bundleRefusalError{
+			Code:    doctorVPPBundleDamagedCode,
+			Message: "cannot compute the digest of the VPP manifest",
+			Fix:     bundleDoctorFixCommand,
+			Cause:   err,
 		}
-	} else {
-		manifestSHA = sha
 	}
+	// startup.conf carries the choice to the start command, which has another
+	// environment in the unit of VPP.
+	effective := *settings
+	effective.PluginDir = bundle.pluginDir()
 
-	manager := NewVPPManagerCommand(&effective, vppRunDir(), command)
+	files := vppStartFiles{dir: vppRunDir()}
+	command := []string{ownProgramPath, componentVPP, vppRuntimeSub, vppRuntimeExecSub,
+		"--start-record", files.path(vppStartRecordFile), "--config"}
+
+	manager := NewVPPManagerCommand(&effective, files.dir, command)
 	manager.requirements = requirements
 	manager.hasRunOnce = reconnected
 	manager.startup = receipt
 	manager.unitName = unitName
 	manager.manifestSHA256 = manifestSHA
-	manager.startRecordPath = filepath.Join(vppRunDir(), vppStartRecordFile)
+	manager.startRecordPath = files.path(vppStartRecordFile)
+	manager.startFiles = &files
+	if bundle.fromMemory() {
+		manager.startsFromMemory = func() error { return checkMemoryStart(bundle, &effective) }
+	}
 	if hist, ok := ctx.Value(lifecycleHistoryContextKey{}).(*lifecycleHistory); ok && hist != nil {
 		manager.history = hist
 	}
+	sent = true // From here on the manager owns the receipt.
 	return manager.Run(ctx)
 }

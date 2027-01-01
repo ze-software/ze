@@ -375,9 +375,9 @@ func TestManagedStartupCLIDoctorRegisteredAndFixesOriginalPath(t *testing.T) {
 
 func TestStartupConfNamesBundlePluginDirectory(t *testing.T) {
 	settings := managedStartupSettings(t, map[string]any{"enabled": "true"})
-	settings.PluginDir = "/usr/lib/ze/26.52.10/vpp/runtime/lib/vpp_plugins"
+	settings.PluginDir = "/usr/lib/ze/26.52.10/vpp/lib/vpp_plugins"
 	out := generateToString(t, settings)
-	want := "plugins {\n  path /usr/lib/ze/26.52.10/vpp/runtime/lib/vpp_plugins\n  plugin default {"
+	want := "plugins {\n  path /usr/lib/ze/26.52.10/vpp/lib/vpp_plugins\n  plugin default {"
 	if !strings.Contains(out, want) {
 		t.Fatalf("startup.conf missing bundle plugin directory %q:\n%s", want, out)
 	}

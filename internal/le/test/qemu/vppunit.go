@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -33,6 +34,10 @@ import (
 	"github.com/ze-software/ze/internal/plugins/systemd"
 )
 
+// vppUnitMemoryExe is what Linux shows as the program of a VPP that ze started from
+// memory: the memory file of the loader.
+const vppUnitMemoryExe = "/memfd:vpp (deleted)"
+
 const (
 	vppUnitVerb          = "vpp-unit"
 	vppUnitAdminUser     = "cloudadmin"
@@ -49,7 +54,7 @@ const (
 	vppUnitLauncherPath  = vppUnitPrefix + "/bin/ze"
 	vppUnitVersionDir    = vppUnitPrefix + "/lib/ze/" + vppUnitRelease
 	vppUnitBinaryPath    = vppUnitVersionDir + "/ze"
-	vppUnitBundlePath    = vppUnitVersionDir + "/vpp/runtime"
+	vppUnitBundlePath    = vppUnitVersionDir + "/vpp"
 	vppUnitRunDir        = "/run/ze-vpp"
 	vppUnitLogDir        = "/var/log/ze-vpp"
 	vppUnitCardsDir      = "/run/ze-vpp-cards"
@@ -1072,8 +1077,8 @@ echo UNINSTALL_NO_PURGE_OK`
 		return nil
 	}
 
-	// Re-place launcher + binary + dummy vpp runtime, run ze install systemd, then verify ze uninstall all --yes --purge removes /etc/ze and user/group ze LAST.
-	reinstallCmd := "set -e; umask 022; sudo mkdir -p " + shellQuote(filepath.Dir(vppUnitLauncherPath)) + " " + shellQuote(vppUnitVersionDir+"/vpp/runtime") +
+	// Re-place launcher + binary + dummy vpp folder, run ze install systemd, then verify ze uninstall all --yes --purge removes /etc/ze and user/group ze LAST.
+	reinstallCmd := "set -e; umask 022; sudo mkdir -p " + shellQuote(filepath.Dir(vppUnitLauncherPath)) + " " + shellQuote(vppUnitBundlePath) +
 		" && sudo tee " + shellQuote(vppUnitBinaryPath) + " >/dev/null && sudo chmod 0755 " + shellQuote(vppUnitBinaryPath)
 	reRes, err := r.runCommand(ctx, commandSpec{
 		Name:     sshProgram,
@@ -1104,7 +1109,7 @@ echo UNINSTALL_NO_PURGE_OK`
 
 	purgeProbe := &DebianGuestReport{Verdict: RunVerdictFail, Console: report.Console}
 	purgeCmd := `set -e
-sudo touch ` + vppUnitVersionDir + `/vpp/runtime/manifest.json
+sudo touch ` + vppUnitBundlePath + `/manifest.json
 sudo ` + vppUnitLauncherPath + ` install systemd
 sudo systemctl stop ze.service 2>/dev/null || true
 sudo ` + vppUnitLauncherPath + ` uninstall all --yes --purge
@@ -1227,8 +1232,8 @@ func (r *Run) verifyDebPackageLifecycle(ctx context.Context, session dockerLabSe
 	if err != nil {
 		return err
 	}
-	confOld := buildVPPUnitStartupConfAt(vppUnitPkgPluginPath(vppUnitRelease, manifest.PluginDir), nonDPDK)
-	confNew := buildVPPUnitStartupConfAt(vppUnitPkgPluginPath(vppUnitNextRel, manifest.PluginDir), nonDPDK)
+	// The ze of a package carries VPP, and this folder name means "from memory".
+	conf := buildVPPUnitStartupConfAt(path.Join(programbundle.MemoryRoot, manifest.PluginDir), nonDPDK)
 
 	uploadGuestFile := func(remotePath string, body []byte) error {
 		uploadRes, err := r.runCommand(ctx, commandSpec{
@@ -1250,7 +1255,7 @@ func (r *Run) verifyDebPackageLifecycle(ctx context.Context, session dockerLabSe
 	debOldPath := "/dev/shm/ze-" + vppUnitRelease + ".deb"
 	debNewPath := "/dev/shm/ze-" + vppUnitNextRel + ".deb"
 	defer func() {
-		_, _ = session.remote(ctx, "rm -f "+debOldPath+" "+debNewPath+" /tmp/ze-fail-upgrade.out /tmp/ze-dpkg.out", nil)
+		_, _ = session.remote(ctx, "rm -f "+debOldPath+" "+debNewPath+" /tmp/ze-dpkg.out", nil)
 	}()
 
 	dpkgHelper := `run_dpkg() {
@@ -1289,55 +1294,48 @@ test -f /usr/lib/tmpfiles.d/ze-vpp.conf
 test -f /usr/lib/udev/rules.d/99-ze-vhost-net.rules
 test -f /usr/lib/ze/vpp-vhost-net.tmpfiles
 grep -q '^ExecStartPre=+/usr/bin/ze kernel module load$' /usr/lib/systemd/system/ze.service
-grep -q '^ReadWritePaths=/usr/lib/ze/` + vppUnitRelease + `/vpp$' /usr/lib/systemd/system/ze.service
-test "$(stat -c '%U:%G:%a' /usr/lib/ze/` + vppUnitRelease + `/vpp)" = "ze:ze:750"
+if grep '^ReadWritePaths=.*/usr/lib/ze' /usr/lib/systemd/system/ze.service; then echo "RELEASE_FOLDER_WRITABLE"; exit 1; fi
+sudo test ! -e /usr/lib/ze/` + vppUnitRelease + `/vpp
 sudo -u ze -- /usr/lib/ze/` + vppUnitRelease + `/ze vpp bundle info --json | grep -q '"carried":true'
-sudo -u ze -- /usr/lib/ze/` + vppUnitRelease + `/ze vpp bundle unpack --dest /usr/lib/ze/` + vppUnitRelease + `/vpp
-sudo test -f /usr/lib/ze/` + vppUnitRelease + `/vpp/runtime/manifest.json
 cat <<'CONF' | sudo tee /run/ze-vpp/startup.conf >/dev/null
-` + confOld + `CONF
+` + conf + `CONF
 sudo chown ze:ze /run/ze-vpp/startup.conf
 sudo -u ze -- systemctl --no-ask-password start ze-vpp@` + vppUnitRelease + `.service
 for _i in $(seq 1 50); do sudo test -S /run/ze-vpp/cli.sock && break; sleep 0.2; done
 systemctl is-active --quiet ze-vpp@` + vppUnitRelease + `.service
+vpp_pid=$(systemctl show --property=MainPID --value ze-vpp@` + vppUnitRelease + `.service)
+test "$(sudo readlink /proc/$vpp_pid/exe)" = "` + vppUnitMemoryExe + `"
+sudo test ! -e /usr/lib/ze/` + vppUnitRelease + `/vpp
 echo DEB_INSTALL_VPP_OK`
 
-	failUpgradeCmd := `set -e
+	// An upgrade deletes the ze that VPP was started from. VPP runs on, because its
+	// files are in memory, and nothing of the package touches it.
+	upgradeCmd := `set -e
 ` + dpkgHelper + `
-sudo ln -sf /dev/null /etc/systemd/system/ze-vpp@` + vppUnitNextRel + `.service
-sudo systemctl daemon-reload
-set +e
-run_dpkg -i ` + debNewPath + ` >/tmp/ze-fail-upgrade.out 2>&1
-rc=$?
-set -e
+old_pid=$(systemctl show --property=MainPID --value ze-vpp@` + vppUnitRelease + `.service)
+run_dpkg -i ` + debNewPath + `
 rm -f ` + debNewPath + `
-if [ "$rc" -eq 0 ] || ! grep -q "keeping prior VPP runtime files intact" /tmp/ze-fail-upgrade.out || ! sudo test -x /usr/lib/ze/` + vppUnitNextRel + `/ze || ! sudo test -f /usr/lib/ze/` + vppUnitRelease + `/vpp/runtime/manifest.json; then
-  echo "FAIL_UPGRADE_DIAG rc=$rc has_new=$(sudo test -x /usr/lib/ze/` + vppUnitNextRel + `/ze && echo yes || echo no) has_old=$(sudo test -f /usr/lib/ze/` + vppUnitRelease + `/vpp/runtime/manifest.json && echo yes || echo no)" >&2
-  cat /tmp/ze-fail-upgrade.out >&2
-  exit 1
-fi
-echo DEB_FAILED_UPGRADE_KEPT_OLD_VPP`
+sudo test -x /usr/lib/ze/` + vppUnitNextRel + `/ze
+sudo test ! -e /usr/lib/ze/` + vppUnitNextRel + `/vpp
+sudo test ! -e /usr/lib/ze/` + vppUnitRelease + `
+systemctl is-active --quiet ze-vpp@` + vppUnitRelease + `.service
+test "$(systemctl show --property=MainPID --value ze-vpp@` + vppUnitRelease + `.service)" = "$old_pid"
+test "$(sudo readlink /proc/$old_pid/exe)" = "` + vppUnitMemoryExe + `"
+echo DEB_UPGRADE_KEPT_VPP`
 
-	cleanUpgradeCmd := `set -e
-` + dpkgHelper + `
-sudo rm -f /etc/systemd/system/ze-vpp@` + vppUnitNextRel + `.service
-sudo systemctl daemon-reload
-sudo -u ze -- /usr/lib/ze/` + vppUnitNextRel + `/ze vpp bundle unpack --dest /usr/lib/ze/` + vppUnitNextRel + `/vpp
-sudo test -f /usr/lib/ze/` + vppUnitNextRel + `/vpp/runtime/manifest.json
-sudo test -f /usr/lib/ze/` + vppUnitRelease + `/vpp/runtime/manifest.json
+	nextReleaseCmd := `set -e
 sudo -u ze -- systemctl --no-ask-password stop ze-vpp@` + vppUnitRelease + `.service
 sudo rm -f /run/ze-vpp/cli.sock /run/ze-vpp/api.sock /run/ze-vpp/stats.sock
 cat <<'CONF' | sudo tee /run/ze-vpp/startup.conf >/dev/null
-` + confNew + `CONF
+` + conf + `CONF
 sudo chown ze:ze /run/ze-vpp/startup.conf
 sudo -u ze -- systemctl --no-ask-password start ze-vpp@` + vppUnitNextRel + `.service
 for _i in $(seq 1 50); do sudo test -S /run/ze-vpp/cli.sock && break; sleep 0.2; done
 systemctl is-active --quiet ze-vpp@` + vppUnitNextRel + `.service
-run_dpkg --configure -a
-sudo test ! -e /usr/lib/ze/` + vppUnitRelease + `
-sudo test -f /usr/lib/ze/` + vppUnitNextRel + `/vpp/runtime/manifest.json
-systemctl is-active --quiet ze-vpp@` + vppUnitNextRel + `.service
-echo DEB_CLEAN_UPGRADE_OK`
+new_pid=$(systemctl show --property=MainPID --value ze-vpp@` + vppUnitNextRel + `.service)
+test "$(sudo readlink /proc/$new_pid/exe)" = "` + vppUnitMemoryExe + `"
+sudo test ! -e /usr/lib/ze/` + vppUnitNextRel + `/vpp
+echo DEB_NEXT_RELEASE_OK`
 
 	removeCmd := `set -e
 ` + dpkgHelper + `
@@ -1357,7 +1355,7 @@ echo DEB_REMOVE_PURGE_OK`
 	debProbe := &DebianGuestReport{Verdict: RunVerdictFail, Console: report.Console}
 	installOK, checkErr := debProbe.ask(ctx, session, []debianCheck{
 		{
-			name:    "DEB install preserves kernel pre-step, unpacks embedded VPP, and runs ze-vpp@release",
+			name:    "DEB install keeps the kernel pre-step, writes no vpp folder, and ze-vpp@release runs VPP from memory (AC-1, AC-12)",
 			command: installCmd,
 			judge:   judgeAllSubstrings("DEB_INSTALL_VPP_OK"),
 		},
@@ -1375,14 +1373,14 @@ echo DEB_REMOVE_PURGE_OK`
 	}
 	_, checkErr = debProbe.ask(ctx, session, []debianCheck{
 		{
-			name:    "DEB failed upgrade keeps prior release VPP runtime files intact (AC-42)",
-			command: failUpgradeCmd,
-			judge:   judgeAllSubstrings("DEB_FAILED_UPGRADE_KEPT_OLD_VPP"),
+			name:    "DEB upgrade deletes the old ze and the VPP started from it runs on with the same PID (AC-12)",
+			command: upgradeCmd,
+			judge:   judgeAllSubstrings("DEB_UPGRADE_KEPT_VPP"),
 		},
 		{
-			name:    "DEB clean upgrade removes old VPP runtime only after new ze-vpp starts (AC-33, AC-35, AC-42)",
-			command: cleanUpgradeCmd,
-			judge:   judgeAllSubstrings("DEB_CLEAN_UPGRADE_OK"),
+			name:    "the new release starts VPP from its own ze, with no vpp folder (AC-11, AC-12)",
+			command: nextReleaseCmd,
+			judge:   judgeAllSubstrings("DEB_NEXT_RELEASE_OK"),
 		},
 		{
 			name:    "DEB remove stops ze-vpp and removes /usr/lib/ze and runtime dirs while keeping /etc/ze (AC-35)",
@@ -1561,12 +1559,11 @@ PY
 ls -la /dev/shm
 ROOTSH`
 
-	rwPreStepCmd := `set -e
+	roPreStepCmd := `set -e
 sudo systemctl start ze-test-pkg.service
 sudo test -f /run/ze-prestep-proof
-sudo test -f /usr/lib/ze/` + vppUnitRelease + `/vpp/write-ok
 sudo test ! -e /usr/lib/ze/` + vppUnitRelease + `/write-forbidden
-echo PACKAGE_RW_PRESTEP_OK`
+echo PACKAGE_RO_PRESTEP_OK`
 
 	return []debianCheck{
 		{
@@ -1605,16 +1602,16 @@ echo PACKAGE_RW_PRESTEP_OK`
 			judge:   judgeAllSubstrings("SHM_COEXIST_OK"),
 		},
 		{
-			name:    "dedicated ReadWritePaths lets ze write release/vpp while keeping root pre-step (A-23)",
-			command: rwPreStepCmd,
-			judge:   judgeAllSubstrings("PACKAGE_RW_PRESTEP_OK"),
+			name:    "a package unit keeps its root pre-step, and ze writes nothing in the release folder (AC-12)",
+			command: roPreStepCmd,
+			judge:   judgeAllSubstrings("PACKAGE_RO_PRESTEP_OK"),
 		},
 	}
 }
 
 func vppUnitSetupScript(manifest *programbundle.Manifest, nonDPDKPlugins []string) string {
 	startupConf := buildVPPUnitStartupConf(manifest.PluginDir, nonDPDKPlugins)
-	pkgTestUnit := buildPackageRWTestUnit()
+	pkgTestUnit := buildPackageTestUnit()
 
 	var tb textbuf.Buffer
 	tb.Str("umask 022\n")
@@ -1627,13 +1624,12 @@ func vppUnitSetupScript(manifest *programbundle.Manifest, nonDPDKPlugins []strin
 	tb.Str("modprobe vhost_net\n")
 	tb.Str("printf 'vhost_net\\n' > /etc/modules-load.d/ze-vpp-test.conf\n")
 	tb.Str("chown -R root:root /usr/local/lib/ze /usr/local/bin/ze\n")
-	tb.Str("chmod 0755 /usr/local/lib/ze ").Str(vppUnitVersionDir).Byte(' ').Str(vppUnitVersionDir).Str("/vpp ").Str(vppUnitBundlePath).Byte('\n')
+	tb.Str("chmod 0755 /usr/local/lib/ze ").Str(vppUnitVersionDir).Byte(' ').Str(vppUnitVersionDir).Str("/vpp\n")
 	tb.Str(vppUnitLauncherPath).Str(" init --automatic\n")
 	tb.Str(vppUnitLauncherPath).Str(" install systemd\n")
-	tb.Str("mkdir -p /usr/lib/ze/").Str(vppUnitRelease).Str("/vpp\n")
+	tb.Str("mkdir -p /usr/lib/ze/").Str(vppUnitRelease).Byte('\n')
 	tb.Str("chown root:root /usr/lib/ze /usr/lib/ze/").Str(vppUnitRelease).Byte('\n')
 	tb.Str("chmod 0755 /usr/lib/ze /usr/lib/ze/").Str(vppUnitRelease).Byte('\n')
-	tb.Str("chown -R ").Str(vppUnitZeUser).Byte(':').Str(vppUnitZeUser).Str(" /usr/lib/ze/").Str(vppUnitRelease).Str("/vpp\n")
 	tb.Str("printf 'KERNEL==\"vhost-net\", GROUP=\"kvm\", MODE=\"0660\"\\n' > /etc/udev/rules.d/60-ze-test-vhost-kvm.rules\n")
 	tb.Str("chmod 0644 /etc/udev/rules.d/60-ze-test-vhost-kvm.rules\n")
 	tb.Str("udevadm control --reload && udevadm trigger --action=change /dev/vhost-net && udevadm settle\n")
@@ -1689,18 +1685,17 @@ func buildVPPVhstUdevRule() string {
 	return systemd.BuildVPPVhstUdevRule(systemd.StandaloneVPPSetupLayout(vppUnitLauncherPath))
 }
 
-func buildPackageRWTestUnit() string {
+func buildPackageTestUnit() string {
 	return `[Unit]
-Description=Ze Package ReadWritePaths Proof
+Description=Ze Package Release Folder Proof
 
 [Service]
 Type=oneshot
 User=ze
 Group=ze
 ProtectSystem=true
-ReadWritePaths=/usr/lib/ze/` + vppUnitRelease + `/vpp
 ExecStartPre=+/bin/sh -c 'echo ok > /run/ze-prestep-proof'
-ExecStart=/bin/sh -c 'touch /usr/lib/ze/` + vppUnitRelease + `/vpp/write-ok && ! touch /usr/lib/ze/` + vppUnitRelease + `/write-forbidden 2>/dev/null'
+ExecStart=/bin/sh -c '! touch /usr/lib/ze/` + vppUnitRelease + `/write-forbidden 2>/dev/null'
 `
 }
 
@@ -1710,12 +1705,6 @@ func buildVPPUnitStartupConf(pluginDir string, plugins []string) string {
 
 func buildVPPUnitStartupConfWithDPDK(pluginDir string, plugins []string, pciAddr string) string {
 	return buildVPPUnitStartupConfBody(filepath.ToSlash(filepath.Join(vppUnitBundlePath, pluginDir)), plugins, pciAddr)
-}
-
-func vppUnitPkgPluginPath(releaseTag, pluginDir string) string {
-	var tb textbuf.Buffer
-	tb.Str("/usr/lib/ze/").Str(releaseTag).Str("/vpp/").Str(programbundle.RuntimeSubdir).Byte('/').Str(pluginDir)
-	return tb.String()
 }
 
 func buildVPPUnitStartupConfAt(pluginPath string, plugins []string) string {

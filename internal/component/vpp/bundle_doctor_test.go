@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/programbundle"
 )
 
 func enabledManagedVPPTree() *config.Tree {
@@ -21,7 +22,10 @@ func TestBundleDoctorCheck(t *testing.T) {
 		doctorVPPBundleMissingCode,
 		doctorVPPBundleMismatchCode,
 		doctorVPPBundleDamagedCode,
-		doctorVPPFilesWriteCode,
+		doctorVPPMemoryRefusedCode,
+		doctorVPPMemoryShortCode,
+		doctorVPPModuleMissingCode,
+		doctorVPPNotCheckedCode,
 	} {
 		meta := diagnostic.Lookup(code)
 		if meta == nil {
@@ -32,6 +36,8 @@ func TestBundleDoctorCheck(t *testing.T) {
 		}
 	}
 
+	runDir := t.TempDir()
+	t.Setenv("ZE_TEST_VPP_RUN_DIR", runDir)
 	chk := vppBundleDoctorCheck()
 
 	t.Run("ignores absent or disabled vpp", func(t *testing.T) {
@@ -86,8 +92,9 @@ func TestBundleDoctorCheck(t *testing.T) {
 		}
 	})
 
-	t.Run("missing with embedded payload warns before unpack", func(t *testing.T) {
-		setupTestZeFolder(t, t.TempDir())
+	t.Run("vpp inside ze is nothing to report", func(t *testing.T) {
+		setupTestZeFolder(t, "")
+		stubMemoryCheck(t, nil)
 		embedDir := t.TempDir()
 		manifestJSON, archive, _ := buildTestVPPBundlePayload(t, PinnedBundleIdentity(), false, 0)
 		if err := os.WriteFile(filepath.Join(embedDir, "manifest.json"), manifestJSON, 0o644); err != nil {
@@ -99,11 +106,17 @@ func TestBundleDoctorCheck(t *testing.T) {
 		setupTestEmbedDir(t, embedDir)
 
 		diags := chk.Check(diagnostic.DoctorCheckContext{Tree: enabledManagedVPPTree()})
+		if len(diags) != 0 {
+			t.Fatalf("got %+v, want nothing for a VPP that was never started", diags)
+		}
+
+		stubMemoryCheck(t, programbundle.ErrMemoryForbidden)
+		diags = chk.Check(diagnostic.DoctorCheckContext{Tree: enabledManagedVPPTree()})
 		if len(diags) != 1 {
 			t.Fatalf("got %d diagnostics, want 1: %+v", len(diags), diags)
 		}
-		if diags[0].Code != doctorVPPBundleMissingCode || diags[0].Severity != diagnostic.SeverityWarning {
-			t.Fatalf("got %+v, want warning with %s", diags[0], doctorVPPBundleMissingCode)
+		if diags[0].Code != doctorVPPMemoryRefusedCode || diags[0].Severity != diagnostic.SeverityError {
+			t.Fatalf("got %+v, want an error with %s", diags[0], doctorVPPMemoryRefusedCode)
 		}
 	})
 
@@ -138,7 +151,7 @@ func TestBundleDoctorCheck(t *testing.T) {
 
 		bundleDir := filepath.Join(folder, componentVPP)
 		writeTestVPPBundleDir(t, bundleDir, PinnedBundleIdentity(), false)
-		pluginPath := filepath.Join(bundleDir, "plugins", "acl_plugin.so")
+		pluginPath := filepath.Join(bundleDir, vppPluginDir, "acl_plugin.so")
 		if err := os.WriteFile(pluginPath, []byte("tampered"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -165,4 +178,58 @@ func TestBundleDoctorCheck(t *testing.T) {
 			t.Fatalf("expected zero diagnostics for valid bundle, got %+v", diags)
 		}
 	})
+}
+
+// VALIDATES: the doctor of another process reports the refusal that the start
+// command or the daemon stored, once, and the VPP that was not checked, with the
+// texts of the spec's examples 10 and 11.
+// PREVENTS: a refusal that only the journal of the unit holds.
+func TestBundleDoctorReportsMemoryRefusal(t *testing.T) {
+	files := vppStartFiles{dir: t.TempDir()}
+	t.Setenv("ZE_TEST_VPP_RUN_DIR", files.dir)
+	setupTestZeFolder(t, "")
+	embedTestBundle(t, false)
+	stubMemoryCheck(t, nil)
+	check := func() []diagnostic.Diagnostic {
+		return vppBundleDoctorCheck().Check(diagnostic.DoctorCheckContext{Tree: enabledManagedVPPTree()})
+	}
+
+	for _, code := range []string{doctorVPPMemoryRefusedCode, doctorVPPMemoryShortCode, doctorVPPModuleMissingCode} {
+		if err := files.writeRefusal(&bundleRefusalError{Code: code, Message: "the problem", Why: "the reason", Fix: "the fix"}); err != nil {
+			t.Fatal(err)
+		}
+		want := diagnostic.Diagnostic{Code: code, Severity: diagnostic.SeverityError, Message: "the problem: the reason", Fix: "the fix"}
+		if got := check(); len(got) != 1 || got[0].Code != want.Code || got[0].Message != want.Message || got[0].Fix != want.Fix || got[0].Severity != want.Severity {
+			t.Errorf("the doctor reports %+v, want %+v", got, want)
+		}
+	}
+
+	if err := files.writeRefusal(&bundleRefusalError{Code: doctorVPPMemoryRefusedCode, Message: "the problem", Fix: "the fix"}); err != nil {
+		t.Fatal(err)
+	}
+	stubMemoryCheck(t, programbundle.ErrMemoryForbidden)
+	if got := check(); len(got) != 1 {
+		t.Errorf("one cause gives %d findings: %+v", len(got), got)
+	}
+	stubMemoryCheck(t, nil)
+	if err := files.remove(vppStartRefusalFile); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := writeStartRecordAtomic(files.path(vppStartRecordFile), StartRecord{PID: 42, PidfdInode: checkTestInode}); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.writeCheck(startCheck{PidfdInode: checkTestInode, Verdict: startVerdictNotChecked}); err != nil {
+		t.Fatal(err)
+	}
+	got := check()
+	if len(got) != 1 || got[0].Code != doctorVPPNotCheckedCode || got[0].Severity != diagnostic.SeverityWarning {
+		t.Fatalf("the doctor reports %+v, want the warning %s", got, doctorVPPNotCheckedCode)
+	}
+	if err := writeStartRecordAtomic(files.path(vppStartRecordFile), StartRecord{PID: 43, PidfdInode: checkTestInode + 1}); err != nil {
+		t.Fatal(err)
+	}
+	if got := check(); len(got) != 0 {
+		t.Fatalf("a VPP that started again is still reported: %+v", got)
+	}
 }

@@ -122,27 +122,13 @@ func RPMName(tag string, target Target) string {
 // and .rpm packages, derived directly from systemd.BuildUnitFile with no
 // WritableZeHome and explicit opt-in to the root kernel-module loading
 // pre-step because /usr/lib/ze is root-owned (AC-14,
-// spec-ze-loads-kernel-modules-on-vendor-kernels AC-15).
+// spec-ze-loads-kernel-modules-on-vendor-kernels AC-15). A package that carries
+// VPP has the same unit: VPP starts from the ze binary and writes no file there.
 func PackageUnitContent() []byte {
-	return PackageUnitContentForRelease("")
-}
-
-// PackageUnitContentForRelease renders the canonical package systemd unit
-// admitting only the dedicated /usr/lib/ze/<tag>/vpp runtime directory for
-// embedded VPP extraction while preserving the root kernel-module pre-step
-// (`spec-vpp-embedded-runtime` AC-37).
-func PackageUnitContentForRelease(tag string) []byte {
-	var vppRuntimeDir string
-	if tag != "" {
-		var dirBuf textbuf.Buffer
-		dirBuf.Str(pkgPrefix).Byte('/').Str(installlayout.HomeRelPath).Byte('/').Str(tag).Str("/vpp")
-		vppRuntimeDir = dirBuf.String()
-	}
 	return []byte(systemd.BuildUnitFile(systemd.UnitSpec{
 		BinaryPath:               pkgLauncherPath,
 		ConfigDir:                pkgConfigDir,
 		LoadKernelModulesPreStep: true,
-		PackageVPPRuntimeDir:     vppRuntimeDir,
 	}))
 }
 
@@ -164,12 +150,12 @@ type PackageServiceFile struct {
 }
 
 // PackageServiceFilesWithVPP returns, by absolute install path, all base service
-// files with the dedicated <tag>/vpp unit directive plus every single-source VPP
-// setup file rendered for distribution packages (`AC-36`). The package writer
-// installs these files, and the preview checker compares a package with them.
-func PackageServiceFilesWithVPP(tag string) map[string]PackageServiceFile {
+// files plus every single-source VPP setup file rendered for distribution
+// packages (`AC-36`). The package writer installs these files, and the preview
+// checker compares a package with them.
+func PackageServiceFilesWithVPP() map[string]PackageServiceFile {
 	files := map[string]PackageServiceFile{
-		pkgSystemdUnitPath: {Mode: archiveFileMode, Body: PackageUnitContentForRelease(tag)},
+		pkgSystemdUnitPath: {Mode: archiveFileMode, Body: PackageUnitContent()},
 		pkgSysusersPath:    {Mode: archiveFileMode, Body: []byte(pkgSysusersContent)},
 		pkgTmpfilesZePath:  {Mode: archiveFileMode, Body: []byte(pkgTmpfilesZeContent)},
 		pkgTmpfilesPkgPath: {Mode: archiveFileMode, Body: []byte(pkgTmpfilesPkgContent)},
@@ -376,7 +362,7 @@ func buildPackagePayload(opts *PackageOptions, method string) ([]packageFile, er
 	}
 	// The final sort by absolute path fixes the order for both package formats.
 	if opts.IncludeVPP {
-		for name, file := range PackageServiceFilesWithVPP(opts.Tag) {
+		for name, file := range PackageServiceFilesWithVPP() {
 			files = append(files, packageFile{absPath: name, mode: file.Mode, body: file.Body})
 		}
 	} else {

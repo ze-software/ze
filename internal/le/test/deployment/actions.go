@@ -88,6 +88,14 @@ var actions = leaction.New(area,
 		Answer: signalRooted(runVPPBundleAt),
 	},
 	leaction.Action{
+		Verb:    vppDirectStartVerb,
+		Does:    doesRun,
+		Summary: "check that systemd's VPP runs from the ze binary",
+		Why: "read, on a Linux server whose installed ze runs real VPP, what that VPP was started from. " +
+			"Changes nothing on the host. Needs systemd and root",
+		Answer: signalRooted(runVPPDirectStartAt),
+	},
+	leaction.Action{
 		Verb:       l2tpPPPoXDiagnosticName,
 		Does:       doesRun,
 		Summary:    "diagnose the netlink socket, PPPoX and PPP ioctl path",

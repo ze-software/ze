@@ -26,6 +26,10 @@ func TestEveryNewCodeIsDeclared(t *testing.T) {
 		{code: doctorVPPStartMethodCode, hostVerdict: false},
 		{code: doctorVPPRecoveryCode, hostVerdict: false},
 		{code: doctorVPPPortAbsentCode, hostVerdict: false},
+		{code: doctorVPPMemoryRefusedCode, hostVerdict: true},
+		{code: doctorVPPMemoryShortCode, hostVerdict: true},
+		{code: doctorVPPModuleMissingCode, hostVerdict: false},
+		{code: doctorVPPNotCheckedCode, hostVerdict: false},
 	}
 
 	for _, tc := range cases {

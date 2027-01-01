@@ -1,5 +1,5 @@
 // Design: docs/research/vpp-deployment-reference.md -- how `ze version --extended` says whether Ze carries VPP.
-// Related: bundle.go -- embeddedBundleManifestParsed, which `ze vpp bundle info` reads too.
+// Related: bundle.go -- resolveVPPSource, which the daemon and the start command ask too.
 package vpp
 
 import (
@@ -17,23 +17,19 @@ func init() {
 	zeversion.RegisterProgram(componentVPP, describeCarriedVPP)
 }
 
-// describeCarriedVPP answers the VPP version this ze carries and where it is:
-// inside the binary, or in the Ze folder, where an appliance image holds it.
+// describeCarriedVPP answers the version of the VPP that this ze starts and where
+// it is: inside the binary, or in a folder, as on an appliance.
 // It reads manifests only, never the archive.
 func describeCarriedVPP() string {
-	embedded, ok, err := embeddedBundleManifestParsed()
-	if err != nil {
-		return "damaged, run: ze doctor"
-	}
-	if ok {
-		return embedded.Version + " (inside this ze)"
-	}
-	found, err := findProgramBundleFn(componentVPP)
+	bundle, err := resolveVPPSource()
 	if errors.Is(err, programbundle.ErrNotFound) {
 		return noVPPCarried
 	}
 	if err != nil {
-		return "unknown: " + err.Error()
+		return "damaged, run: ze doctor"
 	}
-	return found.Manifest.Version + " (in " + found.Dir + ")"
+	if bundle.fromMemory() {
+		return bundle.manifest.Version + " (inside this ze)"
+	}
+	return bundle.manifest.Version + " (in " + bundle.dir + ")"
 }

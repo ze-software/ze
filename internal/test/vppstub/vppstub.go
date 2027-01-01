@@ -3,6 +3,7 @@
 // Related: cmd_vpp_stub_acl.go -- acknowledged ACL state readback.
 // Related: cmd_vpp_stub_srv6.go -- acknowledged SRv6 policy, steering, and IP table state readback.
 // Related: cmd_vpp_stub_inject.go -- fault injection (no-reply and refuse).
+// Related: vppstub_modules.go -- the answers about loaded plugins, crypto engines and drivers.
 // Related: cmd_vpp_stub_stats_linux.go -- VPP v2 memfd stats segment server.
 
 package vppstub
@@ -232,6 +233,8 @@ type vppStubState struct {
 	vrrpEvents vppStubEventHub
 	// silent names the requests a test intercepts (--inject).
 	silent vppStubSilence
+	// modules is what the stub reports as loaded on its command line.
+	modules loadedModules
 }
 
 func (state *vppStubState) recordUnhandled(name string) {
@@ -298,6 +301,8 @@ func RunCLI(args []string) int {
 		lateIfaces = append(lateIfaces, spec)
 		return nil
 	})
+	var modules Modules
+	modules.registerFlags(flags)
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -323,7 +328,7 @@ func RunCLI(args []string) int {
 		writeVPPStubStderr(vppStubErrPrefix, err.Error())
 		return 2
 	}
-	if err := runVPPStubWithLateIfaces(*socketPath, *logPath, time.Duration(*deadlineSeconds*float64(time.Second)), *verbose, *strict, silent, &statsCfg, lateIfaces); err != nil {
+	if err := runVPPStubWithLateIfaces(*socketPath, *logPath, time.Duration(*deadlineSeconds*float64(time.Second)), *verbose, *strict, silent, &statsCfg, lateIfaces, modules); err != nil {
 		writeVPPStubStderr(vppStubErrPrefix, err.Error())
 		return 1
 	}
@@ -344,6 +349,7 @@ type Options struct {
 	LateIfaces           []string
 	InitialIPTables      []uint32
 	OmitMessages         []string
+	Modules              Modules
 }
 
 // Server is a running in-process GoVPP binary-API emulator.
@@ -374,6 +380,7 @@ func startWithConfigs(
 	initialIPTables []uint32,
 	omitMessages []string,
 	lateIfaces []vppStubLateIface,
+	modules Modules,
 	ownDir string,
 ) (*Server, error) {
 	if ctx == nil {
@@ -408,6 +415,11 @@ func startWithConfigs(
 		delete(state.messages, name)
 	}
 	if err := silent.check(state.messages); err != nil {
+		cancel()
+		_ = state.log.Close()
+		return nil, err
+	}
+	if state.modules, err = modules.load(); err != nil {
 		cancel()
 		_ = state.log.Close()
 		return nil, err
@@ -542,7 +554,7 @@ func Start(ctx context.Context, opts Options) (*Server, error) {
 		lateIfaces = append(lateIfaces, spec)
 	}
 
-	srv, err := startWithConfigs(ctx, socketPath, logPath, opts.Deadline, opts.Verbose, opts.Strict, silent, statsCfg, opts.InitialIPTables, opts.OmitMessages, lateIfaces, ownDir)
+	srv, err := startWithConfigs(ctx, socketPath, logPath, opts.Deadline, opts.Verbose, opts.Strict, silent, statsCfg, opts.InitialIPTables, opts.OmitMessages, lateIfaces, opts.Modules, ownDir)
 	if err != nil {
 		if ownDir != "" {
 			_ = os.RemoveAll(ownDir)
@@ -766,13 +778,13 @@ func watchVPPStubSignals(ctx context.Context, sigCh <-chan os.Signal, srv *Serve
 }
 
 func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose, strict bool, silent vppStubSilence, statsCfg *vppStubStatsConfig) error {
-	return runVPPStubWithLateIfaces(socketPath, logPath, deadline, verbose, strict, silent, statsCfg, nil)
+	return runVPPStubWithLateIfaces(socketPath, logPath, deadline, verbose, strict, silent, statsCfg, nil, Modules{})
 }
 
-func runVPPStubWithLateIfaces(socketPath, logPath string, deadline time.Duration, verbose, strict bool, silent vppStubSilence, statsCfg *vppStubStatsConfig, lateIfaces []vppStubLateIface) error {
+func runVPPStubWithLateIfaces(socketPath, logPath string, deadline time.Duration, verbose, strict bool, silent vppStubSilence, statsCfg *vppStubStatsConfig, lateIfaces []vppStubLateIface, modules Modules) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	srv, err := startWithConfigs(ctx, socketPath, logPath, deadline, verbose, strict, silent, statsCfg, nil, nil, lateIfaces, "")
+	srv, err := startWithConfigs(ctx, socketPath, logPath, deadline, verbose, strict, silent, statsCfg, nil, nil, lateIfaces, modules, "")
 	if err != nil {
 		return err
 	}
@@ -1070,6 +1082,12 @@ func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([
 		replyBody = make([]byte, 12)
 		binary.BigEndian.PutUint32(replyBody[4:8], 1)
 		binary.BigEndian.PutUint32(replyBody[8:12], uint32(os.Getpid())) //nolint:gosec // process ids fit uint32 on supported systems.
+	case "cli_inband":
+		var err error
+		fields, replyBody, err = state.modules.answerCLI(body)
+		if err != nil {
+			return nil, false, nil, err
+		}
 	case "ip_route_add_del":
 		var err error
 		fields, replyBody, err = state.routes.mutateRouteV1(body)

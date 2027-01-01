@@ -118,6 +118,20 @@ var syscallsByName = map[string]syscallSelector{
 			return err
 		},
 	},
+	// memfd_create(name, flags) takes no descriptor, so its probe leaves the one it
+	// is given alone.
+	"memfd_create": {
+		number:           unix.SYS_MEMFD_CREATE,
+		arg2IsByteLength: false,
+		openProbe:        openProbeSocket,
+		probe: func(_ int, _ []byte) error {
+			fd, err := unix.MemfdCreate("ze-fail-syscall", unix.MFD_CLOEXEC)
+			if err != nil {
+				return err
+			}
+			return unix.Close(fd)
+		},
+	},
 }
 
 // openProbeSocket preserves the empty nonblocking receive probe used by both

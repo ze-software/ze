@@ -1,0 +1,7 @@
+ Plugin path is: /ze-memory/lib/vpp_plugins, plugins shown in load order
+
+     Plugin                                   Version                          Description
+  1. acl_plugin.so                            26.06-release                    Access Control Lists (ACL)
+  2. nat_plugin.so                            26.06-release                    Network Address Translation (NAT)
+  3. tap_plugin.so                            26.06-release                    TAP/TUN device (virtio backend)
+  4. wireguard_plugin.so                      26.06-release                    Wireguard Protocol

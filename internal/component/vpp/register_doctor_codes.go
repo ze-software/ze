@@ -39,7 +39,13 @@ const (
 
 	doctorVPPBundleDamagedCode = "doctor-vpp-bundle-damaged"
 
-	doctorVPPFilesWriteCode = "doctor-vpp-files-write"
+	doctorVPPMemoryRefusedCode = "doctor-vpp-memory-refused"
+
+	doctorVPPMemoryShortCode = "doctor-vpp-memory-short"
+
+	doctorVPPModuleMissingCode = "doctor-vpp-module-missing"
+
+	doctorVPPNotCheckedCode = "doctor-vpp-not-checked"
 
 	doctorVPPUnitMissingCode = "doctor-vpp-unit-missing"
 
@@ -56,14 +62,14 @@ const (
 	doctorVPPPortAbsentCode = "doctor-vpp-port-absent"
 )
 
-// doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
 const vppNotOursTitle = "VPP API socket belongs to a process Ze did not start"
 
+// doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
 var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeDoctorVPPProcess,
-		Title:       "VPP process ownership is unavailable",
-		Description: "VPP API and statistics ownership requires a supported 64-bit Linux runtime kernel with SO_PEERPIDFD and pidfs. Install and boot Ze's runtime kernel when the capability probe fails. A retained process observation failure remains unknown and cannot release subscriber resources. Inspect ze show warnings for the exact process and descriptor failure; resolve the host or descriptor condition before reconnecting.",
+		Title:       "VPP cannot be proven to be Ze's own, or its start cannot be recorded",
+		Description: "VPP API and statistics ownership requires a supported 64-bit Linux runtime kernel with SO_PEERPIDFD and pidfs. Install and boot Ze's runtime kernel when the capability probe fails. A retained process observation failure remains unknown and cannot release subscriber resources. Inspect ze show warnings for the exact process and descriptor failure; resolve the host or descriptor condition before reconnecting. The same code reports a start that failed because Ze could not read startup.conf, or could not store what VPP was given or the result of its check in /run/ze-vpp: Ze programs nothing in a VPP before that result is stored, so it stops that VPP and tries again. Show the free space with df -h /run, free some, and Ze starts VPP at its next try.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-vpp-process", exampleShowWarnings},
 	},
 	{
@@ -137,26 +143,46 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        doctorVPPBundleMissingCode,
 		Title:       "VPP bundle missing from Ze installation folder",
-		Description: "VPP is enabled in managed mode, but no VPP runtime bundle was found in the Ze installation folder and this binary carries no embedded VPP bundle. Install the packaged Ze release carrying the VPP bundle or place a matching bundle in the Ze folder; Ze never falls back to /usr/bin/vpp.",
+		Description: "VPP is enabled, but this binary carries no VPP and no VPP bundle was found in the Ze installation folder, or ZE_FOLDER names a folder that holds none. Install a Ze release, which carries VPP, or place a matching bundle in the folder. Ze never falls back to /usr/bin/vpp, and it does not use the VPP it carries when ZE_FOLDER names a folder.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPBundleMissingCode},
 	},
 	{
 		Code:        doctorVPPBundleMismatchCode,
-		Title:       "Installed VPP bundle does not match Ze build identity",
-		Description: "The VPP bundle present in the Ze installation folder was built from a different VPP version, commit, or patch series than this Ze binary expects. Reinstall or rebuild so the image and Ze share the same pinned VPP bundle.",
+		Title:       "The VPP bundle is not the one this Ze needs",
+		Description: "There are two causes, each with its own fix. (1) VPP starts from a folder, on an appliance or where ZE_FOLDER names one, and the bundle in it was built from another VPP version, commit or patch series than this ze expects, or the path line of startup.conf names no bundle folder. Install the bundle that matches this ze, or build the appliance image again. (2) VPP starts from the bytes in ze, and that VPP lacks a plugin that the configuration enables, or a library that one of its files needs. That is a defect of this Ze release, and to install it again does not help. Remove the feature that needs the named plugin, or go back to the previous release: ze show version list names the installed ones, and docs/guide/self-update.md says how to select one. Report the file that the message names.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPBundleMismatchCode},
 	},
 	{
 		Code:        doctorVPPBundleDamagedCode,
-		Title:       "VPP runtime bundle files failed integrity verification",
-		Description: "One or more files under the VPP bundle runtime directory are missing, unlisted, group/world-writable, or fail checksum or size verification (including after an automatic repair attempt).",
+		Title:       "The files of VPP are not the ones Ze was built with",
+		Description: "Ze compares every file of VPP with the SHA-256 that it was built with, at each start, and starts nothing when one differs. For the VPP inside ze, the ze file itself is damaged or was changed: download the release again, check it against SHA256SUMS, and install it (sudo apt install --reinstall ./<file>.deb, sudo dnf reinstall ./<file>.rpm, or sudo ze install release <file>.tar.gz). For a VPP in a folder, a file is missing, not in the manifest, writable by group or others, or has other content: put the matching bundle there again, or build the appliance image again.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPBundleDamagedCode},
 	},
 	{
-		Code:        doctorVPPFilesWriteCode,
-		Title:       "Cannot write VPP runtime files into Ze installation folder",
-		Description: "Unpacking Ze's embedded VPP bundle failed due to insufficient free disk space or a read-only installation filesystem (such as /usr mounted read-only). Free disk space or use a /usr/local installation.",
-		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPFilesWriteCode},
+		Code:        doctorVPPMemoryRefusedCode,
+		Title:       "This host does not let VPP start from memory",
+		Description: "Ze starts VPP from the bytes in ze: it copies them into sealed memory files and runs them from there, and writes no VPP file to a drive. Four things refuse that. (1) The setting vm.memfd_noexec is 2: allow it with sudo sysctl -w vm.memfd_noexec=1, and keep it after a reboot with the line vm.memfd_noexec = 1 in /etc/sysctl.d/90-ze.conf. (2) A security policy, such as one of SELinux or AppArmor, forbids programs in memory: sudo ausearch -m avc -ts recent shows the denial, or sudo journalctl -k where no audit daemon runs, and the policy has to allow Ze. (3) The kernel is too old: Ze needs Linux 6.9 or later to manage VPP. (4) Another error, which the message quotes, such as too many open files. Ze does not write VPP to a drive instead.",
+		Examples:    []string{exampleDoctorJSON, memoryRefusedFix, "sudo sysctl -w vm.memfd_noexec=1"},
+		HostVerdict: true,
+	},
+	{
+		Code:        doctorVPPMemoryShortCode,
+		Title:       "The host has no memory left for the files of VPP",
+		Description: "Ze starts VPP from memory, and the files of VPP stay in memory while it runs: about 79 MB on amd64 and 65 MB on arm64 with the DPDK plugin, 54 MB and 47 MB without. The kernel refused that much. Free memory, set vpp plugins dpdk false when no DPDK card is configured, or raise MemoryMax of ze-vpp@<release>.service. Ze tries again by itself.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPMemoryShortCode, "free -m"},
+		HostVerdict: true,
+	},
+	{
+		Code:        doctorVPPModuleMissingCode,
+		Title:       "VPP did not load a file that Ze gave it",
+		Description: "After each start Ze asks VPP which plugins, crypto engines and drivers it loaded, before it programs anything. VPP says nothing by itself when one is missing, and IPsec or WireGuard could then have nothing to encrypt with. So Ze does not use such a VPP: it stops it and tries again. This is a defect of the Ze release. Go back to the previous one: ze show version list names the installed releases, and docs/guide/self-update.md says how to select one. The log of VPP is /var/log/ze-vpp/vpp.log. A log warning of Ze under this code is less: a crypto engine was loaded and refused this CPU, for the reason that the warning quotes, and VPP is used without it.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPModuleMissingCode, "ze show version list"},
+	},
+	{
+		Code:        doctorVPPNotCheckedCode,
+		Title:       "The running VPP was not checked",
+		Description: "Ze restarted, found VPP running, and found no record in /run/ze-vpp of what that VPP was given, or one that it cannot read. It keeps and uses this VPP, because it may be forwarding, and cannot tell whether a plugin, a crypto engine or a driver is missing from it. A restart of VPP checks it and ends the report. The restart stops the traffic through VPP until it is back.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPNotCheckedCode, exampleShowWarnings},
 	},
 	{
 		Code:        doctorVPPUnitMissingCode,

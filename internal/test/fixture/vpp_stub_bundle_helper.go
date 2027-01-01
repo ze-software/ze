@@ -29,6 +29,15 @@ const (
 	vppEnvTestSystemd  = "ZE_TEST_VPP_SYSTEMD"
 	vppEnvTestExecCaps = "ZE_TEST_VPP_EXEC_CAPS"
 	vppSystemdModeOn   = "on"
+
+	// The folders of a real bundle. Ze gives VPP every engine and every driver that
+	// it finds there, and then asks VPP whether it loaded them.
+	vppStubPluginDir = "lib/vpp_plugins"
+	vppStubEngineDir = "lib/vpp_crypto_engines"
+	vppStubDriverDir = "lib/vpp_drivers"
+
+	vppStubEngine = "native"
+	vppStubDriver = "ige"
 )
 
 type vppStubBundle struct {
@@ -62,6 +71,37 @@ var vppStubPluginNames = []string{
 	"vrrp_plugin.so",
 	"vxlan_plugin.so",
 	"wireguard_plugin.so",
+}
+
+// vppStubBundleFiles answers the files of a bundle whose program is entry. ze only
+// hashes the plugins, engines and drivers, and the stub names them in its answers.
+func vppStubBundleFiles(entry []byte, engines, drivers []string) map[string][]byte {
+	files := map[string][]byte{vppBundleStubEntryRel: entry}
+	for _, plugin := range vppStubPluginNames {
+		files[vppStubPluginDir+"/"+plugin] = []byte("stub-" + plugin)
+	}
+	for _, engine := range engines {
+		files[vppStubEngineDir+"/"+engine+"_crypto_engine.so"] = []byte("stub-" + engine)
+	}
+	for _, driver := range drivers {
+		files[vppStubDriverDir+"/"+driver+"_driver.so"] = []byte("stub-" + driver)
+	}
+	return files
+}
+
+// vppStubModuleArgs answers the shell words that tell the stub what it loaded: the
+// startup.conf, the engines and the drivers. ze starts VPP with "-c <startup.conf>",
+// so the file is the second argument of the entry script.
+func vppStubModuleArgs(engines, drivers []string) string {
+	var tb textbuf.Buffer
+	tb.Str(" --startup-conf \"$2\"")
+	for _, engine := range engines {
+		tb.Str(" --crypto-engine ").Str(shellSingleQuote(engine))
+	}
+	for _, driver := range drivers {
+		tb.Str(" --device-driver ").Str(shellSingleQuote(driver))
+	}
+	return tb.String()
 }
 
 func installVPPStubBundle(dir, apiSock, statsSock, stubLog string, deadline int, strict bool, extraArgs ...string) (*vppStubBundle, error) {
@@ -109,13 +149,9 @@ func installVPPStubBundle(dir, apiSock, statsSock, stubLog string, deadline int,
 		return nil, err
 	}
 
-	filesData := make(map[string][]byte, len(vppStubPluginNames)+1)
-	filesData[vppBundleStubEntryRel] = wrapper
-	for _, pluginName := range vppStubPluginNames {
-		filesData[sectionPlugins+"/"+pluginName] = []byte("stub-" + pluginName)
-	}
+	filesData := vppStubBundleFiles(wrapper, []string{vppStubEngine}, []string{vppStubDriver})
 
-	manifestJSON, err := buildVPPStubBundleManifest(filesData)
+	manifestJSON, err := buildVPPStubBundleManifest(vppcomp.PinnedBundleIdentity(), filesData)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +188,8 @@ func (b *vppStubBundle) wrapperScript(stubLog string, deadline int, strict bool,
 	}
 	tb.Byte('\n').
 		Str("set -- test vpp stub --socket ").Str(shellSingleQuote(b.apiSock)).
-		Str(" --log \"$LOG_PATH\" --deadline ").Int(int64(deadline)).Str(" -v")
+		Str(" --log \"$LOG_PATH\" --deadline ").Int(int64(deadline)).Str(" -v").
+		Str(vppStubModuleArgs([]string{vppStubEngine}, []string{vppStubDriver}))
 	if b.statsSock != "" {
 		tb.Str(" --stats-socket ").Str(shellSingleQuote(b.statsSock))
 	}
@@ -174,8 +211,7 @@ func (b *vppStubBundle) wrapperScript(stubLog string, deadline int, strict bool,
 	return []byte(tb.String()), nil
 }
 
-func buildVPPStubBundleManifest(filesData map[string][]byte) ([]byte, error) {
-	pin := vppcomp.PinnedBundleIdentity()
+func buildVPPStubBundleManifest(pin vppcomp.BundlePin, filesData map[string][]byte) ([]byte, error) {
 	manifest := &programbundle.Manifest{
 		SchemaVersion: programbundle.ManifestSchemaVersion,
 		Name:          actionVPPTest,
@@ -185,7 +221,7 @@ func buildVPPStubBundleManifest(filesData map[string][]byte) ([]byte, error) {
 		Arch:          "amd64",
 		Platform:      vppTelPoolDefault,
 		Entry:         vppBundleStubEntryRel,
-		PluginDir:     sectionPlugins,
+		PluginDir:     vppStubPluginDir,
 	}
 
 	rels := make([]string, 0, len(filesData))

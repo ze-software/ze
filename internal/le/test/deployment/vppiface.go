@@ -277,7 +277,7 @@ func (v *vppIface) stageConfig(container, configFile string) error {
 	directory := filepath.Join(zeRunDir, configFile)
 	source := filepath.Join(vppMount, "ze", configFile, "ze.conf")
 	stageCmd := "mkdir -p " + directory + " " + vppManagedRunDir + " " + vppManagedLogDir + " " + vppManagedLocalFolder + " " + vppManagedBackupDir +
-		" && if [ ! -f " + vppManagedLocalFolder + "/vpp/runtime/manifest.json ] && [ -d " + vppManagedFolderTarget + "/vpp/runtime ]; then" +
+		" && if [ ! -f " + vppManagedLocalFolder + "/vpp/manifest.json ] && [ -d " + vppManagedFolderTarget + "/vpp ]; then" +
 		" cp -a " + vppManagedFolderTarget + "/. " + vppManagedLocalFolder + "/; fi" +
 		" && cp " + source + " " + filepath.Join(directory, "ze.conf")
 	if output, ok := v.containerText(container, "sh", runScript, stageCmd); !ok {
@@ -327,7 +327,7 @@ func (v *vppIface) cleanManagedVPPSockets(container string) {
 }
 
 // prepareManagedVPPBundle validates the cached VPP runtime bundle for v.Goarch
-// and unpacks it into work/folder/vpp/runtime so ZE_FOLDER=/run/vpp/folder
+// and unpacks it into work/folder/vpp so ZE_FOLDER=/run/vpp/folder
 // resolves it without adding mounts to containerSpec.
 func (v *vppIface) prepareManagedVPPBundle(work string) (*programbundle.Manifest, error) {
 	if err := os.MkdirAll(work, 0o750); err != nil {
@@ -344,7 +344,7 @@ func (v *vppIface) prepareManagedVPPBundle(work string) (*programbundle.Manifest
 	if err != nil {
 		return nil, err
 	}
-	if err := unpackVPPBundleArchive(entry.ArchivePath, filepath.Join(work, "folder", "vpp", "runtime")); err != nil {
+	if err := unpackVPPBundleArchive(entry.ArchivePath, filepath.Join(work, "folder", "vpp")); err != nil {
 		return nil, err
 	}
 	return manifest, nil

@@ -4,7 +4,9 @@ package systemd
 
 import (
 	"errors"
+	"io"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -293,44 +295,57 @@ func TestUninstallAllRemovesVPPSetupAndReturnsCards(t *testing.T) {
 	}
 }
 
-func TestChownTreeAllowsBundleSymlinksAndRefusesEscapes(t *testing.T) {
-	root := t.TempDir()
-	libDir := filepath.Join(root, "26.50.31", "vpp", "runtime", "lib")
-	if err := os.MkdirAll(libDir, 0o755); err != nil {
+// VALIDATES: spec-vpp-runs-from-the-ze-binary, "What is deleted": the change of
+// owner of the Ze home refuses every symbolic link, those of an unpacked VPP
+// bundle included, and takes a home that holds none.
+// PREVENTS: root handing a file outside the Ze home to user ze through a link.
+func TestChownTreeRefusesEverySymlink(t *testing.T) {
+	account, err := user.Current()
+	if err != nil {
 		t.Fatal(err)
 	}
-	badRelLibDir := filepath.Join(root, "bad-rel", "vpp", "runtime", "lib")
-	if err := os.MkdirAll(badRelLibDir, 0o755); err != nil {
+	group, err := user.LookupGroupId(account.Gid)
+	if err != nil {
 		t.Fatal(err)
+	}
+	ops := realServiceOps{stdout: io.Discard, stderr: io.Discard}
+
+	newHome := func() string {
+		t.Helper()
+		root := t.TempDir()
+		for _, dir := range []string{"26.50.31/vpp/lib", "26.50.32", "bad-rel/vpp/lib"} {
+			if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return root
 	}
 
-	makeLink := func(linkPath, target string) string {
-		t.Helper()
-		if err := os.Symlink(target, linkPath); err != nil {
+	if err := ops.chownTree(newHome(), account.Username, group.Name); err != nil {
+		t.Fatalf("a Ze home without a link was refused: %v", err)
+	}
+
+	for _, tc := range []struct{ link, target string }{
+		{"26.50.31/vpp/lib/liblcp.so", "liblcp.so.26.06.0"},
+		{"26.50.31/vpp/lib/escape.so", "../../../../etc/passwd"},
+		{"26.50.31/vpp/lib/abs.so", "/etc/passwd"},
+		{"26.50.31/ze", "vpp/lib/liblcp.so"},
+		{"26.50.31/vpp/link", "lib"},
+		{"26.50.31/vpp/self", "."},
+		{"26.50.32/vpp", "../26.50.31/vpp"},
+		{"bad-rel/vpp/lib/libx.so", "libx.so.1"},
+	} {
+		root := newHome()
+		link := filepath.Join(root, filepath.FromSlash(tc.link))
+		if err := os.Symlink(tc.target, link); err != nil {
 			t.Fatal(err)
 		}
-		return linkPath
-	}
-
-	allowed := makeLink(filepath.Join(libDir, "liblcp.so"), "liblcp.so.26.06.0")
-	if err := checkSafeBundleSymlink(root, allowed); err != nil {
-		t.Fatalf("expected intra-bundle SONAME symlink %s to be allowed: %v", allowed, err)
-	}
-
-	refused := []string{
-		makeLink(filepath.Join(libDir, "escape.so"), "../../../../etc/passwd"),
-		makeLink(filepath.Join(libDir, "abs.so"), "/etc/passwd"),
-		makeLink(filepath.Join(root, "26.50.31", "ze"), "vpp/runtime/lib/liblcp.so"),
-		makeLink(filepath.Join(root, "26.50.31", "vpp", "link"), "runtime"),
-		makeLink(filepath.Join(badRelLibDir, "libx.so"), "libx.so.1"),
-	}
-	if err := os.RemoveAll(filepath.Join(root, "26.50.31", "vpp", "runtime")); err != nil {
-		t.Fatal(err)
-	}
-	refused = append(refused, makeLink(filepath.Join(root, "26.50.31", "vpp", "runtime"), "."))
-	for _, p := range refused {
-		if err := checkSafeBundleSymlink(root, p); err == nil {
-			t.Fatalf("expected unsafe or non-bundle symlink %s to be refused", p)
+		err := ops.chownTree(root, account.Username, group.Name)
+		if err == nil {
+			t.Fatalf("expected symbolic link %s to be refused", tc.link)
+		}
+		if !strings.Contains(err.Error(), link) {
+			t.Fatalf("refusal %q does not name the link %s", err, link)
 		}
 	}
 }

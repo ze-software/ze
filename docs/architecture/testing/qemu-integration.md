@@ -2132,7 +2132,7 @@ cmd=background:seq=1:exec=le test fail-syscall syscall write errno EIO length 21
 
 | Keyword | Meaning |
 |---------|---------|
-| `syscall` | Which call fails: `recvfrom`, `recvmsg`, or `write`. An unknown name is refused. |
+| `syscall` | Which call fails: `recvfrom`, `recvmsg`, `write`, or `memfd_create`, which is the first call of a program that starts another from memory. An unknown name is refused. |
 | `errno` | what the call answers, by name. Pick one the loop under test does NOT classify as a closed socket: `readDiscoveryFrame` maps `EBADF` and `EINVAL` onto `errSocketClosed` and LEAVES the loop, so either would prove nothing |
 | `length` | Selects the full 64-bit byte count in the syscall's third argument. Optional; without it every call of the named syscall fails. The supported range is 0 through 1048576 bytes. |
 <!-- source: internal/test/failsyscall/options.go -- options.set -->
@@ -2142,8 +2142,9 @@ Four constraints the caller has to know:
 
 - **`length` reads `args[2]`, which is a byte count only for some calls.**
   `recvfrom(fd, buf, len, flags, ...)` and `write(fd, buf, count)` carry it
-  there. `recvmsg(fd, msghdr, flags)` carries flags there, so the launcher
-  refuses `length` with `recvmsg`.
+  there. `recvmsg(fd, msghdr, flags)` carries flags there, and
+  `memfd_create(name, flags)` has no third argument, so the launcher refuses
+  `length` with both.
   <!-- source: internal/test/failsyscall/failsyscall_linux.go -- syscallSelector, arm -->
 - **A length selects calls across the process, not one socket.** Every matching
   call on every descriptor fails, including same-length log, file, pipe, or

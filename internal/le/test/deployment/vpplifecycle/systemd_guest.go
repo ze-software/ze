@@ -391,7 +391,7 @@ func (p *systemdGuestPool) provisionGuest(zeBytes, leBytes, bundleTar []byte) er
 	otherDir := systemdPrefix + "/lib/ze/" + systemdOtherRelease
 
 	if _, err := p.mustSSH(p.ctx, "prepare dirs",
-		"mkdir -p "+systemdPrefix+"/bin "+systemdPrefix+"/libexec "+relDir+"/vpp/runtime "+otherDir+"/vpp/runtime "+systemdObsDir+"\n"+
+		"mkdir -p "+systemdPrefix+"/bin "+systemdPrefix+"/libexec "+relDir+"/vpp "+otherDir+"/vpp "+systemdObsDir+"\n"+
 			"chmod 0777 "+systemdObsDir); err != nil {
 		return err
 	}
@@ -417,7 +417,7 @@ func (p *systemdGuestPool) provisionGuest(zeBytes, leBytes, bundleTar []byte) er
 	if err := streamFile(systemdLeObserverBin, "0755", leBytes); err != nil {
 		return err
 	}
-	tarRes, err := p.ssh(p.ctx, "sudo tar -xf - -C "+relDir+"/vpp/runtime", bytes.NewReader(bundleTar))
+	tarRes, err := p.ssh(p.ctx, "sudo tar -xf - -C "+relDir+"/vpp", bytes.NewReader(bundleTar))
 	if err != nil {
 		return fmt.Errorf("extract VPP bundle in guest: %w", err)
 	}
@@ -435,15 +435,15 @@ fi
 modprobe vhost_net
 printf 'vhost_net\n' > /etc/modules-load.d/ze-vpp-test.conf
 chown -R root:root /usr/local/lib/ze /usr/local/bin/ze /usr/local/bin/le
-chmod 0755 /usr/local/lib/ze ` + relDir + ` ` + relDir + `/vpp ` + relDir + `/vpp/runtime
+chmod 0755 /usr/local/lib/ze ` + relDir + ` ` + relDir + `/vpp
 /usr/local/bin/ze init --automatic
 /usr/local/bin/ze install systemd
 systemctl restart polkit.service || true
 cp -al ` + relDir + `/. ` + otherDir + `/
-rm -f ` + otherDir + `/vpp/runtime/manifest.json
-cp ` + relDir + `/vpp/runtime/manifest.json ` + otherDir + `/vpp/runtime/manifest.json
+rm -f ` + otherDir + `/vpp/manifest.json
+cp ` + relDir + `/vpp/manifest.json ` + otherDir + `/vpp/manifest.json
 python3 - <<'PY'
-p = "` + otherDir + `/vpp/runtime/manifest.json"
+p = "` + otherDir + `/vpp/manifest.json"
 data = open(p, "rb").read()
 open(p, "wb").write(data + b"\n")
 PY
@@ -840,7 +840,7 @@ func (p *systemdGuestPool) tailConsole(lines int) string {
 }
 
 func (p *systemdGuestPool) manualStartupConf(cliSock, apiSock string) string {
-	relRuntime := systemdPrefix + "/lib/ze/" + systemdRelease + "/vpp/runtime"
+	relRuntime := systemdPrefix + "/lib/ze/" + systemdRelease + "/vpp"
 	var tb textbuf.Buffer
 	tb.Str("unix {\n  nodaemon\n  cli-listen ").Str(cliSock).Str("\n  runtime-dir /run/ze-vpp\n  full-coredump\n}\n").
 		Str("api-segment { prefix ze-vpp }\n").

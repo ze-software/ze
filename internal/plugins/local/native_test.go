@@ -484,20 +484,13 @@ func TestNativeSymlinkConfigRefusesBeforeReplacingBinary(t *testing.T) {
 	}
 }
 
-// TestUninstallAllRemovesVPPSetupAndReturnsCards verifies AC-41: without
-// --purge, state and service account remain intact; with --purge, state and
-// <release>/vpp runtime directories are deleted and PurgeAccount runs LAST.
+// TestUninstallAllRemovesVPPSetupAndReturnsCards verifies AC-41: with --purge,
+// state is deleted and PurgeAccount runs LAST. The launcher deletes the release
+// folders afterwards.
 func TestUninstallAllRemovesVPPSetupAndReturnsCards(t *testing.T) {
 	rt, _, prefix, calls, output := nativeFixture(t)
 	if code := rt.install([]string{"--prefix", prefix}); code != 0 {
 		t.Fatalf("install=%d: %s", code, output)
-	}
-	vppRuntime := filepath.Join(installlayout.VersionDir(prefix, placedRelease), "vpp", "runtime")
-	if err := os.MkdirAll(vppRuntime, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vppRuntime, "manifest.json"), []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
 	}
 	*calls = nil
 	rt.source = filepath.Join(installlayout.VersionDir(prefix, placedRelease), installlayout.BinaryName)
@@ -511,8 +504,5 @@ func TestUninstallAllRemovesVPPSetupAndReturnsCards(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(prefix, "etc", "ze")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("config dir survived --purge: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(installlayout.VersionDir(prefix, placedRelease), "vpp")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("vpp runtime dir survived --purge: %v", err)
 	}
 }

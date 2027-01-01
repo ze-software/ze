@@ -1099,11 +1099,11 @@ func TestVersionDeleteRemovesBundle(t *testing.T) {
 	writeStubVersion(t, zeHome, "26.49.41", stub)
 
 	for _, rel := range []string{"26.48.61", "26.49.41"} {
-		rtDir := filepath.Join(zeHome, rel, "vpp", "runtime")
-		if err := os.MkdirAll(rtDir, 0o750); err != nil {
+		vppDir := filepath.Join(zeHome, rel, "vpp")
+		if err := os.MkdirAll(vppDir, 0o750); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(rtDir, "manifest.json"), []byte(`{"version":"26.06"}`), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(vppDir, "manifest.json"), []byte(`{"version":"26.06"}`), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1115,7 +1115,7 @@ func TestVersionDeleteRemovesBundle(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(zeHome, "26.48.61")); !os.IsNotExist(err) {
 		t.Errorf("version directory 26.48.61 (including vpp/) still exists")
 	}
-	if _, err := os.Stat(filepath.Join(zeHome, "26.49.41", "vpp", "runtime", "manifest.json")); err != nil {
-		t.Errorf("sibling version 26.49.41 vpp runtime missing after delete: %v", err)
+	if _, err := os.Stat(filepath.Join(zeHome, "26.49.41", "vpp", "manifest.json")); err != nil {
+		t.Errorf("sibling version 26.49.41 vpp folder missing after delete: %v", err)
 	}
 }

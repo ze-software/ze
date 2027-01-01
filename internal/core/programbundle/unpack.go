@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	// RuntimeSubdir is the directory name under a program directory that holds the unpacked bundle.
-	RuntimeSubdir = "runtime"
+	// runtimeSubdir is the directory name under a program directory that holds the unpacked bundle.
+	runtimeSubdir = "runtime"
 	// UnpackMarginBytes reserves free-space headroom beyond UnpackedBytes before writing.
 	UnpackMarginBytes uint64 = 16 << 20
 
@@ -141,7 +141,7 @@ func unpackWithHook(
 		return "", err
 	}
 
-	dest := filepath.Join(parent, RuntimeSubdir)
+	dest := filepath.Join(parent, runtimeSubdir)
 	if err := swapRuntimeDir(parent, staging, dest, onStep); err != nil {
 		return "", err
 	}

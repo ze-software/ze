@@ -92,8 +92,7 @@ func Find(name string) (*FoundBundle, error) {
 }
 
 // FindIn locates the bundle directory and manifest for registered program name
-// under folder, checking <folder>/<name>/runtime first (server layout) and then
-// <folder>/<name> (placed/appliance layout).
+// under folder, which is <folder>/<name>.
 func FindIn(folder, name string) (*FoundBundle, error) {
 	if !IsRegistered(name) {
 		return nil, fmt.Errorf("%w: %s", ErrUnregistered, name)
@@ -102,31 +101,20 @@ func FindIn(folder, name string) (*FoundBundle, error) {
 	if err != nil {
 		return nil, err
 	}
-	candidates := []string{
-		filepath.Join(progDir, RuntimeSubdir),
-		progDir,
+	manifestPath := filepath.Join(progDir, ManifestFileName)
+	data, err := os.ReadFile(manifestPath) //nolint:gosec // G304: manifest path inside validated Ze folder program subdir.
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %s in %s", ErrNotFound, name, progDir)
 	}
-	for _, candidate := range candidates {
-		manifestPath := filepath.Join(candidate, ManifestFileName)
-		data, err := os.ReadFile(manifestPath) //nolint:gosec // G304: manifest path inside validated Ze folder program subdir.
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return nil, fmt.Errorf("read %s: %w", manifestPath, err)
-		}
-		manifest, err := ParseManifest(data)
-		if err != nil {
-			return nil, fmt.Errorf("parse %s: %w", manifestPath, err)
-		}
-		if manifest.Name != name {
-			return nil, fmt.Errorf("%s belongs to program %q, want %q", manifestPath, manifest.Name, name)
-		}
-		return &FoundBundle{
-			Name:     name,
-			Dir:      candidate,
-			Manifest: manifest,
-		}, nil
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", manifestPath, err)
 	}
-	return nil, fmt.Errorf("%w: %s in %s", ErrNotFound, name, progDir)
+	manifest, err := ParseManifest(data)
+	if err != nil {
+		return nil, fmt.Errorf("parse %s: %w", manifestPath, err)
+	}
+	if manifest.Name != name {
+		return nil, fmt.Errorf("%s belongs to program %q, want %q", manifestPath, manifest.Name, name)
+	}
+	return &FoundBundle{Name: name, Dir: progDir, Manifest: manifest}, nil
 }

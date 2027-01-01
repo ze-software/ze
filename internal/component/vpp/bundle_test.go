@@ -22,9 +22,11 @@ import (
 func buildTestVPPBundlePayload(t *testing.T, pin BundlePin, withLoader bool, extraBytes int) ([]byte, []byte, map[string][]byte) {
 	t.Helper()
 	filesData := map[string][]byte{
-		"bin/vpp":                []byte("#!/bin/sh\necho vpp\n"),
-		"plugins/acl_plugin.so":  []byte("acl-plugin-bytes"),
-		"plugins/dpdk_plugin.so": []byte("dpdk-plugin-bytes"),
+		"bin/vpp":                                       []byte("#!/bin/sh\necho vpp\n"),
+		vppPluginDir + "/acl_plugin.so":                 []byte("acl-plugin-bytes"),
+		vppPluginDir + "/dpdk_plugin.so":                []byte("dpdk-plugin-bytes"),
+		vppCryptoEngineDir + "/native_crypto_engine.so": []byte("native-engine-bytes"),
+		vppDriverDir + "/ige_driver.so":                 []byte("ige-driver-bytes"),
 	}
 	if withLoader {
 		filesData["lib/ld-linux.so"] = []byte("#!/bin/sh\nexec \"$@\"\n")
@@ -43,7 +45,7 @@ func buildTestVPPBundlePayload(t *testing.T, pin BundlePin, withLoader bool, ext
 		Arch:          "amd64",
 		Platform:      "default",
 		Entry:         "bin/vpp",
-		PluginDir:     "plugins",
+		PluginDir:     vppPluginDir,
 	}
 	if withLoader {
 		manifest.Loader = "lib/ld-linux.so"
@@ -163,17 +165,16 @@ func TestManagedStartRunsFoundBundle(t *testing.T) {
 	bundleDir := filepath.Join(folder, componentVPP)
 	writeTestVPPBundleDir(t, bundleDir, PinnedBundleIdentity(), true)
 
-	resolved, err := resolveVPPBundle(t.Context(), &VPPSettings{Enabled: true}, &bundleRepairState{})
+	resolved, err := resolveVPPBundle()
 	if err != nil {
 		t.Fatalf("resolveVPPBundle: %v", err)
 	}
-	wantCmd := filepath.Join(bundleDir, "lib", "ld-linux.so")
-	if resolved.Command != wantCmd {
-		t.Fatalf("Command = %q, want %q", resolved.Command, wantCmd)
+	if resolved.fromMemory() || resolved.dir != bundleDir {
+		t.Fatalf("VPP comes from %q, want the files of %q", resolved.dir, bundleDir)
 	}
-	wantBin := filepath.Join(bundleDir, "bin", "vpp")
-	if len(resolved.Args) == 0 || resolved.Args[len(resolved.Args)-1] != wantBin {
-		t.Fatalf("Args = %v, want trailing %q", resolved.Args, wantBin)
+	wantPlugins := filepath.Join(bundleDir, "lib", "vpp_plugins")
+	if resolved.pluginDir() != wantPlugins {
+		t.Fatalf("plugin folder = %q, want %q", resolved.pluginDir(), wantPlugins)
 	}
 }
 
@@ -189,7 +190,7 @@ func TestManagedStartRefusesOtherIdentity(t *testing.T) {
 	}
 	writeTestVPPBundleDir(t, filepath.Join(folder, componentVPP), otherPin, false)
 
-	_, err := resolveVPPBundle(t.Context(), &VPPSettings{Enabled: true}, &bundleRepairState{})
+	_, err := resolveVPPBundle()
 	refusal, ok := errors.AsType[*bundleRefusalError](err)
 	if !ok {
 		t.Fatalf("expected *bundleRefusalError, got %v", err)
@@ -202,92 +203,14 @@ func TestManagedStartRefusesOtherIdentity(t *testing.T) {
 	}
 }
 
-func TestSecondDifferenceIsNotRepaired(t *testing.T) {
-	folder := t.TempDir()
-	setupTestZeFolder(t, folder)
-
-	embedDir := t.TempDir()
-	manifestJSON, archive, _ := buildTestVPPBundlePayload(t, PinnedBundleIdentity(), false, 0)
-	if err := os.WriteFile(filepath.Join(embedDir, programbundle.ManifestFileName), manifestJSON, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(embedDir, bundleArchiveFileName), archive, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	setupTestEmbedDir(t, embedDir)
-
-	unpacks := 0
-	prevUnpack := unpackChildFn
-	unpackChildFn = func(_ context.Context, destDir string) error {
-		unpacks++
-		_, err := unpackEmbeddedVPPTo(destDir)
-		return err
-	}
-	t.Cleanup(func() { unpackChildFn = prevUnpack })
-
-	repair := &bundleRepairState{}
-	settings := &VPPSettings{Enabled: true}
-
-	// Step 1: missing bundle performs initial unpack (not counted as a repair).
-	first, err := resolveVPPBundle(t.Context(), settings, repair)
-	if err != nil {
-		t.Fatalf("initial resolveVPPBundle: %v", err)
-	}
-	if unpacks != 1 {
-		t.Fatalf("initial unpacks = %d, want 1", unpacks)
-	}
-
-	// Step 2: first corruption triggers a single repair unpack and succeeds.
-	targetPlugin := filepath.Join(first.Found.Dir, "plugins", "acl_plugin.so")
-	if err := os.WriteFile(targetPlugin, []byte("corrupted-once"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := resolveVPPBundle(t.Context(), settings, repair); err != nil {
-		t.Fatalf("first repair resolveVPPBundle: %v", err)
-	}
-	if unpacks != 2 {
-		t.Fatalf("unpacks after first repair = %d, want 2", unpacks)
-	}
-
-	// Step 3: second corruption refuses instead of repairing in a loop.
-	if err := os.WriteFile(targetPlugin, []byte("corrupted-twice"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err = resolveVPPBundle(t.Context(), settings, repair)
-	refusal, ok := errors.AsType[*bundleRefusalError](err)
-	if !ok {
-		t.Fatalf("expected *bundleRefusalError on second difference, got %v", err)
-	}
-	if refusal.Code != doctorVPPBundleDamagedCode {
-		t.Fatalf("Code = %q, want %q", refusal.Code, doctorVPPBundleDamagedCode)
-	}
-	if unpacks != 2 {
-		t.Fatalf("unpacks after second difference = %d, want 2 (no second repair)", unpacks)
-	}
-}
-
-func TestLeavingVPPRemovesItsFiles(t *testing.T) {
-	folder := t.TempDir()
-	setupTestZeFolder(t, folder)
-
-	embedDir := t.TempDir()
-	manifestJSON, archive, _ := buildTestVPPBundlePayload(t, PinnedBundleIdentity(), false, 0)
-	if err := os.WriteFile(filepath.Join(embedDir, programbundle.ManifestFileName), manifestJSON, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(embedDir, bundleArchiveFileName), archive, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	setupTestEmbedDir(t, embedDir)
-
-	runtimeDir := filepath.Join(folder, componentVPP, programbundle.RuntimeSubdir)
-	if err := os.MkdirAll(runtimeDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	sentinel := filepath.Join(runtimeDir, programbundle.ManifestFileName)
-	if err := os.WriteFile(sentinel, manifestJSON, 0o644); err != nil {
-		t.Fatal(err)
-	}
+// VALIDATES: a commit that disables VPP removes what Ze stored about its start.
+// PREVENTS: a later VPP that is judged by the files of an earlier one.
+func TestLeavingVPPForgetsItsStart(t *testing.T) {
+	runDir := t.TempDir()
+	t.Setenv("ZE_TEST_VPP_RUN_DIR", runDir)
+	env.ResetCache()
+	t.Cleanup(env.ResetCache)
+	stored := []string{vppStartModulesFile, vppStartCheckFile, vppStartRefusalFile}
 
 	lc := newVPPLifecycle(t.Context(), func(ctx context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
 		ready <- nil
@@ -302,11 +225,53 @@ func TestLeavingVPPRemovesItsFiles(t *testing.T) {
 	if err := lc.Start(); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
+	for _, name := range stored {
+		if err := os.WriteFile(filepath.Join(runDir, name), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := lc.Install(&VPPSettings{Enabled: false}); err != nil {
 		t.Fatalf("Install(disabled): %v", err)
 	}
-	if _, err := os.Stat(runtimeDir); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("expected runtime dir %s to be removed, stat err = %v", runtimeDir, err)
+	for _, name := range stored {
+		if _, err := os.Stat(filepath.Join(runDir, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s is still there: %v", name, err)
+		}
+	}
+}
+
+// VALIDATES: AC-16, AC-18: a start that is refused at boot keeps its manager, which
+// tries again, and the commit that corrects the cause is not refused for it.
+// PREVENTS: a VPP that stays down after its host got memory again.
+func TestRefusedStartAtBootIsTriedAgain(t *testing.T) {
+	t.Cleanup(clearStartRefusalReports)
+	ended := make(chan struct{})
+	lc := newVPPLifecycle(t.Context(), func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
+		if settings.APISocket == "/corrected" {
+			ready <- nil
+			<-ctx.Done()
+			return nil
+		}
+		refusal := &bundleRefusalError{Code: doctorVPPMemoryShortCode, Message: "no memory", Fix: "free -m"}
+		ready <- refusal
+		<-ctx.Done()
+		close(ended)
+		return refusal
+	})
+	t.Cleanup(func() { _ = lc.Stop() })
+	if err := lc.Install(&VPPSettings{Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := lc.Start(); err != nil {
+		t.Fatalf("the refused start ended the plugin: %v", err)
+	}
+	select {
+	case <-ended:
+		t.Fatal("the manager that tries again was stopped")
+	default:
+	}
+	if err := lc.Install(&VPPSettings{Enabled: true, APISocket: "/corrected"}); err != nil {
+		t.Fatalf("the correction was refused: %v", err)
 	}
 }
 

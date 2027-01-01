@@ -71,7 +71,7 @@ func checkProcessPeerWithProbe(input diagnostic.DoctorCheckContext, probe func()
 			message += ": " + cause
 		}
 		findings = append(findings, diagnostic.Diagnostic{Code: codeDoctorVPPProcess,
-			Severity: diagnostic.SeverityWarning, Message: message, Fix: processReportFix})
+			Severity: diagnostic.SeverityWarning, Message: message, Fix: issue.Fix})
 	}
 	if len(findings) != 0 {
 		return findings

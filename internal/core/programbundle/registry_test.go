@@ -25,7 +25,6 @@ func TestRegistryFindsRegisteredProgram(t *testing.T) {
 
 	folder := t.TempDir()
 
-	// Placed layout: <folder>/<firstName>/manifest.json
 	m1 := validTestManifest(payload)
 	m1.Name = firstName
 	m1Data, err := json.Marshal(m1)
@@ -40,7 +39,6 @@ func TestRegistryFindsRegisteredProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Unpacked server layout: <folder>/<secondName>/runtime/manifest.json
 	m2 := validTestManifest(payload)
 	m2.Name = secondName
 	m2.Entry = "bin/second-helper"
@@ -49,7 +47,7 @@ func TestRegistryFindsRegisteredProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir2 := filepath.Join(folder, secondName, RuntimeSubdir)
+	dir2 := filepath.Join(folder, secondName)
 	if err := os.MkdirAll(dir2, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +69,34 @@ func TestRegistryFindsRegisteredProgram(t *testing.T) {
 	}
 	if found2.Dir != dir2 || found2.Manifest.Name != secondName {
 		t.Fatalf("unexpected found2: %+v", found2)
+	}
+}
+
+// VALIDATES: <folder>/<name> is the one place of a bundle.
+// PREVENTS: a start from the runtime folder that an earlier Ze unpacked.
+func TestRegistryIgnoresAnUnpackedRuntimeFolder(t *testing.T) {
+	const name = "unpacked-helper"
+	if err := Register(ProgramSpec{Name: name}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { unregisterForTest(name) })
+
+	folder := t.TempDir()
+	manifest := validTestManifest([]byte("program bytes"))
+	manifest.Name = name
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unpacked := filepath.Join(folder, name, "runtime")
+	if err := os.MkdirAll(unpacked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(unpacked, ManifestFileName), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := FindIn(folder, name); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("FindIn answers %+v and %v, want %v", found, err, ErrNotFound)
 	}
 }
 

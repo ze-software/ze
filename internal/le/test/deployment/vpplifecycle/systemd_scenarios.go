@@ -540,7 +540,7 @@ func runSystemdOutsideUnit(ctx context.Context, p *systemdGuestPool) (ScenarioRe
 }
 
 func runSystemdNotOurs(ctx context.Context, p *systemdGuestPool) (ScenarioReport, error) {
-	relRuntime := systemdPrefix + "/lib/ze/" + systemdRelease + "/vpp/runtime"
+	relRuntime := systemdPrefix + "/lib/ze/" + systemdRelease + "/vpp"
 	foreignDir := "/var/tmp/foreign-vpp"
 	foreignCLI := "/var/tmp/foreign-cli.sock"
 	foreignStats := "/var/tmp/foreign-stats.sock"
@@ -794,7 +794,7 @@ want_pid = int(sys.argv[1])
 rec = json.load(open("`+systemdRunDir+`/start-record"))
 assert rec["pid"] == want_pid, rec
 assert rec["pidfd_inode"] > 0, rec
-digest = hashlib.sha256(open("`+systemdPrefix+`/lib/ze/`+systemdRelease+`/vpp/runtime/manifest.json", "rb").read()).hexdigest()
+digest = hashlib.sha256(open("`+systemdPrefix+`/lib/ze/`+systemdRelease+`/vpp/manifest.json", "rb").read()).hexdigest()
 assert rec["manifest_sha256"] == digest, (rec, digest)
 PY`); recErr != nil {
 		return failCheck("commit-and-pidfd-kill", recErr.Error())

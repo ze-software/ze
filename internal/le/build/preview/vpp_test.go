@@ -335,6 +335,15 @@ func TestInspectReadsTheEmbeddedVPP(t *testing.T) {
 	put(t, work, "internal/component/vpp/bundle_embed.go", string(embed))
 	put(t, work, "internal/component/vpp/carried.go", "//go:build ze_vpp_runtime\n\npackage vpp\n\nfunc Carried() int {\n\tmanifest, _ := compiledEmbeddedBundleManifest()\n\tarchive, _ := compiledEmbeddedBundleArchive()\n\treturn len(manifest) + len(archive)\n}\n")
 	put(t, work, "internal/component/vpp/carried_none.go", "//go:build !ze_vpp_runtime\n\npackage vpp\n\nfunc Carried() int { return 0 }\n")
+	// The embedding of VPP brings the interception library that starts it.
+	const library = "internal/core/programbundle/memlib"
+	for _, name := range []string{"memlib.go", "embed_linux_amd64.go", "embed_linux_arm64.go", "memlib-amd64.so", "memlib-arm64.so"} {
+		content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(library), name)) //nolint:gosec // G304: a fixed file of the checkout
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(t, work, library+"/"+name, string(content))
+	}
 	put(t, work, "internal/component/vpp/embedded/manifest.json", manifest)
 	put(t, work, "internal/component/vpp/embedded/vpp-bundle.tar.zst", string(archive))
 	for _, arch := range []string{"amd64", "arm64"} {

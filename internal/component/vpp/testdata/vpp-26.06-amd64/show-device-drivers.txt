@@ -1,0 +1,4 @@
+[33mname    [0m [33mbus[0m [33mpriority[0m [33mshared object     [0m [33mdescription                                           [0m
+ige     [0m pci[0m    0    [0m ige_driver.so     [0m Intel Gigabit Ethernet controllers (i210, i225, i226) [0m
+iavf    [0m pci[0m    0    [0m iavf_driver.so    [0m Intel Adaptive Virtual Function (X710, E810, E830 VFs)[0m
+atlantic[0m pci[0m    0    [0m atlantic_driver.so[0m atlantic                                              [0m

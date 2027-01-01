@@ -553,15 +553,16 @@ func writeTestTarGz(t *testing.T, dst string, members []tarMember) {
 	}
 }
 
-// VALIDATES: spec-vpp-embedded-runtime AC-26: version listing reports each
-// version's carried VPP bundle identity (version, commit, patch digest) or none,
-// and whether its unpacked VPP files exist on disk.
-// PREVENTS: hiding VPP bundle identity mismatch or stale unpacked runtime state
-// in `show version list`.
+// VALIDATES: spec-vpp-embedded-runtime AC-26 and
+// spec-vpp-runs-from-the-ze-binary AC-15: version listing reports each version's
+// carried VPP bundle identity (version, commit, patch digest) or none, and has
+// no vpp-on-disk field.
+// PREVENTS: hiding a VPP bundle identity mismatch in `show version list`, or
+// reporting a folder that Ze no longer writes.
 func TestVersionListNamesBundle(t *testing.T) {
 	prefix, _ := stageVersionedPrefix(t, "26.48.61", "26.49.41")
 
-	// Version 26.49.41 carries a VPP bundle and has runtime files on disk.
+	// Version 26.49.41 carries a VPP bundle.
 	v49Bin := filepath.Join(installlayout.VersionDir(prefix, "26.49.41"), installlayout.BinaryName)
 	v49Script := "#!/bin/sh\n" +
 		"if [ \"$1\" = \"vpp\" ] && [ \"$2\" = \"bundle\" ] && [ \"$3\" = \"info\" ]; then\n" +
@@ -571,15 +572,8 @@ func TestVersionListNamesBundle(t *testing.T) {
 	if err := os.WriteFile(v49Bin, []byte(v49Script), 0o755); err != nil { //nolint:gosec // synthetic test binary script
 		t.Fatal(err)
 	}
-	v49Runtime := filepath.Join(installlayout.VersionDir(prefix, "26.49.41"), "vpp", "runtime")
-	if err := os.MkdirAll(v49Runtime, 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(v49Runtime, "manifest.json"), []byte(`{"version":"26.06"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
 
-	// Version 26.48.61 carries no VPP bundle and has nothing on disk.
+	// Version 26.48.61 carries no VPP bundle.
 	v48Bin := filepath.Join(installlayout.VersionDir(prefix, "26.48.61"), installlayout.BinaryName)
 	v48Script := "#!/bin/sh\n" +
 		"if [ \"$1\" = \"vpp\" ] && [ \"$2\" = \"bundle\" ] && [ \"$3\" = \"info\" ]; then\n" +
@@ -600,11 +594,11 @@ func TestVersionListNamesBundle(t *testing.T) {
 	}
 
 	wantV49 := "26.06 commit=c3200b88 patches=abcd1234"
-	if rows[0].Release != "26.49.41" || rows[0].VPPBundle != wantV49 || !rows[0].VPPOnDisk {
-		t.Errorf("row[0] = %+v, want vpp-bundle=%q vpp-on-disk=true", rows[0], wantV49)
+	if rows[0].Release != "26.49.41" || rows[0].VPPBundle != wantV49 {
+		t.Errorf("row[0] = %+v, want vpp-bundle=%q", rows[0], wantV49)
 	}
-	if rows[1].Release != "26.48.61" || rows[1].VPPBundle != show.VPPBundleNone || rows[1].VPPOnDisk {
-		t.Errorf("row[1] = %+v, want vpp-bundle=%q vpp-on-disk=false", rows[1], show.VPPBundleNone)
+	if rows[1].Release != "26.48.61" || rows[1].VPPBundle != show.VPPBundleNone {
+		t.Errorf("row[1] = %+v, want vpp-bundle=%q", rows[1], show.VPPBundleNone)
 	}
 
 	payload := map[string]any{"versions": rows}
@@ -617,10 +611,16 @@ func TestVersionListNamesBundle(t *testing.T) {
 		t.Fatalf("| table pipe error: %s", errMsg)
 	}
 	tableOut := tableFmt(string(rawJSON))
-	for _, wantCol := range []string{"vpp-bundle", "vpp-on-disk", "c3200b88", "abcd1234", "none"} {
+	for _, wantCol := range []string{"vpp-bundle", "c3200b88", "abcd1234", "none"} {
 		if !strings.Contains(tableOut, wantCol) {
 			t.Errorf("| table missing %q:\n%s", wantCol, tableOut)
 		}
+	}
+	if strings.Contains(string(rawJSON), "vpp-on-disk") {
+		t.Errorf("JSON reports vpp-on-disk, and Ze unpacks no VPP: %s", rawJSON)
+	}
+	if strings.Contains(tableOut, "vpp-on-disk") {
+		t.Errorf("| table reports vpp-on-disk, and Ze unpacks no VPP:\n%s", tableOut)
 	}
 }
 
@@ -632,11 +632,11 @@ func TestVersionListNamesBundle(t *testing.T) {
 func TestVersionDeleteRemovesBundle(t *testing.T) {
 	prefix, zeHome := stageVersionedPrefix(t, "26.48.61", "26.49.41")
 	for _, rel := range []string{"26.48.61", "26.49.41"} {
-		runtimeDir := filepath.Join(installlayout.VersionDir(prefix, rel), "vpp", "runtime")
-		if err := os.MkdirAll(runtimeDir, 0o750); err != nil {
+		vppDir := filepath.Join(installlayout.VersionDir(prefix, rel), "vpp")
+		if err := os.MkdirAll(vppDir, 0o750); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(runtimeDir, "manifest.json"), []byte(`{"version":"26.06"}`), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(vppDir, "manifest.json"), []byte(`{"version":"26.06"}`), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -663,7 +663,7 @@ func TestVersionDeleteRemovesBundle(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(zeHome, "26.48.61")); !os.IsNotExist(err) {
 		t.Errorf("removed version directory 26.48.61 still exists")
 	}
-	if _, err := os.Stat(filepath.Join(zeHome, "26.49.41", "vpp", "runtime", "manifest.json")); err != nil {
-		t.Errorf("sibling version 26.49.41 VPP runtime was affected: %v", err)
+	if _, err := os.Stat(filepath.Join(zeHome, "26.49.41", "vpp", "manifest.json")); err != nil {
+		t.Errorf("sibling version 26.49.41 vpp folder was affected: %v", err)
 	}
 }

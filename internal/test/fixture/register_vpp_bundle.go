@@ -1,24 +1,17 @@
-// Design: docs/research/vpp-deployment-reference.md -- stub bundle functional fixtures for start, missing, mismatch, damaged, and unpack.
+// Design: docs/research/vpp-deployment-reference.md -- stub bundle functional fixtures for start, missing, mismatch and damaged.
 
 package fixture
 
 import (
-	"archive/tar"
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
-
-	"github.com/klauspost/compress/zstd"
 
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/programbundle"
@@ -32,11 +25,10 @@ const (
 	vppUnitCodeMissing       = "doctor-vpp-unit-missing"
 	vppUnitMissingFixCommand = "sudo ze install systemd"
 
-	vppBundleStubEntryRel   = "bin/vpp"
-	vppBundleStubPluginRel  = "plugins/acl_plugin.so"
-	vppBundleStubPluginBody = "stub-acl-plugin-v1"
-	vppBundleMismatchVer    = "25.10"
-	vppSystemdModeOff       = "off"
+	vppBundleStubEntryRel  = "bin/vpp"
+	vppBundleStubPluginRel = vppStubPluginDir + "/acl_plugin.so"
+	vppBundleMismatchVer   = "25.10"
+	vppSystemdModeOff      = "off"
 )
 
 func init() {
@@ -44,7 +36,6 @@ func init() {
 	Register("vpp/bundle-missing", vppBundleMissingDriver)
 	Register("vpp/bundle-mismatch", vppBundleMismatchDriver)
 	Register("vpp/bundle-damaged", vppBundleDamagedDriver)
-	Register("vpp/bundle-unpack", vppBundleUnpackDriver)
 	Register("vpp/unit-missing", vppUnitMissingDriver)
 }
 
@@ -122,7 +113,7 @@ func vppBundleStubWrapperScript(apiSock, statsSock, stubLog string) ([]byte, err
 		Str(" test vpp stub --socket ").Str(shellSingleQuote(apiSock)).
 		Str(" --stats-socket ").Str(shellSingleQuote(statsSock)).
 		Str(" --log ").Str(shellSingleQuote(stubLog)).
-		Str(" --deadline 25 -v\n")
+		Str(" --deadline 25 -v").Str(vppStubModuleArgs([]string{vppStubEngine}, []string{vppStubDriver})).Byte('\n')
 	return []byte(tb.String()), nil
 }
 
@@ -130,87 +121,19 @@ func shellSingleQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
 }
 
-func buildStubBundleData(p *vppBundleFixturePaths, pin vppcomp.BundlePin) ([]byte, []byte, map[string][]byte, error) {
+// buildStubBundleData answers the manifest and the files of a stub bundle that
+// claims to be the VPP of pin.
+func buildStubBundleData(p *vppBundleFixturePaths, pin vppcomp.BundlePin) ([]byte, map[string][]byte, error) {
 	wrapper, err := vppBundleStubWrapperScript(p.apiSock, p.statsSock, p.stubLog)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
-	filesData := map[string][]byte{
-		vppBundleStubEntryRel:    wrapper,
-		vppBundleStubPluginRel:   []byte(vppBundleStubPluginBody),
-		"plugins/dpdk_plugin.so": []byte("stub-dpdk-plugin"),
-	}
-	manifest := &programbundle.Manifest{
-		SchemaVersion: programbundle.ManifestSchemaVersion,
-		Name:          actionVPPTest,
-		Version:       pin.Version,
-		SourceCommit:  pin.SourceCommit,
-		PatchDigest:   pin.PatchDigest,
-		Arch:          "amd64",
-		Platform:      vppTelPoolDefault,
-		Entry:         vppBundleStubEntryRel,
-		PluginDir:     sectionPlugins,
-	}
-
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	rels := make([]string, 0, len(filesData))
-	for rel := range filesData {
-		rels = append(rels, rel)
-	}
-	slices.Sort(rels)
-	for _, rel := range rels {
-		content := filesData[rel]
-		mode := uint32(0o600)
-		if rel == vppBundleStubEntryRel {
-			mode = 0o700
-		}
-		sum := sha256.Sum256(content)
-		manifest.Files = append(manifest.Files, programbundle.ManifestFile{
-			Path:   rel,
-			Type:   programbundle.EntryTypeFile,
-			Mode:   mode,
-			Size:   int64(len(content)),
-			SHA256: hex.EncodeToString(sum[:]),
-		})
-		if err := tw.WriteHeader(&tar.Header{
-			Name:     rel,
-			Typeflag: tar.TypeReg,
-			Mode:     int64(mode),
-			Size:     int64(len(content)),
-		}); err != nil {
-			return nil, nil, nil, err
-		}
-		if _, err := tw.Write(content); err != nil {
-			return nil, nil, nil, err
-		}
-	}
-	manifestJSON, err := json.MarshalIndent(manifest, "", "  ")
+	filesData := vppStubBundleFiles(wrapper, []string{vppStubEngine}, []string{vppStubDriver})
+	manifestJSON, err := buildVPPStubBundleManifest(pin, filesData)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
-	manifestJSON = append(manifestJSON, '\n')
-	if err := tw.WriteHeader(&tar.Header{
-		Name:     programbundle.ManifestFileName,
-		Typeflag: tar.TypeReg,
-		Mode:     0o644,
-		Size:     int64(len(manifestJSON)),
-	}); err != nil {
-		return nil, nil, nil, err
-	}
-	if _, err := tw.Write(manifestJSON); err != nil {
-		return nil, nil, nil, err
-	}
-	if err := tw.Close(); err != nil {
-		return nil, nil, nil, err
-	}
-	enc, err := zstd.NewWriter(nil)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	archive := enc.EncodeAll(buf.Bytes(), nil)
-	_ = enc.Close()
-	return manifestJSON, archive, filesData, nil
+	return manifestJSON, filesData, nil
 }
 
 func writeStubBundleToDir(dir string, manifestJSON []byte, filesData map[string][]byte) error {
@@ -305,7 +228,7 @@ func vppBundleStartDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(paths.root) //nolint:errcheck // fixture cleanup
 
-	manifestJSON, _, filesData, err := buildStubBundleData(paths, vppcomp.PinnedBundleIdentity())
+	manifestJSON, filesData, err := buildStubBundleData(paths, vppcomp.PinnedBundleIdentity())
 	if err != nil {
 		return err
 	}
@@ -393,7 +316,7 @@ func vppBundleMismatchDriver(ctx context.Context, args []string) error {
 		SourceCommit: "0000000000000000000000000000000000000000",
 		PatchDigest:  strings.Repeat("a", 64),
 	}
-	manifestJSON, _, filesData, err := buildStubBundleData(paths, otherPin)
+	manifestJSON, filesData, err := buildStubBundleData(paths, otherPin)
 	if err != nil {
 		return err
 	}
@@ -449,7 +372,7 @@ func vppBundleDamagedDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(paths.root) //nolint:errcheck // fixture cleanup
 
-	manifestJSON, _, filesData, err := buildStubBundleData(paths, vppcomp.PinnedBundleIdentity())
+	manifestJSON, filesData, err := buildStubBundleData(paths, vppcomp.PinnedBundleIdentity())
 	if err != nil {
 		return err
 	}
@@ -496,102 +419,6 @@ func vppBundleDamagedDriver(ctx context.Context, args []string) error {
 	return nil
 }
 
-func vppBundleUnpackDriver(ctx context.Context, args []string) error {
-	if len(args) != 0 {
-		return errors.New("vpp/bundle-unpack takes no arguments")
-	}
-	paths, err := newVPPBundleFixturePaths("vpp-bunp-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(paths.root) //nolint:errcheck // fixture cleanup
-
-	manifestJSON, archive, _, err := buildStubBundleData(paths, vppcomp.PinnedBundleIdentity())
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(paths.embedDir, programbundle.ManifestFileName), manifestJSON, 0o600); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(paths.embedDir, "vpp-bundle.tar.zst"), archive, 0o600); err != nil {
-		return err
-	}
-
-	env := paths.env(true)
-	ze, err := startVPPBundleZe(ctx, paths.confPath, vppBundleConfigText(false, paths.apiSock, paths.statsSock, ""), env)
-	if err != nil {
-		return err
-	}
-	defer stopFixtureProcess(ze, 3*time.Second)
-
-	if !Poll(ctx, WaitAttempts(20, 50*time.Millisecond, 100), 50*time.Millisecond, func() bool {
-		return strings.Contains(ze.output.String(), "Ze running.")
-	}) {
-		return fmt.Errorf("ze did not start with VPP disabled:\n%s", ze.output.String())
-	}
-	runtimeDir := filepath.Join(paths.folder, actionVPPTest, programbundle.RuntimeSubdir)
-	if _, statErr := os.Stat(runtimeDir); !errors.Is(statErr, os.ErrNotExist) {
-		return fmt.Errorf("runtime dir %s should not exist while VPP disabled (err=%w)", runtimeDir, statErr)
-	}
-
-	// Enable VPP -> unpacks embedded bundle and starts stub (#1).
-	if err := vppReloadConfig(ctx, ze, paths.confDir, vppBundleConfigText(true, paths.apiSock, paths.statsSock, "1ms"), false); err != nil {
-		return err
-	}
-	if err := vppWaitConnectedCount(ctx, ze, paths.stubLog, 1); err != nil {
-		return err
-	}
-	if _, statErr := os.Stat(filepath.Join(runtimeDir, programbundle.ManifestFileName)); statErr != nil {
-		return fmt.Errorf("unpacked manifest missing after enable: %w", statErr)
-	}
-
-	// Corrupt one unpacked plugin file, trigger VPP restart -> repairs once and connects (#2).
-	pluginPath := filepath.Clean(filepath.Join(runtimeDir, filepath.FromSlash(vppBundleStubPluginRel)))
-	if err := os.WriteFile(pluginPath, []byte("tampered-once"), 0o600); err != nil {
-		return err
-	}
-	_ = os.Remove(paths.stubLog)
-	if err := vppReloadConfig(ctx, ze, paths.confDir, vppBundleConfigText(true, paths.apiSock, paths.statsSock, "2ms"), false); err != nil {
-		return err
-	}
-	if err := vppWaitConnectedCount(ctx, ze, paths.stubLog, 2); err != nil {
-		return err
-	}
-	repairedBytes, err := os.ReadFile(pluginPath) //nolint:gosec // G304: test fixture verifies unpacked plugin repair inside temp dir
-	if err != nil {
-		return err
-	}
-	if string(repairedBytes) != vppBundleStubPluginBody {
-		return fmt.Errorf("repaired plugin contents = %q, want %q", string(repairedBytes), vppBundleStubPluginBody)
-	}
-
-	// Disable VPP -> stops stub and removes runtime directory.
-	if err := vppReloadConfig(ctx, ze, paths.confDir, vppBundleConfigText(false, paths.apiSock, paths.statsSock, ""), false); err != nil {
-		return err
-	}
-	if !Poll(ctx, WaitAttempts(20, 100*time.Millisecond, 100), 100*time.Millisecond, func() bool {
-		_, err := os.Stat(runtimeDir)
-		return errors.Is(err, os.ErrNotExist)
-	}) {
-		return fmt.Errorf("runtime dir %s was not removed after disabling VPP", runtimeDir)
-	}
-
-	_, _ = os.Stderr.WriteString("OK: embedded bundle unpacked on enable, repaired once, and removed on disable\n")
-	return nil
-}
-
-func vppWaitConnectedCount(ctx context.Context, ze *fixtureProcess, logPath string, wantConnectEvents int) error {
-	if err := vppWaitConnected(ctx, ze, logPath); err != nil {
-		return err
-	}
-	if !Poll(ctx, WaitAttempts(20, 100*time.Millisecond, 100), 100*time.Millisecond, func() bool {
-		return strings.Count(ze.output.String(), "GoVPP connected") >= wantConnectEvents
-	}) {
-		return fmt.Errorf("ze did not report %d GoVPP connections:\n%s", wantConnectEvents, ze.output.String())
-	}
-	return nil
-}
-
 func vppUnitMissingDriver(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("vpp/unit-missing takes no arguments")
@@ -602,7 +429,7 @@ func vppUnitMissingDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(paths.root) //nolint:errcheck // fixture cleanup
 
-	manifestJSON, _, filesData, err := buildStubBundleData(paths, vppcomp.PinnedBundleIdentity())
+	manifestJSON, filesData, err := buildStubBundleData(paths, vppcomp.PinnedBundleIdentity())
 	if err != nil {
 		return err
 	}

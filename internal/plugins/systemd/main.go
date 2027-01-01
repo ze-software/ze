@@ -21,7 +21,6 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/textbuf"
-	"github.com/ze-software/ze/internal/core/version"
 )
 
 const (
@@ -287,12 +286,11 @@ func (r realServiceOps) transferOwnership(path, username, groupname string) erro
 	return storage.TransferOwnership(path, uid, gid)
 }
 
-// chownTree transfers ownership of root and its non-symlink descendants (plus
-// safe intra-bundle relative symlinks inside <release>/vpp/runtime) to
+// chownTree transfers ownership of root and its descendants to
 // username:groupname without creating store lock files. Used for the Ze home
 // (<prefix>/lib/ze) so the ze user can stage and install new version
-// directories (Q-3 (a), AC-53). Symlinks outside vpp/runtime or escaping it
-// are refused.
+// directories (Q-3 (a), AC-53). Every symbolic link is refused: a release
+// folder holds none.
 func (r realServiceOps) chownTree(root, username, groupname string) error {
 	uid, gid, err := lookupUserAndGroup(username, groupname)
 	if err != nil {
@@ -303,55 +301,10 @@ func (r realServiceOps) chownTree(root, username, groupname string) error {
 			return walkErr
 		}
 		if entry.Type()&fs.ModeSymlink != 0 {
-			if safeErr := checkSafeBundleSymlink(root, path); safeErr != nil {
-				return fmt.Errorf("refusing to chown symbolic link %s: %w", path, safeErr)
-			}
+			return fmt.Errorf("refusing to chown symbolic link %s: a Ze release folder holds no links; remove the link, then retry", path)
 		}
-		return os.Lchown(path, uid, gid) //nolint:gosec // G122: unsafe symlinks are rejected above and os.Lchown never follows symlinks
+		return os.Lchown(path, uid, gid) //nolint:gosec // G122: symlinks are rejected above and os.Lchown never follows symlinks
 	})
-}
-
-func checkSafeBundleSymlink(root, path string) error {
-	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		return err
-	}
-	parts := strings.Split(filepath.ToSlash(rel), "/")
-	if len(parts) < 4 {
-		return errors.New("outside version runtime directory")
-	}
-	if !version.IsValidRelease(parts[0]) {
-		return errors.New("invalid release directory")
-	}
-	if parts[1] != "vpp" {
-		return errors.New("outside vpp directory")
-	}
-	if parts[2] != "runtime" {
-		return errors.New("outside vpp/runtime directory")
-	}
-	target, err := os.Readlink(path)
-	if err != nil {
-		return err
-	}
-	if target == "" {
-		return errors.New("empty symlink target")
-	}
-	if filepath.IsAbs(target) {
-		return errors.New("absolute symlink target")
-	}
-	runtimeRoot := filepath.Join(root, parts[0], "vpp", "runtime")
-	dest := filepath.Clean(filepath.Join(filepath.Dir(path), target))
-	destRel, err := filepath.Rel(runtimeRoot, dest)
-	if err != nil {
-		return err
-	}
-	if destRel == ".." {
-		return errors.New("symlink target escapes vpp/runtime")
-	}
-	if strings.HasPrefix(destRel, "../") {
-		return errors.New("symlink target escapes vpp/runtime")
-	}
-	return nil
 }
 
 func lookupUserAndGroup(username, groupname string) (uid, gid int, err error) {

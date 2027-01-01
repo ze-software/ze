@@ -36,7 +36,6 @@ import (
 	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/paths"
-	"github.com/ze-software/ze/internal/core/programbundle"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/core/version"
 	"github.com/ze-software/ze/pkg/updatesig"
@@ -81,7 +80,7 @@ type versionRuntime struct {
 	ownerName      func(path string) string
 	checkWritable  func(dir string) error
 	trustedKeys    func() []updatesig.PublicKey
-	probeVPPBundle func(binPath, vppProgramDir string) (string, bool)
+	probeVPPBundle func(binPath string) string
 	targetOS       string
 	targetArch     string
 	stdout         io.Writer
@@ -257,11 +256,6 @@ func (rt *versionRuntime) listVersions(daemonContext bool) ([]show.VersionListRo
 				running = show.DaemonRunningUnknown
 			}
 		}
-		applianceVPPDir := filepath.Join(filepath.Dir(exe), "vpp")
-		if folder, folderErr := programbundle.Folder(); folderErr == nil {
-			applianceVPPDir = filepath.Join(folder, "vpp")
-		}
-		vppBundle, vppOnDisk := rt.inspectVPPBundle(exe, applianceVPPDir)
 		return []show.VersionListRow{{
 			Release:       rt.runningRelease(),
 			Latest:        true,
@@ -269,8 +263,7 @@ func (rt *versionRuntime) listVersions(daemonContext bool) ([]show.VersionListRo
 			DaemonRunning: running,
 			Owner:         rt.ownerName(exe),
 			Path:          exe,
-			VPPBundle:     vppBundle,
-			VPPOnDisk:     vppOnDisk,
+			VPPBundle:     rt.inspectVPPBundle(exe),
 		}}, nil
 	}
 
@@ -307,8 +300,6 @@ func (rt *versionRuntime) listVersions(daemonContext bool) ([]show.VersionListRo
 			rows := make([]show.VersionListRow, 0, len(entries))
 			for i, entry := range entries {
 				binPath := filepath.Join(entry.Dir, installlayout.BinaryName)
-				vppDir := filepath.Join(entry.Dir, "vpp")
-				vppBundle, vppOnDisk := rt.inspectVPPBundle(binPath, vppDir)
 				rows = append(rows, show.VersionListRow{
 					Release:       entry.Release,
 					Latest:        i == 0,
@@ -316,8 +307,7 @@ func (rt *versionRuntime) listVersions(daemonContext bool) ([]show.VersionListRo
 					DaemonRunning: daemonStateForRelease(status, entry.Release),
 					Owner:         rt.ownerName(entry.Dir),
 					Path:          entry.Dir,
-					VPPBundle:     vppBundle,
-					VPPOnDisk:     vppOnDisk,
+					VPPBundle:     rt.inspectVPPBundle(binPath),
 				})
 			}
 			return rows, nil
@@ -337,7 +327,6 @@ func (rt *versionRuntime) singleBinaryRow(exe string, daemonContext bool) []show
 			running = show.DaemonRunningNo
 		}
 	}
-	vppBundle, vppOnDisk := rt.inspectVPPBundle(exe, filepath.Join(filepath.Dir(exe), "vpp"))
 	return []show.VersionListRow{{
 		Release:       rt.runningRelease(),
 		Latest:        true,
@@ -345,30 +334,21 @@ func (rt *versionRuntime) singleBinaryRow(exe string, daemonContext bool) []show
 		DaemonRunning: running,
 		Owner:         rt.ownerName(exe),
 		Path:          exe,
-		VPPBundle:     vppBundle,
-		VPPOnDisk:     vppOnDisk,
+		VPPBundle:     rt.inspectVPPBundle(exe),
 	}}
 }
 
-func (rt *versionRuntime) inspectVPPBundle(binPath, vppProgramDir string) (string, bool) {
+func (rt *versionRuntime) inspectVPPBundle(binPath string) string {
 	if rt.probeVPPBundle != nil {
-		return rt.probeVPPBundle(binPath, vppProgramDir)
+		return rt.probeVPPBundle(binPath)
 	}
-	return defaultProbeVPPBundle(binPath, vppProgramDir)
+	return defaultProbeVPPBundle(binPath)
 }
 
-func defaultProbeVPPBundle(binPath, vppProgramDir string) (string, bool) {
-	onDisk := false
-	if vppProgramDir != "" {
-		manifestPath := filepath.Join(vppProgramDir, programbundle.RuntimeSubdir, programbundle.ManifestFileName)
-		if info, err := os.Lstat(manifestPath); err == nil {
-			if info.Mode().IsRegular() {
-				onDisk = true
-			}
-		}
-	}
+// defaultProbeVPPBundle asks the ze at binPath which VPP it carries.
+func defaultProbeVPPBundle(binPath string) string {
 	if binPath == "" {
-		return show.VPPBundleNone, onDisk
+		return show.VPPBundleNone
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -383,7 +363,7 @@ func defaultProbeVPPBundle(binPath, vppProgramDir string) (string, bool) {
 	cmd.Env = cleanEnv
 	out, err := cmd.Output()
 	if err != nil {
-		return show.VPPBundleNone, onDisk
+		return show.VPPBundleNone
 	}
 	var parsed struct {
 		Carried      bool   `json:"carried"`
@@ -392,23 +372,23 @@ func defaultProbeVPPBundle(binPath, vppProgramDir string) (string, bool) {
 		PatchDigest  string `json:"patch_digest"`
 	}
 	if jsonErr := json.Unmarshal(out, &parsed); jsonErr != nil {
-		return show.VPPBundleNone, onDisk
+		return show.VPPBundleNone
 	}
 	if !parsed.Carried {
-		return show.VPPBundleNone, onDisk
+		return show.VPPBundleNone
 	}
 	if parsed.Version == "" {
-		return show.VPPBundleNone, onDisk
+		return show.VPPBundleNone
 	}
 	if parsed.SourceCommit == "" {
-		return show.VPPBundleNone, onDisk
+		return show.VPPBundleNone
 	}
 	if parsed.PatchDigest == "" {
-		return show.VPPBundleNone, onDisk
+		return show.VPPBundleNone
 	}
 	var label textbuf.Buffer
 	label.Str(parsed.Version).Str(" commit=").Str(parsed.SourceCommit).Str(" patches=").Str(parsed.PatchDigest)
-	return label.String(), onDisk
+	return label.String()
 }
 
 func daemonStateForRelease(status daemonStatus, release string) string {

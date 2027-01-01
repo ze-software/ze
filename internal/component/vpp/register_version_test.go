@@ -35,6 +35,10 @@ func TestVersionSaysWhetherVPPIsCarried(t *testing.T) {
 		t.Fatal(err)
 	}
 	setupTestEmbedDir(t, embedDir)
+	if got, want := describeCarriedVPP(), PinnedVPPVersion+" (in "+installed+")"; got != want {
+		t.Errorf("with an embedded bundle and ZE_FOLDER: %q, want %q", got, want)
+	}
+	setupTestZeFolder(t, "")
 	want := PinnedVPPVersion + " (inside this ze)"
 	if got := describeCarriedVPP(); got != want {
 		t.Errorf("with an embedded bundle: %q, want %q", got, want)

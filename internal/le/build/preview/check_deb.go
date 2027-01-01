@@ -86,7 +86,7 @@ func debDataFiles(version, binarySum, licenseSum string, licenses []buildrelease
 		"./usr/share/fish/vendor_completions.d/ze.fish": {mode: 0o644},
 		"./usr/share/zsh/vendor-completions/_ze":        {mode: 0o644},
 	}
-	for name, file := range buildrelease.PackageServiceFilesWithVPP(version) {
+	for name, file := range buildrelease.PackageServiceFilesWithVPP() {
 		data["."+name] = debContent(file.Mode, string(file.Body))
 	}
 	for name := range data {

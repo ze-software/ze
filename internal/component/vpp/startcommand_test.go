@@ -19,7 +19,7 @@ func TestStartCommandRunsNothingAfterFailedCheck(t *testing.T) {
 	writeTestVPPBundleDir(t, bundleDir, PinnedBundleIdentity(), false)
 
 	// Alter a plugin file so verification fails before start record or exec.
-	if err := os.WriteFile(filepath.Join(bundleDir, "plugins", "acl_plugin.so"), []byte("bad"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(bundleDir, vppPluginDir, "acl_plugin.so"), []byte("bad"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -32,7 +32,7 @@ func TestStartCommandRunsNothingAfterFailedCheck(t *testing.T) {
 	t.Cleanup(func() { execProcessFn = prevExec })
 
 	recordPath := filepath.Join(t.TempDir(), "start-record")
-	confPath := filepath.Join(t.TempDir(), "startup.conf")
+	confPath := writeTestStartupConf(t, "", "acl_plugin.so")
 	var stdout, stderr bytes.Buffer
 	rc := runVPPCommand([]string{
 		"bundle", "exec",
@@ -72,12 +72,12 @@ func TestStartCommandWritesStartRecord(t *testing.T) {
 	execProcessFn = func(argv0 string, argv []string, _ []string) error {
 		gotBin = argv0
 		gotArgv = append([]string(nil), argv...)
-		return nil
+		return errors.New("the start came back")
 	}
 	t.Cleanup(func() { execProcessFn = prevExec })
 
 	recordPath := filepath.Join(t.TempDir(), "nested", "start-record")
-	confPath := filepath.Join(t.TempDir(), "startup.conf")
+	confPath := writeTestStartupConf(t, "", "acl_plugin.so")
 	var stdout, stderr bytes.Buffer
 	rc := runVPPCommand([]string{
 		"bundle", "exec",
@@ -85,8 +85,8 @@ func TestStartCommandWritesStartRecord(t *testing.T) {
 		"--start-record", recordPath,
 		"--bundle-dir", bundleDir,
 	}, &stdout, &stderr)
-	if rc != 0 {
-		t.Fatalf("runVPPCommand failed (rc=%d): stderr=%s", rc, stderr.String())
+	if rc != 1 {
+		t.Fatalf("runVPPCommand answers %d after a start that came back: stderr=%s", rc, stderr.String())
 	}
 
 	wantLoader := filepath.Join(bundleDir, "lib", "ld-linux.so")
@@ -113,36 +113,6 @@ func TestStartCommandWritesStartRecord(t *testing.T) {
 	}
 	if rec.ManifestSHA256 != wantDigest {
 		t.Fatalf("ManifestSHA256 = %q, want %q", rec.ManifestSHA256, wantDigest)
-	}
-}
-
-func TestUnpackCommandExtractsEmbeddedBundle(t *testing.T) {
-	embedDir := t.TempDir()
-	manifestJSON, archive, _ := buildTestVPPBundlePayload(t, PinnedBundleIdentity(), false, 64)
-	if err := os.WriteFile(filepath.Join(embedDir, programbundle.ManifestFileName), manifestJSON, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(embedDir, bundleArchiveFileName), archive, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	setupTestEmbedDir(t, embedDir)
-
-	dest := filepath.Join(t.TempDir(), componentVPP)
-	var stdout, stderr bytes.Buffer
-	rc := runVPPCommand([]string{"bundle", "unpack", "--dest", dest}, &stdout, &stderr)
-	if rc != 0 {
-		t.Fatalf("bundle unpack failed (rc=%d): stderr=%s", rc, stderr.String())
-	}
-	runtimeDir := filepath.Join(dest, programbundle.RuntimeSubdir)
-	if strings.TrimSpace(stdout.String()) != runtimeDir {
-		t.Fatalf("stdout = %q, want %q", stdout.String(), runtimeDir)
-	}
-	manifest, err := programbundle.ParseManifest(manifestJSON)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := programbundle.VerifyDir(runtimeDir, manifest); err != nil {
-		t.Fatalf("VerifyDir after unpack: %v", err)
 	}
 }
 

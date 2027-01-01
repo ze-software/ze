@@ -1,14 +1,15 @@
-// Design: docs/research/vpp-deployment-reference.md -- VPP bundle resolution, unpack, repair, removal, and doctor checks.
-// Design: docs/architecture/vpp-direct-start.md -- how VPP can start from the bytes in the ze binary, with no unpacking.
+// Design: docs/research/vpp-deployment-reference.md -- where Ze's VPP comes from, its identity, and the doctor check of it.
+// Design: docs/architecture/vpp-direct-start.md -- VPP starts from the bytes in the ze binary.
+// Related: startcommand.go -- starts what resolveVPPSource answers
+// Related: memorystart.go -- the refusals of a start from memory
 package vpp
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -25,7 +26,18 @@ const (
 	systemVPPBinaryPath     = "/usr/bin/vpp"
 	bundleArchiveFileName   = "vpp-bundle.tar.zst"
 	bundleDoctorFixCommand  = "ze show diagnostic " + doctorVPPBundleDamagedCode
+	bundleMismatchFix       = "ze show diagnostic " + doctorVPPBundleMismatchCode
 	bundleMissingFixPackage = "Install a Ze build that carries VPP, or on an appliance remove \"vpp\": false from \"image\" in its appliance.json and build the image again, or set ZE_FOLDER to a matching bundle directory"
+)
+
+// The folders of a VPP bundle, and the ends of the file names in them. VPP itself
+// looks for its crypto engines and its drivers in these folders.
+const (
+	vppPluginDir          = "lib/vpp_plugins"
+	vppCryptoEngineDir    = "lib/vpp_crypto_engines"
+	vppDriverDir          = "lib/vpp_drivers"
+	vppCryptoEngineSuffix = "_crypto_engine.so"
+	vppDriverSuffix       = "_driver.so"
 )
 
 var _ = env.MustRegister(env.EnvEntry{
@@ -47,17 +59,6 @@ func vppRunDir() string {
 		return filepath.Clean(dir)
 	}
 	return DefaultRunDir
-}
-
-// HasEmbeddedBundle reports whether this binary or test fixture carries an embedded VPP bundle.
-func HasEmbeddedBundle() bool {
-	if _, ok := EmbeddedBundleManifest(); !ok {
-		return false
-	}
-	if _, ok := EmbeddedBundleArchive(); !ok {
-		return false
-	}
-	return true
 }
 
 // EmbeddedBundleManifest returns the manifest JSON bytes of the embedded VPP bundle.
@@ -96,40 +97,114 @@ func embeddedBundleManifestParsed() (*programbundle.Manifest, bool, error) {
 	return m, true, nil
 }
 
-type bundleRepairState struct {
-	repairsDone int
-}
-
+// bundleRefusalError says why Ze does not start VPP, or does not use it.
 type bundleRefusalError struct {
 	Code    string
 	Message string
-	Fix     string
-	Cause   error
+	// Why may be empty: the cause then says why.
+	Why   string
+	Fix   string
+	Cause error
 }
 
 func (e *bundleRefusalError) Error() string {
-	if e.Cause == nil {
-		return e.Message
+	if e.Cause != nil {
+		return e.Message + ": " + e.Cause.Error()
 	}
-	return e.Message + ": " + e.Cause.Error()
+	if e.Why != "" {
+		return e.Message + ": " + e.Why
+	}
+	return e.Message
 }
 
 func (e *bundleRefusalError) Unwrap() error {
 	return e.Cause
 }
 
-type resolvedBundle struct {
-	Found   *programbundle.FoundBundle
-	Command string
-	Args    []string
+// reason answers why the refusal stands, for a message that names it apart from
+// the problem.
+func (e *bundleRefusalError) reason() string {
+	if e.Why != "" {
+		return e.Why
+	}
+	if e.Cause != nil {
+		return e.Cause.Error()
+	}
+	return "Ze starts and uses only the VPP it was built with."
+}
+
+// vppBundle is the VPP that Ze starts. resolveVPPSource and vppBundleInFolder
+// make one, each from a manifest that it read.
+type vppBundle struct {
+	// dir is the folder of the files. It is empty for the VPP inside ze, which
+	// starts from memory.
+	dir      string
+	manifest *programbundle.Manifest
+	// manifestBytes is the manifest as it was read. Its digest names this VPP in
+	// the start record, so the daemon and the start command MUST both take it from
+	// here: with two digests Ze would take its own VPP for a foreign one.
+	manifestBytes []byte
+}
+
+func (b vppBundle) fromMemory() bool { return b.dir == "" }
+
+// pluginDir answers the plugin folder that VPP is told to look in. The one of a
+// start from memory exists only in the answers of the interception library.
+func (b vppBundle) pluginDir() string {
+	if b.fromMemory() {
+		return path.Join(programbundle.MemoryRoot, vppPluginDir)
+	}
+	return filepath.Join(b.dir, filepath.FromSlash(vppPluginDir))
+}
+
+func (b vppBundle) manifestDigest() (string, error) {
+	return computeBundleManifestDigest(b.manifestBytes, b.manifest)
+}
+
+// modules answers what VPP is given when startup.conf enables plugins, and the
+// file of each in the bundle. Crypto engines and drivers have no setting, so it
+// gets all of them. A plugin that the bundle lacks is an error, because VPP would
+// go on without it and say nothing.
+func (b vppBundle) modules(plugins []string) (vppModules, []string, error) {
+	held := make(map[string]struct{}, len(b.manifest.Files))
+	for _, file := range b.manifest.Files {
+		held[file.Path] = struct{}{}
+	}
+	asked := vppModules{Plugins: []string{}, CryptoEngines: []string{}, Drivers: []string{}}
+	var files []string
+	for _, plugin := range plugins {
+		file := path.Join(vppPluginDir, plugin)
+		if path.Dir(file) != vppPluginDir {
+			return vppModules{}, nil, fmt.Errorf("%w: the plugin name %q is no file name", programbundle.ErrBundleLacksFile, plugin)
+		}
+		if _, ok := held[file]; !ok {
+			return vppModules{}, nil, fmt.Errorf("%w: %s", programbundle.ErrBundleLacksFile, file)
+		}
+		asked.Plugins = append(asked.Plugins, plugin)
+		files = append(files, file)
+	}
+	for _, file := range b.manifest.Files {
+		base := path.Base(file.Path)
+		switch path.Dir(file.Path) {
+		case vppCryptoEngineDir:
+			if name, ok := strings.CutSuffix(base, vppCryptoEngineSuffix); ok {
+				asked.CryptoEngines = append(asked.CryptoEngines, name)
+				files = append(files, file.Path)
+			}
+		case vppDriverDir:
+			if name, ok := strings.CutSuffix(base, vppDriverSuffix); ok {
+				asked.Drivers = append(asked.Drivers, name)
+				files = append(files, file.Path)
+			}
+		}
+	}
+	return asked, files, nil
 }
 
 var (
-	unpackChildFn       = defaultRunUnpackChild
 	systemVPPExistsFn   = defaultSystemVPPExists
 	verifyBundleDirFn   = programbundle.VerifyDir
 	findProgramBundleFn = programbundle.Find
-	zeFolderFn          = programbundle.Folder
 )
 
 func defaultSystemVPPExists() (bool, error) {
@@ -141,29 +216,6 @@ func defaultSystemVPPExists() (bool, error) {
 		return false, err
 	}
 	return !info.IsDir(), nil
-}
-
-func defaultRunUnpackChild(ctx context.Context, destDir string) error {
-	exe, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("locate running ze binary for VPP unpack: %w", err)
-	}
-	cmd := exec.CommandContext(ctx, exe, componentVPP, "bundle", "unpack", "--dest", destDir) //nolint:gosec // G204: invokes current ze binary to unpack embedded bundle.
-	out, err := cmd.CombinedOutput()
-	trimmed := strings.TrimSpace(string(out))
-	if err == nil {
-		return nil
-	}
-	if strings.Contains(trimmed, programbundle.ErrInsufficientSpace.Error()) {
-		return fmt.Errorf("%w: %s", programbundle.ErrInsufficientSpace, trimmed)
-	}
-	if strings.Contains(trimmed, programbundle.ErrReadOnlyFS.Error()) {
-		return fmt.Errorf("%w: %s", programbundle.ErrReadOnlyFS, trimmed)
-	}
-	if trimmed == "" {
-		return fmt.Errorf("child unpack failed: %w", err)
-	}
-	return fmt.Errorf("child unpack failed: %s (%w)", trimmed, err)
 }
 
 func expectedPinForBundle() (BundlePin, *programbundle.Manifest, error) {
@@ -200,214 +252,143 @@ func checkBundleIdentity(found *programbundle.Manifest, want BundlePin) error {
 	return nil
 }
 
-func resolveVPPBundle(ctx context.Context, settings *VPPSettings, repair *bundleRepairState) (resolvedBundle, error) {
-	if settings == nil {
-		return resolvedBundle{}, nil
-	}
-
-	wantPin, wantEmbedded, err := expectedPinForBundle()
-	if err != nil {
-		return resolvedBundle{}, &bundleRefusalError{
-			Code:    doctorVPPBundleDamagedCode,
-			Message: "embedded VPP bundle manifest is invalid",
-			Fix:     bundleDoctorFixCommand,
-			Cause:   err,
+// resolveVPPSource answers where VPP comes from, for the daemon, the start
+// command, the doctor and `ze version --extended`: the folder that ZE_FOLDER
+// names, else the VPP inside ze, else the folder of ze. A folder that ZE_FOLDER
+// names and that holds no VPP is a refusal, and never the VPP inside ze.
+//
+// Every error is a *bundleRefusalError. The files of a folder are not checked
+// here: checkVPPFiles does that.
+func resolveVPPSource() (vppBundle, error) {
+	folderNamed := strings.TrimSpace(env.Get(programbundle.EnvFolder)) != ""
+	if !folderNamed {
+		bundle, carried, err := carriedVPPBundle()
+		if err != nil {
+			return vppBundle{}, err
+		}
+		if carried {
+			return bundle, nil
 		}
 	}
-
-	if wantEmbedded == nil {
-		return resolveStaticVPPBundle(wantPin)
-	}
-	return resolveEmbeddedVPPBundle(ctx, wantPin, wantEmbedded, repair)
-}
-
-func resolveStaticVPPBundle(wantPin BundlePin) (resolvedBundle, error) {
 	found, err := findProgramBundleFn(componentVPP)
-	if err != nil {
-		if errors.Is(err, programbundle.ErrNotFound) {
-			msg := appendHostVPPStatus("this Ze binary carries no VPP bundle and none is installed in the Ze folder")
-			return resolvedBundle{}, &bundleRefusalError{
-				Code:    doctorVPPBundleMissingCode,
-				Message: msg,
-				Fix:     bundleMissingFixPackage,
-				Cause:   err,
-			}
+	if err == nil {
+		return vppBundleInFolder(found.Dir)
+	}
+	if errors.Is(err, programbundle.ErrNotFound) {
+		message := "this Ze binary carries no VPP bundle and none is installed in the Ze folder"
+		if folderNamed {
+			message = "ZE_FOLDER names a folder that holds no VPP bundle"
 		}
-		return resolvedBundle{}, &bundleRefusalError{
-			Code:    doctorVPPBundleDamagedCode,
-			Message: "VPP bundle manifest could not be read",
-			Fix:     bundleDoctorFixCommand,
+		return vppBundle{}, &bundleRefusalError{
+			Code:    doctorVPPBundleMissingCode,
+			Message: appendHostVPPStatus(message),
+			Fix:     bundleMissingFixPackage,
 			Cause:   err,
 		}
 	}
-
-	if idErr := checkBundleIdentity(found.Manifest, wantPin); idErr != nil {
-		return resolvedBundle{}, &bundleRefusalError{
-			Code:    doctorVPPBundleMismatchCode,
-			Message: idErr.Error(),
-			Fix:     "Rebuild the appliance image or install a Ze build matching " + wantPin.Version + " commit " + wantPin.SourceCommit,
-			Cause:   idErr,
-		}
-	}
-
-	if vErr := verifyBundleDirFn(found.Dir, found.Manifest); vErr != nil {
-		return resolvedBundle{}, &bundleRefusalError{
-			Code:    doctorVPPBundleDamagedCode,
-			Message: "VPP bundle integrity check failed",
-			Fix:     bundleDoctorFixCommand,
-			Cause:   vErr,
-		}
-	}
-
-	bin, args, cmdErr := programbundle.Command(found.Dir, found.Manifest)
-	if cmdErr != nil {
-		return resolvedBundle{}, &bundleRefusalError{
-			Code:    doctorVPPBundleDamagedCode,
-			Message: "VPP bundle command assembly failed",
-			Fix:     bundleDoctorFixCommand,
-			Cause:   cmdErr,
-		}
-	}
-	return resolvedBundle{Found: found, Command: bin, Args: args}, nil
-}
-
-func resolveEmbeddedVPPBundle(
-	ctx context.Context,
-	wantPin BundlePin,
-	wantEmbedded *programbundle.Manifest,
-	repair *bundleRepairState,
-) (resolvedBundle, error) {
-	needUnpack := false
-	isRepair := false
-	var lastErr error
-
-	found, findErr := findProgramBundleFn(componentVPP)
-	if findErr != nil {
-		needUnpack = true
-		lastErr = findErr
-		if !errors.Is(findErr, programbundle.ErrNotFound) {
-			isRepair = true
-		}
-	} else if idErr := checkBundleIdentity(found.Manifest, wantPin); idErr != nil {
-		needUnpack = true
-		isRepair = true
-		lastErr = idErr
-	} else if vErr := verifyBundleDirFn(found.Dir, wantEmbedded); vErr != nil {
-		needUnpack = true
-		isRepair = true
-		lastErr = vErr
-		logger().Warn("vpp: installed bundle differs from embedded manifest, repairing once",
-			"code", doctorVPPBundleDamagedCode, "fix", bundleDoctorFixCommand,
-			"dir", found.Dir, "error", vErr)
-	}
-
-	if needUnpack {
-		if isRepair && repair != nil && repair.repairsDone > 0 {
-			return resolvedBundle{}, &bundleRefusalError{
-				Code:    doctorVPPBundleDamagedCode,
-				Message: "VPP bundle differs from embedded manifest again after automatic repair",
-				Fix:     "Inspect " + doctorVPPBundleDamagedCode + " and reinstall the Ze package",
-				Cause:   lastErr,
-			}
-		}
-		if isRepair && repair != nil {
-			repair.repairsDone++
-		}
-		folder, fErr := zeFolderFn()
-		if fErr != nil {
-			return resolvedBundle{}, &bundleRefusalError{
-				Code:    doctorVPPFilesWriteCode,
-				Message: "cannot determine Ze installation folder for VPP unpack",
-				Fix:     "Check installation directory permissions or reinstall Ze",
-				Cause:   fErr,
-			}
-		}
-		progDir, pErr := programbundle.ProgramDir(folder, componentVPP)
-		if pErr != nil {
-			return resolvedBundle{}, &bundleRefusalError{
-				Code:    doctorVPPFilesWriteCode,
-				Message: "invalid VPP program directory",
-				Fix:     "Check Ze installation folder",
-				Cause:   pErr,
-			}
-		}
-		if uErr := unpackChildFn(ctx, progDir); uErr != nil {
-			return resolvedBundle{}, classifyUnpackRefusal(uErr)
-		}
-
-		found, findErr = findProgramBundleFn(componentVPP)
-		if findErr != nil {
-			return resolvedBundle{}, &bundleRefusalError{
-				Code:    doctorVPPBundleDamagedCode,
-				Message: "VPP bundle missing after unpack",
-				Fix:     bundleDoctorFixCommand,
-				Cause:   findErr,
-			}
-		}
-		if vErr := verifyBundleDirFn(found.Dir, wantEmbedded); vErr != nil {
-			return resolvedBundle{}, &bundleRefusalError{
-				Code:    doctorVPPBundleDamagedCode,
-				Message: "VPP bundle failed verification after unpack",
-				Fix:     bundleDoctorFixCommand,
-				Cause:   vErr,
-			}
-		}
-	}
-
-	bin, args, cmdErr := programbundle.Command(found.Dir, found.Manifest)
-	if cmdErr != nil {
-		return resolvedBundle{}, &bundleRefusalError{
-			Code:    doctorVPPBundleDamagedCode,
-			Message: "VPP bundle command assembly failed",
-			Fix:     bundleDoctorFixCommand,
-			Cause:   cmdErr,
-		}
-	}
-	return resolvedBundle{Found: found, Command: bin, Args: args}, nil
-}
-
-func classifyUnpackRefusal(err error) *bundleRefusalError {
-	if errors.Is(err, programbundle.ErrInsufficientSpace) {
-		return &bundleRefusalError{
-			Code:    doctorVPPFilesWriteCode,
-			Message: err.Error(),
-			Fix:     "Free disk space on the Ze installation filesystem and recommit or restart",
-			Cause:   err,
-		}
-	}
-	if errors.Is(err, programbundle.ErrReadOnlyFS) {
-		return &bundleRefusalError{
-			Code:    doctorVPPFilesWriteCode,
-			Message: err.Error(),
-			Fix:     "Install Ze under /usr/local on systems where /usr is mounted read-only",
-			Cause:   err,
-		}
-	}
-	return &bundleRefusalError{
-		Code:    doctorVPPFilesWriteCode,
-		Message: "failed to unpack VPP runtime bundle",
-		Fix:     "Check permissions and disk space under the Ze installation folder",
+	return vppBundle{}, &bundleRefusalError{
+		Code:    doctorVPPBundleDamagedCode,
+		Message: "VPP bundle manifest could not be read",
+		Fix:     bundleDoctorFixCommand,
 		Cause:   err,
 	}
 }
 
-func removeVPPBundleRuntime() error {
-	if !HasEmbeddedBundle() {
+// carriedVPPBundle answers the VPP inside this ze, and false for a ze without one.
+func carriedVPPBundle() (vppBundle, bool, error) {
+	data, ok := EmbeddedBundleManifest()
+	if !ok {
+		return vppBundle{}, false, nil
+	}
+	manifest, err := programbundle.ParseManifest(data)
+	if err != nil {
+		return vppBundle{}, true, &bundleRefusalError{
+			Code:    doctorVPPBundleDamagedCode,
+			Message: "embedded VPP bundle manifest is invalid",
+			Fix:     reinstallZeCommand(),
+			Cause:   err,
+		}
+	}
+	return vppBundle{manifest: manifest, manifestBytes: data}, true, nil
+}
+
+// vppBundleInFolder answers the VPP whose files are in dir. Its files are not
+// checked yet. Every error is a *bundleRefusalError that names dir.
+func vppBundleInFolder(dir string) (vppBundle, error) {
+	clean := filepath.Clean(dir)
+	data, err := os.ReadFile(filepath.Join(clean, programbundle.ManifestFileName)) //nolint:gosec // G304: the folder that the operator or the daemon chose for VPP.
+	if errors.Is(err, os.ErrNotExist) {
+		return vppBundle{}, &bundleRefusalError{
+			Code:    doctorVPPBundleMissingCode,
+			Message: "the folder " + clean + " holds no VPP bundle",
+			Fix:     bundleMissingFixPackage,
+			Cause:   err,
+		}
+	}
+	if err != nil {
+		return vppBundle{}, damagedFolderRefusal(clean, err)
+	}
+	manifest, err := programbundle.ParseManifest(data)
+	if err != nil {
+		return vppBundle{}, damagedFolderRefusal(clean, err)
+	}
+	return vppBundle{dir: clean, manifest: manifest, manifestBytes: data}, nil
+}
+
+func damagedFolderRefusal(dir string, cause error) *bundleRefusalError {
+	return &bundleRefusalError{
+		Code:    doctorVPPBundleDamagedCode,
+		Message: "the VPP bundle in " + dir + " failed its integrity check",
+		Fix:     bundleDoctorFixCommand,
+		Cause:   cause,
+	}
+}
+
+// checkVPPFiles compares the files of a folder with the identity and the hashes
+// that this ze expects. It answers nil for the VPP inside ze, whose files are
+// checked in memory, when the start command loads them. Every error is a
+// *bundleRefusalError.
+func checkVPPFiles(bundle vppBundle) error {
+	if bundle.fromMemory() {
 		return nil
 	}
-	folder, err := zeFolderFn()
+	wantPin, wantManifest, err := expectedPinForBundle()
 	if err != nil {
-		return err
+		return &bundleRefusalError{
+			Code:    doctorVPPBundleDamagedCode,
+			Message: "embedded VPP bundle manifest is invalid",
+			Fix:     reinstallZeCommand(),
+			Cause:   err,
+		}
 	}
-	progDir, err := programbundle.ProgramDir(folder, componentVPP)
+	if err := checkBundleIdentity(bundle.manifest, wantPin); err != nil {
+		return &bundleRefusalError{
+			Code:    doctorVPPBundleMismatchCode,
+			Message: err.Error(),
+			Why:     "Ze uses only the VPP it was built for, and the folder " + bundle.dir + " holds another one.",
+			Fix:     bundleMismatchFix,
+		}
+	}
+	if wantManifest == nil {
+		wantManifest = bundle.manifest
+	}
+	if err := verifyBundleDirFn(bundle.dir, wantManifest); err != nil {
+		return damagedFolderRefusal(bundle.dir, err)
+	}
+	return nil
+}
+
+// resolveVPPBundle answers the VPP that the daemon is about to run, checked as
+// far as the daemon can.
+func resolveVPPBundle() (vppBundle, error) {
+	bundle, err := resolveVPPSource()
 	if err != nil {
-		return err
+		return vppBundle{}, err
 	}
-	runtimeDir := filepath.Join(progDir, programbundle.RuntimeSubdir)
-	if _, statErr := os.Lstat(runtimeDir); errors.Is(statErr, os.ErrNotExist) {
-		return nil
+	if err := checkVPPFiles(bundle); err != nil {
+		return vppBundle{}, err
 	}
-	return os.RemoveAll(runtimeDir)
+	return bundle, nil
 }
 
 func vppBundleDoctorSettings(ctx diagnostic.DoctorCheckContext) (bool, error) {
@@ -456,84 +437,117 @@ func vppBundleDoctorCheck() diagnostic.DoctorCheck {
 			doctorVPPBundleMissingCode,
 			doctorVPPBundleMismatchCode,
 			doctorVPPBundleDamagedCode,
-			doctorVPPFilesWriteCode,
+			doctorVPPMemoryRefusedCode,
+			doctorVPPMemoryShortCode,
+			doctorVPPModuleMissingCode,
+			doctorVPPNotCheckedCode,
+			codeDoctorVPPProcess,
 		},
-		Check: func(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-			ok, treeErr := vppBundleDoctorSettings(ctx)
-			if treeErr != nil {
-				return []diagnostic.Diagnostic{{
-					Code:     doctorVPPBundleDamagedCode,
-					Severity: diagnostic.SeverityError,
-					Message:  "VPP bundle check could not read VPP configuration: " + treeErr.Error(),
-					Fix:      validateCmd,
-				}}
-			}
-			// refuse-by-default: guards vppBundleDoctorCheck -- absent or disabled VPP needs no bundle check
-			if !ok {
-				return nil
-			}
+		Check: checkVPPBundle,
+	}
+}
 
-			wantPin, wantEmbedded, err := expectedPinForBundle()
-			if err != nil {
-				return []diagnostic.Diagnostic{{
-					Code:     doctorVPPBundleDamagedCode,
-					Severity: diagnostic.SeverityError,
-					Message:  "embedded VPP bundle manifest is invalid: " + err.Error(),
-					Fix:      bundleDoctorFixCommand,
-				}}
-			}
+// checkVPPBundle reports why the last start was refused, whether the running VPP
+// was checked, and what would refuse the next start. The first two come from the
+// run folder, because another process met them.
+func checkVPPBundle(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+	settings, enabled, err := vppDoctorSettings(ctx)
+	if err != nil {
+		return []diagnostic.Diagnostic{{
+			Code:     doctorVPPBundleDamagedCode,
+			Severity: diagnostic.SeverityError,
+			Message:  "VPP bundle check could not read VPP configuration: " + err.Error(),
+			Fix:      validateCmd,
+		}}
+	}
+	// refuse-by-default: guards vppBundleDoctorCheck -- absent or disabled VPP needs no bundle check
+	if !enabled {
+		return nil
+	}
 
-			found, findErr := findProgramBundleFn(componentVPP)
-			if findErr != nil {
-				if errors.Is(findErr, programbundle.ErrNotFound) {
-					if HasEmbeddedBundle() {
-						msg := appendHostVPPStatus("VPP runtime bundle is not yet unpacked into the Ze folder")
-						return []diagnostic.Diagnostic{{
-							Code:     doctorVPPBundleMissingCode,
-							Severity: diagnostic.SeverityWarning,
-							Message:  msg,
-							Fix:      "Start or reload Ze with vpp enabled true to unpack Ze's VPP bundle",
-						}}
-					}
-					msg := appendHostVPPStatus("this Ze binary carries no VPP bundle and none is installed in the Ze folder")
-					return []diagnostic.Diagnostic{{
-						Code:     doctorVPPBundleMissingCode,
-						Severity: diagnostic.SeverityError,
-						Message:  msg,
-						Fix:      bundleMissingFixPackage,
-					}}
-				}
-				return []diagnostic.Diagnostic{{
-					Code:     doctorVPPBundleDamagedCode,
-					Severity: diagnostic.SeverityError,
-					Message:  "VPP bundle manifest error: " + findErr.Error(),
-					Fix:      bundleDoctorFixCommand,
-				}}
-			}
+	findings := storedStartFindings(vppStartFiles{dir: vppRunDir()})
+	next := nextStartRefusal(settings)
+	if next == nil {
+		return findings
+	}
+	for i := range findings {
+		if findings[i].Code == next.Code {
+			return findings // The start that was refused says the same.
+		}
+	}
+	return append(findings, refusalDiagnostic(next))
+}
 
-			if idErr := checkBundleIdentity(found.Manifest, wantPin); idErr != nil {
-				return []diagnostic.Diagnostic{{
-					Code:     doctorVPPBundleMismatchCode,
-					Severity: diagnostic.SeverityError,
-					Message:  idErr.Error(),
-					Fix:      "Install or place the VPP bundle matching " + wantPin.Version + " commit " + wantPin.SourceCommit,
-				}}
-			}
+// nextStartRefusal answers what would refuse a start now, as far as a process
+// that starts nothing can tell.
+func nextStartRefusal(settings *VPPSettings) *bundleRefusalError {
+	bundle, err := resolveVPPBundle()
+	if err == nil {
+		err = checkMemoryStart(bundle, settings)
+	}
+	if err == nil {
+		return nil
+	}
+	if refusal, ok := errors.AsType[*bundleRefusalError](err); ok {
+		return refusal
+	}
+	return &bundleRefusalError{
+		Code:    codeDoctorVPPProcess,
+		Message: "Ze cannot tell whether VPP can start",
+		Fix:     processReportFix,
+		Cause:   err,
+	}
+}
 
-			wantManifest := found.Manifest
-			if wantEmbedded != nil {
-				wantManifest = wantEmbedded
-			}
-			if vErr := verifyBundleDirFn(found.Dir, wantManifest); vErr != nil {
-				return []diagnostic.Diagnostic{{
-					Code:     doctorVPPBundleDamagedCode,
-					Severity: diagnostic.SeverityError,
-					Message:  vErr.Error(),
-					Fix:      bundleDoctorFixCommand,
-				}}
-			}
-			return nil
-		},
+// storedStartFindings reads the refusal of the last start, and the check of the
+// VPP that the start record names.
+func storedStartFindings(files vppStartFiles) []diagnostic.Diagnostic {
+	var findings []diagnostic.Diagnostic
+	refusal, err := files.readRefusal()
+	switch {
+	case err == nil:
+		findings = append(findings, refusalDiagnostic(refusal.asError()))
+	case !errors.Is(err, os.ErrNotExist):
+		findings = append(findings, unreadableStartFinding(files, err))
+	}
+
+	record, err := readStartRecord(files.path(vppStartRecordFile))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return findings // No VPP was started, so none runs unchecked.
+		}
+		return append(findings, unreadableStartFinding(files, err))
+	}
+	check, err := files.readCheck(record.PidfdInode)
+	if errors.Is(err, os.ErrNotExist) {
+		return findings // The daemon has not reached its check, or a new process waits for it.
+	}
+	if err != nil {
+		return append(findings, unreadableStartFinding(files, err))
+	}
+	if check.Verdict == startVerdictNotChecked {
+		finding := refusalDiagnostic(notCheckedNotice("", nil))
+		finding.Severity = diagnostic.SeverityWarning
+		findings = append(findings, finding)
+	}
+	return findings
+}
+
+func unreadableStartFinding(files vppStartFiles, cause error) diagnostic.Diagnostic {
+	return diagnostic.Diagnostic{
+		Code:     codeDoctorVPPProcess,
+		Severity: diagnostic.SeverityWarning,
+		Message:  "Ze cannot tell whether the last start of VPP was refused, or whether it was checked: " + cause.Error(),
+		Fix:      "sudo ls -l " + files.dir,
+	}
+}
+
+func refusalDiagnostic(refusal *bundleRefusalError) diagnostic.Diagnostic {
+	return diagnostic.Diagnostic{
+		Code:     refusal.Code,
+		Severity: diagnostic.SeverityError,
+		Message:  refusal.Message + ": " + refusal.reason(),
+		Fix:      refusal.Fix,
 	}
 }
 
@@ -548,40 +562,79 @@ func appendHostVPPStatus(msg string) string {
 	return msg
 }
 
+// raiseBundleRefusalReport puts refusal on the report bus and in the log.
 func raiseBundleRefusalReport(refusal *bundleRefusalError) {
+	raiseBundleRefusal(refusal, true)
+}
+
+// raiseBundleRefusal is raiseBundleRefusalReport with the log line as a choice: a
+// start that is tried again and again MUST NOT fill the log with one entry.
+func raiseBundleRefusal(refusal *bundleRefusalError, withLog bool) {
 	if refusal == nil {
 		return
 	}
-	switch refusal.Code {
-	case doctorVPPBundleMissingCode:
-		report.RaiseWarningFix(processReportSource, doctorVPPBundleMissingCode, componentVPP,
-			refusal.Message, refusal.Fix, map[string]any{reportDetailErrorKey: refusal.Error()})
-		logger().Error("vpp: bundle missing, leaving VPP stopped",
-			"code", doctorVPPBundleMissingCode, "fix", refusal.Fix, "error", refusal.Error())
-	case doctorVPPBundleMismatchCode:
-		report.RaiseWarningFix(processReportSource, doctorVPPBundleMismatchCode, componentVPP,
-			refusal.Message, refusal.Fix, map[string]any{reportDetailErrorKey: refusal.Error()})
-		logger().Error("vpp: bundle mismatch, leaving VPP stopped",
-			"code", doctorVPPBundleMismatchCode, "fix", refusal.Fix, "error", refusal.Error())
-	case doctorVPPFilesWriteCode:
-		report.RaiseWarningFix(processReportSource, doctorVPPFilesWriteCode, componentVPP,
-			refusal.Message, refusal.Fix, map[string]any{reportDetailErrorKey: refusal.Error()})
-		logger().Error("vpp: bundle write failed, leaving VPP stopped",
-			"code", doctorVPPFilesWriteCode, "fix", refusal.Fix, "error", refusal.Error())
-	case doctorVPPUnitMissingCode:
-		report.RaiseWarningFix(processReportSource, doctorVPPUnitMissingCode, componentVPP,
-			refusal.Message, refusal.Fix, map[string]any{reportDetailErrorKey: refusal.Error()})
-		logger().Error("vpp: systemd template unit missing, leaving VPP stopped",
-			"code", doctorVPPUnitMissingCode, "fix", refusal.Fix, "error", refusal.Error())
-	case doctorVPPUnitControlCode:
-		report.RaiseWarningFix(processReportSource, doctorVPPUnitControlCode, componentVPP,
-			refusal.Message, refusal.Fix, map[string]any{reportDetailErrorKey: refusal.Error()})
-		logger().Error("vpp: systemd unit control via polkit unavailable, leaving VPP stopped",
-			"code", doctorVPPUnitControlCode, "fix", refusal.Fix, "error", refusal.Error())
+	code := refusal.Code
+	switch code {
+	case doctorVPPBundleMissingCode, doctorVPPBundleMismatchCode, doctorVPPMemoryRefusedCode, doctorVPPMemoryShortCode,
+		doctorVPPModuleMissingCode, codeDoctorVPPProcess, doctorVPPUnitMissingCode, doctorVPPUnitControlCode, doctorVPPNotOursCode:
 	default:
-		report.RaiseWarningFix(processReportSource, doctorVPPBundleDamagedCode, componentVPP,
-			refusal.Message, refusal.Fix, map[string]any{reportDetailErrorKey: refusal.Error()})
-		logger().Error("vpp: bundle damaged, leaving VPP stopped",
-			"code", doctorVPPBundleDamagedCode, "fix", refusal.Fix, "error", refusal.Error())
+		code = doctorVPPBundleDamagedCode
+	}
+	report.RaiseWarningFix(processReportSource, code, refusalSubject(code),
+		report.FitMessage(refusal.Message+": "+refusal.reason()), refusal.Fix,
+		map[string]any{reportDetailErrorKey: refusal.Error()})
+	if !withLog {
+		return
+	}
+	// Each line names its code as a constant, so the doctor coverage check can
+	// match it with the check that declares it.
+	switch code {
+	case doctorVPPBundleMissingCode:
+		logger().Error("vpp: bundle missing, leaving VPP stopped", "code", doctorVPPBundleMissingCode, "problem", refusal.Message, "why", refusal.reason(), "fix", refusal.Fix)
+	case doctorVPPBundleMismatchCode:
+		logger().Error("vpp: bundle mismatch, leaving VPP stopped", "code", doctorVPPBundleMismatchCode, "problem", refusal.Message, "why", refusal.reason(), "fix", refusal.Fix)
+	case doctorVPPMemoryRefusedCode:
+		logger().Error("vpp: this host refuses a start from memory, leaving VPP stopped", "code", doctorVPPMemoryRefusedCode, "problem", refusal.Message, "why", refusal.reason(), "fix", refusal.Fix)
+	case doctorVPPMemoryShortCode:
+		logger().Error("vpp: no memory left for the files of VPP, leaving VPP stopped", "code", doctorVPPMemoryShortCode, "problem", refusal.Message, "why", refusal.reason(), "fix", refusal.Fix)
+	case doctorVPPModuleMissingCode:
+		logger().Error("vpp: VPP lacks a file it was given, leaving VPP stopped", "code", doctorVPPModuleMissingCode, "problem", refusal.Message, "why", refusal.reason(), "fix", refusal.Fix)
+	case codeDoctorVPPProcess:
+		logger().Error("vpp: start failed, leaving VPP stopped", "code", codeDoctorVPPProcess, "problem", refusal.Message, "why", refusal.reason(), "fix", refusal.Fix)
+	case doctorVPPUnitMissingCode:
+		logger().Error("vpp: systemd template unit missing, leaving VPP stopped", "code", doctorVPPUnitMissingCode, "problem", refusal.Message, "why", refusal.reason(), "fix", refusal.Fix)
+	case doctorVPPUnitControlCode:
+		logger().Error("vpp: systemd unit control via polkit unavailable, leaving VPP stopped", "code", doctorVPPUnitControlCode, "problem", refusal.Message, "why", refusal.reason(), "fix", refusal.Fix)
+	case doctorVPPNotOursCode:
+		logger().Error("vpp: a foreign VPP owns the API socket, leaving VPP stopped", "code", doctorVPPNotOursCode, "problem", refusal.Message, "why", refusal.reason(), "fix", refusal.Fix)
+	default:
+		logger().Error("vpp: bundle damaged, leaving VPP stopped", "code", doctorVPPBundleDamagedCode, "problem", refusal.Message, "why", refusal.reason(), "fix", refusal.Fix)
+	}
+}
+
+// refusalSubject answers the subject of a refusal on the report bus. The one of a
+// failed start has its own, because doctor-vpp-process has other warnings that a
+// good start does not end.
+func refusalSubject(code string) string {
+	if code == codeDoctorVPPProcess {
+		return startCheckSubject
+	}
+	return componentVPP
+}
+
+// startRefusalCodes are the codes whose warnings end once a VPP is in use.
+var startRefusalCodes = []string{
+	doctorVPPBundleMissingCode,
+	doctorVPPBundleMismatchCode,
+	doctorVPPBundleDamagedCode,
+	doctorVPPMemoryRefusedCode,
+	doctorVPPMemoryShortCode,
+	doctorVPPModuleMissingCode,
+	codeDoctorVPPProcess,
+}
+
+func clearStartRefusalReports() {
+	for _, code := range startRefusalCodes {
+		report.ClearWarning(processReportSource, code, refusalSubject(code))
 	}
 }

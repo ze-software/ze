@@ -38,30 +38,36 @@ func ExecuteStartupCLI(ctx context.Context, connector *Connector, generation uin
 	return executeCLI(ctx, connector, generation, "exec "+path)
 }
 
-// executeCLI sends one command to VPP on the connected generation and waits for its result. It
+// executeCLI is queryCLI for a command whose text nobody reads.
+func executeCLI(ctx context.Context, connector *Connector, generation uint64, command string) error {
+	_, err := queryCLI(ctx, connector, generation, command)
+	return err
+}
+
+// queryCLI sends one command to VPP on the connected generation and answers its text. It
 // succeeds only on the exact typed reply with a zero Retval, a stream that closed, and a
 // generation that did not change. After an error the caller cannot know whether VPP ran the
 // command. command MUST be text of Ze's code or a value that passed a check for VPP's command
 // line, because VPP reads it as a command.
-func executeCLI(ctx context.Context, connector *Connector, generation uint64, command string) (failure error) {
+func queryCLI(ctx context.Context, connector *Connector, generation uint64, command string) (text string, failure error) {
 	if ctx == nil {
-		return errors.New("a VPP command requires a context")
+		return "", errors.New("a VPP command requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return "", err
 	}
 	if connector == nil {
-		return errors.New("a VPP command requires the original VPP connector")
+		return "", errors.New("a VPP command requires the original VPP connector")
 	}
 	if generation == 0 {
-		return errors.New("a VPP command requires a connected generation")
+		return "", errors.New("a VPP command requires a connected generation")
 	}
 	stream, err := connector.NewStreamForGeneration(ctx, generation)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if stream == nil {
-		return errors.New("VPP returned no native stream for a command")
+		return "", errors.New("VPP returned no native stream for a command")
 	}
 	endLongRead := connector.BeginLongRead("cli")
 	defer endLongRead()
@@ -78,24 +84,24 @@ func executeCLI(ctx context.Context, connector *Connector, generation uint64, co
 		}
 	}()
 	if err := stream.SendMsg(&startupCLIRequest{Cmd: command}); err != nil {
-		return err
+		return "", err
 	}
 	message, err := stream.RecvMsg()
 	if err != nil {
-		return err
+		return "", err
 	}
 	connector.RecordReply()
 	reply, ok := message.(*startupCLIReply)
 	if !ok {
-		return fmt.Errorf("VPP answered a command with the unexpected reply %T", message)
+		return "", fmt.Errorf("VPP answered a command with the unexpected reply %T", message)
 	}
 	if reply == nil {
-		return errors.New("VPP answered a command with no completion reply")
+		return "", errors.New("VPP answered a command with no completion reply")
 	}
 	if reply.Retval != 0 {
-		return fmt.Errorf("native CLI result %d: %s", reply.Retval, reply.Reply)
+		return "", fmt.Errorf("native CLI result %d: %s", reply.Retval, reply.Reply)
 	}
-	return nil
+	return reply.Reply, nil
 }
 
 func startupCLIExecutionError(path string, cause error) error {
@@ -104,7 +110,15 @@ func startupCLIExecutionError(path string, cause error) error {
 		"ze doctor")
 }
 
+// runManagedStartupSteps prepares a VPP that answers its API and that nothing uses
+// yet. The check of what it loaded comes first, so nothing is programmed in a VPP
+// that Ze does not use.
 func (m *VPPManager) runManagedStartupSteps(ctx context.Context, owned managedConnection) error {
+	if m.startFiles != nil {
+		if err := m.settleModuleCheck(ctx, owned); err != nil {
+			return err
+		}
+	}
 	if m.settings.StartupCLIFile == "" {
 		if !m.settings.LCP.Enabled {
 			return nil
@@ -136,10 +150,8 @@ func (m *VPPManager) runManagedStartupSteps(ctx context.Context, owned managedCo
 // child startup.
 func (m *VPPManager) activateManagedRuntime(ctx context.Context, owned managedConnection,
 	connect func(string) (runtimeStatsClient, error)) (*runtimeStats, error) {
-	if m.settings.StartupCLIFile == "" {
-		if !m.settings.LCP.Enabled {
-			return m.activateRuntimeStats(ctx, connect)
-		}
+	if m.startFiles == nil && m.settings.StartupCLIFile == "" && !m.settings.LCP.Enabled {
+		return m.activateRuntimeStats(ctx, connect)
 	}
 	if err := m.runManagedStartupSteps(ctx, owned); err != nil {
 		return nil, err

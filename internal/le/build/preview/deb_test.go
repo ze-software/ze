@@ -209,7 +209,7 @@ func TestPreviewRejectsChangedDebModules(t *testing.T) {
 // PREVENTS: a modified systemd unit, account or directory policy passing.
 func TestDebServiceFileContents(t *testing.T) {
 	want := debDataFiles("26.46.30", "", "", fixturePinValue(t).Licenses)
-	files := buildrelease.PackageServiceFilesWithVPP("26.46.30")
+	files := buildrelease.PackageServiceFilesWithVPP()
 	for name, mode := range map[string]int64{
 		"/usr/lib/systemd/system/ze.service":      0o644,
 		"/usr/lib/sysusers.d/ze.conf":             0o644,

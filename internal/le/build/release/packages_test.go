@@ -883,11 +883,12 @@ func TestDebAndRPMPayloadAndScriptsComplete(t *testing.T) {
 	}
 }
 
-// VALIDATES: spec-vpp-embedded-runtime AC-24 and AC-37: a VPP-enabled release
-// package carries exact single-source VPP setup files, preserves the root
-// kernel-module pre-step alongside ReadWritePaths=/usr/lib/ze/<T>/vpp, documents
-// bundled VPP licenses in /usr/share/doc/ze/copyright, and refuses any VPP
-// binary, library, or plugin member.
+// VALIDATES: spec-vpp-embedded-runtime AC-24 and AC-37, and
+// spec-vpp-runs-from-the-ze-binary AC-12: a VPP-enabled release package carries
+// exact single-source VPP setup files, a ze.service with the root kernel-module
+// pre-step and no ReadWritePaths, documents bundled VPP licenses in
+// /usr/share/doc/ze/copyright, and refuses any VPP binary, library, or plugin
+// member.
 // PREVENTS: shipping loose VPP binaries/libraries in DEB/RPM or dropping the
 // kernel-module pre-step on /usr packages.
 func TestPackageHoldsNoVPPFile(t *testing.T) {
@@ -912,9 +913,9 @@ func TestPackageHoldsNoVPPFile(t *testing.T) {
 		t.Fatalf("WriteRPMPackage: %v", err)
 	}
 
-	wantUnit := PackageUnitContentForRelease(testBuildTag)
-	if !bytes.Contains(wantUnit, []byte("ReadWritePaths=/usr/lib/ze/"+testBuildTag+"/vpp\n")) {
-		t.Fatalf("package unit missing dedicated ReadWritePaths:\n%s", wantUnit)
+	wantUnit := PackageUnitContent()
+	if bytes.Contains(wantUnit, []byte("ReadWritePaths=")) {
+		t.Fatalf("package unit lets user ze write under /usr/lib/ze:\n%s", wantUnit)
 	}
 	if !bytes.Contains(wantUnit, []byte("ExecStartPre="+systemd.KernelModuleLoadCommand("/usr/bin/ze")+"\n")) {
 		t.Fatalf("package unit lost kernel module pre-step:\n%s", wantUnit)
@@ -981,8 +982,8 @@ func TestPackageHoldsNoVPPFile(t *testing.T) {
 	// Verify validatePackageFilePath refuses VPP binaries, libs, and plugins even when IncludeVPP is true.
 	for _, forbidden := range []string{
 		"/usr/bin/vpp",
-		"/usr/lib/ze/" + testBuildTag + "/vpp/runtime/bin/vpp",
-		"/usr/lib/ze/" + testBuildTag + "/vpp/runtime/lib/vpp_plugins/acl_plugin.so",
+		"/usr/lib/ze/" + testBuildTag + "/vpp/bin/vpp",
+		"/usr/lib/ze/" + testBuildTag + "/vpp/lib/vpp_plugins/acl_plugin.so",
 		"/usr/lib/ze/vpp-bundle.tar.zst",
 		"/usr/lib/x86_64-linux-gnu/libvppinfra.so",
 	} {

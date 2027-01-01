@@ -143,14 +143,14 @@ func GenerateStartupConf(w io.Writer, s *VPPSettings, inv CPUInventory) error {
 	})
 
 	if len(s.DPDK.Interfaces) > 0 {
-		b.section("dpdk", func() {
+		b.section(startupDPDKSection, func() {
 			for _, iface := range s.DPDK.Interfaces {
 				b.devEntry(iface)
 			}
 		})
 	}
 
-	b.section("plugins", func() {
+	b.section(startupPluginsSection, func() {
 		if s.PluginDir != "" {
 			b.kv("path", s.PluginDir)
 		}

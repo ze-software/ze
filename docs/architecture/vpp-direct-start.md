@@ -1,16 +1,13 @@
 # Starting VPP straight from the ze binary
 
-Ze carries VPP inside its own binary. This page says how VPP can start from those
-bytes with nothing written to a drive, nothing mounted and no root, why it works,
-and what was proven.
+Ze carries VPP inside its own binary. On a Linux server it starts VPP from those
+bytes, with nothing written to a drive, nothing mounted and no root. This page says
+how, why it works, and what was proven.
 
-**Status, 2026-12-31: proven by a side test. The library ("The library", below) and
-the code that fills the memory files ("The code that prepares the start") are in the
-tree, and Ze does not use them yet.** Today
-`ze vpp bundle exec` starts VPP from a folder it unpacked
-(`docs/research/vpp-deployment-reference.md`). "What the code does today" below
-names the functions this replaces. When the code lands, this section goes and the
-source anchors name the new functions.
+**Status, 2027-01-01:** this is the only way a `ze` that carries VPP starts it, unless
+`ZE_FOLDER` or `--bundle-dir` names a folder. Ze started real VPP this way on amd64, in
+a container without systemd ("Ze itself, without systemd" below). The start under
+systemd, with traffic, is not proven yet.
 
 ## The idea
 
@@ -34,7 +31,7 @@ ze binary                          the process that becomes VPP
                                           -c startup.conf
 ```
 
-`execve` replaces the process, so VPP is a process of its own, as today. A VPP
+`execve` replaces the process, so VPP is a process of its own. A VPP
 crash does not touch the ze daemon. The memory files belong to the process: when
 VPP stops or crashes, the kernel frees them, and there is nothing to clean up.
 
@@ -44,8 +41,8 @@ VPP stops or crashes, the kernel frees them, and there is nothing to clean up.
 |---------|----------|
 | VPP is not one file. The program needs 12 libraries, and it loads plugins, crypto engines and drivers while it starts | One memory file for each file it needs |
 | The loader looks for libraries by name in folders, and a memory file has no name there | `--preload` takes paths, so it takes `/proc/self/fd/<n>`. The loader then compares each name a program asks for with the `SONAME` written inside every library it already holds, and finds it. It opens no folder |
-| VPP must see its own name, not the loader's | The bundled loader's `--argv0 vpp`, which Ze already passes |
-| VPP lists folders to find its plugins, crypto engines and drivers | VPP must be told which memory file is which plugin. See "What VPP itself needs" |
+| VPP must see its own name, not the loader's | The bundled loader's `--argv0 vpp` |
+| VPP lists folders to find its plugins, crypto engines and drivers | A library inside VPP answers those calls from the memory files. See "What VPP itself needs" |
 
 ### The libraries
 
@@ -62,7 +59,7 @@ starts from files, and ends when a later bundle holds the library.
 
 The loader does not enforce any of it: glibc 2.39 searches `/lib` and
 `/usr/lib` last, whatever `--library-path` says, and takes a library from there without
-a message. So Ze MUST refuse to start when the bundle lacks a library that a chosen file
+a message. So Ze refuses to start when the bundle lacks a library that a chosen file
 needs.
 
 ### What VPP itself needs
@@ -76,8 +73,8 @@ Four places in VPP v26.06 (commit `c3200b88dc`) look at the file system:
 | `src/vnet/dev/dev.c` | The same, for `lib/vpp_drivers` |
 | `src/vppinfra/unix-misc.c`, `os_get_exec_path` | Reads `/proc/self/exe`, which the two rows above use |
 
-From memory, `/proc/self/exe` is `/memfd:ld.so (deleted)`. VPP then finds no crypto
-engine **and says nothing**: `show crypto engines` is empty, and IPsec and WireGuard
+From memory, `/proc/self/exe` is the memory file of the loader. Without help VPP then
+finds no crypto engine **and says nothing**: `show crypto engines` is empty, and IPsec and WireGuard
 have nothing to encrypt with. Any test of this path MUST check that list.
 
 A small preloaded library, the wrapper, answers these calls (`opendir`, `readdir`,
@@ -86,7 +83,7 @@ pairs of name and memory file that Ze gives it, and passes every other call on. 
 itself is unchanged.
 
 Thomas chose the wrapper over a patch to VPP, because another daemon that Ze carries
-can then start the same way. So the wrapper and the code that fills the memory files
+can start the same way. So the wrapper and the code that fills the memory files
 know nothing of VPP. It works for a program that uses the C library for its file calls.
 A program linked without shared libraries needs no wrapper: it is one file, and starts
 from one memory file.
@@ -100,9 +97,9 @@ compiler. The library is compiled with `zig cc`, the one C compiler Ze uses for 
 because it brings the C library and the target of both architectures.
 
 **A call the wrapper misses gives no error.** The first version did not answer
-`readlink`, and VPP ran with no crypto engine. So Ze checks after each start that the
-engines and the plugins it asked for are loaded, and a new version of VPP needs that
-check before Ze carries it.
+`readlink`, and VPP ran with no crypto engine. So Ze asks VPP after each start which
+plugins, engines and drivers it loaded ("The check after the start"), and a new version
+of VPP needs that check before Ze carries it.
 
 ### The library
 
@@ -206,6 +203,111 @@ A component tells the refusals apart with `errors.Is`:
 <!-- source: internal/core/programbundle/memory_load.go -- LoadMemory, store, neededLibraries -->
 <!-- source: internal/core/programbundle/memory_linux.go -- CheckMemoryStart, Become, memoryRefusal, placeMemoryTable -->
 
+## VPP's part of the start
+
+`internal/component/vpp` decides what is loaded, calls the code above, and checks the
+result. Both start methods run the same command, `ze vpp bundle exec`: systemd through
+`ze-vpp@<release>.service`, and Ze as its own child where there is no systemd. The child
+runs `/proc/self/exe`, so it also starts when an update deleted the `ze` file.
+<!-- source: internal/component/vpp/register.go -- runConfiguredVPP -->
+<!-- source: internal/plugins/systemd/vppunit.go -- BuildVPPUnitFile -->
+
+### Where VPP comes from
+
+`resolveVPPSource` answers it for the daemon, the start command, `ze doctor` and
+`ze version --extended`:
+
+| Case | VPP starts from |
+|------|-----------------|
+| `ZE_FOLDER` is set | The files of `vpp` in that folder, or a refusal. Never memory |
+| `ze` carries VPP | Memory |
+| Neither | The files of `vpp` beside `ze`, or a refusal |
+
+The unit of VPP does not have the environment of `ze.service`, so the start command
+cannot see `ZE_FOLDER`. It follows the `path` line of the `plugins` section of
+`startup.conf`, which the daemon always writes:
+
+| `path` line | What the start command does |
+|-------------|-----------------------------|
+| `/ze-memory/lib/vpp_plugins` | Starts from memory. A `ze` without VPP refuses |
+| `<folder>/lib/vpp_plugins` | Checks the files of `<folder>` and starts them, or refuses |
+| Any other path | Refuses |
+| None, in a file that a person wrote for `--config` | Asks `resolveVPPSource` in its own process |
+
+A folder typed as `--bundle-dir` wins over the line.
+<!-- source: internal/component/vpp/bundle.go -- resolveVPPSource, vppBundleInFolder, checkVPPFiles -->
+<!-- source: internal/component/vpp/startupchoice.go -- startCommandBundle, parseStartupChoice -->
+
+### The steps
+
+1. The daemon writes `startup.conf`. Just before a start, and not when it adopts a VPP
+   that runs, it calls `CheckMemoryStart`. A commit that enables VPP calls it too, so a
+   host that refuses programs in memory refuses the commit.
+2. The start command loads the plugins that `startup.conf` enables, and every crypto
+   engine and driver of the bundle. It writes the number of files and their size to
+   standard error, which is the journal in the unit.
+3. It stores what it gives VPP, then the start record, and calls `Become`.
+4. The daemon connects, checks what VPP loaded, stores the result, and only then programs
+   anything in VPP.
+
+A refusal before the start record is written leaves none, so no record names a VPP that
+was never tried.
+<!-- source: internal/component/vpp/lifecycle.go -- startVPPInstance, checkStartFromMemory -->
+<!-- source: internal/component/vpp/memorystart.go -- checkMemoryStart, checkVPPMemoryStartForCommit -->
+<!-- source: internal/component/vpp/startcommand.go -- startVPPCommand.run, loadVPP, writeRecords -->
+
+### The files in `/run/ze-vpp`
+
+The daemon, the start command and `ze doctor` are three processes, so they tell each
+other through files. Each is written by an atomic rename:
+
+| File | Writer | Content |
+|------|--------|---------|
+| `start-modules` | The start command | The plugins, engines and drivers it gives VPP |
+| `start-record` | The start command, after `start-modules` | The identity of the process: its pidfd inode and the digest of the manifest |
+| `start-check` | The daemon | The result of the check: VPP may be used, was refused, or was not checked |
+| `start-refusal` | The start command and the daemon | Why the last start was refused: code, problem, why, fix. The daemon deletes it once a VPP is in use, and when VPP is disabled |
+
+`start-modules` and `start-check` hold the pidfd inode of their VPP. A file with another
+inode counts as absent.
+<!-- source: internal/component/vpp/startfiles.go -- vppStartFiles, startModules, startCheck, startRefusal -->
+
+### The check after the start
+
+Ze asks VPP with `show plugins`, `show crypto engines` and `show device drivers`, and
+compares the names with `start-modules`. It does so for a VPP from files too.
+
+| Result | What Ze does |
+|--------|--------------|
+| Nothing is missing | It uses VPP |
+| An engine is missing, and `show logging` says that its init failed | The engine refused this CPU. Ze logs the reason as a warning and uses VPP |
+| Anything else is missing, or an answer cannot be read | It stops this VPP, reports `doctor-vpp-module-missing`, and tries again |
+| The result cannot be stored | It stops this VPP, reports `doctor-vpp-process`, and tries again |
+
+VPP loads these files only while it starts, so one check holds for the life of the
+process. A daemon that restarts and finds VPP running in its unit reads the stored result
+and asks nothing. When there is no result but `start-modules` is there, no daemon has
+programmed this VPP yet, and the check runs now. When nobody can say what VPP was given,
+Ze keeps it, because it may be forwarding, and reports `doctor-vpp-not-checked`.
+<!-- source: internal/component/vpp/modulecheck.go -- settleModuleCheck, checkVPPModules, settleWithoutRecord -->
+<!-- source: internal/component/vpp/startup_cli.go -- runManagedStartupSteps -->
+
+### From an error to a doctor code
+
+`memoryStartRefusal` is the one place that gives an error of the shared code its doctor
+code and its fix:
+
+| Error | Code |
+|-------|------|
+| `ErrMemoryForbidden`, `ErrMemoryPolicy`, `ErrMemoryUnsupported`, and an error of no kind | `doctor-vpp-memory-refused` |
+| `ErrMemoryShort` | `doctor-vpp-memory-short` |
+| `ErrBundleAltered` | `doctor-vpp-bundle-damaged` |
+| `ErrBundleLacksFile` | `doctor-vpp-bundle-mismatch` |
+
+The [VPP guide](../guide/vpp.md#when-vpp-does-not-start) says what an operator does for
+each code.
+<!-- source: internal/component/vpp/memorystart.go -- memoryStartRefusal -->
+
 ## Rules for the code
 
 - **Copy, then seal.** After a memory file is written, add the seals
@@ -215,11 +317,11 @@ A component tells the refusals apart with `errors.Is`:
   manifest once it is in memory and sealed. What was checked is then what runs.
 - **Ask for `MFD_EXEC`.** Where `vm.memfd_noexec` is 1, a memory file without that
   flag cannot be executed.
-- **Do not set close-on-exec** on these files. VPP opens them by number after
-  `execve`.
+- **Clear close-on-exec** on these files just before `execve`, because VPP opens them by
+  number after it. `Become` does that.
 - **Load what the configuration enables.** Each file costs its size in memory while
-  VPP runs. The test's choice was 56 MB without DPDK, which Ze enables by default. With
-  it the figure is about 79 MB on amd64 and 65 MB on arm64.
+  VPP runs. With DPDK, which Ze enables by default, that is about 79 MB on amd64 and
+  65 MB on arm64. Without it, 54 and 47 MB.
 - **Name the memory file of the loader `vpp`.** `/proc/<pid>/exe` then reads
   `/memfd:vpp (deleted)`. Linux adds "(deleted)" to every file that was never on a
   drive, and an operator will ask about it.
@@ -231,21 +333,22 @@ A component tells the refusals apart with `errors.Is`:
 - No mount, no loop device and no user namespace.
 - No writable folder for the VPP program. VPP still writes its sockets and its log
   where its configuration says.
-- No other bundle format. The bytes come from today's `vpp-bundle.tar.zst`.
+- No other bundle format. The bytes come from `vpp-bundle.tar.zst`.
 
 ## Where it cannot work
 
 | Host | Why |
 |------|-----|
 | `vm.memfd_noexec` is 2 | The kernel refuses every executable memory file |
-| A security policy that forbids executing memory files, such as an SELinux policy | The policy refuses the `execve` or the mapping. Not tested |
+| A security policy that forbids executing memory files, such as an SELinux policy | The policy refuses the memory file, the mapping or the `execve`. Not tested |
 | A kernel older than 6.9 | Ze needs pidfs to manage VPP, whichever way VPP starts |
 
-Ze refuses there and names the setting. It does not unpack. A security tool that
+Ze refuses there and names the cause and its fix. It never writes VPP to a drive instead. A security tool that
 watches for programs started from memory can also raise an alert or block VPP, and
 must then be told to allow Ze.
 
-The appliance does not need this: its VPP is a set of files in a read-only image.
+The appliance does not use this. Its VPP is a set of files in a read-only image, and
+`ZE_FOLDER` names them.
 
 ## Why not the other ways
 
@@ -259,6 +362,25 @@ The appliance does not need this: its VPP is a set of files in a read-only image
 | Link VPP and its plugins into one program | A large change to how VPP is built, to carry through each new version |
 
 ## What was measured
+
+### Ze itself, without systemd
+
+On 2027-01-01 `ze` itself started VPP v26.06 from memory on the amd64 server `claude`, in
+a container without systemd. Every other measurement below was made before Ze used this
+start.
+
+| Question | Answer |
+|----------|--------|
+| How long until VPP was ready and checked? | 4 seconds |
+| What is in memory? | 23 files, 78 MB |
+| What does `/proc/<pid>/exe` read? | `/memfd:vpp (deleted)` |
+| Is a file of VPP on the disk? | No |
+| What did VPP load by itself? | Three crypto engines and three drivers |
+| What happened when `ze` was killed? | VPP ran on |
+
+The start under systemd, with traffic, is not proven yet.
+
+### The side test
 
 On 2026-12-31, on the Linux server `claude` (Ubuntu 24.04, kernel 7.4.0-ze, amd64),
 with bundle `v26.06-amd64-ca8024715abcc3a0`, 4 KB pages and no DPDK:
@@ -327,31 +449,12 @@ writes, without the two network card steps. All of these held:
 | `vm.memfd_noexec` 1 | It starts, because the memory files ask for `MFD_EXEC` |
 | `vm.memfd_noexec` 2 | `memfd_create` answers `EACCES` ("permission denied") before anything starts, so Ze can say why |
 
-The process name that `ps` shows is the number of the loader's memory file (`8`),
-until the program sets its own. VPP names itself `vpp_main`.
+The short process name, which `ps -o comm` shows, is the number of the loader's memory
+file (`8`) until the program sets its own. VPP names itself `vpp_main`.
 
-**Not proven:** VPP itself under the unit, with its card steps; DPDK and hugepages;
-arm64 outside a container; a Red Hat kernel with SELinux; the restart that adopts a running VPP; and the
-time to decompress the bundle, which the 255 ms leaves out.
-
-## What the code does today
-
-The functions a change starts from:
-
-| Function | Today |
-|----------|-------|
-| `resolveEmbeddedVPPBundle` | Unpacks the embedded bundle to the release's `vpp` folder, and repairs it |
-| `executeVerifiedVPP` | Hashes every file of that folder, writes the start record, and replaces the process with VPP |
-| `programbundle.Command` | Builds the loader's command line from the folder |
-| `GenerateStartupConf` | Writes the plugin folder into `startup.conf` |
-| `BuildVPPUnitFile` | Runs `ze vpp bundle exec` as user `ze` |
-
-<!-- source: internal/component/vpp/bundle.go -- resolveEmbeddedVPPBundle, resolveVPPBundle -->
-<!-- source: internal/component/vpp/startcommand.go -- executeVerifiedVPP, StartRecord -->
-<!-- source: internal/component/vpp/bundle_embed.go -- compiledEmbeddedBundleArchive -->
-<!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf -->
-<!-- source: internal/core/programbundle/command.go -- Command -->
-<!-- source: internal/plugins/systemd/vppunit.go -- BuildVPPUnitFile -->
+**Not proven:** VPP itself under the unit, with its card steps and with traffic; DPDK with a
+card, and hugepages; a physical network card; arm64 outside a container; a Red Hat kernel with SELinux; and the restart that
+adopts a running VPP.
 
 ## Facts
 

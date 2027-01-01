@@ -4,8 +4,6 @@ package vpp
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -22,7 +20,6 @@ import (
 	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
-	"github.com/ze-software/ze/internal/core/programbundle"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/version"
 )
@@ -82,11 +79,11 @@ func vppUsesSystemdUnit() bool {
 	}
 	root := vppSystemdRoot()
 	systemdRun := filepath.Join(root, "run", "systemd", "system")
-	// refuse-by-default: guards runConfiguredVPPWithRepair -- host without /run/systemd/system uses direct child supervision
+	// refuse-by-default: guards runConfiguredVPP -- host without /run/systemd/system uses direct child supervision
 	if _, err := vppStatFn(systemdRun); err != nil {
 		return false
 	}
-	// refuse-by-default: guards runConfiguredVPPWithRepair -- host without systemctl uses direct child supervision
+	// refuse-by-default: guards runConfiguredVPP -- host without systemctl uses direct child supervision
 	if _, err := systemdLookPathFn("systemctl"); err != nil {
 		return false
 	}
@@ -310,18 +307,6 @@ func resolveVPPUnitName() (string, error) {
 		}
 	}
 	return "", errors.New("ze binary does not carry a YY.WW.DR release name for ze-vpp@<release>.service")
-}
-
-func manifestFileSHA256(found *programbundle.FoundBundle) (string, error) {
-	if found == nil {
-		return "", errors.New("resolved VPP bundle is nil")
-	}
-	data, err := os.ReadFile(filepath.Clean(filepath.Join(found.Dir, programbundle.ManifestFileName))) //nolint:gosec // G304: validated bundle manifest path
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
 }
 
 func vppUnitDoctorCheck() diagnostic.DoctorCheck {

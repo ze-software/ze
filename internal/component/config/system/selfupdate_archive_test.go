@@ -1,60 +1,33 @@
 //go:build ze_distro
 
-// Design: docs/architecture/appliance/self-update.md -- staged VPP extraction before atomic rename (AC-33, AC-42).
+// Design: docs/architecture/appliance/self-update.md -- a staged release holds ze and no VPP folder.
 
 package system
 
 import (
 	"bytes"
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/installlayout"
-	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-func makeFakeZeVPPUnpackScript(release string, unpackOK bool) []byte {
-	var body string
-	body = "#!/bin/sh\n" +
-		"if [ \"$1\" = \"version\" ]; then\n" +
-		"  printf 'ze " + release + " (built test)\\n'\n" +
-		"  exit 0\n" +
-		"fi\n" +
-		"if [ \"$1\" = \"config\" ]; then\n" +
-		"  exit 0\n" +
-		"fi\n" +
-		"if [ \"$1\" = \"vpp\" ] && [ \"$2\" = \"bundle\" ] && [ \"$3\" = \"unpack\" ]; then\n"
-	if unpackOK {
-		body += "  dest=\"$5\"\n" +
-			"  mkdir -p \"$dest/runtime\"\n" +
-			"  printf '{\"program\":\"vpp\",\"arch\":\"amd64\"}\\n' > \"$dest/runtime/manifest.json\"\n" +
-			"  exit 0\n"
-	} else {
-		body += "  printf 'error: insufficient space in %s\\n' \"$5\" >&2\n" +
-			"  exit 1\n"
-	}
-	body += "fi\nexit 1\n"
-	return []byte(body)
-}
-
-// VALIDATES: spec-vpp-embedded-runtime AC-33 and AC-42: when VPP is enabled
-// in the active configuration, stageVersionDirectory unpacks VPP into
-// <stagingDir>/vpp before atomic rename; a failed VPP unpack refuses the update
-// and leaves the running version and its VPP files untouched.
-// PREVENTS: activating an upgraded release without its VPP runtime or
-// removing/corrupting the running version's VPP files on unpack failure.
-func TestStagedUpdateWritesVPPFirst(t *testing.T) {
+// VALIDATES: spec-vpp-runs-from-the-ze-binary AC-11: with VPP enabled in the
+// active configuration, a staged release holds no vpp folder, the staged ze is
+// asked nothing about VPP, and the VPP files of the running version stay as
+// they are.
+// PREVENTS: a self-update that unpacks VPP again, or that touches the files a
+// running VPP was started from.
+func TestStagedUpdateHoldsNoVPPFolder(t *testing.T) {
 	prefix, target := newTestPrefix(t)
 	zeHome := installlayout.ZeHome(prefix)
-	runningDir := filepath.Dir(target)
-	runningVPPRuntime := filepath.Join(runningDir, "vpp", "runtime")
-	if err := os.MkdirAll(runningVPPRuntime, 0o750); err != nil {
+	runningVPP := filepath.Join(filepath.Dir(target), "vpp")
+	if err := os.MkdirAll(runningVPP, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	runningManifest := filepath.Join(runningVPPRuntime, "manifest.json")
+	runningManifest := filepath.Join(runningVPP, "manifest.json")
 	wantRunningManifest := []byte(`{"program":"vpp","arch":"amd64","prior":"yes"}`)
 	if err := os.WriteFile(runningManifest, wantRunningManifest, 0o644); err != nil {
 		t.Fatal(err)
@@ -73,56 +46,49 @@ func TestStagedUpdateWritesVPPFirst(t *testing.T) {
 	su.targetPath = target
 	su.setPrefix(prefix)
 
-	// Case 1: failed VPP unpack refuses update and leaves running version + VPP files untouched.
-	failingArchive := makeTestReleaseArchive(t, "26.21.31", nil, makeFakeZeVPPUnpackScript("26.21.31", false))
-	failTmp := filepath.Join(zeHome, archiveTempPrefix+"vpp-fail")
-	if err := os.WriteFile(failTmp, failingArchive, 0o600); err != nil {
+	// The staged ze records each command it gets, and makes the folder when it
+	// is asked to unpack.
+	asked := filepath.Join(t.TempDir(), "asked")
+	staged := "#!/bin/sh\n" +
+		"printf '%s\\n' \"$*\" >> '" + asked + "'\n" +
+		"case \"$1\" in\n" +
+		"  version) printf 'ze 26.21.31 (built test)\\n' ;;\n" +
+		"  vpp) mkdir -p \"$5\" ;;\n" +
+		"esac\n"
+	archive := makeTestReleaseArchive(t, "26.21.31", nil, []byte(staged))
+	archivePath := filepath.Join(zeHome, archiveTempPrefix+"vpp")
+	if err := os.WriteFile(archivePath, archive, 0o600); err != nil {
 		t.Fatal(err)
-	}
-	_, err := su.stageVersionDirectory(context.Background(), failTmp, "26.21.31")
-	if err == nil {
-		t.Fatal("stageVersionDirectory succeeded when VPP unpack failed")
-	}
-	if !errors.Is(err, errVPPUnpackFailed) {
-		t.Errorf("error %v does not wrap errVPPUnpackFailed", err)
-	}
-	if _, ok := errors.AsType[*opererr.Error](err); !ok {
-		t.Errorf("error type %T is not *opererr.Error", err)
-	}
-	if _, statErr := os.Stat(filepath.Join(zeHome, "26.21.31")); !os.IsNotExist(statErr) {
-		t.Errorf("failed update created target release directory 26.21.31")
-	}
-	assertNoStagingDirs(t, zeHome)
-	gotRunningManifest, err := os.ReadFile(runningManifest)
-	if err != nil {
-		t.Fatalf("read running VPP manifest: %v", err)
-	}
-	if !bytes.Equal(gotRunningManifest, wantRunningManifest) {
-		t.Fatalf("running VPP manifest altered after failed update: got=%q", gotRunningManifest)
 	}
 
-	// Case 2: successful VPP unpack writes <stagingDir>/vpp before atomic rename.
-	okArchive := makeTestReleaseArchive(t, "26.21.31", nil, makeFakeZeVPPUnpackScript("26.21.31", true))
-	okTmp := filepath.Join(zeHome, archiveTempPrefix+"vpp-ok")
-	if err := os.WriteFile(okTmp, okArchive, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	destDir, err := su.stageVersionDirectory(context.Background(), okTmp, "26.21.31")
+	destDir, err := su.stageVersionDirectory(context.Background(), archivePath, "26.21.31")
 	if err != nil {
 		t.Fatalf("stageVersionDirectory failed: %v", err)
 	}
-	newManifest, err := os.ReadFile(filepath.Join(destDir, "vpp", "runtime", "manifest.json"))
-	if err != nil {
-		t.Fatalf("staged release missing unpacked VPP manifest: %v", err)
+	if _, err := os.Stat(filepath.Join(destDir, installlayout.BinaryName)); err != nil {
+		t.Errorf("staged release holds no ze: %v", err)
 	}
-	if string(newManifest) != "{\"program\":\"vpp\",\"arch\":\"amd64\"}\n" {
-		t.Errorf("unexpected new VPP manifest %q", newManifest)
+	if _, err := os.Lstat(filepath.Join(destDir, "vpp")); !os.IsNotExist(err) {
+		t.Errorf("staged release holds a vpp folder (lstat error %v)", err)
 	}
-	gotRunningManifest, err = os.ReadFile(runningManifest)
+	assertNoStagingDirs(t, zeHome)
+
+	commands, err := os.ReadFile(asked)
 	if err != nil {
-		t.Fatalf("read running VPP manifest: %v", err)
+		t.Fatalf("the staged ze recorded no command: %v", err)
+	}
+	if !bytes.Contains(commands, []byte("config validate --local")) {
+		t.Errorf("the staged ze did not check the active configuration: %q", commands)
+	}
+	if bytes.Contains(commands, []byte("vpp bundle")) {
+		t.Errorf("the update asked the staged ze about VPP: %q", commands)
+	}
+
+	gotRunningManifest, err := os.ReadFile(runningManifest)
+	if err != nil {
+		t.Fatalf("read the running version's VPP manifest: %v", err)
 	}
 	if !bytes.Equal(gotRunningManifest, wantRunningManifest) {
-		t.Fatalf("running VPP manifest altered during sibling install: got=%q", gotRunningManifest)
+		t.Errorf("the update changed the running version's VPP manifest: got %q", gotRunningManifest)
 	}
 }

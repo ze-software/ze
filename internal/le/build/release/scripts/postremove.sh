@@ -7,9 +7,7 @@ set -eu
 
 STATE_DIR="/var/lib/ze-package"
 STATE_FILE="/var/lib/ze-package/transaction.json"
-PRIOR_VPP_FILE="/var/lib/ze-package/prior-vpp-unit"
 CONFIG_DIR="/etc/ze"
-ZE_LIB_DIR="/usr/lib/ze"
 VPP_RUN_DIR="/run/ze-vpp"
 VPP_LOG_DIR="/var/log/ze-vpp"
 VPP_CARDS_DIR="/run/ze-vpp-cards"
@@ -30,13 +28,6 @@ cleanup_state_file() {
   if [ -e "$STATE_FILE" ]; then
     rm -f "$STATE_FILE"
   fi
-  if [ -L "$PRIOR_VPP_FILE" ]; then
-    printf '%s\n' "error: refusing to unlink symlinked $PRIOR_VPP_FILE" >&2
-    exit 1
-  fi
-  if [ -e "$PRIOR_VPP_FILE" ]; then
-    rm -f "$PRIOR_VPP_FILE"
-  fi
 }
 
 cleanup_vpp_runtime_dirs() {
@@ -49,23 +40,6 @@ cleanup_vpp_runtime_dirs() {
       rm -rf "$_dir"
     fi
   done
-  if [ -d "$ZE_LIB_DIR" ] && [ ! -L "$ZE_LIB_DIR" ]; then
-    for _rel_dir in "$ZE_LIB_DIR"/*; do
-      [ -d "$_rel_dir" ] || continue
-      [ ! -L "$_rel_dir" ] || continue
-      if [ ! -e "$_rel_dir/ze" ]; then
-        if [ -L "$_rel_dir/vpp" ]; then
-          printf '%s\n' "error: refusing to remove symlinked $_rel_dir/vpp" >&2
-          exit 1
-        fi
-        if [ -e "$_rel_dir/vpp" ]; then
-          rm -rf "$_rel_dir/vpp"
-        fi
-        rmdir "$_rel_dir" 2>/dev/null || true
-      fi
-    done
-    rmdir "$ZE_LIB_DIR" 2>/dev/null || true
-  fi
 }
 
 if [ -d "$SYSTEMD_RUN_DIR" ] && command -v systemctl >/dev/null 2>&1; then

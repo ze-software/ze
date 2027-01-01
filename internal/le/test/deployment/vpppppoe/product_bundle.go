@@ -62,7 +62,7 @@ func prepareProductBundle(root, work string) error {
 	if _, err := programbundle.ValidateArchive(entry.ArchivePath); err != nil {
 		return err
 	}
-	return unpackProductBundleArchive(entry.ArchivePath, filepath.Join(work, "folder", "vpp", "runtime"))
+	return unpackProductBundleArchive(entry.ArchivePath, filepath.Join(work, "folder", "vpp"))
 }
 
 func unpackProductBundleArchive(archivePath, dstDir string) error {

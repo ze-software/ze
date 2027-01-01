@@ -36,7 +36,7 @@ import (
 const (
 	vppBundleVerb        = "vpp-bundle"
 	vppBundleVersionDir  = "/usr/lib/ze/26.50.31"
-	vppBundleMount       = vppBundleVersionDir + "/vpp/runtime"
+	vppBundleMount       = vppBundleVersionDir + "/vpp"
 	vppBundleRunDir      = "/run/ze-vpp"
 	vppBundleLogDir      = "/var/log/ze-vpp"
 	vppBundleConfPath    = vppBundleRunDir + "/startup.conf"
@@ -209,7 +209,7 @@ func (r *vppBundleRunner) Run(ctx context.Context) (VPPBundleReport, error) {
 		}
 	}
 
-	relRes := r.runReleaseZeProof(work, arch, entry, startupConf, plugins)
+	relRes := r.runReleaseZeProof(work, bundleDir, arch, entry, startupConf, plugins)
 	report.Cases = append(report.Cases, relRes)
 	if !relRes.Passed {
 		allPassed = false
@@ -221,7 +221,9 @@ func (r *vppBundleRunner) Run(ctx context.Context) (VPPBundleReport, error) {
 	return report, nil
 }
 
-func (r *vppBundleRunner) runReleaseZeProof(work, arch string, entry appliance.VPPBundleEntry, startupConf string, wantPlugins []string) VPPBundleCaseReport {
+// runReleaseZeProof starts VPP with a release ze, from the files of the folder that
+// startup.conf names. The VPP that this ze carries stays unused.
+func (r *vppBundleRunner) runReleaseZeProof(work, bundleDir, arch string, entry appliance.VPPBundleEntry, startupConf string, wantPlugins []string) VPPBundleCaseReport {
 	res := VPPBundleCaseReport{
 		Name:    "alpine-release-ze-nonroot",
 		Image:   "alpine:3.20",
@@ -272,6 +274,7 @@ func (r *vppBundleRunner) runReleaseZeProof(work, arch string, entry appliance.V
 		LockedMemoryBytes: vppBundleMemlockBytes,
 		Mounts: []interoplab.Mount{
 			{Source: verDir, Target: vppBundleVersionDir},
+			{Source: bundleDir, Target: vppBundleMount, ReadOnly: true},
 			{Source: capExecPath, Target: "/usr/local/bin/capexec", ReadOnly: true},
 			{Source: runDir, Target: vppBundleRunDir},
 			{Source: logDir, Target: vppBundleLogDir},
@@ -282,7 +285,7 @@ func (r *vppBundleRunner) runReleaseZeProof(work, arch string, entry appliance.V
 	remove, err := startProofContainer(r.ctx, r.Docker, spec)
 	if remove != nil {
 		defer func() {
-			_, _ = r.exec(cname, vppBundleShellBin, "-c", "rm -rf "+vppBundleRunDir+"/* "+vppBundleLogDir+"/* "+vppBundleVersionDir+"/vpp/*")
+			_, _ = r.exec(cname, vppBundleShellBin, "-c", "rm -rf "+vppBundleRunDir+"/* "+vppBundleLogDir+"/*")
 			res.ContainerRemoval = remove()
 		}()
 	}
@@ -293,7 +296,6 @@ func (r *vppBundleRunner) runReleaseZeProof(work, arch string, entry appliance.V
 
 	setupScript := "chown 0:0 " + vppBundleVersionDir + " " + vppBundleVersionDir + "/ze && " +
 		"chmod 0755 " + vppBundleVersionDir + " " + vppBundleVersionDir + "/ze && " +
-		"chown 1000:1000 " + vppBundleVersionDir + "/vpp && chmod 0750 " + vppBundleVersionDir + "/vpp && " +
 		"chown -R 1000:1000 " + vppBundleRunDir + " " + vppBundleLogDir + " && " +
 		"chgrp 1000 " + vppBundleVhostDevice + " && chmod 0660 " + vppBundleVhostDevice
 	if out, err := r.exec(cname, vppBundleShellBin, "-c", setupScript); err != nil {
@@ -325,15 +327,6 @@ func (r *vppBundleRunner) runReleaseZeProof(work, arch string, entry appliance.V
 			res.Error = tb.String()
 			return res
 		}
-	}
-
-	if out, err := r.exec(cname, "/usr/local/bin/capexec", vppBundleVersionDir+"/ze", "vpp", "bundle", "unpack", "--dest", vppBundleVersionDir+"/vpp"); err != nil {
-		res.Error = fmt.Errorf("ze vpp bundle unpack: %w (%s)", err, out).Error()
-		return res
-	}
-	if _, err := os.Stat(filepath.Join(vppDir, "runtime", programbundle.ManifestFileName)); err != nil {
-		res.Error = fmt.Errorf("unpacked manifest missing: %w", err).Error()
-		return res
 	}
 
 	launchCmd := []string{

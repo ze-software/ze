@@ -45,6 +45,9 @@ type vppLifetime struct {
 	cancel       context.CancelFunc
 	done         chan struct{}
 	result       error // published by closing done, then immutable
+	// refused marks a manager that stays although its first start was refused. Only
+	// replace sets it, before the lifecycle's lock is released.
+	refused bool
 	// cleanup is installed only after the original worker has joined. Its
 	// receipt keeps the original manager alive through explicit cleanup retry.
 	cleanup *nativeCleanupError
@@ -99,7 +102,10 @@ func (r *vppLifecycle) Start() error {
 	r.started = true
 	setActiveVPPSettings(r.settings)
 	r.setDesiredHold(r.settings.HoldsLinks())
-	err := r.replace(r.settings)
+	if !r.settings.Enabled {
+		forgetVPPStart(vppStartFiles{dir: vppRunDir()})
+	}
+	err := r.replace(r.settings, true)
 	if refusal, ok := errors.AsType[*bundleRefusalError](err); ok {
 		raiseBundleRefusalReport(refusal)
 		return nil
@@ -141,7 +147,7 @@ func (r *vppLifecycle) Install(settings *VPPSettings) error {
 		// A replacement answers when it becomes ready.
 	}
 	previous := r.settings
-	if err := r.replace(settings); err != nil {
+	if err := r.replace(settings, false); err != nil {
 		if refusal, ok := errors.AsType[*bundleRefusalError](err); ok {
 			raiseBundleRefusalReport(refusal)
 		}
@@ -149,7 +155,7 @@ func (r *vppLifecycle) Install(settings *VPPSettings) error {
 			return sdk.RunningConfigLost(err,
 				"VPP could not restore its original native resources", "ze doctor")
 		}
-		if restoreErr := r.replace(previous); restoreErr != nil {
+		if restoreErr := r.replace(previous, false); restoreErr != nil {
 			return sdk.RunningConfigLost(errors.Join(err, restoreErr),
 				"VPP could not apply the candidate configuration or restore its running configuration", "ze doctor")
 		}
@@ -160,12 +166,7 @@ func (r *vppLifecycle) Install(settings *VPPSettings) error {
 	r.settings = settings
 	setActiveVPPSettings(settings)
 	if !settings.Enabled {
-		if rmErr := removeVPPBundleRuntime(); rmErr != nil {
-			logger().Warn("vpp: failed to remove unpacked runtime bundle",
-				"code", doctorVPPFilesWriteCode,
-				"fix", "Check permissions under the Ze installation directory",
-				"error", rmErr)
-		}
+		forgetVPPStart(vppStartFiles{dir: vppRunDir()})
 	}
 	return nil
 }
@@ -184,7 +185,11 @@ func (r *vppLifecycle) runs(settings *VPPSettings) bool {
 	}
 }
 
-func (r *vppLifecycle) replace(settings *VPPSettings) error {
+// replace ends the running manager and starts one for settings. retryRefusal keeps
+// the new manager when its first start of VPP was refused: at boot nothing is there
+// to go back to, so the manager goes on trying, as after any later failed start. A
+// commit goes back to the settings before it instead.
+func (r *vppLifecycle) replace(settings *VPPSettings, retryRefusal bool) error {
 	if err := r.stop(); err != nil {
 		return err
 	}
@@ -216,6 +221,10 @@ func (r *vppLifecycle) replace(settings *VPPSettings) error {
 			r.everReady = true
 			r.setDesiredHold(settings.HoldsLinks())
 			return nil
+		}
+		if _, refused := errors.AsType[*bundleRefusalError](failure); refused && retryRefusal {
+			active.refused = true
+			return failure
 		}
 	case <-done:
 		failure = active.result
@@ -268,5 +277,10 @@ func (r *vppLifecycle) stop() error {
 		return active.result
 	}
 	r.active = nil
+	if active.refused {
+		// The refusal was reported when it happened, and each one after it by the
+		// manager. It MUST NOT fail the commit that corrects its cause.
+		return nil
+	}
 	return active.result
 }

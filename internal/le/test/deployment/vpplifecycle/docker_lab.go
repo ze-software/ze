@@ -595,10 +595,10 @@ func (l *execLab) leBinaryInContainer() string {
 func (l *execLab) stageLocalRuntime() error {
 	srcZe := srcMount + "/" + filepath.ToSlash(l.artifacts.zeRel)
 	srcLe := srcMount + "/" + filepath.ToSlash(l.artifacts.leRel)
-	runtimeDir := localFolderDir + "/vpp/runtime"
+	bundleDir := localFolderDir + "/vpp"
 	copyCmd := "rm -rf " + localFolderDir + " && " +
-		"mkdir -p " + runtimeDir + " && " +
-		"tar -xf " + labMount + "/vpp-bundle.tar -C " + runtimeDir + " && " +
+		"mkdir -p " + bundleDir + " && " +
+		"tar -xf " + labMount + "/vpp-bundle.tar -C " + bundleDir + " && " +
 		"rm -f " + labMount + "/vpp-bundle.tar && " +
 		"cp " + srcZe + " " + localZeBinary + " && " +
 		"cp " + srcLe + " " + localLeBinary + " && " +

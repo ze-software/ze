@@ -181,13 +181,21 @@ type VPPManager struct {
 	dpdk            *DPDKBinder
 	connector       *Connector
 	confDir         string       // directory to write startup.conf
-	vppCommand      []string     // executable plus optional leading args (e.g. bundled loader)
+	vppCommand      []string     // the program and its arguments, up to the option before the path of startup.conf
 	unitName        string       // systemd template instance (ze-vpp@<release>.service) on systemd hosts
 	manifestSHA256  string       // expected SHA-256 of bundle manifest.json for start-record identity checks
 	startRecordPath string       // path to /run/ze-vpp/start-record
 	hasRunOnce      bool         // tracks first vs subsequent starts for connected/reconnected events
 	ready           bool         // this manager currently owns one published readiness lifetime
 	startup         chan<- error // configured before Run; one buffered startup receipt
+	loggedRefusal   string       // the last refused start in the log, so that a retry does not repeat it
+	// startFiles is where the start command and this manager store what VPP was
+	// given and what it loaded. It is nil only for a manager whose VPP the start
+	// command did not start, which is one of a test: nothing is checked then.
+	startFiles *vppStartFiles
+	// startsFromMemory asks whether the host lets VPP start from memory. It is nil
+	// for a VPP that starts from files.
+	startsFromMemory func() error
 	// requirements holds the messages every VPP of this manager must answer
 	// for. The lifecycle can replace its content while Run is active.
 	requirements         *startupRequirements
@@ -200,17 +208,19 @@ type VPPManager struct {
 
 // NewVPPManager creates a VPP lifecycle manager from parsed settings.
 // confDir is the directory where startup.conf will be written.
-// vppBinary is the path to the VPP executable.
+// vppBinary is the path to a VPP executable, which takes startup.conf after -c.
 func NewVPPManager(settings *VPPSettings, confDir, vppBinary string) *VPPManager {
 	var command []string
 	if strings.TrimSpace(vppBinary) != "" {
-		command = []string{vppBinary}
+		command = []string{vppBinary, "-c"}
 	}
 	return NewVPPManagerCommand(settings, confDir, command)
 }
 
 // NewVPPManagerCommand creates a VPP lifecycle manager from parsed settings,
-// writing startup.conf under confDir and invoking command followed by -c <confPath>.
+// writing startup.conf under confDir and running command with the path of that file
+// as its last argument. command holds the option before it, because the start
+// command takes --config and VPP takes -c.
 func NewVPPManagerCommand(settings *VPPSettings, confDir string, command []string) *VPPManager {
 	conn := NewConnector(settings.APISocket)
 	conn.SetRecoverySettings(settings.Recovery)
@@ -437,9 +447,9 @@ func (m *VPPManager) runOnce(ctx context.Context, confPath string) (failure erro
 	if len(m.vppCommand) == 0 {
 		return errors.New("start vpp: no program command resolved")
 	}
-	argv := make([]string, 0, len(m.vppCommand)+2)
+	argv := make([]string, 0, len(m.vppCommand))
 	argv = append(argv, m.vppCommand[1:]...)
-	argv = append(argv, "-c", confPath)
+	argv = append(argv, confPath)
 	cmd := exec.CommandContext(ctx, m.vppCommand[0], argv...) //nolint:gosec // vppCommand comes from validated programbundle resolution or caller
 	configureManagedChildProcessGroup(cmd)
 	stop := trackManagedChildStop(cmd)
