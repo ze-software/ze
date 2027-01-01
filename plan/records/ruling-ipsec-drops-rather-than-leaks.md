@@ -16,6 +16,23 @@ out. It recommended A.
 
 "Whilst we are configure" is "whilst we are configuring".
 
+Told that his rule was recorded for IPsec: "It is more than a spec instruction, it is a design
+instruction for the software and should be stored in design document too." It stands in
+`docs/architecture/core-design.md`.
+
+Later the same day he was asked two more questions, and answered "1 A" and "2 config option
+for each behaviour on the tunnel":
+
+1. The operator deleted `vpn ipsec` while no Ze ran, and VPP still has the old rules. (A) Ze
+   leaves them alone, and `ze doctor` reports them and gives the command that removes them,
+   which restarts VPP. (B) Ze works out that nobody wants them and removes them itself. The
+   agent recommended A, because Ze can guess wrong and then lets the traffic of a wanted
+   tunnel out.
+2. A tunnel with its own interface (`vti bind`) goes down. (A) Routing decides, so a backup
+   line takes over, possibly unencrypted. (B) The traffic is dropped, so a backup line never
+   takes over. The agent recommended A. Thomas chose neither for every tunnel: each tunnel
+   gets an option that selects one of the two. He did not name the default.
+
 ## What it settles
 
 - On `ze request restart` with systemd, the IPsec rules stay in VPP until the next Ze takes
