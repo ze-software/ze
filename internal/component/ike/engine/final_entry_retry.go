@@ -152,11 +152,8 @@ func (s *ikeEngineState) retryNodeWideFinalEntry(dp dataplane.Dataplane) bool {
 		return false
 	}
 	action := s.applied.Unmatched
-	if action == dataplane.SPActionDiscard {
-		if name, missing := s.missingRunningEntry(); missing {
-			s.recordUnmatchedRefusal(unmatchedHeldRefusal(name))
-			return false
-		}
+	if s.holdsDiscard() {
+		return false
 	}
 	inForce, err := s.assertUnmatched(dp, action, applyStartup)
 	// The start phase answers an error only for a missing dataplane, and finalEntryRetryDue
@@ -220,6 +217,25 @@ func operatorEntryRetryClause() string {
 // triesAgainEveryRetry opens both clauses above with the interval of the timer.
 func triesAgainEveryRetry() string {
 	return "Ze tries again every " + strconv.Itoa(int(finalEntryRetry/time.Second)) + " seconds"
+}
+
+// holdsDiscard reports whether the DISCARD that is not in force has to wait, because an entry
+// of the running configuration is missing that may be the one that lets the operator in. It
+// records that as the reason. The timer and an address event both ask it. The caller holds
+// applyMu.
+func (s *ikeEngineState) holdsDiscard() bool {
+	if s.unmatchedRefused == nil {
+		return false
+	}
+	if s.applied.Unmatched != dataplane.SPActionDiscard {
+		return false
+	}
+	name, missing := s.missingRunningEntry()
+	if !missing {
+		return false
+	}
+	s.recordUnmatchedRefusal(unmatchedHeldRefusal(name))
+	return true
 }
 
 // missingRunningEntry answers the first operator entry of the running configuration, in

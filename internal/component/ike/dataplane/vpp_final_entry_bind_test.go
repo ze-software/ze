@@ -317,3 +317,29 @@ func TestVPPReplayInstallsTheFinalEntryFirst(t *testing.T) {
 		})
 	}
 }
+
+// METHOD: ask before a bind, after it, for another interface, after the interface came back
+// under another index, and after the handles of a restarted VPP were dropped.
+// PREVENTS: an engine that takes an interface without rules for a bound one.
+func TestVPPPolicyInterfaceBoundFollowsVPP(t *testing.T) {
+	b, _ := twoWANBackend()
+	bound := func(when, name string, want bool) {
+		t.Helper()
+		if got := b.PolicyInterfaceBound(name); got != want {
+			t.Errorf("%s: %s is bound %v, want %v", when, name, got, want)
+		}
+	}
+	bound("before the bind", "wan0", false)
+	if bindErr, finalsErr := b.BindPolicyInterface("wan0", testFinals(t, SPActionDiscard), false); bindErr != nil || finalsErr != nil {
+		t.Fatalf("bind: %v, %v", bindErr, finalsErr)
+	}
+	bound("after the bind", "wan0", true)
+	bound("after the bind", "wan1", false)
+	bound("after the bind", "gone", false)
+	resolve := b.resolveVPPIndex
+	b.resolveVPPIndex = func(string) (uint32, error) { return 9, nil }
+	bound("under another index", "wan0", false)
+	b.resolveVPPIndex = resolve
+	b.resetVPPHandlesLocked()
+	bound("after a restart of VPP", "wan0", false)
+}

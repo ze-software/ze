@@ -918,6 +918,15 @@ func (s *ikeEngineState) applyPolicyInterface(dp dataplane.Dataplane, dpName str
 	return true, nil
 }
 
+// policyInterfaceBound reports whether the SPD of dp is bound to ifaceName. A backend that
+// cannot be asked is bound when no refusal of the bind is recorded. The caller holds applyMu.
+func (s *ikeEngineState) policyInterfaceBound(dp dataplane.Dataplane, ifaceName string) bool {
+	if preBinder, ok := preBindSetter(dp, s.applied); ok {
+		return preBinder.PolicyInterfaceBound(ifaceName)
+	}
+	return s.policyInterfaceRefused == nil
+}
+
 // recordPolicyInterfaceRefusal records why the SPD is not bound to ifaceName, and logs it
 // at Error when it differs from the refusal already recorded. The caller holds applyMu.
 func (s *ikeEngineState) recordPolicyInterfaceRefusal(ifaceName string, cause error) {
@@ -943,6 +952,17 @@ func (s *ikeEngineState) retryPolicyInterface(dp dataplane.Dataplane, ifaceName 
 		return
 	}
 	if ifaceName == "" {
+		return
+	}
+	if s.policyInterfaceBound(dp, ifaceName) && s.holdsDiscard() {
+		// Only the addresses of the interface are followed. An SPD that is not bound is no
+		// case for the hold: it has to be bound, and never without its final entry.
+		if err := dp.SetPolicyInterface(ifaceName); err != nil {
+			s.recordPolicyInterfaceRefusal(ifaceName, err)
+			return
+		}
+		s.policyInterfaceRefused = nil
+		s.policyInterfaceRefusalCode = ""
 		return
 	}
 	_, bindErr, finalsErr := bindPolicyInterface(dp, s.applied, s.applied.Unmatched, true)
@@ -982,7 +1002,7 @@ func (s *ikeEngineState) retryPolicyInterface(dp dataplane.Dataplane, ifaceName 
 // leaves the record with one Info line that names it. One that is refused again stays, and is
 // logged only when its cause changed. The timed pass calls it only while the node-wide final
 // entry is in (retryRefusedFinalEntries), and retryPolicyInterface calls it after it tried
-// that entry, whatever the answer. The caller holds applyMu.
+// that entry, whatever the answer, and not during a hold. The caller holds applyMu.
 func (s *ikeEngineState) retryRefusedSPDPolicies(dp dataplane.Dataplane) {
 	if s.applied == nil {
 		return

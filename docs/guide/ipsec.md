@@ -2189,7 +2189,8 @@ kernel still passes unmatched traffic in the clear. There are two ways out:
   entries and the catch-all of the new configuration are in.
 
 Ze never holds back a `bypass` catch-all, because it drops nothing. On the VPP backend
-an address change on an interface ends the hold, because it installs the catch-all.
+the hold ends when VPP restarts, because Ze puts no IPsec rules in force without the
+catch-all.
 
 What happens in each situation:
 

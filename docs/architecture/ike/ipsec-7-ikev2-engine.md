@@ -986,7 +986,10 @@ installs the catch-all, so a commit refused at the catch-all leaves that state,
 and the missing entry may be the one that lets the operator in. The record then
 holds `unmatchedHeldRefusal`, which names the entry and gives the restart as the
 fix, and the timer stays armed. A restart, or the next accepted commit that
-changes `vpn ipsec`, ends the hold. A BYPASS catch-all is never held, and the hold
+changes `vpn ipsec`, ends the hold. On VPP an address event keeps the same hold
+(`holdsDiscard`), and it lasts only while the SPD is bound (`PolicyInterfaceBound`). When
+VPP restarted or the interface came back, the SPD has to be bound again, and it is never
+bound without its final entry, so the DISCARD goes in with it. A BYPASS catch-all is never held, and the hold
 stops no interface's own entry.
 
 **The records.** `unmatchedRefused`, `interfaceCatchAllRefused` and `spdRefused`

@@ -1156,7 +1156,7 @@ The refusal of a start does not last until a restart: the address
 worker tries the node-wide catch-all and each refused interface's own again every
 10 seconds, until the kernel takes them (decided 2026-12-29). The discard of the
 node-wide catch-all is held back while an operator entry of the running
-configuration is missing. On VPP an address event installs it too. The timer, the hold and
+configuration is missing. On VPP an address event installs it too, under the same hold. The timer, the hold and
 the records are in
 [ipsec-7](ipsec-7-ikev2-engine.md#the-timer-for-a-refused-final-spd-entry).
 <!-- source: internal/component/ike/engine/final_entry_retry.go -- finalEntryRetryDue, retryRefusedFinalEntries, missingRunningEntry -->

@@ -53,6 +53,8 @@ func (d *bindFinalsDP) BindPolicyInterface(name string, finals []dataplane.SPPar
 	return nil, errors.Join(refused...)
 }
 
+func (d *bindFinalsDP) PolicyInterfaceBound(name string) bool { return d.bound == name }
+
 func TestFinalEntriesGoInWithTheBind(t *testing.T) {
 	t.Run("start, then a commit that is refused", func(t *testing.T) {
 		dp := &bindFinalsDP{requireIface: true}
@@ -267,4 +269,83 @@ func TestRefusedBindAfterVPPCameBackIsTriedAgain(t *testing.T) {
 			t.Errorf("bound to %q with the discard %v, want wan0 and true", dp.bound, w.state.discardInForce.Load())
 		}
 	})
+}
+
+// VALIDATES: an address event holds the DISCARD back as the timer does, while a refused
+// commit has left a running operator entry missing. It still follows the addresses of the
+// interface, and the finding names the entry. A commit that puts the entry back ends it.
+// PREVENTS: an operator cut off by an address change, because the bypass for SSH is missing.
+func TestAddressEventHoldsTheDiscardWhileARunningEntryIsMissing(t *testing.T) {
+	var refusal finalEntryRefusal
+	refusal.refuse(errSPDRefusedByTest)
+	dp := &bindFinalsDP{requireIface: true, installErr: refusal.answer}
+	w := startFinalEntryWorker(t, dp)
+	keep := failClosedBypassEntry(t, "a-keep", "192.0.2.0/24")
+	w.start(t, finalEntryConfig(t, dataplane.SPActionDiscard, keep))
+	w.waitArmed(t)
+	w.state.worker.Stop()
+	w.state.worker = nil
+	if err := w.state.applyConfig(finalEntryConfig(t, dataplane.SPActionDiscard), applyReload); !errors.Is(err, errSPDRefusedByTest) {
+		t.Fatalf("the commit answers %v, want the refusal", err)
+	}
+	refusal.accept()
+	followed := len(dp.boundNames)
+	w.state.followAddress()
+	w.state.followAddress()
+	for _, entry := range dp.live {
+		if entry.Role == dataplane.PolicyRoleCatchAll && entry.Dir == dataplane.SADirIn {
+			t.Fatal("the address event put the inbound discard in while a-keep is missing")
+		}
+	}
+	if message := oneFinding(t, w.state); !strings.Contains(message, "`vpn ipsec policy a-keep`") {
+		t.Errorf("the finding does not name the missing entry: %q", message)
+	}
+	if len(dp.boundNames) != followed+2 {
+		t.Errorf("the backend was told of %d address events, want 2", len(dp.boundNames)-followed)
+	}
+	if err := w.state.applyConfig(finalEntryConfig(t, dataplane.SPActionDiscard, keep, failClosedBypassEntry(t, "b-new", "203.0.113.0/24")), applyReload); err != nil {
+		t.Fatalf("the commit that ends the hold: %v", err)
+	}
+	if findings := answerSPDInstall(w.state); len(findings) != 0 || !w.state.discardInForce.Load() {
+		t.Errorf("after the hold: findings %+v, discard %v", findings, w.state.discardInForce.Load())
+	}
+}
+
+// VALIDATES: the hold lasts while the SPD is bound. When the dataplane lost the bind, as
+// after a restart of VPP, the next pass binds with the DISCARD, records a refused bind, and
+// tries it again on the timer.
+// PREVENTS: a WAN interface with no rules at all, which nobody reports, because of a hold.
+func TestHoldEndsWhenTheSPDIsNotBound(t *testing.T) {
+	var refusal finalEntryRefusal
+	refusal.refuse(errSPDRefusedByTest)
+	dp := &bindFinalsDP{requireIface: true, installErr: refusal.answer}
+	w := startFinalEntryWorker(t, dp)
+	w.start(t, finalEntryConfig(t, dataplane.SPActionDiscard, failClosedBypassEntry(t, "a-keep", "192.0.2.0/24")))
+	w.waitArmed(t)
+	w.state.worker.Stop()
+	w.state.worker = nil
+	if err := w.state.applyConfig(finalEntryConfig(t, dataplane.SPActionDiscard), applyReload); !errors.Is(err, errSPDRefusedByTest) {
+		t.Fatalf("the commit answers %v, want the refusal", err)
+	}
+	refusal.accept()
+	w.state.followAddress()
+	oneFinding(t, w.state)
+
+	dp.bound = ""
+	dp.setErr = func(string) error { return errSPDRefusedByTest }
+	w.state.followAddress()
+	if w.state.policyInterfaceRefused == nil {
+		t.Error("the refused bind is not recorded")
+	}
+	if !w.state.wantsFinalEntryRetry() {
+		t.Error("nothing tries the bind again")
+	}
+	dp.setErr = nil
+	w.state.retryRefusedFinalEntries()
+	if findings := answerSPDInstall(w.state); len(findings) != 0 {
+		t.Errorf("the timed pass left %+v", findings)
+	}
+	if dp.bound != "wan0" || !w.state.discardInForce.Load() {
+		t.Errorf("bound to %q with the discard %v, want wan0 and true", dp.bound, w.state.discardInForce.Load())
+	}
 }

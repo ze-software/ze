@@ -90,6 +90,12 @@ func (b *vppBackend) sameProcessLocked() bool {
 	return false
 }
 
+func notifyVPPRecoveryCatchAll(ev VPPRecoveryCatchAllEvent) {
+	if sink := vppRecoveryCatchAllSink.Load(); sink != nil && *sink != nil {
+		(*sink)(ev)
+	}
+}
+
 func (b *vppBackend) onDataplaneRestored() {
 	notify, catchAllErr := b.onDataplaneRestoredLocked()
 	// Notify strictly after b.mu.Unlock() returns so the engine sink can wake

@@ -989,6 +989,10 @@ type Dataplane interface {
 // while bindErr stays nil.
 type PreBindPolicyInterfaceSetter interface {
 	BindPolicyInterface(name string, finals []SPParams, bestEffort bool) (bindErr error, finalsErr error)
+	// PolicyInterfaceBound says whether the SPD is bound to name now. It answers false for an
+	// interface that cannot be resolved, and after a restart of the dataplane until the
+	// next bind.
+	PolicyInterfaceBound(name string) bool
 }
 
 // VPPRecoveryCatchAllEvent carries the outcome of the VPP recovery replay's
@@ -1016,12 +1020,6 @@ func RegisterVPPRecoveryCatchAllSink(sink VPPRecoveryCatchAllSink) {
 		return
 	}
 	vppRecoveryCatchAllSink.Store(&sink)
-}
-
-func notifyVPPRecoveryCatchAll(ev VPPRecoveryCatchAllEvent) {
-	if sink := vppRecoveryCatchAllSink.Load(); sink != nil && *sink != nil {
-		(*sink)(ev)
-	}
 }
 
 // Factory constructs a Dataplane backend instance on Load.

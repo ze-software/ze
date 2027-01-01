@@ -301,6 +301,19 @@ func (b *vppBackend) BindPolicyInterface(name string, finals []SPParams, bestEff
 	return bindErr, finalsErr
 }
 
+// PolicyInterfaceBound says whether VPP holds Ze's SPD on the interface that name is now. An
+// interface that came back has another index, and counts as not bound.
+func (b *vppBackend) PolicyInterfaceBound(name string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	swIfIndex, err := b.resolveIndex(name)
+	// refuse-by-default: guards PreBindPolicyInterfaceSetter -- an interface nobody can name is not bound, so the caller takes the path that binds and records the refusal
+	if err != nil {
+		return false
+	}
+	return b.spdID != 0 && b.spdBound[swIfIndex]
+}
+
 // SetPolicyInterface resolves the logical WAN interface name from `vpn ipsec
 // interface` to its VPP sw_if_index (never parsing the name as an integer),
 // ensures Ze's one SPD exists with IKE UDP 500/4500 BYPASS entries for the WAN
