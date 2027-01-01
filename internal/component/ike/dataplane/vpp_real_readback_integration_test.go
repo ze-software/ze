@@ -66,6 +66,8 @@ const (
 	realVPPReadbackOwner            = "readback-probe"
 	realVPPReadbackOpSrc            = "100.64.99.0/24"
 	realVPPReadbackOpDst            = "100.64.98.0/24"
+	realVPPReadbackAnyV6Src         = "::/0"
+	realVPPReadbackAnyV6Dst         = "2001:db8:99::/64"
 	realVPPReadbackOwnedSrc         = "100.64.97.0/24"
 	realVPPReadbackOwnedDst         = "100.64.96.0/24"
 	realVPPReadbackForeignTunSrc    = "198.51.100.9"
@@ -221,6 +223,25 @@ func installReadbackZePolicies(t *testing.T, b *vppBackend) {
 	t.Cleanup(func() {
 		if err := b.RemovePolicyParams(opBypass); err != nil {
 			t.Errorf("RemovePolicyParams temporary operator bypass: %v", err)
+		}
+	})
+
+	// VPP dumps the start of ::/0 as the IPv4 address 0.0.0.0, and its stop as
+	// IPv6. The entry has to read back as Ze installed it, with its role.
+	anyV6Bypass := SPParams{
+		Src:      realVPPParseCIDR(t, realVPPReadbackAnyV6Src),
+		Dst:      realVPPParseCIDR(t, realVPPReadbackAnyV6Dst),
+		Dir:      SADirIn,
+		Action:   SPActionBypass,
+		Priority: testOperatorOrder,
+		Role:     PolicyRoleOperator,
+	}
+	if err := b.InstallPolicy(anyV6Bypass); err != nil {
+		t.Fatalf("InstallPolicy temporary bypass from all of IPv6: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := b.RemovePolicyParams(anyV6Bypass); err != nil {
+			t.Errorf("RemovePolicyParams temporary bypass from all of IPv6: %v", err)
 		}
 	})
 
@@ -510,7 +531,7 @@ func assertReadbackNoKeyLeak(t *testing.T, sas []SAInfo, foreignKey []byte) {
 func assertReadbackPolicies(t *testing.T, pols []PolicyInfo, ifaceName string, swIfIndex uint32) {
 	t.Helper()
 
-	var sawOpBypass, sawOwnedBypass, sawProtect, sawForeignRange, sawForeignV6Discard, sawForeignProtect bool
+	var sawOpBypass, sawAnyV6Bypass, sawOwnedBypass, sawProtect, sawForeignRange, sawForeignV6Discard, sawForeignProtect bool
 	wantTunSrc := net.ParseIP(vppcleartext.TunnelRemote)
 	wantTunDst := net.ParseIP(vppcleartext.Host)
 	wantForeignTunSrc := net.ParseIP(realVPPReadbackForeignTunSrc)
@@ -530,6 +551,16 @@ func assertReadbackPolicies(t *testing.T, pols []PolicyInfo, ifaceName string, s
 			}
 			if p.Role != PolicyRoleOperator || p.Action != SPActionBypass {
 				t.Errorf("operator bypass role/action = (%v, %v), want (PolicyRoleOperator, SPActionBypass)", p.Role, p.Action)
+			}
+
+		case p.SPDName() == ifaceName && p.Dir == SADirIn && p.Dst != nil &&
+			p.Dst.String() == realVPPReadbackAnyV6Dst:
+			sawAnyV6Bypass = true
+			if p.Src == nil || p.Src.String() != realVPPReadbackAnyV6Src {
+				t.Errorf("bypass from all of IPv6 src = (%v, %q), want %s", p.Src, p.SrcRange, realVPPReadbackAnyV6Src)
+			}
+			if p.Role != PolicyRoleOperator || p.Action != SPActionBypass {
+				t.Errorf("bypass from all of IPv6 role/action = (%v, %v), want (PolicyRoleOperator, SPActionBypass)", p.Role, p.Action)
 			}
 
 		case p.SPDName() == ifaceName && p.Dir == SADirIn && p.Src != nil && p.Dst != nil &&
@@ -611,8 +642,8 @@ func assertReadbackPolicies(t *testing.T, pols []PolicyInfo, ifaceName string, s
 		}
 	}
 
-	if !sawOpBypass || !sawOwnedBypass || !sawProtect || !sawForeignRange || !sawForeignV6Discard || !sawForeignProtect {
-		t.Fatalf("ListPolicies missing expected entries: opBypass=%v ownedBypass=%v protect=%v foreignRange=%v foreignV6Discard=%v foreignProtect=%v (total=%d)",
-			sawOpBypass, sawOwnedBypass, sawProtect, sawForeignRange, sawForeignV6Discard, sawForeignProtect, len(pols))
+	if !sawOpBypass || !sawAnyV6Bypass || !sawOwnedBypass || !sawProtect || !sawForeignRange || !sawForeignV6Discard || !sawForeignProtect {
+		t.Fatalf("ListPolicies missing expected entries: opBypass=%v anyV6Bypass=%v ownedBypass=%v protect=%v foreignRange=%v foreignV6Discard=%v foreignProtect=%v (total=%d)",
+			sawOpBypass, sawAnyV6Bypass, sawOwnedBypass, sawProtect, sawForeignRange, sawForeignV6Discard, sawForeignProtect, len(pols))
 	}
 }

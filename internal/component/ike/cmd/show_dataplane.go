@@ -564,8 +564,9 @@ func ipString(ip net.IP) string {
 	return ip.String()
 }
 
-// prefixOrRangeString renders a non-CIDR inclusive range verbatim when present,
-// falling back to prefixString so XFRM rows remain unchanged.
+// prefixOrRangeString renders the text a VPP row carries instead of one prefix (a
+// non-CIDR inclusive range, or both readings of an entry whose address family
+// nothing decides) verbatim when present, falling back to prefixString so XFRM rows remain unchanged.
 func prefixOrRangeString(n *net.IPNet, raw string) string {
 	if raw != "" {
 		return raw

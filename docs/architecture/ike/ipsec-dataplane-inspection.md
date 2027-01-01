@@ -297,6 +297,25 @@ on ICMP and ICMPv6 rows. Linux XFRM leaves those four fields empty.
 <!-- source: internal/component/ike/dataplane/vpp_readback.go -- vppRangeToCIDR, vppPortRangeToMatch -->
 <!-- source: internal/component/ike/cmd/show_dataplane.go -- prefixOrRangeString, portOrRangeString, portString, policyInfoToMap -->
 
+VPP does not say whether an SPD entry is IPv4 or IPv6, and it returns an IPv6
+address whose first 12 octets are zero as an IPv4 address (Facts). So an entry
+for all of IPv6, which every router with IPsec on VPP has by default, comes back
+with the IPv4 start `0.0.0.0` and an IPv6 stop. `vppRestoreSPDFamily` puts the
+family back before the ranges are read:
+
+| What the entry shows | How Ze reads it |
+|----------------------|-----------------|
+| Ze installed it | The family that Ze recorded |
+| One of the four addresses is IPv6 | All four are IPv6. A range that starts outside `0.0.0.0/8` in IPv4 makes the entry malformed, and the read is refused |
+| All four read as IPv4, and a range lies in `0.0.0.0/8` | Both, because nothing decides: `src` and `dst` read `0.0.0.1/32 or ::1/128` |
+| All four read as IPv4, and no range lies there | IPv4. A foreign entry between two ranges of `::/96` reads the same and is shown as IPv4, because RFC 4291 Section 2.5.5.1 deprecates those addresses |
+
+Ze looks up the role and the owner of an entry by the form that VPP returns, so
+an IPv6 entry of Ze keeps both. The tunnel addresses of an SA are not affected:
+VPP stores their family.
+<!-- source: internal/component/ike/dataplane/vpp_readback.go -- vppRestoreSPDFamily, recordedSPDEntriesLocked, vppSelectorOfFamily -->
+<!-- test: internal/component/ike/dataplane/vpp_readback_family_test.go -- TestVPPListPoliciesKeepsRolesOfIPv6Entries, TestVPPListPoliciesRestoresForeignFamily, TestVPPListPoliciesTakesFamilyFromRecord -->
+
 Wildcard prefixes use the same normalized identity at installation and lookup.
 <!-- source: internal/component/ike/dataplane/policy_owner.go -- policyKey, cidrKey -->
 <!-- source: internal/component/ike/dataplane/xfrm_linux.go -- policyInfoFromKernel -->
@@ -372,3 +391,12 @@ The kernel dump order is not stable between calls. The SAD handler sorts records
 by SPI before mapping them. The SPD handler retains kernel order. Each handler
 returns `plugin.Map`; `command.ApplyPipes` renders the table and the `| json` form.
 <!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneSA, handleShowVPNIPsecDataplanePolicy -->
+
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| VPP v26.06 stores the addresses of an SPD entry with no family beside them, and `ipsec_spd_dump` answers each one as IPv4 when its first 12 octets are zero. So `::` comes back as `0.0.0.0` and `::1` as `0.0.0.1`, whatever the other three addresses are. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_api.c send_ipsec_spd_details, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip/ip_types_api.c ip_address_encode, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip/ip46_address.h ip46_address_is_ip4 | verified: read in the source, and a VPP v26.06 on amd64 answered a final entry for all of IPv6 with an IPv4 start and an IPv6 stop | 2027-01-01 |
+| VPP v26.06 keeps the family of an SPD entry in the type of its policy, taken from the start of the remote range when the entry is added. `ipsec_spd_details` sends only whether the entry is outbound, so no field of it tells the family. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_api.c vl_api_ipsec_spd_entry_add_del_v2_t_handler, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_api.c send_ipsec_spd_details, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_spd.h foreach_ipsec_spd_policy_type | verified: read from source, not run | 2027-01-01 |
+| VPP v26.06 stores the family of the tunnel addresses of an SA, and `ipsec_sa_v5_dump` answers that stored family. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/tunnel/tunnel_types_api.c tunnel_encode, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip/ip_types_api.c ip_address_encode2 | verified: read from source, not run | 2027-01-01 |
+| Outside its fast path, VPP v26.06 adds an SPD entry again when it holds the same one already, and a delete removes one copy. The delete of an entry it does not hold answers 0. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_spd_policy.c ipsec_add_del_policy | verified: read from source, not run | 2027-01-01 |

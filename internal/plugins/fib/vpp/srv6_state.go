@@ -363,8 +363,20 @@ func (b *govppSRv6Backend) dumpRoutes() (map[srv6RouteKey]netip.Addr, error) {
 		var address netip.Addr
 		switch route.Prefix.Address.Af {
 		case ip_types.ADDRESS_IP4:
-			address = netip.AddrFrom4(route.Prefix.Address.Un.GetIP4())
+			v4 := route.Prefix.Address.Un.GetIP4()
+			address = netip.AddrFrom4(v4)
+			// VPP does not store the family of this address. It answers IPv4 for
+			// one whose first 12 octets are zero, so ::/0 comes back as
+			// 0.0.0.0/0. The traffic type holds the real family.
+			if route.TrafficType == sr_types.SR_STEER_API_IPV6 {
+				var v6 [16]byte
+				copy(v6[12:], v4[:])
+				address = netip.AddrFrom16(v6)
+			}
 		case ip_types.ADDRESS_IP6:
+			if route.TrafficType == sr_types.SR_STEER_API_IPV4 {
+				return nil, errors.New("malformed VPP SRv6 steering dump: an IPv6 address in an IPv4 entry")
+			}
 			address = netip.AddrFrom16(route.Prefix.Address.Un.GetIP6())
 		default:
 			// Address family is supplied by the VPP API, not a closed Ze enum.

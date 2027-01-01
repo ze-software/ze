@@ -416,13 +416,11 @@ func (b *vppBackend) dumpPolicies() ([]PolicyInfo, error) {
 		return nil, err
 	}
 
-	ikeBypassSet := b.normalizedIKEBypassLocked()
-	encapBypassSet := b.normalizedEncapBypassLocked()
-	metaByEntry := b.normalizedSPDMetaLocked()
+	recorded := b.recordedSPDEntriesLocked()
 
 	out := make([]PolicyInfo, 0)
 	for _, spdID := range ids {
-		spdPolicies, err := b.dumpOneSPDLocked(spdID, sadLinks, metaByEntry, ikeBypassSet, encapBypassSet)
+		spdPolicies, err := b.dumpOneSPDLocked(spdID, sadLinks, recorded)
 		if err != nil {
 			return nil, err
 		}
@@ -481,9 +479,7 @@ func (b *vppBackend) dumpSADLinksLocked() (map[uint32]vppSADLink, error) {
 func (b *vppBackend) dumpOneSPDLocked(
 	spdID uint32,
 	sadLinks map[uint32]vppSADLink,
-	metaByEntry map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta,
-	ikeBypassSet map[ipsec_types.IpsecSpdEntryV2]bool,
-	encapBypassSet map[ipsec_types.IpsecSpdEntryV2]bool,
+	recorded map[ipsec_types.IpsecSpdEntryV2]vppRecordedSPDEntry,
 ) ([]PolicyInfo, error) {
 	var out []PolicyInfo
 	var firstErr error
@@ -503,7 +499,7 @@ func (b *vppBackend) dumpOneSPDLocked(
 		if firstErr != nil {
 			continue
 		}
-		info, decErr := b.policyInfoFromVPP(spdID, &details.Entry, sadLinks, metaByEntry, ikeBypassSet, encapBypassSet)
+		info, decErr := b.policyInfoFromVPP(spdID, details.Entry, sadLinks, recorded)
 		if decErr != nil {
 			firstErr = decErr
 			continue
@@ -518,13 +514,19 @@ func (b *vppBackend) dumpOneSPDLocked(
 
 func (b *vppBackend) policyInfoFromVPP(
 	spdID uint32,
-	entry *ipsec_types.IpsecSpdEntry,
+	dumped ipsec_types.IpsecSpdEntry,
 	sadLinks map[uint32]vppSADLink,
-	metaByEntry map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta,
-	ikeBypassSet map[ipsec_types.IpsecSpdEntryV2]bool,
-	encapBypassSet map[ipsec_types.IpsecSpdEntryV2]bool,
+	recorded map[ipsec_types.IpsecSpdEntryV2]vppRecordedSPDEntry,
 ) (PolicyInfo, error) {
-	action, err := vppSPDActionFromVPP(entry.Policy)
+	action, err := vppSPDActionFromVPP(dumped.Policy)
+	if err != nil {
+		return PolicyInfo{}, fmt.Errorf("spd=%d: %w", spdID, err)
+	}
+
+	// An entry Ze did not install has no record. Its zero value is exactly that:
+	// no owner, PolicyRoleUnspecified, and a family the entry itself has to tell.
+	record := recorded[vppSPDEntryAsDumped(ipsec_types.IpsecSpdEntryV2(dumped))]
+	entry, family, err := vppRestoreSPDFamily(dumped, record.family)
 	if err != nil {
 		return PolicyInfo{}, fmt.Errorf("spd=%d: %w", spdID, err)
 	}
@@ -542,11 +544,11 @@ func (b *vppBackend) policyInfoFromVPP(
 		dstPortStart, dstPortStop = entry.RemotePortStart, entry.RemotePortStop
 	}
 
-	srcNet, srcRange, err := vppRangeToCIDR(srcStart, srcStop)
+	srcNet, srcRange, err := vppSelectorOfFamily(srcStart, srcStop, family)
 	if err != nil {
 		return PolicyInfo{}, fmt.Errorf("spd=%d src range: %w", spdID, err)
 	}
-	dstNet, dstRange, err := vppRangeToCIDR(dstStart, dstStop)
+	dstNet, dstRange, err := vppSelectorOfFamily(dstStart, dstStop, family)
 	if err != nil {
 		return PolicyInfo{}, fmt.Errorf("spd=%d dst range: %w", spdID, err)
 	}
@@ -592,19 +594,10 @@ func (b *vppBackend) policyInfoFromVPP(
 		IfID:         0,
 		Action:       action,
 		SPDLabel:     spdLabel,
-		Role:         PolicyRoleUnspecified,
-	}
-
-	key := vppNormalizeSPDEntry(ipsec_types.IpsecSpdEntryV2(*entry))
-	if meta, ok := metaByEntry[key]; ok {
-		info.Owner = meta.owner
-		info.OwnerKnown = meta.ownerKnown
-		info.Role = meta.role
-		info.ReqID = meta.reqID
-	} else if ikeBypassSet[key] {
-		info.Role = PolicyRoleIKEBypass
-	} else if encapBypassSet[key] {
-		info.Role = PolicyRoleTunnelEncapBypass
+		Owner:        record.meta.owner,
+		OwnerKnown:   record.meta.ownerKnown,
+		Role:         record.meta.role,
+		ReqID:        record.meta.reqID,
 	}
 
 	if action == SPActionProtect {
@@ -618,62 +611,205 @@ func (b *vppBackend) policyInfoFromVPP(
 	return info, nil
 }
 
-func (b *vppBackend) normalizedSPDMetaLocked() map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta {
-	if len(b.spdMeta) == 0 {
-		return nil
-	}
-	out := make(map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta, len(b.spdMeta))
-	for entry, meta := range b.spdMeta {
-		out[vppNormalizeSPDEntry(entry)] = meta
-	}
-	return out
+// vppSPDFamily is the address family of one SPD entry, which ipsec_spd_details
+// does not carry.
+//
+// VPP v26.06 stores an address in 16 octets with no family beside it, and its
+// dump answers "IPv4" for each address whose first 12 octets are zero. So `::`
+// comes back as 0.0.0.0 and ::1 as 0.0.0.1, one address at a time: an entry for
+// all of IPv6 has an IPv4 start and an IPv6 stop. VPP keeps the real family in
+// the type of the policy, and sends only the direction of it.
+type vppSPDFamily uint8
+
+const (
+	// vppSPDFamilyUnspecified is the zero value: Ze recorded no such entry.
+	vppSPDFamilyUnspecified vppSPDFamily = iota
+	vppSPDFamilyIPv4
+	vppSPDFamilyIPv6
+	// vppSPDFamilyEither is an entry that reads as IPv4 and as IPv6, and that
+	// nothing decides.
+	vppSPDFamilyEither
+)
+
+// vppRecordedSPDEntry is what this backend recorded about an entry it installed.
+type vppRecordedSPDEntry struct {
+	meta   vppSPDEntryMeta
+	family vppSPDFamily
 }
 
-func (b *vppBackend) normalizedIKEBypassLocked() map[ipsec_types.IpsecSpdEntryV2]bool {
-	if len(b.ikeBypass) == 0 {
-		return nil
+// recordedSPDEntriesLocked maps every entry this backend recorded, in the form a
+// dump returns it, to its metadata and its family. b.mu is held.
+func (b *vppBackend) recordedSPDEntriesLocked() map[ipsec_types.IpsecSpdEntryV2]vppRecordedSPDEntry {
+	recorded := make(map[ipsec_types.IpsecSpdEntryV2]vppRecordedSPDEntry, len(b.spdMeta)+len(b.encapBypass))
+	record := func(entry ipsec_types.IpsecSpdEntryV2, meta vppSPDEntryMeta) {
+		family := vppSPDFamilyIPv4
+		if entry.RemoteAddressStart.Af == ip_types.ADDRESS_IP6 {
+			family = vppSPDFamilyIPv6
+		}
+		key := vppSPDEntryAsDumped(entry)
+		if held, ok := recorded[key]; ok {
+			if held.family != family {
+				family = vppSPDFamilyEither
+			}
+		}
+		recorded[key] = vppRecordedSPDEntry{meta: meta, family: family}
 	}
-	out := make(map[ipsec_types.IpsecSpdEntryV2]bool)
+	// spdMeta comes last, because its owner, role and reqID win over the bare role
+	// of a bypass with the same content.
+	for _, entry := range b.encapBypass {
+		record(entry, vppSPDEntryMeta{role: PolicyRoleTunnelEncapBypass})
+	}
 	for _, entries := range b.ikeBypass {
 		for _, entry := range entries {
-			out[vppNormalizeSPDEntry(entry)] = true
+			record(entry, vppSPDEntryMeta{role: PolicyRoleIKEBypass})
 		}
 	}
-	return out
+	for entry, meta := range b.spdMeta {
+		record(entry, meta)
+	}
+	return recorded
 }
 
-func (b *vppBackend) normalizedEncapBypassLocked() map[ipsec_types.IpsecSpdEntryV2]bool {
-	if len(b.encapBypass) == 0 {
-		return nil
+// vppRestoreSPDFamily puts back the address family that VPP dropped from a dumped
+// entry, and returns the family it found.
+//
+// What Ze recorded decides. For an entry Ze did not install, one address that can
+// only be IPv6 decides for all four, because the two ranges of an entry have one
+// family. An address that reads as IPv4 is then taken as IPv6 only for a range
+// that starts in ::/104, which covers `::` and `::1`. Any other is an IPv4
+// address in an IPv6 entry, and is refused.
+//
+// An entry whose four addresses all read as IPv4 is IPv4, unless one of its
+// ranges lies in 0.0.0.0/8. No host has an IPv4 address there, while ::1 and ::
+// are ordinary IPv6 addresses, so neither reading is certain.
+func vppRestoreSPDFamily(entry ipsec_types.IpsecSpdEntry, recorded vppSPDFamily) (ipsec_types.IpsecSpdEntry, vppSPDFamily, error) {
+	family := recorded
+	if family == vppSPDFamilyUnspecified {
+		inferred, err := vppInferSPDFamily(&entry)
+		if err != nil {
+			return ipsec_types.IpsecSpdEntry{}, vppSPDFamilyUnspecified, err
+		}
+		family = inferred
 	}
-	out := make(map[ipsec_types.IpsecSpdEntryV2]bool, len(b.encapBypass))
-	for _, entry := range b.encapBypass {
-		out[vppNormalizeSPDEntry(entry)] = true
+	if family == vppSPDFamilyIPv6 {
+		entry.LocalAddressStart = vppAddressAsIPv6(entry.LocalAddressStart)
+		entry.LocalAddressStop = vppAddressAsIPv6(entry.LocalAddressStop)
+		entry.RemoteAddressStart = vppAddressAsIPv6(entry.RemoteAddressStart)
+		entry.RemoteAddressStop = vppAddressAsIPv6(entry.RemoteAddressStop)
 	}
-	return out
+	return entry, family, nil
 }
 
-func vppNormalizeAddress(addr ip_types.Address) ip_types.Address {
-	if addr.Af == ip_types.ADDRESS_IP4 {
-		v4 := addr.Un.GetIP4()
-		return ip_types.NewAddress(v4[:])
+func vppInferSPDFamily(entry *ipsec_types.IpsecSpdEntry) (vppSPDFamily, error) {
+	sawIPv6 := false
+	for _, addr := range [...]ip_types.Address{
+		entry.LocalAddressStart, entry.LocalAddressStop,
+		entry.RemoteAddressStart, entry.RemoteAddressStop,
+	} {
+		switch addr.Af {
+		case ip_types.ADDRESS_IP4:
+		case ip_types.ADDRESS_IP6:
+			sawIPv6 = true
+		default:
+			// VPP wire address-family enum is open across VPP releases.
+			return vppSPDFamilyUnspecified, fmt.Errorf("%w: unknown VPP address family %d", ErrVPPRead, addr.Af)
+		}
 	}
-	if addr.Af == ip_types.ADDRESS_IP6 {
+	if sawIPv6 {
+		for _, start := range [...]ip_types.Address{entry.LocalAddressStart, entry.RemoteAddressStart} {
+			if start.Af != ip_types.ADDRESS_IP4 {
+				continue
+			}
+			if !vppInThisNetwork(start) {
+				return vppSPDFamilyUnspecified, fmt.Errorf(
+					"%w: the entry mixes address families: a range starts at the IPv4 address %s, and another address is IPv6",
+					ErrVPPRead, netip.AddrFrom4(start.Un.GetIP4()))
+			}
+		}
+		return vppSPDFamilyIPv6, nil
+	}
+	for _, stop := range [...]ip_types.Address{entry.LocalAddressStop, entry.RemoteAddressStop} {
+		if vppInThisNetwork(stop) {
+			return vppSPDFamilyEither, nil
+		}
+	}
+	return vppSPDFamilyIPv4, nil
+}
+
+// vppInThisNetwork reports whether an address that reads as IPv4 is in 0.0.0.0/8,
+// "this network" (RFC 1122 Section 3.2.1.3), which no host has as its address.
+func vppInThisNetwork(addr ip_types.Address) bool {
+	return addr.Un.GetIP4()[0] == 0
+}
+
+// vppAddressAsIPv6 returns the IPv6 address VPP answered as IPv4. An address that
+// reads as IPv6 already is returned as it is.
+func vppAddressAsIPv6(addr ip_types.Address) ip_types.Address {
+	if addr.Af != ip_types.ADDRESS_IP4 {
+		return addr
+	}
+	var v6 ip_types.IP6Address
+	v4 := addr.Un.GetIP4()
+	copy(v6[net.IPv6len-net.IPv4len:], v4[:])
+	return ip_types.Address{Af: ip_types.ADDRESS_IP6, Un: ip_types.AddressUnionIP6(v6)}
+}
+
+// vppAddressAsDumped returns addr in the form ipsec_spd_details gives it
+// (vppSPDFamily), with the unused octets of an IPv4 address cleared.
+func vppAddressAsDumped(addr ip_types.Address) ip_types.Address {
+	switch addr.Af {
+	case ip_types.ADDRESS_IP4:
+		return ip_types.Address{Af: ip_types.ADDRESS_IP4, Un: ip_types.AddressUnionIP4(addr.Un.GetIP4())}
+	case ip_types.ADDRESS_IP6:
 		v6 := addr.Un.GetIP6()
-		return ip_types.NewAddress(v6[:])
+		prefix, last := v6[:net.IPv6len-net.IPv4len], v6[net.IPv6len-net.IPv4len:]
+		if slices.ContainsFunc(prefix, func(octet uint8) bool { return octet != 0 }) {
+			return addr
+		}
+		return ip_types.Address{Af: ip_types.ADDRESS_IP4, Un: ip_types.AddressUnionIP4(ip_types.IP4Address(last))}
+	default:
+		// VPP wire address-family enum is open across VPP releases.
+		return addr
 	}
-	return addr
 }
 
-func vppNormalizeSPDEntry(entry ipsec_types.IpsecSpdEntryV2) ipsec_types.IpsecSpdEntryV2 {
-	entry.LocalAddressStart = vppNormalizeAddress(entry.LocalAddressStart)
-	entry.LocalAddressStop = vppNormalizeAddress(entry.LocalAddressStop)
-	entry.RemoteAddressStart = vppNormalizeAddress(entry.RemoteAddressStart)
-	entry.RemoteAddressStop = vppNormalizeAddress(entry.RemoteAddressStop)
+// vppSPDEntryAsDumped returns entry in the form ipsec_spd_details gives it, so an
+// entry Ze recorded and the same entry read back compare equal. It changes
+// nothing in an entry that was dumped already.
+func vppSPDEntryAsDumped(entry ipsec_types.IpsecSpdEntryV2) ipsec_types.IpsecSpdEntryV2 {
+	entry.LocalAddressStart = vppAddressAsDumped(entry.LocalAddressStart)
+	entry.LocalAddressStop = vppAddressAsDumped(entry.LocalAddressStop)
+	entry.RemoteAddressStart = vppAddressAsDumped(entry.RemoteAddressStart)
+	entry.RemoteAddressStop = vppAddressAsDumped(entry.RemoteAddressStop)
 	if entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
 		entry.SaID = 0
 	}
 	return entry
+}
+
+// vppSelectorOfFamily converts one address range of an entry whose family
+// vppRestoreSPDFamily settled. For an entry of either family it names both
+// readings in the range text, "0.0.0.1/32 or ::1/128", and returns no prefix.
+func vppSelectorOfFamily(start, stop ip_types.Address, family vppSPDFamily) (*net.IPNet, string, error) {
+	prefix, addressRange, err := vppRangeToCIDR(start, stop)
+	if err != nil {
+		return nil, "", err
+	}
+	if family != vppSPDFamilyEither {
+		return prefix, addressRange, nil
+	}
+	prefix6, addressRange6, err := vppRangeToCIDR(vppAddressAsIPv6(start), vppAddressAsIPv6(stop))
+	if err != nil {
+		return nil, "", err
+	}
+	if prefix != nil {
+		addressRange = prefix.String()
+	}
+	if prefix6 != nil {
+		addressRange6 = prefix6.String()
+	}
+	var tb textbuf.Buffer
+	return nil, tb.Str(addressRange).Str(" or ").Str(addressRange6).String(), nil
 }
 
 func vppForeignSPDLabel(spdID uint32) string {
@@ -703,7 +839,9 @@ func vppAddressToIP(addr ip_types.Address) (net.IP, error) {
 // an exact single *net.IPNet when it aligns to one CIDR prefix, or returns
 // (nil, "<start>-<stop>", nil) for a valid non-CIDR range without widening.
 // Inverted ranges (start > stop), mismatched address families, and unknown
-// address families return an error wrapping ErrVPPRead.
+// address families return an error wrapping ErrVPPRead. A caller that holds a
+// dumped entry MUST restore its family first (vppRestoreSPDFamily), because VPP
+// answers `::` as an IPv4 address.
 func vppRangeToCIDR(start, stop ip_types.Address) (*net.IPNet, string, error) {
 	if start.Af != ip_types.ADDRESS_IP4 && start.Af != ip_types.ADDRESS_IP6 {
 		return nil, "", fmt.Errorf("%w: unknown start address family %d", ErrVPPRead, start.Af)

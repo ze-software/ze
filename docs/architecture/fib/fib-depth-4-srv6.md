@@ -255,7 +255,8 @@ On process reconnect or restart, Ze checks durable records against VPP policy
 and steering dumps. Confirmed policies must match encapsulation mode, underlay
 table, weight and the single received SID. Foreign steering references or
 conflicting policy contents cause an explicit error rather than adoption,
-overwrite or deletion. A live **unconfirmed** policy is ambiguous: the API may
+overwrite or deletion. The traffic type of a steering entry decides the family of
+its prefix, because VPP returns the prefix `::/0` as `0.0.0.0/0` (Facts). A live **unconfirmed** policy is ambiguous: the API may
 have succeeded before its durable confirmation failed. Ze reports its binding
 SID and refuses adoption or cleanup. The operator must inspect that BSID and
 the durable record before reconciling the uncertain resource; resemblance to a
@@ -366,7 +367,8 @@ one multipath IP route, each member with its own labels, and its record is the o
 of an IP route.
 <!-- test: internal/plugins/fib/vpp/tables_srv6_test.go TestVPPSRv6LabeledFallbackPerTable, TestVPPSRv6ToLabeledECMPKeepsEveryPath -->
 
-<!-- source: internal/plugins/fib/vpp/srv6_state.go -- restore, loadState, sameSRv6Policy, errSRv6StoreUnavailable, isSRv6StoreUnavailable -->
+<!-- test: internal/plugins/fib/vpp/srv6_steering_family_test.go -- TestSRv6RestoreKeepsIPv6DefaultRoute, TestSRv6SteeringDumpReadsFamilyFromTrafficType -->
+<!-- source: internal/plugins/fib/vpp/srv6_state.go -- restore, dumpRoutes, loadState, sameSRv6Policy, errSRv6StoreUnavailable, isSRv6StoreUnavailable -->
 <!-- source: internal/plugins/fib/vpp/doctor_srv6.go -- srv6CheckDecl, srv6DoctorFindings, srv6RefusalFix, formerLocatorPoliciesLocked, srv6FormerLocatorFindings, codeSRv6Refused, codeSRv6FormerLocator -->
 <!-- source: internal/plugins/fib/vpp/register.go -- srv6OwnershipKey, runFibVPPPlugin, runFibVPPWithOpener -->
 
@@ -421,6 +423,7 @@ input-to-FIB chain from the code before you trust a written status.
 | VPP v26.06 looks an encapsulated packet up in the IPv6 table its SRv6 policy names (`fib_table`), whatever table the steered prefix is in, and refuses with -13 a policy whose table it does not hold. | https://github.com/FDio/vpp v26.06 src/vnet/srv6/sr_policy_rewrite.c sr_policy_add, https://github.com/FDio/vpp v26.06 src/vnet/srv6/sr_policy_rewrite.c egress_fib_table | verified: read from source, not run | 2026-12-21 |
 | VPP v26.06 installs a steered prefix in the table the steering request names and does not check that it holds that table: the lookup of a missing table returns all ones, and the result goes to the route insertion as an index. | https://github.com/FDio/vpp v26.06 src/vnet/srv6/sr_steering.c sr_steering_policy, https://github.com/FDio/vpp v26.06 src/vnet/fib/ip4_fib.h ip4_fib_index_from_table_id | verified: read from source, not run | 2026-12-21 |
 | VPP v26.06 removes the steering of a prefix in one table with `sr steer del l3 <prefix> fib-table <n>`, and needs no policy in that command. | https://github.com/FDio/vpp v26.06 src/vnet/srv6/sr_steering.c sr_steer_policy_command_fn | verified: read from source, not run | 2026-12-22 |
+| VPP v26.06 answers the prefix of a steering entry as IPv4 when the first 12 octets of its address are zero, so `::/0` comes back as `0.0.0.0/0`. The traffic type in the same answer names the real family. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/srv6/sr_api.c send_sr_steering_pol_details, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip/ip_types_api.c ip_address_encode | verified: read from source, not run | 2027-01-01 |
 | The GoBGP API copies the Transposition Length and the Transposition Offset of an SRv6 SID Structure from the request as given. | https://github.com/osrg/gobgp e7967171 pkg/apiutil/attribute.go UnmarshalSubSubTLVs | verified: read the two assignments in UnmarshalSubSubTLVs | 2026-12-07 |
 | Linux v7.3 looks an encapsulated SRv6 packet up by the routing rules and the packet's mark when its encapsulation names no table: with no ingress device on the output path, and with the ingress device on the input path. | https://github.com/torvalds/linux v7.3 net/ipv6/seg6_iptunnel.c seg6_output_dst_lookup, https://github.com/torvalds/linux v7.3 net/ipv6/seg6_iptunnel.c seg6_input_route, https://github.com/torvalds/linux v7.3 net/ipv6/seg6_iptunnel.c seg6_init_flowi6 | verified: read from source, not run | 2026-12-21 |
 | Linux v6.12 looks every encapsulated SRv6 packet up by the routing rules and the packet's mark: with no ingress device on the output path, and with the ingress device on the input path. Its encapsulation has no table attribute. | https://github.com/torvalds/linux v6.12 net/ipv6/seg6_iptunnel.c seg6_output_core, https://github.com/torvalds/linux v6.12 net/ipv6/seg6_iptunnel.c seg6_input_core, https://github.com/torvalds/linux v6.12 net/ipv6/route.c ip6_route_input, https://github.com/torvalds/linux v6.12 include/uapi/linux/seg6_iptunnel.h SEG6_IPTUNNEL_MAX | verified: read from source, not run | 2026-12-22 |
