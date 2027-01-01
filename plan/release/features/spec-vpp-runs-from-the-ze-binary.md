@@ -2,16 +2,16 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P2 |
 | Subsystem | vpp |
 | Release reason | Thomas ordered it for the first release on 31 December 2026 ("right now") |
 | RFC gaps | - |
-| Depends | `spec-vpp-failure-lifecycle`, `spec-doctor-coverage-10-forwarding-vpp` (phases 3 to 5 only: both have open work in `internal/component/vpp`. Phases 1 and 2 wait for nothing) |
-| Phase | 2/5 (phase 2 and the shared half of phase 3 landed on 2026-12-31; phase 1 and VPP's half of phase 3 are open) |
+| Depends | - |
+| Phase | 4/5 (phases 2 and 3 are landed: `c66dde080a`, `271c7d60b2`. Phase 4 runs. Of phase 1 the five wiring tests are still drafts in `test/draft/vpp`. The changes that the first systemd guest and an independent review forced are landed: `7407cee41f`. To build: the adoption without systemd, the refusal beside a VPP outside its unit, and the use or the replacement of a VPP that lacks a plugin, AC-9, AC-26, AC-27 and AC-30) |
 | Handoff | - |
-| Updated | 2026-12-31 |
+| Updated | 2027-01-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -29,7 +29,7 @@ The mechanism is generic: `internal/core/programbundle` starts a program from me
 - [ ] `docs/architecture/vpp-direct-start.md` - the design, its rules and its measurements
   → Decision: memory files, then the bundled loader with `--preload`, then VPP. No mount, no root, no user namespace
   → Decision: a preloaded library inside `ze` answers the file calls, and is not tied to VPP
-  → Constraint: seal, then hash the sealed file; ask for `MFD_EXEC`; no close-on-exec; preload only what is needed
+  → Constraint: seal, then hash the sealed file; ask for `MFD_EXEC`; no close-on-exec after `Become`; preload only what VPP itself needs
 - [ ] `docs/research/vpp-deployment-reference.md` - bundle, unit and start rulings
   → Constraint: no setting chooses the start method; an unproven VPP is never used; one `ze` program everywhere
 - [ ] `docs/architecture/cli/plugin-modes.md` - install layout and the package unit
@@ -49,6 +49,8 @@ The mechanism is generic: `internal/core/programbundle` starts a program from me
 - With DPDK on, which is the default, the choice of plugins saves little memory.
 
 ## Current Behavior (MANDATORY)
+
+This section, "Existing Mechanisms", the census and "What is deleted" say "today" for the code before phase 3, which landed as `c66dde080a` on 1 January 2027. The functions they name as deleted are gone. What the code does now is in `docs/architecture/vpp-direct-start.md`.
 
 **Source files read:**
 - [ ] `internal/component/vpp/bundle.go` - `resolveEmbeddedVPPBundle` unpacks through a child process, repairs once, and `removeVPPBundleRuntime` deletes the folder when VPP is disabled. `resolveStaticVPPBundle` serves a `ze` without VPP inside
@@ -79,11 +81,14 @@ These were the libraries of the side test, not the one this spec writes, with no
 **Behavior to preserve:**
 - The appliance and `ZE_FOLDER`: VPP as files, checked before each start.
 - The unit's user, its three capabilities, its card steps, `Restart=no`, and `/run/ze-vpp/startup.conf` as the file an operator reads.
-- The start record's fields, adoption after a daemon restart, and one replacement of an older release's VPP.
+- The start record's fields, adoption after a daemon restart under systemd, and one replacement of an older release's VPP.
 - `ze vpp bundle exec` and `ze vpp bundle info`.
 
 **Behavior to change:**
 - Where VPP comes from when `ze` carries it, and everything that served the unpacked folder ("What is deleted").
+- A `ze` without systemd that died and came back adopts its own VPP, as a `ze` under systemd does ("When a ze finds its VPP running").
+- A commit that needs another VPP stops the one that runs, or is refused ("When Ze stops a VPP that runs").
+- A VPP that Ze finds running and that lacks a plugin which the configuration enables stays in use, or is replaced when the firewall needs that plugin ("An adopted VPP that lacks a plugin").
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -99,6 +104,14 @@ These were the libraries of the side test, not the one this spec writes, with no
 | Request to VPP's command line | `internal/component/vpp/startup_cli.go`, `executeCLI` | Sends one command over the API and reads the result code | Extends: a form that returns the text |
 | Steps before VPP is used | `internal/component/vpp/startup_cli.go`, `runManagedStartupSteps` | Startup file and LCP protocols, before the ready event | Extends: the check after the start comes first |
 | Check of a commit | `internal/component/vpp/unit_doctor.go`, `checkVPPStartMethodForCommit`, called from `liveVPPConfigVerifyHandler` | Refuses a commit that enables VPP on a host whose unit, rights or capabilities cannot start it | Extends: it also asks for one executable memory file when VPP comes from memory (AC-7) |
+| Commit path | `internal/component/vpp/startup_lifecycle.go`, `vppLifecycle.Install` and `vppLifecycle.replace` | `Install` keeps the manager when the new settings start the same VPP, and else calls `replace`, which ends the manager and starts the next one. A refused candidate gives back the settings of before. Before `7407cee41f` a VPP in its unit ran on with its old settings | Extends: `replace` stops that VPP between the two managers, and the refusal beside a VPP outside its unit comes before the manager ends (AC-27) |
+| Question whether a commit needs another VPP | `internal/component/vpp/startup_requirements.go`, `startsSameVPP` | Compares the settings and the plugins that feed `startup.conf`, and leaves out the timers and the statistics that Ze changes live | Extends: the same answer now also decides whether the VPP that runs is stopped. No second comparison |
+| Stop of the unit, and its state | `internal/component/vpp/stopforcommit.go`, `prepareVPPStopForCommit`, `stopVPPUnitForCommit` and `vppUnitEnded`, over `Stop` and `Show` of `internal/core/systemdunit` | Finds the unit of the connected VPP, stops it, and asks systemd for `ActiveState` until the unit is inactive or failed. A VPP outside every unit stays, with its old settings | Extends: the process is also found through the start record, and a VPP outside every `ze-vpp@` unit refuses the commit |
+| Look at a VPP that runs already | `internal/component/vpp/lifecycle.go`, `probeExistingVPPSocket` and `settleOwnVPPProbe` | Looks at the API socket alone. Without systemd it ends a VPP that is Ze's own, since `7407cee41f` | Replaces that ending by the adoption, and extends the look with the process of the start record (AC-26) |
+| Question whether VPP has what the features need | `startupRequirements.check` and `startupRequirements.adopt` in `internal/component/vpp/startup_requirements.go` | Asks VPP for the messages of each enabled feature, and fails the start or the commit when one is missing | Extends: a plugin that is known to be absent from an adopted VPP is skipped and reported, or VPP is replaced when the firewall needs the plugin (AC-30) |
+| Features that declare the VPP plugin they need | `internal/component/vpp/startup_feature.go`, `RegisterStartupFeature`; `internal/plugins/firewall/vpp/register_startup.go`, `init` | Each feature registers its plugin, when the configuration needs it, and the messages it uses | Extends: a feature can also declare that VPP must not run without its plugin. The three features of the firewall do (AC-30) |
+| Links that wait for firewall rules | `internal/component/vpp/link_hold.go`, `LinkHold.RequestUp` | Holds a new link back until the VPP firewall has bound its rules | Does not apply: a VPP that lacks a plugin of the firewall is ended before any link of it is used |
+| LCP settings of the running VPP | `internal/component/vpp/vpp.go`, `GetActiveLCPSettings` | Tells the interface backend whether to send the LCP commands | Extends: it says "off" for an adopted VPP that has no LCP plugin |
 | Presence checks | `internal/component/vpp/process_exit.go`, `runPresenceChecks` | On a reconnect, asks whether VPP still holds Ze's data | Does not apply: they judge a process that already passed |
 | C source in the tree | `test/interop-ipsec/rawprobe.c` | One C file that the Go build leaves out, compiled in its lab image | Extends the pattern to a file `ze` ships, compiled with zig |
 | Optional setup tools | `internal/le/setup/tools.go`, `optionalTools`; `internal/le/setup/vppbundle.go` | Reports and forgives an absent tool. The first installs through Homebrew or apt, the second downloads and checks a file | Extends the second: zig is a checked download into the Ze cache, and gets no entry in `optionalTools` |
@@ -115,7 +128,7 @@ These were the libraries of the side test, not the one this spec writes, with no
 | `docs/architecture/vpp-direct-start.md` | Design decisions | vpp | "Ze starts VPP directly from the bytes in" | agrees | This is the design |
 | `docs/architecture/vpp-direct-start.md` | Rules for the code | vpp | "Compare each file with the SHA-256 in the embedded" | agrees | The hash is read from the sealed file |
 | `docs/architecture/vpp-direct-start.md` | Rules for the code | vpp | "Load what the configuration enables." | agrees | The list is the `enable` lines of `startup.conf` |
-| `docs/architecture/vpp-direct-start.md` | Facts | vpp | "The glibc loader compares a requested library name with the `DT_SONAME` of every object it has already loaded, before it searches any path." | agrees | Preloading rests on it |
+| `docs/architecture/vpp-direct-start.md` | Facts | vpp | "The glibc loader compares a requested library name with the `DT_SONAME` of every object it has already loaded, before it searches any path." | agrees | Preloading rests on it, and so does the order in which the library opens what a plugin needs |
 | `docs/architecture/vpp-direct-start.md` | Facts | vpp | "Where `vm.memfd_noexec` is 1, `memfd_create` without `MFD_EXEC` answers a file that cannot be executed. Where it is 2, `memfd_create` without `MFD_NOEXEC_SEAL` is rejected. The setting belongs to the pid namespace." | agrees | The refusal and its test rest on it |
 | `docs/architecture/vpp-direct-start.md` | Facts | vpp | "VPP v26.06 finds its crypto engines and its drivers from the target of `/proc/self/exe`, not from the plugin path setting." | agrees | The library answers that link with a path whose folders it also answers |
 | `docs/architecture/vpp-direct-start.md` | Facts | vpp | "VPP v26.06 leaves an engine out of `show crypto engines` when its init answers an error, and logs `<name> crypto engine init failed: <reason>`. The `ipsecmb` engine answers "AES ISA not available on this CPU" on a CPU without AES instructions." | agrees | The check after the start tells a refused engine from a missing one by that line |
@@ -127,26 +140,28 @@ These were the libraries of the side test, not the one this spec writes, with no
 | `docs/architecture/vpp-direct-start.md` | Facts | vpp | "A kernel that does not know `MFD_EXEC` answers `EINVAL`. The flag dates from Linux 6.3, and pidfs from Linux 6.9." | agrees | Every kernel with pidfs knows the flag, so there is no second call without it |
 | `docs/architecture/vpp-direct-start.md` | Facts | vpp | "glibc loads `libgcc_s.so.1` by itself, by name, for `backtrace`, `pthread_cancel` and `pthread_exit`. No file of the VPP v26.06 bundle names it as needed, the bundle does not hold it, and `dpdk_plugin.so` imports `backtrace` and `pthread_cancel`." | agrees | No check of needed names can see it, so it is the one library of the host that AC-1 and AC-6 permit. R-2 and Known Limitations rest on this row |
 | `docs/architecture/vpp-direct-start.md` | Facts | vpp | "The VPP v26.06 CLI command `restart` closes the open files of VPP, its CLI and API sockets among them, and then executes the first word of its command line. Ze gives VPP the first word `vpp`, which is no path, so nothing starts." | agrees | The same with VPP from files and from memory. The VPP guide says to restart VPP through its unit (Known Limitations) |
+| `docs/architecture/vpp-direct-start.md` | Facts | vpp | "The glibc loader runs the constructors of a preloaded library before `main` of the program. `liblcp.so` of VPP v26.06 registers its init function `lcp_interface_init` in a constructor. Preloaded, it registers before VPP is ready for it, and VPP ends with SIGSEGV in `vlib_punt_register`, called from `lcp_interface_init`. Opened together with the plugin that needs it, it does not." | agrees | Only what VPP itself needs is preloaded. Step 5, AC-24 and R-3 rest on this row |
+| `docs/architecture/vpp-direct-start.md` | Facts | vpp | "`dlopen` of glibc 2.39 with `RTLD_GLOBAL` makes the opened file and every library in its search list global. That list holds the libraries the file needs, also one that an earlier `dlopen` loaded without `RTLD_GLOBAL`." | agrees | So the library opens the needed libraries without that flag, and the loader adds it when the file asks for it (AC-24) |
 | `docs/architecture/vpp-direct-start.md` | Design decisions | vpp | "A preloaded wrapper answers the file calls of" | agrees | VPP is not patched, and the shared code and the library name no program |
 | `docs/architecture/vpp-direct-start.md` | Design decisions | vpp | "A build of Ze without VPP needs no" | agrees | AC-20 proves it, and zig is the only C compiler this spec adds |
 | `docs/architecture/vpp-direct-start.md` | Design decisions | vpp | "One program is on the disk" | agrees | The library is inside `ze` and goes into a memory file |
 | `docs/architecture/vpp-host-tuning.md` | Design decisions | vpp | "When Ze does not believe the host has" | agrees | Ze refuses on a kernel answer, never on a memory estimate |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Ze refuses to run VPP unmanaged. When VPP" | agrees | Ze starts and stops it as today |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Ze knows how to manage and restart an" | agrees | Both methods stay |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "After a failure, when the VPP process is alive, forwarding continued" | agrees | The check runs once for each start, before that VPP is used. Neither a reconnect nor a restarted daemon runs it again on a VPP that has a result |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "After a failure, when the VPP process is alive, forwarding continued" | agrees | The check runs once for each start, before that VPP is used. Neither a reconnect nor a restarted daemon runs it again on a VPP that has a result. A `ze` that comes back adopts its own VPP when it answers, with and without systemd (AC-9, AC-26). One that gives no answer within the limits of "Two limits" cannot be reconnected to, so the row does not keep it. Nor does it keep one that lacks a plugin of the firewall: without its rules the links would have to go down, so there is no forwarding to keep (AC-30) |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Ze reflects it in its own model" | agrees | Recovery unchanged |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "One timer: the alive test and the loss" | agrees | Recovery unchanged |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "As soon as a loss is declared, Ze" | agrees | The pidfd survives `execve` |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Inside the single timer Ze reconnects to the same pidfd-proven process" | agrees | Recovery unchanged |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Blackholing during the restart is accepted." | agrees | Recovery unchanged |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "systemd configuration: Ze cannot be sure that an" | agrees | No unit setting becomes a condition |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Two limits. The alive test and the loss" | agrees | Recovery unchanged |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Two limits. The alive test and the loss" | agrees | Recovery unchanged. A `ze` that starts holds the VPP of the start record to the same two limits: with no answer inside them, it ends that process through the pidfd, waits for the exit proof, and starts VPP (AC-26) |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "adopts on the presence of data" | agrees | Unchanged for form (1). A restarted daemon reads the stored result of the check and compares nothing. Only a VPP that no daemon has checked yet, and so none has programmed, is checked then |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "A recovery deadline and a crash-loop limit" | agrees | Each start loads the files again, inside the same limits |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "After a withdrawal Ze keeps retrying recovery with" | agrees | A VPP refused by the check after the start is retried the same way |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "After a withdrawal Ze keeps retrying recovery with" | agrees | A VPP refused by the check after the start is retried the same way. A VPP of an earlier `ze` that is silent, or that lacks a plugin of the firewall, waits for no operator: Ze ends it and starts VPP. Only a process that Linux does not let Ze end needs a person, and Ze goes on trying meanwhile (AC-26, AC-30) |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "The VPP loss itself triggers no withdrawal: no" | agrees | Recovery unchanged |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Ze's own VPP started outside `ze-vpp@<release>.service` (proven via" | agrees | The start record proves it as today |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Ze's own VPP build is always shipped with Ze: on the appliance the image build places the built VPP bundle as files in `/usr/lib/ze/vpp` of the root file system; on Linux the single `ze` binary (`ze_vpp_runtime`) embeds the compressed VPP bundle and its SHA-256 manifest, unpacks it into `<prefix>/lib/ze/<release>/vpp` as user `ze` only when VPP is configured, verifies file hashes, and ships no VPP files beside `ze` in DEB/RPM/tarball packages (packages provide `ze-vpp@.service`, card helper, and polkit setup) ("embedded file system into the Z binary so it can be extracted", "We can install VPP as the user", "VPP should only be installed if the configuration is used", "On Debian or RPM or all other things we want to keep the same single binary and use a Debian install steps to set up the system")" | departs | On Linux nothing is unpacked. The rest holds |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Ze's own VPP started outside `ze-vpp@<release>.service` (proven via" | agrees | The start record proves it as today, and it is used while it works. A commit that needs another VPP is refused beside it, and never ends it (AC-27) |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "starts VPP from those bytes in memory only when VPP is configured" | agrees | The row as `271c7d60b2` corrected it for this design ("Documents departed from") |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Ze starts only its own VPP, the one" | agrees | `/usr/bin/vpp` stays unused |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Every Ze patch is ported to VPP version" | agrees | No patch is added |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "asked whether every image carries VPP, test images included" | agrees | Appliance unchanged |
@@ -154,16 +169,16 @@ These were the libraries of the side test, not the one this spec writes, with no
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "VPP is post-release. The first release ships the" | agrees | Superseded on 2026-12-30, as the page says |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Ze starts VPP only in a way that" | agrees | Both methods run `ze vpp bundle exec` |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Who starts VPP and which VPP runs are" | agrees | systemd still starts it |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "On a Linux server the `ze` program carries Ze's VPP and the hashes of its files, so one file is deployed. Ze writes VPP to disk, as the user it runs as, only when the configuration uses VPP, and checks the hashes. The installation gives that user the right to control the VPP service. In Thomas's words (voice-transcribed): "embedded file system into the Z binary so it can be extracted", "We can install VPP as the user", "VPP should only be installed if the configuration is used". This supersedes, for a Linux server, the clause of the row "Ze's own VPP build is always installed with Ze" that forbids the embedding; the appliance image keeps VPP as files. Correcting that row needs Thomas's decision-change" | departs | Ze writes VPP to memory and never to disk. One file, the hashes and the right to control the service stay |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Ze starts VPP from those bytes, in memory, and writes no VPP file to disk." | agrees | The row as `271c7d60b2` corrected it for this design ("Documents departed from"). One file, the hashes and the right to control the service stay |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Without Ze's own VPP, Ze refuses to run" | agrees | Refused as today |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "A DEB, an RPM and every other package" | agrees | One program, and no VPP file beside it |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Ze does not work with a VPP that" | agrees | Identity check unchanged |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "The time between two tries to start VPP" | agrees | Unchanged |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "After a withdrawal for repeated crashes, the VPP-backed" | agrees | Unchanged |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Ze detects how to start VPP, and no" | agrees | No setting is added |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "When a new Ze finds the VPP that" | agrees | Same proof, same single replacement |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "When a new Ze finds the VPP that" | agrees | Same proof, same single replacement, now also on a host without systemd. There the start record is the proof, because only `ze vpp bundle exec` writes it (AC-26) |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | vpp | "Every appliance image carries Ze's VPP unless its" | agrees | Unchanged |
-| `docs/architecture/cli/plugin-modes.md` | Design decisions | systemd | "An install of Ze that is not a package lives under /usr/local, as the Filesystem Hierarchy Standard says, and several versions are installed side by side. The real ze program lives inside the Ze folder of its version, with its VPP beside it, and the entry in the bin directory is a launcher script, never a symbolic link. A DEB or RPM install has the same layout: the launcher at /usr/bin/ze, and /usr/lib/ze/<release>/ze with /usr/lib/ze/<release>/vpp/ beside it. In Thomas's words (voice-transcribed): "install following the FSB on a linux FS (probably /usr/local/) and then add a script in /usr/local/bin so we can have multiple version installed and change based on a env variable", "same for vpp install it in the same folder as ze and make sure ze will scan that folder"; asked where the Ze folder is on a package install: "Neither, like B, but the /usr/bin/ze is a script, not a symlink."; asked whether a package install uses version directories too, (a) one layout and one launcher everywhere or (b) a second, simpler layout for packages: "a"" | departs | VPP is inside `ze`, so no `vpp` folder is beside it. The layout and the launcher stay |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | systemd | "with its VPP inside the program, and the entry in the bin directory is a launcher script" | agrees | The row as `271c7d60b2` corrected it for this design ("Documents departed from"). The layout and the launcher stay |
 | `docs/architecture/cli/plugin-modes.md` | Design decisions | systemd | "The launcher runs the latest installed version, unless" | agrees | Unchanged |
 | `docs/architecture/cli/plugin-modes.md` | Design decisions | systemd | "The systemd unit that ze install systemd writes" | agrees | Both units run the launcher |
 | `docs/architecture/cli/plugin-modes.md` | Design decisions | local | "Old versions are kept: installing a version removes" | agrees | Removing a release folder removes its VPP, which is in `ze` |
@@ -202,7 +217,7 @@ These were the libraries of the side test, not the one this spec writes, with no
 | `docs/architecture/core-design.md` | Design decisions | vpp | "Every automatic filter-chain member Ze inserts" | agrees | No BGP change |
 | `docs/architecture/core-design.md` | Design decisions | vpp | "Ze always starts. The configuration of one service" | agrees | A refused VPP stays down and reported; `ze` runs |
 | `docs/architecture/core-design.md` | Design decisions | vpp | "The rule of 2026-11-23 above, that a configuration" | agrees | Not touched |
-| `docs/architecture/core-design.md` | Design decisions | vpp | "The two rows of 2026-11-26 above hold for" | agrees | A refused VPP is handled as a missing bundle is today |
+| `docs/architecture/core-design.md` | Design decisions | vpp | "The two rows of 2026-11-26 above hold for" | agrees | A refused VPP is handled as a missing bundle is today. "Interface and firewall must always run": Ze does not go into service on a VPP that lacks a plugin of the firewall. It ends that VPP and starts one with the plugin (AC-30) |
 | `docs/architecture/core-design.md` | Design decisions | vpp | "Each plugin registers its own implied entry in" | agrees | Not touched |
 | `docs/architecture/core-design.md` | Design decisions | vpp | "When a plugin whose" | agrees | Not touched |
 | `docs/architecture/core-design.md` | Design decisions | vpp | "Keep existing plugin failure handling. This supersedes both" | agrees | Kept |
@@ -218,13 +233,18 @@ These were the libraries of the side test, not the one this spec writes, with no
 | `docs/architecture/core-design.md` | Design decisions | vpp | "Ze never starts with a policy route" | agrees | Not touched |
 | `docs/architecture/core-design.md` | Design decisions | vpp | "The two 2026-11-26 and 2026-11-29 rows above stand" | agrees | Not touched |
 | `docs/architecture/core-design.md` | Design decisions | vpp | "By default a long-lived stale route is to" | agrees | No BGP change |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | vpp | "Static policy groups hold values without per-entry expiry." | agrees | No firewall rule changes |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | vpp | "All firewall tables referencing a dynamic policy group" | agrees | No firewall rule changes |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | vpp | "Refresh the shared expiry of a learned address" | agrees | No firewall rule changes |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | vpp | "The 2026-12-13 cross-table row above is narrowed under" | agrees | No firewall rule changes |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | vpp | "group entries and remaining timeouts across unrelated firewall reloads" | agrees | No firewall rule changes |
 | `docs/architecture/api/process-protocol.md` | Design decisions | vpp | "Every engine operation names the message it carries" | agrees | No message changes |
 | `docs/architecture/api/process-protocol.md` | Design decisions | vpp | "Engine-to-plugin event delivery never drops events on queue" | agrees | No message changes |
 | `docs/architecture/api/process-protocol.md` | Design decisions | vpp | "At boot, a plugin that only an optional" | agrees | Not touched |
 | `docs/architecture/api/process-protocol.md` | Design decisions | vpp | "Narrow exception to the 2026-11-23 bus-filter profile rule:" | agrees | Not touched |
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | vpp | "With no daemon running, a command that parses" | agrees | Not touched |
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | vpp | "runs as one VRF-aware process serving all network instances" | agrees | Not touched |
-| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | vpp | "D-1, a VPP API loss with the process" | agrees | Exit proof unchanged |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | vpp | "D-1, a VPP API loss with the process" | agrees | Exit proof unchanged. A live VPP that a starting `ze` cannot adopt, because it does not answer or lacks a plugin of the firewall, is ended and restarted too (AC-26, AC-30) |
 | `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | vpp | "When Ze adopts the VPP, retained owners are" | agrees | Identity unchanged |
 | `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | vpp | "a reconnect to the same pidfd-proven process whose full readback matches" | agrees | Identity unchanged |
 | `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | vpp | "D-1 (a VPP API loss with the process" | agrees | Identity unchanged |
@@ -365,24 +385,29 @@ One function answers it, for the daemon, the start command, the doctor and `ze v
 | `/ze-memory/lib/vpp_plugins` | Memory. A `ze` that carries no VPP refuses |
 | `<folder>/lib/vpp_plugins` | The files of `<folder>`, checked as today, or a refusal that names the folder. Never memory |
 | Any other path | A refusal that names the line |
-| No such line, in a file that a person wrote for `--config` | The table above, asked in its own process |
+| No such line in `/run/ze-vpp/startup.conf`, which Ze writes with one | A refusal under `doctor-vpp-process` that names the file |
+| No such line, in a file that a person wrote elsewhere for `--config` | The table above, asked in its own process |
 
 `--bundle-dir` wins over the line, because a person typed it. No variable, no unit setting and no second file carries the choice.
 
+**`ze doctor` follows the same line.** In its own process it does not have the environment of `ze.service`. When `ZE_FOLDER` is not set there, it judges what the `path` line names, and the table above only when there is no `startup.conf` or no line in it.
+
+**The file is read twice, so it must not change in between.** The daemon publishes `startup.conf` by atomic rename. The start command reads it before the load, and VPP reads it again by itself after the start command became VPP. So the start command compares the bytes once more just before it writes its records, and refuses under `doctor-vpp-process` when they differ.
+
 ### Transformation Path
-1. **Daemon, before the start.** When it is about to start VPP, and not when it adopts a running one, it asks the kernel for one small executable memory file (`CheckMemoryStart`). A refusal ends here, with its code and fix. It writes `startup.conf` as today. When VPP comes from memory, the `path` line names `/ze-memory/lib/vpp_plugins`, a folder that exists only in the library's answers.
+1. **Daemon, before the start.** When it is about to start VPP, and not when it adopts a running one, it asks the kernel for one small executable memory file (`CheckMemoryStart`). That file can have any number, because a router with many sessions has many files open. A refusal ends here, with its code and fix. It writes `startup.conf`, by atomic rename. When VPP comes from memory, the `path` line names `/ze-memory/lib/vpp_plugins`, a folder that exists only in the library's answers.
 2. **Start.** The unit runs the launcher's `vpp bundle exec`, as today. Without systemd, the daemon runs its own program, `/proc/self/exe`, with `vpp bundle exec`, so a `ze` that an update deleted still starts VPP.
 3. **Read once.** The start command reads the embedded archive from start to end. It puts into memory the loader, `bin/vpp`, each library, each crypto engine, each driver, and the plugins that `startup.conf` enables. It keeps no other file. The memory file of the loader is named `vpp`, because Linux shows that name as the running program: `/proc/<pid>/exe` reads `/memfd:vpp (deleted)`. Each other memory file has its name from the bundle.
 4. **Seal, then check.** Each file gets the four seals. The start command then hashes the sealed file and compares it with the embedded manifest. A file it does not keep is hashed as it is read, so an altered `ze` is refused whichever file changed.
-5. **Choose the libraries.** It follows the `DT_NEEDED` entries from VPP, the plugins, the engines and the drivers. It closes each library nothing needs, and the kernel frees it. A needed name that the bundle does not hold is a refusal, because the loader would take that library from the host without a word.
+5. **Choose the libraries.** It follows the `DT_NEEDED` entries from VPP, the plugins, the engines and the drivers, and sorts the libraries into three sets. What VPP itself and the interception library need is preloaded. What only a plugin, an engine or a driver needs stays in memory, and the table names it for that file, each library after those it needs itself. The library opens it together with the file, as the loader does with files of a folder. What nothing needs is closed, and the kernel frees it. A needed name that the bundle does not hold is a refusal, because the loader would take that library from the host without a word. So are two libraries that need each other, and a file that needs more than 64. Preloading a plugin's library is not an option: its constructor then runs before VPP's own. On 1 January 2027 a systemd guest showed it with the default configuration, where a preloaded `liblcp` ended VPP with `SIGSEGV` (`docs/architecture/vpp-direct-start.md`, "Facts", the row on `lcp_interface_init`).
 6. **Write the table.** One more sealed memory file lists the names and the memory files ("The contract"). The library goes into a sealed memory file too, and is hashed like the others.
 7. **Policy test.** It maps one page of the loader as executable, so a security policy that forbids it is reported by Ze and not by the loader.
-8. **Become VPP.** It writes the list of plugins, engines and drivers it gives VPP to `/run/ze-vpp/start-modules`, then the start record, then calls `Become`. That is an `execve` of the loader with `--argv0 vpp`, `--inhibit-cache`, `--preload` and VPP's own `-c /run/ze-vpp/startup.conf`. The library is the first `--preload` path, so its answers come before those of the C library. `Become` takes `LD_PRELOAD`, `LD_LIBRARY_PATH` and `LD_AUDIT` out of the environment and goes through `crashlog.Exec`, which writes out the last log lines first. The start of VPP from files uses `crashlog.Exec` too, and the direct `syscall.Exec` of `startcommand.go` goes.
-9. **Daemon, after the start.** It checks what VPP loaded ("The check after the start") and stores the result before it programs anything.
+8. **Become VPP.** It compares `startup.conf` with what it read before the load. It writes the list of plugins, engines and drivers it gives VPP to `/run/ze-vpp/start-modules`, then the start record, then calls `Become`. That is an `execve` of the loader with `--argv0 vpp`, `--inhibit-cache`, `--preload` and VPP's own `-c /run/ze-vpp/startup.conf`. The interception library is the first `--preload` path, so its answers come before those of the C library. After it come only the libraries that VPP itself needs. `Become` takes `LD_PRELOAD`, `LD_LIBRARY_PATH` and `LD_AUDIT` out of the environment and goes through `crashlog.Exec`, which writes out the last log lines first. The start of VPP from files uses `crashlog.Exec` too, and the direct `syscall.Exec` of `startcommand.go` goes.
+9. **Daemon, after the start.** It tries to connect once a second, for 30 seconds at most, the load into memory included, and stops at once when the process of VPP ended. It checks what VPP loaded ("The check after the start") and stores the result before it programs anything.
 
 A refusal by `Become` comes after the start record. That record names a process that then ends, so no VPP matches it. It also comes after `crashlog.Exec` flushed the log. The flush closes the pipe behind `os.Stderr` and puts the real standard error back, so the writer that the start command got when it began is a closed pipe, and a message written to it is lost without a word. So after a failed `Become` the start command takes `os.Stderr` again and prints the refusal there, which in the unit is the journal. The start from files does the same.
 
-**A refusal of the start command** happens in another process than the daemon, which today sees only that the unit failed. So the start command also writes the refusal (code, problem, why, fix) to `/run/ze-vpp/start-refusal`, by atomic rename, and exits. The daemon reads it when a start fails and raises it through `raiseBundleRefusalReport`. `ze doctor` reads it too, in its own process. The daemon writes its own refusal of step 9 to the same file. Only the daemon deletes it: once VPP passed step 9, when it adopts a running VPP (one with a stored pass, or one that was not checked), and when VPP is disabled.
+**A refusal of the start command** happens in another process than the daemon, which today sees only that the unit failed. So the start command also writes the refusal (code, problem, why, fix) to `/run/ze-vpp/start-refusal`, by atomic rename, and exits. The daemon reads it when a start fails and raises it through `raiseBundleRefusalReport`. `ze doctor` reads it too, in its own process. The daemon writes its own refusal of step 9 to the same file. Only the daemon deletes it: once VPP passed step 9, when it adopts a running VPP (one with a stored pass, or one that was not checked), and when VPP is disabled. `ze doctor` does not report a refusal beside a VPP that was accepted and still runs, because that refusal is of a start that somebody tried by hand. A user who may not enter `/run/ze-vpp` gets one warning from it.
 
 **From an error of the shared part to a doctor code.** `programbundle` names no code, because it names no program. VPP's side maps each kind with `errors.Is`, in one function that the daemon, the start command and the commit check use:
 
@@ -413,11 +438,11 @@ The shared part cannot serve a daemon that makes its system calls without the C 
 | Question | Answer |
 |----------|--------|
 | Where is the source? | Two files in `internal/core/programbundle/memlib`, under Ze's licence: `memlib.c`, and the linker script `memlib.ld`. The script leaves out the text in which each zig build names itself. Without it, the zig of Homebrew and the official one give files that differ in that text alone. The first line of the C file keeps it out of the Go build, as in `test/interop-ipsec/rawprobe.c`. It is not under `third_party/vpp-patches-v26.06`: the bundle key covers the patches, `Dockerfile.bundle`, `bundle-plugins.txt` and `LICENSE` there |
-| How is it built? | `./le build memory-library update`, a new Go action, runs `zig cc` once for `x86_64-linux-gnu.2.39` and once for `aarch64-linux-gnu.2.39`. Zig brings the C library's headers and symbol versions for each target, so any host builds both files with one compiler and no container. The two files built with zig 0.17.1 have about 18 KB each |
+| How is it built? | `./le build memory-library update`, a new Go action, runs `zig cc` once for `x86_64-linux-gnu.2.39` and once for `aarch64-linux-gnu.2.39`. Zig brings the C library's headers and symbol versions for each target, so any host builds both files with one compiler and no container. The two files built with zig 0.17.1 have about 20 KB each |
 | Where does zig come from? | One pinned version. `./le setup install` downloads the official archive for the host from ziglang.org, checks it against the SHA-256 that the tree records for each host platform, and keeps it in the Ze cache. Nothing else downloads it. A failed or skipped download never fails the setup. There is no Homebrew or apt entry, because their versions move. A zig on `PATH` of the same version is accepted, because the check compares the bytes of the library anyway. The action refuses any other version and names `./le setup install` |
 | Who needs zig? | Only someone who compiles the library. A build without VPP needs no C compiler and holds no library. A build with the ready-built VPP needs none either, because the library is committed ready-built |
 | What is committed? | The two built files, and a list with the version of zig, the options it got, and the SHA-256 of both sources and of each file. `ze` embeds the file of its architecture |
-| Why committed and not published with a pin? | It is the smaller of the two: 37 KB for both files, no publication, no download, no second pin. The published bundles and their pin stay valid either way |
+| Why committed and not published with a pin? | It is the smaller of the two: 41 KB for both files, no publication, no download, no second pin. The published bundles and their pin stay valid either way |
 | Why are CI's rebuild and the maintainer's release identical? | Both embed the same committed bytes, and neither compiles C |
 | Who finds a stale or foreign file? | A unit test compares the list with the files, with no zig. `./le build memory-library check` compiles again with zig and compares the bytes. The `evidence-nightly` workflow runs it, with the zig that `./le setup install` put there. A change to the C source also runs it by hand before its commit, as an owed command |
 | How is the library itself tested? | By C programs, which `./le build memory-library check` compiles with the pinned zig. On Linux it runs those of the host's architecture. On another host it compiles them, compares the bytes, and says that the programs did not run. With no zig, or another version, it refuses and skips nothing. The ordinary unit tests need no C compiler: they compare the committed hashes and read the built files |
@@ -430,7 +455,9 @@ The shared part cannot serve a daemon that makes its system calls without the C 
 |-------|------|
 | Where the table is | Memory file number 1000, sealed. The start command puts it there last. Number 1000 is below the usual limit of 1024 and above every file the start command opens. If the kernel refuses the number, that is a refusal under `doctor-vpp-memory-refused`, in the kernel's words |
 | Why not the environment | A variable passes to each program VPP starts, and shows in `/proc/<pid>/environ` |
-| What it holds | A first line with the format's name, its version and the number of memory files, which shows a table that was cut. Then a line with the program's own path, then one line for each memory file: its number, and its name under `/ze-memory`. Every library has a name too, so that a crash report can name its frames. Only the loader has none |
+| What it holds | A first line with the format's name, its version and the number of memory files, which shows a table that was cut. Then a line with the program's own path, then one line for each memory file: its number, the numbers of the libraries it needs that are not preloaded, and its name under `/ze-memory`. Those numbers stand in the order in which to open them, each library after the ones it needs itself, 64 at most. Every library has a name too, so that a crash report can name its frames. Only the loader has none. This is version 2 of the format. Version 1, without the needs, ran in no release |
+| Which numbers a memory file can have | 3 to 999, below the table. The load refuses any other and names the file. The bound is the load's alone: `CheckMemoryStart` in the daemon puts nothing into a table and accepts every number |
+| `dlopen` of a file that needs libraries | The library opens them in the order of the line, then the file, and then gives up its own hold on them. It opens them with the file's choice of `RTLD_LAZY` or `RTLD_NOW`, and never with `RTLD_GLOBAL`: the loader extends that to them when the file asks for it (the page's "Facts", the row on `RTLD_GLOBAL`). `dlerror` names what failed by its name under `/ze-memory` |
 | How the library reads it | From where the file offset stands, so the writer leaves the offset at 0 |
 | What the kernel calls a memory file | Each named one is made under its path below `/ze-memory`, such as `lib/x.so`, of at most 249 bytes. `/proc/<pid>/maps` then shows `/memfd:lib/x.so (deleted)`, and a crash handler can find the file from that line |
 | No table, or one it cannot read | The library writes why to standard error and ends the process. It is loaded by Ze alone, so this is a defect, and it must not start VPP half blind |
@@ -454,7 +481,7 @@ Taken from the imports of every file in both published bundles (`nm -D -u`, 31 D
 | Facts about a file | `stat`, `stat64`, `lstat`, `lstat64`, `access`, `faccessat`. `lstat` answers as `stat`, or VPP would see a link |
 | Opening | `open`, `open64`, `openat`, `openat64`, `fopen`, `fopen64` |
 | Links | `readlink`, `readlinkat`, `realpath`, `__realpath_chk` |
-| Loading, and naming what is loaded | `dlopen`, `dladdr` |
+| Loading, and naming what is loaded | `dlopen`, which opens the needed libraries of a file first, `dlerror`, `dladdr` |
 
 | Passed on, although it takes or answers a path | Why |
 |------------------------------------------------|-----|
@@ -490,6 +517,7 @@ VPP v26.06 has no binary API message that lists crypto engines or drivers (`cryp
 | Nothing is missing | It goes on: startup steps, ready event, configuration |
 | An engine is missing, and `show logging` holds `<name> crypto engine init failed` | The file was loaded and the engine refused this CPU. Ze logs a warning with VPP's reason and goes on |
 | Anything else is missing, or an answer of VPP cannot be read | VPP is not used. Ze stops it through the retained pidfd, raises `doctor-vpp-module-missing` with the names, and tries again as after any failed start |
+| The connection to VPP is lost during the check | An ordinary failed start, under `doctor-vpp-process`: Ze stops this VPP and tries again. It stores no result, because a lost connection says nothing about what VPP loaded |
 
 **The check runs once for each start.** VPP loads these files only while it starts, so one answer holds for the life of the process. A second check could also be wrong: VPP's log keeps 512 entries, so the reason of a refused engine is gone later, and the daemon rewrites `startup.conf` before it looks for a running VPP, so the file no longer says what that VPP was given. Two files beside the start record hold what is needed. Each is written by atomic rename and tied to the process by its pidfd inode:
 
@@ -500,18 +528,69 @@ VPP v26.06 has no binary API message that lists crypto engines or drivers (`cryp
 
 **Ze programs nothing in VPP until the result is stored in `start-check`.** When that write fails, the start counts as failed: Ze stops this VPP, reports the error of the write under `doctor-vpp-process`, the code that a failed start has today, and tries again as after any failed start. The log and the report bus of the daemon carry that report. `ze doctor` in its own process sees nothing when `/run` is full, because `start-refusal` cannot be written there either. The text of `ze show diagnostic doctor-vpp-process` gains this cause and the command that shows the space, `df -h /run`. So a VPP that has no `start-check` was never programmed by Ze, unless somebody deleted the file.
 
-The next table is for a host with systemd. Without systemd a restarted daemon adopts no VPP, today and after this work: it starts its own, which is checked like any other start.
+The next table is the adoption table. It holds with and without systemd, for a VPP that answers and runs the files of this `ze` ("When a ze finds its VPP running").
 
-| A restarted daemon finds VPP running in its unit, and | What it does |
+| A restarted daemon finds such a VPP, and | What it does |
 |-------------------------------------------|--------------|
 | a `start-check` of that process says that VPP may be used | It adopts VPP and compares nothing. It repeats the stored warnings in the log |
 | a `start-check` of that process says that VPP was refused | It stops that VPP, as the earlier daemon was about to do |
 | no `start-check` of that process, and its `start-modules` is there: the daemon died between the start and the check | It runs the check now, against `start-modules` and not against `startup.conf`. No daemon has programmed this VPP yet |
 | a `start-check` that cannot be read, or no `start-check` and no `start-modules` of that process that can be read | It adopts VPP, runs no check, and logs a warning. `ze doctor` reports `doctor-vpp-not-checked`: this VPP was not checked, and a restart of VPP checks it |
 
-A file with another inode belongs to another process and counts as absent. **Because of this check, a restarted daemon stops a running VPP only for a stored refusal of that same process.** The one replacement of an older release's VPP is another rule and stays. The check it runs itself follows the same rule, because it stores its result before it acts on it. When that result cannot be stored, the start failed as above, and VPP is stopped: no daemon has programmed it. When nobody can say what this VPP was given, it may be forwarding, so Ze keeps it. The daemon then stores "not checked" in `start-check`. `ze doctor` reads that file in its own process. A failure of that write stops nothing: the warning is in the log and on the report bus, under `doctor-vpp-not-checked`, and names the failed write. `ze doctor` in its own process then sees nothing. A later daemon adopts the same VPP and repeats the warning. The report ends when VPP is restarted, because the new process is checked. The daemon deletes both files when VPP is disabled. A reconnect inside one daemon runs no check. The check runs for a VPP from files too, because an engine that fails there is as silent.
+A file with another inode belongs to another process and counts as absent. **Because of this check, a restarted daemon stops a running VPP only for a stored refusal of that same process.** The one replacement of the VPP of another release, the end of a VPP that does not answer, and the replacement of one that lacks a plugin of the firewall are other rules. The check it runs itself follows the same rule, because it stores its result before it acts on it. When that result cannot be stored, the start failed as above, and VPP is stopped: no daemon has programmed it. When nobody can say what this VPP was given, it may be forwarding, so Ze keeps it. The daemon then stores "not checked" in `start-check`. `ze doctor` reads that file in its own process. A failure of that write stops nothing: the warning is in the log and on the report bus, under `doctor-vpp-not-checked`, and names the failed write. `ze doctor` in its own process then sees nothing. A later daemon adopts the same VPP and repeats the warning. The report ends when VPP is restarted, because the new process is checked. The daemon deletes both files when VPP is disabled. A reconnect inside one daemon runs no check. The check runs for a VPP from files too, because an engine that fails there is as silent.
 
 **The traffic.** At boot no VPP-backed interface comes up in Ze's model, so Ze announces no route through one, and neighbours use another way if they have one. After an upgrade or a crash, traffic through VPP stops, as in every restart, until VPP is back or the recovery deadline passes. Then Ze withdraws the routes, by the rules that exist. The refused VPP is stopped, so it sends nothing out unencrypted, and Ze does not move the traffic to the Linux kernel by itself.
+
+### When a ze finds its VPP running
+
+VPP outlives a `ze` that died, on every host, and under systemd also a `ze` that stopped. The next `ze` looks for it through the start record, and not only through the API socket, because a VPP that still loads, or that hangs, answers on no socket. It opens a pidfd for the PID of the record and compares the inode with the one in the record, as the identity check does today. Adoption is then the same with and without systemd:
+
+| What `ze` finds | What it does |
+|-----------------|--------------|
+| No record, or a record whose process is gone | It starts VPP. Another VPP on the socket is `doctor-vpp-not-ours`, as today |
+| The process runs, and the record has another manifest digest: `ze` was upgraded in between | It ends that VPP once and starts its own, as the systemd path does today for the VPP of another release. With systemd it stops the unit of that VPP. Without, it ends the process through the pidfd and waits for its end. When the process cannot be ended, that is a failed start under `doctor-vpp-process`, and no second VPP is started beside it. On a host with systemd, such a VPP outside every `ze-vpp@` unit stays `doctor-vpp-not-ours`, as today |
+| The process runs, with the same digest, and it answers on the configured socket | It adopts that VPP by the adoption table of "The check after the start", unless it lacks a plugin of the firewall. Ze asks that first ("An adopted VPP that lacks a plugin") |
+| The process runs, with the same digest, and it does not answer within the limits that hold for a running `ze`: `alive-time` and then `verify-time` of `vpp recovery`, 10 and 20 seconds by default | It ends that process through the pidfd, as the recovery does, waits for its end, and starts VPP. With systemd it also waits until the unit reports its end, so that the card steps of the unit are done. A VPP that answers inside the limits is adopted |
+| That process cannot be ended, for example because another user started it | A failed start under `doctor-vpp-process`, with the command that ends it (example 13 of "Before and after"). Ze starts no second VPP beside it and tries again, as after any failed start |
+
+The time that Ze spends on an old VPP is no part of the start of the new one: the 45 seconds in which a start has to get ready begin when Ze starts VPP. Otherwise a silent VPP alone would use up 30 of them, and the start of the VPP plugin would fail.
+
+**After the adoption** Ze treats this VPP as one that it started. It is no child of this `ze`, so Ze learns of its end through the retained pidfd. After a crash the recovery starts VPP again, and the loss of an adopted VPP follows the recovery rules that exist. Without systemd, a normal stop of `ze` ends the adopted VPP through the pidfd, as it ends a child, and so does a commit that disables VPP or changes a setting that VPP reads at its start.
+
+### An adopted VPP that lacks a plugin
+
+Ze compares no settings when it adopts. So the configuration can enable a plugin that this VPP was not given, because it changed while no `ze` ran. That VPP stays in use, unless the firewall needs the plugin: then Ze replaces it. Today `startupRequirements.check` fails the start in that case, under systemd too, and the interface backend sends LCP commands to a VPP that has no LCP.
+
+| Question | Answer |
+|----------|--------|
+| When is a plugin known to be absent? | When `start-modules` of this process does not name it. For a VPP without a list that can be read, when VPP knows none of the messages that the feature needs, which is what the requirement check asks it already |
+| What is skipped? | The requirement check of a feature whose plugin is absent, when Ze adopts this VPP and at each later commit that VPP can take live (`startupRequirements.adopt`). `GetActiveLCPSettings` says that LCP is off, so nobody sends this VPP an LCP command. A plugin that is there with other messages is no absent plugin: that still fails |
+| Which plugins must VPP not run without? | Those of the firewall: `acl_plugin.so` for every firewall on VPP, `nat_plugin.so` for a chain of type `nat`, and `policer_plugin.so` for a term with `limit-rate`. The VPP backend applies its rules whole or not at all (`reconcileWithOps`), so without any one of them no term that drops or translates works, also when the absent plugin only limits a rate. Each feature declares this where it registers its plugin, so no shared code names one |
+| What does Ze do when such a plugin is absent? | It ends that VPP before it runs the check, programs anything or publishes the ready event, and starts VPP with the plugins that the configuration enables. The stop is the one of a commit: the unit under systemd, and the pidfd where no unit holds that VPP. Ze waits for its end, so from then on no link forwards without its rules. It counts as no crash. When the process cannot be ended, the start fails as for a silent VPP |
+| Why does that VPP not stay? | Without the firewall its links would have to go down, so there is no forwarding to keep. The configuration asks for a setting that VPP reads only at its start, as in a commit that changes one. The firewall must always run, and no operator has to bring VPP back (the rows of 29 November 2026 and 23 November 2026 in "Design documents") |
+| And a later commit that VPP can take live? | One that makes the firewall need the absent plugin needs another VPP, also when another feature enabled the same plugin before. An example is a first term with `limit-rate` on a VPP that lacks the policer which traffic control already asks for |
+| And the part of Ze that programs any other absent plugin, such as the policer of traffic control or of PPPoE, which only limits a rate? | It meets a VPP that does not know its messages, refuses its own part and reports it under its own code, as it does today |
+| What does Ze say? | For a VPP that stays, a warning under `doctor-vpp-module-missing` that names the plugins and says that the setting takes effect at the next restart of VPP. The command is `sudo systemctl restart ze-vpp@<release>.service`, or `ze request restart` without systemd. For one that is replaced, a warning in the log alone, because nobody has to do anything (example 15) |
+| Where does the warning stand? | In the log, and on the report bus under a subject of its own, `adopted-vpp`. The report of a refused start has the same code, and Ze clears that one as soon as a VPP is in use. `ze doctor` in its own process compares `start-modules` of the VPP that runs with the `enable` lines of `startup.conf` |
+| When does it end? | When a VPP that was given every enabled plugin is in use, when the configuration no longer enables the plugin, or when VPP is disabled |
+| And a VPP that Ze starts itself? | Nothing changes: a plugin that it did not load is a refusal (AC-16) |
+
+### When Ze stops a VPP that runs
+
+VPP reads its settings only while it starts, and it can outlive the daemon that started it. So a commit has to stop it. Beside the four cases above, another release, no answer, a stored refusal and an absent plugin of the firewall, and the recovery rules that exist, nothing else may:
+
+| Event | The VPP that runs |
+|-------|-------------------|
+| The daemon stops or restarts, on a host with systemd | It runs on, and the next daemon adopts it, but for the four cases. Ze compares no settings then, also when the configuration changed in between. It looks only at which plugins VPP has |
+| The daemon stops as it should, on a host without systemd | Ze ends it, a child and an adopted VPP alike |
+| The daemon is killed or crashes, on any host | It runs on, and the next daemon adopts it |
+| A commit disables VPP, or changes a setting that VPP reads at its start | Ze stops its unit and waits up to 45 seconds until systemd reports it as ended. Only then does it start the next VPP, or drop the files of the last start. When the unit cannot be stopped, the commit is refused and that VPP stays in use. After an upgrade that kept VPP, the unit is the one of the release before. Without systemd, the end of the manager ends VPP, an adopted one included |
+| Such a commit, on a host with systemd, while Ze's VPP runs outside every `ze-vpp@` unit | The commit is refused before anything is disturbed: the manager goes on, VPP forwards on, and the settings of before stay. Ze finds that VPP through the start record too, so a connection that is lost at that moment hides nothing. The refusal gives the reason and a command that works: end that VPP by its PID, then start the unit (example 14) |
+| The VPP of a commit is refused | Ze stops that one too and starts VPP with the settings of before. When the start at boot was refused as well, the commit fails and the manager of before goes on trying |
+
+**The fix of `doctor-vpp-outside-unit` changes.** Today it is `sudo systemctl restart ze-vpp@<release>.service`, which leaves the VPP outside the unit running beside the new one. It becomes the command of example 14. For a VPP that an upgrade left in the unit of the release before, it is the stop of that unit and then the start of the new one.
+
+A commit that needs another VPP can hold two stops of 45 seconds and two starts of 45 seconds, for the candidate and for the way back. So the plugin declares an `ApplyBudget` of 210 seconds.
 
 ### What goes into memory
 
@@ -548,12 +627,13 @@ Chosen: what the configuration enables. It saves 7 to 10 MB with DPDK and 29 to 
 | `cli_inband` reply | writer | VPP `src/vlibmemory/vlib_api.c` | Returns the text of the command | Preserve |
 | `cli_inband` reply | reader | `internal/component/vpp/startup_cli.go`, `executeCLI` | Reads the result code only | Gains a form that returns the text |
 | Start record | writer | `internal/component/vpp/startcommand.go`, `writeStartRecordAtomic` | JSON, six fields | Preserve. The digest is of the embedded manifest |
-| Start record | reader | `internal/component/vpp/process_identity.go`, `classifyPeerIdentity` | Inode and digest | Preserve. The expected digest comes from the same bytes |
+| Start record | reader | `internal/component/vpp/process_identity.go`, `classifyPeerIdentity` | Inode and digest | Preserve. The expected digest comes from the same bytes. A starting daemon also takes the PID of the record, to find a VPP that does not answer on the socket |
 | `/run/ze-vpp/start-refusal` | writer | `internal/component/vpp/startcommand.go`, `runVPPRuntimeExec` | Prints the refusal to standard error only, today | New file: code, problem, why, fix |
 | `/run/ze-vpp/start-refusal` | writer | `internal/component/vpp/startup_cli.go`, `runManagedStartupSteps` | Does not check what VPP loaded, today | New: the refusal of the check after the start |
 | `/run/ze-vpp/start-refusal` | reader | `internal/component/vpp/lifecycle.go`, `startVPPInstance`; `internal/component/vpp/bundle.go`, `vppBundleDoctorCheck` | Neither learns why a start in the unit was refused, today | New readers |
 | `/run/ze-vpp/start-modules` | writer | `internal/component/vpp/startcommand.go`, `executeVerifiedVPP` | None today | New |
 | `/run/ze-vpp/start-modules` | reader | `internal/component/vpp/startup_cli.go`, `runManagedStartupSteps` | None today | New: the list of the check |
+| `/run/ze-vpp/start-modules` | reader | The requirement check and `GetActiveLCPSettings`, for an adopted VPP; `internal/component/vpp/bundle.go`, `vppBundleDoctorCheck` | None today | New: says which enabled plugin this VPP was not given |
 | `/run/ze-vpp/start-check` | writer | `internal/component/vpp/startup_cli.go`, `runManagedStartupSteps` | None today | New: the result of the check, or "not checked" for a VPP adopted without one |
 | `/run/ze-vpp/start-check` | reader | `internal/component/vpp/lifecycle.go`, where a restarted daemon adopts a running VPP | Compares the start record only, today | New reader |
 | `/run/ze-vpp/start-check` | reader | `internal/component/vpp/bundle.go`, `vppBundleDoctorCheck` | None today | New: reports a VPP that was adopted without a check |
@@ -613,12 +693,15 @@ Chosen: what the configuration enables. It saves 7 to 10 MB with DPDK and 29 to 
 |----|------|--------------|----------------------|
 | R-1 | The library misses a call, now or in a new VPP version, and VPP starts with no crypto engine and says nothing | `show crypto engines` is empty | The three ways of "How a missed call is found". AC-16 hides an engine, and AC-2 fails when `readlink` is not answered |
 | R-2 | A library is taken from the host | A drive file in `/proc/<pid>/maps` | Step 5 refuses; AC-1 reads the maps. `libgcc_s.so.1` is the known exception, as today (Known Limitations) |
-| R-3 | Preloading changes which library answers a symbol | A plugin fails only under the new start | `libvcl_ldpreload.so` and all unneeded libraries are closed; AC-1 to AC-3 run VPP's real plugins |
+| R-3 | Preloading changes which library answers a symbol, and a preloaded library runs its constructor before VPP's own | A plugin fails, or VPP ends at its start, only under the new start. It happened: `liblcp`, preloaded, ended VPP in `lcp_interface_init` | Only what VPP itself needs is preloaded, the libraries of a plugin are opened with it, and `libvcl_ldpreload.so` and all unneeded libraries are closed (AC-24). AC-1 to AC-3 run VPP's real plugins |
 | R-4 | A small host loses 80 MB it could reclaim before | The unit is killed for memory | The guide states the figure. Without DPDK it is 25 MB less |
 | R-5 | The check after the start refuses a VPP that works, for example because VPP changed the layout of an answer | VPP is never used, on every host | The check reads names only. AC-16 also runs with nothing hidden, on the server, and a new VPP version runs it before Ze carries it |
 | R-13 | A VPP that lacks an engine runs on unchecked, because a restarted daemon could not read what it was given | `ze doctor` reports `doctor-vpp-not-checked` | Accepted: the check never stops a VPP that may be forwarding. The report names the restart that checks it (AC-22) |
 | R-12 | A host that was not tried refuses the start or behaves in another way: SELinux enforcing, another distribution, arm64 under systemd | A user reports it | Accepted by Thomas (C-6). A refusal names its cause and its fix (AC-8), and the VPP guide says where the start was proven |
-| R-6 | Another session edits `internal/component/vpp` | Uncommitted files there on 2026-12-31 | `Depends`. Phases 1 and 2 do not touch that package |
+| R-6 | Another session edits `internal/component/vpp` | Uncommitted files there | The two specs that shared the package are closed. Another edit is agreed first (`./le coord`) |
+| R-14 | A commit that changes a start setting stops the traffic through VPP, which a commit under systemd did not do before | An outage at a commit | VPP reads these settings only at its start, so without the stop the commit would succeed and VPP would go on with the old ones. The VPP guide names these commits (AC-27) |
+| R-15 | An adopted VPP lacks a plugin that the configuration enables, so what the plugin does is not there. When the firewall needs the plugin, a restart of `ze` stops the traffic through VPP until the new VPP is ready | The warning under `doctor-vpp-module-missing`, or the one in the log | Accepted: forwarding without the firewall is worse than one outage, which a commit of the same change costs too (AC-30). The VPP guide says both |
+| R-16 | A starting `ze` ends a VPP that forwards and is only slow to answer | The log names the process that Ze ended, and why | Accepted: these are the limits by which a running `ze` ends its VPP, and an operator can raise both under `vpp recovery` (AC-26) |
 | R-10 | The library changes a call that has nothing to do with memory files | A plugin fails only under the new start | Any path outside `/ze-memory` goes on unchanged: a unit test runs a small C-library program with and without the library and compares each result and `errno` |
 | R-11 | A committed binary file hides a change nobody reviewed | The bytes differ from a rebuild | AC-17, in `evidence-nightly` and by hand before a commit that changes the C source. The commit gates were not tried with such a file |
 | R-7 | A crash is harder to debug: a core file names files that no longer exist | A debugger finds no VPP | VPP's own backtrace still names its functions and libraries (AC-23). For a core file, the guide names the published bundle that holds the same files |
@@ -637,8 +720,8 @@ Order with those three:
 
 | Spec | Order |
 |------|-------|
-| `spec-vpp-failure-lifecycle` | Its code lands first. Its guest scenarios place unpacked files; phase 5 moves them to the new start. Adoption and restart on the new start are proven here on the server (AC-9, AC-10) |
-| `spec-doctor-coverage-10-forwarding-vpp` | Its edits to the doctor codes land first. Phase 3 then removes `doctor-vpp-files-write` and adds the new code, with its coverage count still at 0 |
+| `spec-vpp-failure-lifecycle` | Closed on 1 January 2027 (`5e9be61317`). Its guest scenarios place loose files; phase 5 moves them to the new start. Adoption and restart on the new start are proven here on the server (AC-9, AC-10) |
+| `spec-doctor-coverage-10-forwarding-vpp` | Closed (`97cfd85d44`). Phase 3 removed `doctor-vpp-files-write` and added the new codes after it |
 | `spec-vpp-embedded-runtime-deferred-proofs` | Independent. Its bundles keep their keys |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
@@ -661,13 +744,13 @@ Order with those three:
 | AC-4 | `startup.conf` enables a set of plugins | VPP loads exactly that set, all engines and all drivers. The start command logs the number of files and their total size | Lines in VPP's log about an absent `load_after` plugin: VPP goes on |
 | AC-5 | An embedded archive whose content differs from the manifest in one byte, or that holds a file the manifest does not list | The start command refuses, names the file, writes no start record and starts nothing. `ze` runs on, and `ze doctor` reports `doctor-vpp-bundle-damaged` with the reinstall command | None: a VPP that was not checked never runs |
 | AC-6 | `startup.conf` enables a plugin the bundle lacks, or a chosen file needs a library the bundle lacks | The start command refuses under `doctor-vpp-bundle-mismatch` and names the plugin or the library | `libgcc_s.so.1`, which no file names as needed, so no refusal can see it. For any other, VPP would ignore the plugin, and take the library from the host |
-| AC-7 | `vm.memfd_noexec` is 2 | `ze doctor` reports `doctor-vpp-memory-refused` before any start. A commit that enables VPP is refused with the text of "Before and after", example 3. At boot `ze` runs without VPP. After the printed command, the next commit starts VPP | `vm.memfd_noexec` at 0 and 1: VPP starts, because the files ask for `MFD_EXEC` |
+| AC-7 | `vm.memfd_noexec` is 2 | `ze doctor` reports `doctor-vpp-memory-refused` before any start. A commit that enables VPP is refused with the text of "Before and after", example 3. At boot `ze` runs without VPP and tries again by itself. A commit during that time which is refused too leaves the manager that tries again, with the configuration of before (`TestRefusedCommitKeepsTheManagerThatTriesAgain`). After the printed command, the next try or the next commit starts VPP | `vm.memfd_noexec` at 0 and 1: VPP starts, because the files ask for `MFD_EXEC` |
 | AC-8 | The kernel forbids the executable mapping of step 7 while `vm.memfd_noexec` allows it, as a security policy such as SELinux does | The start command refuses under `doctor-vpp-memory-refused`, says that a security policy refused it, and prints the command that shows the denial. Proven by `TestPolicyRefusalNamesPolicyAndCommand` | A host with a real SELinux policy: not tried, see Known Limitations |
-| AC-9 | `ze.service` restarts while VPP runs from memory | Ze adopts the same process through the start record and the stored result of the check. It does not run the check again, also when the configuration now enables other plugins, and packets keep flowing | None: a VPP that was not adopted would mean an outage |
+| AC-9 | `ze.service` restarts while VPP runs from memory | Ze adopts the same process through the start record and the stored result of the check. It does not run the check again, also when the configuration now enables other plugins, and packets keep flowing. The same holds on a host without systemd for a `ze` that was killed and comes back: the same PID, the stored result, and no second VPP (`TestOwnerlessVPPIsAdopted`) | An enabled plugin that this VPP was not given: VPP stays in use without it, or is replaced when the firewall needs it (AC-30) |
 | AC-10 | VPP crashes, or gets `SIGTERM` | The unit reports `core-dump` or `success`. No process and no memory file is left, and Ze's recovery starts VPP again from memory | The core file, where the host keeps core files |
 | AC-11 | A self-update, a replaced `ze` file, and two releases side by side, while VPP runs | The new release folder holds `ze` and no `vpp`, and nothing was unpacked. A VPP whose `ze` file was replaced runs on. VPP of each of two releases can start from its own `ze`. With the same bundle VPP keeps its PID. With another bundle Ze replaces VPP once | The one outage of the 2026-12-28 ruling |
 | AC-12 | A DEB upgrade on the server while VPP runs. For an RPM, its scripts in `TestPackageUpgradeTouchesNoVPPFolder` | VPP runs on after the old `ze` is deleted, until the new Ze adopts or replaces it. The scripts create, own and delete no `<release>/vpp`. `ze.service` has no `ReadWritePaths` for VPP and still loads kernel modules as root | The files of `/run/ze-vpp` and `/var/log/ze-vpp`: VPP's own |
-| AC-13 | The appliance image; and the server, with `ZE_FOLDER` set for `ze.service` alone, a `ze` that carries VPP, and the VPP unit as Ze writes it, without that variable | VPP starts from the checked files, and its maps name them. The start command in the unit learned the folder from the `path` line of `startup.conf`. A damaged file refuses, and memory is not used in its place | VPP as files in both, as ruled |
+| AC-13 | The appliance image; and the server, with `ZE_FOLDER` set for `ze.service` alone, a `ze` that carries VPP, and the VPP unit as Ze writes it, without that variable | VPP starts from the checked files, and its maps name them. The start command in the unit learned the folder from the `path` line of `startup.conf`. `ze doctor`, typed in a shell without `ZE_FOLDER`, judges that same folder and not memory (`TestDoctorFollowsTheChoiceOfTheDaemon`). A damaged file refuses, and memory is not used in its place | VPP as files in both, as ruled |
 | AC-14 | No systemd | Ze starts VPP from memory as its own child, also after its `ze` file was deleted. `show vpp` reports the same method as today | None: no second way to start VPP from `ze` exists |
 | AC-15 | `show version list`, `ze vpp bundle unpack` | The list has `vpp-bundle` and no `vpp-on-disk`. `unpack` gets the refusal of any unknown action, which names `exec` and `info` | `ze vpp bundle info`: it reads what `ze` carries |
 | AC-16 | VPP answers its API, and one crypto engine that Ze gave it is not loaded. The test hides `native`: a test build of `ze` leaves that one name out of the table and still expects it | Ze names the engine that is missing, programs nothing in VPP, publishes no ready event and stops that VPP. `ze doctor` reports `doctor-vpp-module-missing` with the text of "Before and after", example 10. The same holds for a missing plugin and a missing driver. Ze then tries again as after any failed start. With nothing hidden, the same test gives a VPP in use | An engine whose own initialisation failed, with VPP's reason in VPP's log: Ze logs a warning with that reason and uses VPP, because an older CPU cannot run each engine |
@@ -677,7 +760,14 @@ Order with those three:
 | AC-20 | `ze` compiled without VPP, on a host with no C compiler, no zig and no Docker, with `CGO_ENABLED=0`; then a Linux `ze` with the ready-built bundle on the same kind of host | Both compile. The first holds no interception library: its package is not linked. The second holds the committed library of its own architecture | Zig for someone who compiles the library, and Docker for someone who compiles VPP: C-5 |
 | AC-21 | A tag that starts with `vpp-` is pushed, which is how VPP's files are published | The `verify` workflow does not start. Today `.github/workflows/verify.yml` has a bare `push:`, so each publication runs hours of checks on code that was checked already. It happened on 31 December 2026: the run of tag `vpp-26.06-20261231` went on for two hours until it was cancelled | A push to any branch, any other tag, a pull request and a manual start: each still starts `verify`. GitHub starts no run for branches when a workflow filters only tags, so the filter must name both |
 | AC-23 | On the server, VPP started from memory gets `SIGSEGV`, and so does the same VPP started from files | Both write a backtrace. The one from memory names the functions and the real library files, such as `libvlib.so.26.06`, wherever the one from files does. No frame of it shows a file number in place of a name | The folder and the addresses differ: `/ze-memory/lib` stands in place of the folder on the drive. A function that has no name in the start from files has none here either |
-| AC-22 | A host with systemd. An engine refused this CPU at the start and was accepted with a warning. Its line has left VPP's log, the configuration now enables another set of plugins, and the daemon restarts | Ze keeps that VPP, with the same PID, and repeats the stored warning. When the daemon died before the check, so that no result exists, the next daemon checks VPP against the list the start command stored, and not against the present `startup.conf`. When `start-check` is there and cannot be read, or when that process has no `start-check` and no `start-modules` that can be read, Ze runs no check, keeps VPP with the same PID, logs a warning, and `ze doctor` reports `doctor-vpp-not-checked` with the text of "Before and after", example 11. After the printed command VPP is checked and the report is gone. The server run proves this last case: it removes both files, restarts `ze.service`, and expects the same PID and the report. The unit tests prove the others, because the server's CPU refuses no engine | A VPP that was not checked and runs on: stopping a VPP that may be forwarding would be an outage with no proven cause. Only a stored refusal of that same process stops it |
+| AC-22 | With systemd and without. An engine refused this CPU at the start and was accepted with a warning. Its line has left VPP's log, the configuration now enables another set of plugins, in which the firewall needs none that VPP lacks, and the daemon restarts | Ze keeps that VPP, with the same PID, and repeats the stored warning. When the daemon died before the check, so that no result exists, the next daemon checks VPP against the list the start command stored, and not against the present `startup.conf`. When `start-check` is there and cannot be read, or when that process has no `start-check` and no `start-modules` that can be read, Ze runs no check, keeps VPP with the same PID, logs a warning, and `ze doctor` reports `doctor-vpp-not-checked` with the text of "Before and after", example 11. After the printed command VPP is checked and the report is gone. The server run proves this last case: it removes both files, restarts `ze.service`, and expects the same PID and the report. The unit tests prove the others, because the server's CPU refuses no engine | A VPP that was not checked and runs on: stopping a VPP that may be forwarding would be an outage with no proven cause. Only a stored refusal of that same process stops it |
+| AC-24 | VPP starts from memory with the default configuration, the Linux control plane on, whose plugins need `liblcp`, which VPP itself does not | VPP starts and loads those plugins. The `--preload` of its command line names the interception library and the libraries VPP itself needs, and no other. The table names the other libraries for each file that needs them, each after its own needs. `dlopen` opens them before the file, never with `RTLD_GLOBAL`, and a failure of one is named by `dlerror` under `/ze-memory`. A file that needs 64 is loaded, and one that needs 65 is refused. Proven by `TestModuleLibrariesAreNotPreloaded`, `TestModuleNeedsAreLimited` and `TestLibraryOpensNeedsWithTheFile`, and with real VPP by the run of AC-1 | A library cannot use a symbol that only the file which needs it has, because it is opened first. Two libraries that need each other are refused |
+| AC-25 | The daemon holds more than 1000 open files, as on a router with many sessions | `CheckMemoryStart` accepts the host, so VPP starts and a commit that enables VPP is not refused. The load, in a process that holds as many files, refuses, says that too many files are open, and leaves nothing open. Proven by `TestManyOpenFilesStopOnlyTheLoad`. A VPP that runs in its unit is adopted without the question (`TestOnlyAStartAsksTheHostForMemory`) | The refusal of the load itself: the start command is a process of its own with few files open |
+| AC-26 | No systemd. `ze` is killed, its VPP runs on, and `ze` starts again. The VPP answers; or its manifest digest is another one; or it does not answer. Then the adopted VPP crashes, or `ze` stops as it should | The start record proves that the VPP is Ze's, also when its socket is not there (`TestRecordedVPPIsFoundWithoutItsSocket`). With the same digest and an answer, Ze adopts it by the adoption table (`TestOwnerlessVPPIsAdopted`). With another digest, Ze ends it once through the pidfd, waits for its end, and only then starts its own (`TestOwnerlessVPPOfAnotherReleaseIsReplacedOnce`). With the same digest and no answer within `alive-time` and `verify-time`, Ze ends it through the pidfd, waits for its end, and then starts VPP; one that answers just inside the limits is adopted (`TestSilentVPPIsEndedAfterTheLimits`, with systemd too, where Ze also waits for the unit). The time for the old VPP does not count against the start of the new one (`TestOldVPPTakesNoTimeFromTheStart`). When a process of either kind cannot be ended, the start fails under `doctor-vpp-process` with the text of "Before and after", example 13, Ze tries again, and no second VPP runs beside it (`TestOwnerlessVPPThatStaysStopsTheStart`). Ze learns of the crash of the adopted VPP through the pidfd and starts VPP again. A normal stop of `ze`, and a commit that disables VPP or changes a start setting, end it (`TestAdoptedVPPIsSupervisedWithoutSystemd`) | A VPP on the socket that the record does not prove to be Ze's: it is reported as `doctor-vpp-not-ours` and never signalled. A process that Linux does not let Ze end, with the command that ends it |
+| AC-27 | A host with systemd. A commit changes a setting that VPP reads at its start, then one disables VPP. Another commit changes a timer of Ze alone. The daemon stops and starts | The first commit stops the unit, waits for its end up to 45 seconds, and gives a VPP that read the new settings. The one that disables VPP ends it, and only then drops the files of its start. A commit that cannot stop the unit is refused, and that VPP stays (`TestCommitStopsTheVPPInItsUnit`). A refused candidate gives back a VPP with the settings of before (`TestRefusedCommitRestoresTheVPPOfBefore`). A VPP that an upgrade kept is stopped in the unit of the release before (`TestCommitStopsTheVPPOfTheReleaseBefore`). While Ze's VPP runs outside every `ze-vpp@` unit, the first two commits are refused with the text of "Before and after", example 14, before the manager ends: the PID of VPP, its settings and its traffic stay as they were, also when the connection to VPP is lost at that moment. After the printed command the same commit succeeds (`TestCommitIsRefusedBesideAVPPOutsideItsUnit`). `doctor-vpp-outside-unit` prints the same command (`TestOutsideUnitFixEndsThatVPP`). The commit of a timer, and a stop or a restart of the daemon, keep the same process (`TestDaemonRestartKeepsTheVPPInItsUnit`) | The outage of a commit that needs another VPP |
+| AC-28 | `startup.conf` is replaced while the start command loads VPP; or `/run/ze-vpp/startup.conf` has no `path` line | The start command refuses under `doctor-vpp-process`, names the file, and writes no record (`TestChangedStartupConfEndsTheStart`, `TestOwnStartupConfNeedsItsPathLine`). A reader of the file never sees a part of it (`TestStartupConfIsPublishedWhole`) | A file in another place that a person named with `--config`, without the line: it is started |
+| AC-29 | A VPP was just started. Its load is slow; or its process ends before it answers; or the connection is lost during the check | Ze waits for the API socket for 30 seconds, the load included, and stops waiting at once when the process ended (`TestStartWaitsForASlowLoad`). A connection lost during the check is a failed start under `doctor-vpp-process`: Ze stops that VPP, stores no result and no refusal, and tries again (`TestLostConnectionIsNoMissingModule`) | A VPP that answers and refuses a command of the check: that is `doctor-vpp-module-missing`, as in AC-16 |
+| AC-30 | With systemd and without. The configuration enables a plugin while no `ze` runs, and the next `ze` finds its VPP, which was not given that plugin. Then a commit that VPP can take live. Then VPP is restarted | When the firewall needs the absent plugin (`acl_plugin.so`, `nat_plugin.so` for a NAT chain, `policer_plugin.so` for `limit-rate`), Ze ends that VPP, waits for its end, and only then starts one that has the plugin. It programs nothing in the old one and publishes no ready event for it, also when one of its links is up, and no link of the new one forwards before its rules are bound (`TestAdoptedVPPWithoutTheFirewallPluginIsReplaced`). For any other absent plugin, the policer that only traffic control or PPPoE needs included, Ze adopts that VPP with the same PID, does not ask it for the messages of the absent plugin, sends it no LCP command when the LCP plugin is the absent one, and accepts the commit, unless that commit makes the firewall need the plugin: then VPP is replaced as for a start setting. It warns under `doctor-vpp-module-missing` with the text of "Before and after", example 15, and `ze doctor` in its own process reports the same. The report of a refused start and this warning do not clear each other. After the printed command VPP has the plugin and the warning is gone (`TestAdoptedVPPMayLackAPlugin`, `TestLiveCommitSkipsAnAbsentPlugin`, `TestAbsentPluginWarningEndsWithTheRestart`) | What an absent plugin does that the firewall does not need is not there until the restart: the warning says so. Until Ze has ended it, the old VPP forwards as it did while no `ze` ran. A VPP that Linux does not let Ze end, as in AC-26. A plugin that is there with messages of another layout still fails |
 
 ## End-to-End User Stories
 
@@ -690,15 +780,21 @@ Order with those three:
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
+
+Status: "landed" is committed before phase 3, an empty cell landed with phase 3 (`c66dde080a`), "7407cee41f" landed with that commit, and "to write" has no test yet.
+
 | Test | Validates | Status |
 |------|-----------|--------|
 | `TestMemoryLoadSealsEachFile` | A loaded file cannot be written, grown or shrunk | landed |
 | `TestMemoryLoadRefusesAlteredFile` | One changed byte is refused by name | landed |
 | `TestMemoryLoadRefusesUnlistedFile` | A file outside the manifest is refused | landed |
-| `TestMemoryLoadKeepsOnlyNeededLibraries` | `libvcl_ldpreload.so` is not preloaded | landed |
+| `TestMemoryLoadKeepsOnlyNeededLibraries` | The real load preloads the interception library and what the program needs, in that order. A library that only a module needs is in memory and named for that module alone. A library such as `libvcl_ldpreload.so`, which nothing needs, is closed | landed, changed by 7407cee41f |
+| `TestModuleLibrariesAreNotPreloaded` | AC-24: what a module needs besides is named for it, each library after its own needs, and a library has its own list. Two libraries that need each other are refused | 7407cee41f |
+| `TestModuleNeedsAreLimited` | AC-24: 64 needed libraries are accepted, and 65 are refused | 7407cee41f |
+| `TestManyOpenFilesStopOnlyTheLoad` | AC-25 | 7407cee41f |
 | `TestMemoryLoadRefusesMissingLibrary` | A `DT_NEEDED` name absent from the bundle is refused by name | landed |
 | `TestMemoryLoadClosesFilesOnRefusal` | A refused load leaves no open file | landed |
-| `TestMemoryLoadPlacesTheTable`, `TestTableNamesEachFile` | Number 1000, and what the table holds: the count, the program's path and one line per memory file | landed |
+| `TestMemoryLoadPlacesTheTable`, `TestTableNamesEachFile` | Number 1000, and what the table holds: the count, the program's path and one line per memory file, with the numbers of what it needs | landed, changed by 7407cee41f |
 | `TestMemoryLoadOfOneFile` | A program without a loader is one memory file, with no library and no table | landed |
 | `TestMemoryRefusalKinds`, `TestCheckMemoryStartFollowsTheSetting` | The kinds of a host's refusal | landed |
 | `TestMemoryStartsRealProgram` | A program starts through `LoadMemory` and `Become` with the library | landed |
@@ -709,7 +805,8 @@ Order with those three:
 | `TestLibraryBuildRefusesOtherZig` | `./le build memory-library update` and `check` with no zig, or with another version, refuse, compile nothing, and name the command that installs the pinned one | landed |
 | `TestVPPTagStartsNoVerifyRun` | AC-21, read from `.github/workflows/verify.yml`, beside the other tests of `internal/le/workflowcheck` | landed |
 | `TestLibraryImportsOnlyListedSymbols`, `TestLibraryExportsWhatItAnswers` | Names and versions of "The library", and that it exports the calls it answers and no other | landed |
-| `TestLibraryAnswersEachCall` | Run by `./le build memory-library check` on Linux, as are the four tests below, and never by the ordinary unit tests: a small C-library program, started from memory with the library, makes each call of the list on a name of the table, on a missing name under `/ze-memory` and on a file outside | landed |
+| `TestLibraryAnswersEachCall` | Run by `./le build memory-library check` on Linux, as are the five tests below, and never by the ordinary unit tests: a small C-library program, started from memory with the library, makes each call of the list on a name of the table, on a missing name under `/ze-memory` and on a file outside. `dlerror` is one of the calls | landed, changed by 7407cee41f |
+| `TestLibraryOpensNeedsWithTheFile` | AC-24: `dlopen` opens the needed libraries of a file in their order, before the file | 7407cee41f |
 | `TestLibraryNamesItsFrames` | `dladdr`, the path of a stack unwinder, and a real crash name the files of the table | landed |
 | `TestLibraryPassesOnUnchanged` | The same program with and without the library gets the same result and `errno` outside `/ze-memory` | landed |
 | `TestLibraryFoldersInThreads` | Many threads list folders at once, and a 17th open folder gets `EMFILE` | landed |
@@ -739,9 +836,22 @@ Order with those three:
 | `TestBundleDoctorReportsMemoryRefusal` | The doctor check, its two memory codes, the missing-module code and the not-checked code | |
 | `TestExpectedDigestIsEmbeddedManifest` | A start record of a memory start is adopted | |
 | `TestStartupConfFromMemoryNamesTheTablePath` | `path /ze-memory/lib/vpp_plugins` for memory, the folder for files | |
-| `TestPackageUnitHasNoVPPWritablePath` | `ze.service` of a package | |
+| `TestPackageHoldsNoVPPFile`, `TestPackageUnitPreservesKernelModulePreStep` | `ze.service` of a package has no `ReadWritePaths` and still loads kernel modules as root | |
 | `TestStagedUpdateHoldsNoVPPFolder` | Self-update; replaces `TestStagedUpdateWritesVPPFirst` | |
 | `TestPackageUpgradeTouchesNoVPPFolder` | The scripts; replaces `TestFailedUpgradeKeepsOldVPPRuntime` | |
+| `TestChangedStartupConfEndsTheStart`, `TestOwnStartupConfNeedsItsPathLine`, `TestStartupConfIsPublishedWhole` | AC-28 | 7407cee41f |
+| `TestDoctorFollowsTheChoiceOfTheDaemon` | AC-13: the doctor follows the `path` line when its own process has no `ZE_FOLDER` | 7407cee41f |
+| `TestDoctorWarnsOnceAboutAClosedRunFolder`, `TestDoctorIgnoresTheRefusalBesideAVPPInUse` | One warning for a user who may not enter `/run/ze-vpp`. A refusal beside an accepted VPP that runs is no finding | 7407cee41f |
+| `TestRefusedCommitKeepsTheManagerThatTriesAgain` | AC-7: a commit during a refused boot | 7407cee41f |
+| `TestOwnerlessVPPIsAdopted` | AC-9, AC-26. It replaces `TestOwnerlessVPPIsEndedBeforeTheStart`, which expects that Ze ends its own VPP | to write |
+| `TestOwnerlessVPPThatStaysStopsTheStart` | AC-26: now with a VPP of another digest and with a silent one, the two that Ze ends | 7407cee41f, to change |
+| `TestOwnerlessVPPOfAnotherReleaseIsReplacedOnce`, `TestRecordedVPPIsFoundWithoutItsSocket`, `TestSilentVPPIsEndedAfterTheLimits`, `TestOldVPPTakesNoTimeFromTheStart`, `TestAdoptedVPPIsSupervisedWithoutSystemd` | AC-26 | to write |
+| `TestAdoptedVPPWithoutTheFirewallPluginIsReplaced` | AC-30: with systemd and without, for each of the three plugins. The old VPP has ended, with nothing programmed in it, before the new one starts | to write |
+| `TestCommitIsRefusedBesideAVPPOutsideItsUnit`, `TestOutsideUnitFixEndsThatVPP` | AC-27 | to write |
+| `TestAdoptedVPPMayLackAPlugin`, `TestLiveCommitSkipsAnAbsentPlugin`, `TestAbsentPluginWarningEndsWithTheRestart` | AC-30 | to write |
+| `TestOnlyAStartAsksTheHostForMemory` | AC-25: a VPP that runs is adopted on a host that would refuse a start now | 7407cee41f |
+| `TestCommitStopsTheVPPInItsUnit`, `TestRefusedCommitRestoresTheVPPOfBefore`, `TestDaemonRestartKeepsTheVPPInItsUnit`, `TestCommitStopsTheVPPOfTheReleaseBefore` | AC-27 | 7407cee41f |
+| `TestStartWaitsForASlowLoad`, `TestLostConnectionIsNoMissingModule` | AC-29 | 7407cee41f |
 
 Tests of deleted behavior go with it. `ze-test-judge` judges each one that is removed or changed.
 
@@ -750,9 +860,14 @@ Tests of deleted behavior go with it. `ze-test-judge` judges each one that is re
 |-------|-------|------------|---------------|---------------|
 | Size of a bundle file | the manifest's size | exact size | one byte less | one byte more |
 | Open folders of the table | 0-16 | 16 | N/A | 17 |
+| Libraries that one file needs | 0-64 | 64 | N/A | 65 |
+| Number of a memory file, in the load alone | 3-999 | 999 | 2 | 1000 |
 | `vm.memfd_noexec` | 0-2 | 1 | N/A | 2 |
 
 ### Functional Tests
+
+The drivers of the first five landed with phase 3 (`internal/test/fixture/register_vpp_memory.go`). Their `.ci` files are drafts in `test/draft/vpp`, which git ignores, and are still to be promoted. `test/vpp/bundle-unpack.ci` is still in the tree, and its driver is gone: it goes with that promotion.
+
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `bundle-memory-start` | `test/vpp/bundle-memory-start.ci` | VPP stub starts from the binary, connects, and no folder appears. Replaces `bundle-unpack.ci` | |
@@ -765,10 +880,10 @@ Tests of deleted behavior go with it. `ze-test-judge` judges each one that is re
 ### Proofs with real VPP
 | Run | Proves |
 |-----|--------|
-| `./le test deployment vpp-direct-start` (new), on the Linux server `claude` | AC-1, AC-2, AC-4, AC-7 in a pid namespace of its own, AC-9 to AC-12, AC-13 with `ZE_FOLDER` for `ze.service` alone, AC-16, AC-19, AC-22 with both files removed, and AC-23. It needs `strace` |
+| `./le test deployment vpp-direct-start` (new), on the Linux server `claude` | AC-1, AC-2, AC-4, AC-7 in a pid namespace of its own, AC-9 to AC-12, AC-13 with `ZE_FOLDER` for `ze.service` alone, AC-16, AC-19, AC-22 with both files removed, AC-23, and AC-24 with the Linux control plane on. It needs `strace`. What phase 3 landed of it reads a VPP that already runs in its unit: its program, its mapped files, its rights, the release folder, and its crypto engines. The rest is phase 4 |
 | `./le test qemu vpp-unit guest debian` (exists), amd64 | AC-3 only, with the emulated IOMMU and card the guest has today |
 | `./le test qemu vpp-bundle` (exists) | AC-13 on the appliance, and the check after the start for a VPP from files |
-| `./le test deployment vpp-bundle` (exists), one container image, on the server | AC-14 |
+| `./le test deployment vpp-bundle` (exists), one container image, on the server | AC-14. AC-9 and AC-26 without systemd: `ze` is killed and started again, and VPP keeps its PID. AC-30 in the same run, with a VXLAN tunnel and then a firewall added to the configuration while `ze` is down: VPP keeps its PID for the first, and is replaced for the second |
 
 The server is shared, so its run holds the machine alone (`./le coord host`, `exclusive`). Its folders, release names, network namespaces and units are named for the test. Some paths of a package are fixed: `/usr/bin/ze`, `/usr/lib/ze`, `ze.service`, `ze-vpp@.service` and `/run/ze-vpp`. When one of them exists before the run, the run refuses and changes nothing. It removes all that it made afterwards, also after a failure, and checks that nothing is left.
 
@@ -780,6 +895,7 @@ The server is shared, so its run holds the machine alone (`./le coord host`, `ex
 - `internal/component/config/system` - self-update stops unpacking VPP
 - `internal/component/cmd/show` - `vpp-on-disk` goes
 - `internal/plugins/local` - `vpp-on-disk` and the purge of unpacked folders go
+- `internal/plugins/firewall/vpp` - its three VPP plugins are registered as plugins that VPP must not run without
 - `internal/plugins/systemd` - the writable VPP folder of `ze.service` goes
 - `internal/le/build/release` - the package scripts and the package unit lose the VPP folder
 - `internal/le/test/qemu` - the existing guest proofs start VPP from `ze`
@@ -796,9 +912,9 @@ The server is shared, so its run holds the machine alone (`./le coord host`, `ex
 | Editor autocomplete | N-A | No leaf |
 | Functional test for new RPC/API | Yes | `test/vpp/bundle-memory-start.ci` and its four siblings |
 | Pipe completeness | N-A | `show version list` keeps its renderer |
-| Env var registration | Yes | One private test key that hides one module (AC-16), only in a test build, as `internal/component/vpp/systemd_test_override_zetest.go` does. The names go through the table, not the environment |
+| Env var registration | Yes | Private test keys, only in a test build: one that hides one module (AC-16), and the two that name another embedded VPP and another run folder, which a shipped `ze` no longer reads. They are built as `internal/component/vpp/systemd_test_override_zetest.go` does. The names go through the table, not the environment |
 | Doctor check for runtime dependencies | Yes | Executable memory files: `vppBundleDoctorCheck`, code in `internal/component/vpp/register_doctor_codes.go` |
-| Doctor code per problem class | Yes | `doctor-vpp-memory-refused` (setting, policy, kernel, or an error without a kind), `doctor-vpp-bundle-mismatch` (a wrong bundle in a folder, or a `ze` whose VPP lacks a file: its text explains both), `doctor-vpp-process` (exists: also a `start-check` that cannot be written), `doctor-vpp-memory-short` (no memory for VPP's files), `doctor-vpp-module-missing` (VPP did not load what Ze gave it), `doctor-vpp-not-checked` (a warning: Ze adopted a running VPP and cannot tell what it was given), `doctor-vpp-bundle-damaged` (altered `ze`), `doctor-vpp-bundle-missing` (no VPP). Post-config phase |
+| Doctor code per problem class | Yes | `doctor-vpp-memory-refused` (setting, policy, kernel, or an error without a kind), `doctor-vpp-bundle-mismatch` (a wrong bundle in a folder, or a `ze` whose VPP lacks a file: its text explains both), `doctor-vpp-process` (exists: also a `start-check` that cannot be written, a `startup.conf` that changed or lacks its `path` line, a connection lost during the check, and a VPP of an earlier `ze` that has to be ended and cannot be), `doctor-vpp-outside-unit` (exists: its fix changes, and it is also the reason of a refused commit), `doctor-vpp-memory-short` (no memory for VPP's files), `doctor-vpp-module-missing` (VPP did not load what Ze gave it, and, as a warning, an adopted VPP that was not given an enabled plugin: its text explains both), `doctor-vpp-not-checked` (a warning: Ze adopted a running VPP and cannot tell what it was given), `doctor-vpp-bundle-damaged` (altered `ze`), `doctor-vpp-bundle-missing` (no VPP). Post-config phase |
 | Prometheus counters/metrics | No | No new running state |
 | BGP family surface (new SAFI / capability / attribute) | N-A | Not BGP |
 
@@ -807,7 +923,7 @@ Discovery: `ai/INDEX.md` gets a row for the direct start that names the design p
 ### Documentation Update Checklist (BLOCKING)
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
-| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `features/installation.md`, `features/self-update.md` |
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `features/installation.md`, `features/self-update.md`, `features/vpp-failure-lifecycle.md` |
 | 2 | Config syntax changed? | No | - |
 | 3 | CLI command added/changed? | Yes | `docs/guide/command-catalogue.md` |
 | 4 | API/RPC added/changed? | Yes | The same page: one field of `show version list` goes |
@@ -818,21 +934,24 @@ Discovery: `ai/INDEX.md` gets a row for the direct start that names the design p
 | 9 | RFC behavior implemented, changed, or newly proven? | No | - |
 | 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/qemu-integration.md`: `vpp-unit` starts VPP from `ze`. `docs/architecture/le-tooling.md`: the server proof |
 | 11 | Adds, completes or removes something a comparison with other router software lists? | No | No comparison page names the unpacking (searched) |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/vpp-direct-start.md`, `docs/research/vpp-deployment-reference.md`, `docs/architecture/cli/plugin-modes.md`, `docs/architecture/appliance/self-update.md`, `docs/architecture/appliance/release-build.md` (the committed library and its check), `docs/architecture/le-tooling.md` (the new action), `docs/guide/developer-setup.md` (the page of `./le setup`: zig, its one version, and who needs it; corrected in phase 2), `internal/core/README.md`, `ai/digests/vpp-dataplane.md`, `ai/INDEX.md` |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/vpp-direct-start.md`, `docs/research/vpp-deployment-reference.md`, `docs/architecture/cli/plugin-modes.md`, `docs/architecture/appliance/self-update.md`, `docs/architecture/appliance/release-build.md` (the committed library and its check), `docs/architecture/le-tooling.md` (the new action), `docs/guide/developer-setup.md` (the page of `./le setup`: zig, its one version, and who needs it; corrected in phase 2), `internal/core/README.md`, `ai/digests/vpp-dataplane.md`, `ai/INDEX.md`. In phase 4, `docs/architecture/vpp-direct-start.md` once more: its section "When Ze stops a VPP that runs" still says that the next `ze` ends the VPP of one that died, and its section "The check after the start" speaks of a VPP in its unit alone. Also in phase 4, `docs/architecture/firewall/fw-6-firewall-vpp.md`, "The VPP plugins the firewall loads": Ze does not run VPP without them |
 | 13 | Route metadata keys added/changed? | No | - |
 | 14 | Prometheus counters added/changed? | No | - |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | - |
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | The pages of rows 6 and 12 name deleted functions; phase 3 corrects them |
-| 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/architecture/doctor-and-health-checks.md`, row `vpp-bundle` |
+| 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/architecture/doctor-and-health-checks.md`, rows `vpp-bundle` and `vpp-unit`, whose fix changes |
 
 ### Public Pages (BLOCKING when an operator sees the change)
 | Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
 |---------|-------------------------------|----------------------------------------|-------|
 | Feature declaration (`features/`) | `features/installation.md`, `features/self-update.md` | They describe the unpacked folder and the staged unpacking | 3 |
 | User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/vpp.md`, `docs/guide/ze-install.md`, `docs/guide/self-update.md`, `docs/guide/command-catalogue.md` | Unpacking and repair, `vpp-on-disk`, the package's 30 second wait. Missing in the VPP guide: on which hosts the start was proven, and how to report a host where it fails; how much memory VPP's files hold, the three refusals (memory forbidden, memory short, a module that did not load), the warning for a VPP that was not checked, that VPP's own CLI command `restart` closes its sockets and starts nothing (today too), so that VPP is restarted through its unit, that `show plugins` prints a path under `/ze-memory`, which is no folder of the host, core files, that `/memfd:vpp (deleted)` is how Linux names a file that was never on a drive, and that a security tool which watches for programs started from memory must allow Ze | 3 |
+| User documentation, for the adoption | `docs/guide/vpp.md` | Four statements become wrong. "Ze does not use a VPP that lacks a plugin the config needs, and `ze doctor` names the plugin and the feature": an adopted VPP stays in use, with a warning, unless the firewall needs the plugin. "When `ze` died and left its VPP running there, the next `ze` ends that VPP before it starts its own": it adopts it. Turning `vpp` off with a VPP outside its unit: the commit is refused. "Restart fix" for `doctor-vpp-outside-unit`: another command. Missing: that a starting `ze` ends its VPP when it does not answer within the two recovery limits; that it replaces a VPP that lacks a plugin of the firewall, which stops the traffic until the new one is ready; and that `startup-cli-file` runs again at each adoption, so its commands have to bear a second run in the same VPP | 4 |
+| User documentation, for the codes | `docs/guide/health-checks.md` | `doctor-vpp-module-missing` has a second meaning, a warning | 4 |
+| Feature declaration, for the adoption | `features/vpp-failure-lifecycle.md`, and its row in `docs/features.md` | They describe the adoption and the outside-unit VPP of a host with systemd | 4 |
 | Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | none: `rg -i` for `unpack` beside `vpp`, and for `vpp/runtime`, over `website` without `blog/` and `changes/` | - | - |
 | Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | none: the same search | - | - |
-| Wiki (`grep -il "<subject>" ../wiki/*.md`) | `install.md`, `self-update.md` | They follow the guides | wiki sync |
+| Wiki (`grep -il "<subject>" ../wiki/*.md`) | `install.md`, `self-update.md`, `vpp.md`, `health-checks.md` | They follow the guides | wiki sync |
 
 ## Design presentation
 
@@ -947,7 +1066,55 @@ With a DPDK card configured, the second line says to free memory or to raise the
 |--------|-------|
 | Nothing. VPP is used | VPP is used and runs on. `warning: VPP was not checked: Ze cannot tell which plugins, crypto engines and drivers it was given` / `Ze keeps this VPP, because it may be forwarding. A restart of VPP checks it, and stops its traffic until VPP is back` / `fix: sudo systemctl restart ze-vpp@26.53.41.service` |
 
-This is for a host with systemd. Without it, a restarted daemon adopts no VPP, so the message cannot appear.
+Without systemd the fix is `ze request restart`. It ends VPP with `ze`, and whoever started `ze` starts it again.
+
+12. A commit changes a setting that VPP reads at its start, on a host with systemd: `set vpp plugins dpdk false`, then `commit`. "Before" is before `7407cee41f`.
+
+| Before | After |
+|--------|-------|
+| The commit succeeds. VPP (PID 4711) runs on with the old setting, and nothing says so | The commit stops `ze-vpp@26.53.41.service`, waits for its end and starts VPP with the new setting, as another process. Traffic through VPP stops until it is back. When the new VPP is refused, the commit fails and VPP comes back with the setting of before |
+
+13. `ze` is killed on a host without systemd and comes back. Its VPP (PID 4711) ran on.
+
+| Before | After |
+|--------|-------|
+| Ze ends PID 4711 and starts VPP again, which stops the traffic. Before `7407cee41f` it started a second VPP beside the first | Ze uses PID 4711 and the packets keep flowing |
+
+When PID 4711 does not answer, nobody has to do anything. In the log:
+
+| Before | After |
+|--------|-------|
+| With a socket that is gone, Ze starts a second VPP beside PID 4711. With systemd, Ze tries again without end and leaves PID 4711 running | `warning: the VPP that an earlier ze started (process 4711) did not answer within 30 seconds` / `Ze ends it and starts VPP again, as it does with a running VPP that stops answering. Traffic through VPP stops until it is back` / `to follow it: ze show vpp` |
+
+Only when Ze cannot end that process, in the log and in `ze doctor`:
+
+| Before | After |
+|--------|-------|
+| `error: VPP cannot start: Ze cannot stop the VPP that an earlier ze left running`, with no process number and no command that ends it | `error: VPP cannot start: Ze cannot end the VPP that an earlier ze left running (process 4711)` / `Linux refused the signal: operation not permitted. Ze starts no second VPP beside it, and goes on trying` / `fix: sudo kill -KILL 4711` |
+
+After that command Ze starts VPP by itself.
+
+14. The commit of example 12, while Ze's VPP (PID 4711) runs outside every `ze-vpp@` unit.
+
+| Before | After |
+|--------|-------|
+| The commit succeeds, and PID 4711 runs on with the old setting. `ze doctor` says `fix: sudo systemctl restart ze-vpp@26.53.41.service`, which leaves PID 4711 running | `error: VPP cannot take this commit: it runs outside ze-vpp@26.53.41.service` / `VPP reads these settings only when it starts, and Ze does not end a VPP that no unit holds (process 4711). Nothing was changed. Run the command, which stops the traffic until VPP is back, and commit again` / `fix: sudo kill 4711 && tail --pid=4711 -f /dev/null && sudo systemctl start ze-vpp@26.53.41.service` |
+
+The second part of that command waits until the process is gone. `doctor-vpp-outside-unit` prints the same command.
+
+15. `ze` comes back to a VPP (PID 4711) that was started before the firewall was configured. In the log:
+
+| Before | After |
+|--------|-------|
+| `error: VPP plugin acl_plugin.so, needed by firewall-acl, does not provide its required binary APIs`. Ze does not use VPP, and tries again without end | `warning: the VPP that an earlier ze started (process 4711) runs without acl_plugin.so, which the firewall needs` / `VPP loads a plugin only when it starts, and Ze does not run VPP without its firewall. Ze ends this VPP and starts it again with the plugin. Traffic through VPP stops until it is back` / `to follow it: ze show vpp` |
+
+For a plugin that the firewall does not need, in the log and in `ze doctor`:
+
+| Before | After |
+|--------|-------|
+| The same error, with `vxlan_plugin.so` and `vxlan-tunnel` | VPP is used and runs on. `warning: VPP runs without vxlan_plugin.so, which the configuration enables` / `VPP loads a plugin only when it starts, and this VPP was started before. The setting takes effect at the next restart of VPP, which stops its traffic until VPP is back` / `fix: sudo systemctl restart ze-vpp@26.53.41.service` |
+
+Without systemd the fix is `ze request restart`, as in example 11.
 
 ### Alternatives set aside
 
@@ -956,7 +1123,7 @@ This is for a host with systemd. Without it, a restarted daemon adopts no VPP, s
 | A patch to VPP that takes the path of each plugin from `startup.conf` | Thomas chose the wrapper: "if it can work with an unmodified VPP why did you do it that way?", then "that way we can use it with other daemons" and "yes it would allow us to start other daemons with virtual FS unmodified". The patch would fail loudly when VPP changes, and the check after the start replaces that. It would also need new bundles, a new publication and a new pin |
 | The interception as a `ze` process of its own, which answers VPP's system calls from outside through seccomp user notification | Built and measured on 31 December 2026: real VPP started with its crypto engines, all in Go, with no C and no library. `ze` answered 114 of its 146 file calls, and the CLI answered after 623 ms. It could also serve a daemon that does not use the C library. But the process must stay for as long as VPP runs (175 MB in that rough test). When it was killed VPP forwarded on, and every later `open` failed with `ENOSYS`, because Linux never removes the filter. Shown both, with the library recommended, Thomas said "lgtm" to the library |
 | Give the names to the library in an environment variable, as the side test did | It passes to every program VPP starts and shows in `/proc/<pid>/environ`. A sealed memory file does neither |
-| Publish the built library beside the bundle, with a pin of its own | A second pin, a second publication and a second download, for two files of about 18 KB. Committed files need none of them |
+| Publish the built library beside the bundle, with a pin of its own | A second pin, a second publication and a second download, for two files of about 20 KB. Committed files need none of them |
 | Compile the library with GCC in a pinned container | It needs Docker, and one compiler for each architecture. `zig cc` builds both files on any host, and Thomas chose it |
 | Build the library inside the VPP bundle | The bundle key would change, so the published bundles and their pin would no longer be valid. The library would also belong to VPP, and it must not |
 | A folder of links to the memory files | User `ze` can change a link after the check, so what was checked is not what runs. It also leaves a folder to clean up |
@@ -965,6 +1132,8 @@ This is for a host with systemd. Without it, a restarted daemon adopts no VPP, s
 | Mount an image from the binary | Thomas refused it |
 
 ### Documents departed from
+
+These three rows were presented as departures on 31 December 2026 and corrected by `271c7d60b2`. The design now agrees with them as they stand.
 
 `docs/research/vpp-deployment-reference.md`, Design decisions, the two rows of 2026-12-24 that unpack VPP:
 
@@ -1000,21 +1169,23 @@ No choice is open.
 1. **Phase: Wiring (MANDATORY FIRST)** -- the five wiring tests, drafted outside `test/`, and the stub bundle they need. These tests keep today's VPP stub, a script with no loader, so they need no C compiler. The bundle of such a stub becomes one memory file, with no library and no table, so these tests prove the path through Ze and not the library. The program that exercises the library is in C: `./le build memory-library check` compiles and runs it from phase 2 on
    - Tests: the Wiring Test table
    - Verify: each one fails because VPP starts from a folder or because the doctor says nothing
+   - State on 1 January 2027: drafted, with their drivers landed in phase 3. To do: promote the five `.ci` files and remove `test/vpp/bundle-unpack.ci`
 2. **Phase: The library (LANDED 2026-12-31: `3a1f509b85`, `79814ff29e` for crash reports, `d96199e128` for AC-21)** -- the pinned zig in `./le setup`, the C source, `./le build memory-library`, the two built files with their record, and the embedding. A commit of its own: nothing uses it yet. Search the v26.06 source for each other use of VPP's own path (A-6). The `verify` workflow stops starting on `vpp-` tags (AC-21), in a commit of its own
    - Tests: the `TestLibrary` tests, `TestSetupWithoutZigSucceeds`, `TestBundleImportsAreAllClassified`, `TestVPPTagStartsNoVerifyRun`, AC-17
    - Verify: with one call taken out of the source, the test of that call fails. A build on macOS and one on Linux give the same bytes (A-1)
-3. **Phase: The start and the deletions** -- in two halves.
-   - **The shared half (LANDED 2026-12-31: `320fcfe140`)**: the memory load, the table and `Become` in `internal/core/programbundle`. Nothing in the product calls it yet.
-   - **VPP's half, the switch (open)**: one commit, because a part of it alone leaves VPP with no start or with two. It lands after the website publication of 31 December 2026. Session `win7-agy` edits `internal/component/vpp/unit_doctor.go` and the labs of `internal/le/test/deployment/vpplifecycle`, so agree with it before the first edit.
+3. **Phase: The start and the deletions (LANDED 2027-01-01)** -- in two halves.
+   - **The shared half (`320fcfe140`)**: the memory load, the table and `Become` in `internal/core/programbundle`.
+   - **VPP's half, the switch (`c66dde080a`, and `271c7d60b2` for the decision rows)**: one commit, because a part of it alone leaves VPP with no start or with two.
+   - **What a systemd guest and an independent review found afterwards (`7407cee41f`)**: AC-24 to AC-29, and the additions to AC-7 and AC-13. AC-26 landed there in another form, which ends a VPP that is alive and forwarding. The decision of 23 November 2026 on a VPP proven alive forbids that, so phase 4 changes it.
 
    For the switch, delete first, then write (`ai/rules/no-layering.md`): "What is deleted", then the source function, the `path` line as the daemon's choice, the call of the memory load with its error table, the start command, the child start, the check after the start, the doctor. The shared VPP stub of `test/vpp` and of the reload test learns to answer the three `show` commands, or the check refuses it in every VPP test. Move every lab and proof that the census names from `vpp/runtime` to `vpp` in the same commit, because `FindIn` no longer looks in the first. Other sessions edit these labs, so agree with them first (`./le coord`). The unit tests that hold `vpp/runtime` change in this commit too, as the table below says. Correct every page of the Public Pages table and rows 12, 16 and 17
    - Tests: the Unit Tests and Functional Tests tables, and the table "Unit tests that hold `vpp/runtime`"
    - Verify: each new test fails before its code; the wiring tests pass; the search of the census finds no reader of the folder
-4. **Phase: The server proof** -- write `./le test deployment vpp-direct-start` and run it on the server `claude`. The existing `vpp-unit` guests install `ze` alone, and the Debian one runs for AC-3
-   - Tests: the table "Proofs with real VPP"
-   - Verify: AC-2 fails when the library does not answer `readlink`. The trace of AC-19 is searched, and a path under `/ze-memory` put into it on purpose is found
-5. **Phase: The neighbours** -- move the guest scenarios of `spec-vpp-failure-lifecycle` and the container proof to the new start. That spec runs its own guests. Here the server proves adoption, restart and crash
-   - Tests: AC-9, AC-10, AC-14
+4. **Phase: The adoption, then the server proof (RUNNING)** -- first the code of "When a ze finds its VPP running", "An adopted VPP that lacks a plugin" and the refusal beside a VPP outside its unit, with the pages that the Public Pages table and row 12 of the documentation checklist give to this phase. `endOwnerlessVPP` goes before the adoption is written, except for a VPP of another digest, one that does not answer, and one that lacks a plugin of the firewall. Then complete `./le test deployment vpp-direct-start` and run it on the server `claude`. The existing `vpp-unit` guests install `ze` alone, and the Debian one runs for AC-3
+   - Tests: the unit tests marked "to write" and "to change", and the table "Proofs with real VPP"
+   - Verify: each of those unit tests fails before its code. AC-2 fails when the library does not answer `readlink`. The trace of AC-19 is searched, and a path under `/ze-memory` put into it on purpose is found
+5. **Phase: The neighbours** -- move the guest scenarios of `spec-vpp-failure-lifecycle` and the container proof to the new start. That spec is closed, so its guests run here. The server proves adoption, restart and crash
+   - Tests: AC-9, AC-10, AC-14, and AC-26 and AC-30 with real VPP in the container without systemd
    - Verify: green, with no unpack step left in any test
 
 Unit tests that hold `vpp/runtime`, all for phase 3. Found on 31 December 2026 by a search of the `_test.go` files of `internal`, `cmd` and `test` for `vpp/runtime`, for the joined `"vpp", "runtime"`, and for the constant `RuntimeSubdir`. Run it again when the phase starts:
@@ -1046,6 +1217,12 @@ The tests of `UnpackFile` in `internal/core/programbundle/unpack_test.go` stay w
 | Correctness | Every refusal of the start command reaches the daemon and the doctor through `/run/ze-vpp/start-refusal` |
 | Correctness | The check after the start runs before anything is programmed in VPP, and an answer of VPP that it cannot read is a refusal |
 | Correctness | Because of the check, a restarted daemon stops a running VPP only for a stored refusal with the pidfd inode of that process |
+| Correctness | Only the commit path stops a VPP in its unit for other settings. No stop, restart or adoption of the daemon does |
+| Correctness | A starting `ze` ends a VPP with its own digest in three cases alone, with systemd or without: a stored refusal, which the check that this `ze` runs itself stores too, no answer within `alive-time` and `verify-time`, and an absent plugin of the firewall. No second VPP starts before the exit proof |
+| Correctness | The absent plugin of the firewall is looked for before the check, the startup file and the ready event, and no shared code names the firewall or its plugins |
+| Correctness | The refusal beside a VPP outside its unit comes before the manager is told to end |
+| Correctness | The warning on an absent plugin and the report of a refused start have different subjects, so neither clears the other |
+| Correctness | No library that only a plugin, an engine or a driver needs is preloaded |
 | Naming | The codes `doctor-vpp-memory-refused`, `doctor-vpp-memory-short`, `doctor-vpp-module-missing`, `doctor-vpp-not-checked` and `doctor-vpp-bundle-mismatch` are the same in the log, the report and the doctor |
 | Naming | The text of `doctor-vpp-bundle-mismatch` explains both of its causes, each with its own fix |
 | Generic part | Nothing in `internal/core/programbundle` or in the library names VPP, and there is no option for a second program |
@@ -1104,6 +1281,9 @@ The tests of `UnpackFile` in `internal/core/programbundle/unpack_test.go` stay w
 - Building VPP itself with zig is a separate experiment and not part of this spec. VPP is still compiled in its container.
 - glibc loads `libgcc_s.so.1` from the host when a program calls `backtrace`, `pthread_cancel` or `pthread_exit`, and `dpdk_plugin.so` imports the first two. The bundle lacks that library, and no file names it as needed. VPP started from files does the same today. So "no file of the host" has this one exception until a later bundle holds the library. The bundles and the pin of today stay valid.
 - VPP's own CLI command `restart` closes its sockets and starts nothing, before and after this work.
+- `startup-cli-file` runs again each time a daemon adopts a VPP that runs, today and after this work. So its commands have to bear a second run in the same VPP.
+- Without systemd, only the `ze` that bound a card to `vfio-pci` knows its driver of before. A `ze` that came back leaves the card on `vfio-pci` when it stops, today and after this work.
+- Without systemd, a `ze` that is killed while its start command still loads VPP leaves that start command running with no start record. The next `ze` cannot find it until the record is written, and can start a second VPP beside it. The load takes a few seconds at most.
 - A VPP core file refers to memory files. To debug one, take the files from the published bundle of that version.
 - A kernel older than Linux 6.9 has no pidfs and cannot run VPP under Ze, before and after this work. That leaves out the stock kernels of Ubuntu 24.04 (6.8) and of the RHEL 9 family (5.14).
 - Not proven, by Thomas's decision of 31 December 2026 (C-6): "if it works on the Claude server, we will accept that it work and users will have to report the issue for other OS if required".
@@ -1133,7 +1313,7 @@ The tests of `UnpackFile` in `internal/core/programbundle/unpack_test.go` stay w
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-23 all demonstrated, on the hosts of "Proofs with real VPP" (C-6), and every host left out is still named under Known Limitations
+- [ ] AC-1..AC-30 all demonstrated, on the hosts of "Proofs with real VPP" (C-6), and every host left out is still named under Known Limitations
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout by the main thread. No agent runs any `./le verify` command
