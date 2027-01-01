@@ -1,0 +1,98 @@
+# Test: Is a plain commit refused when it gives the SSH session that makes it to an IPsec
+#       tunnel, and accepted with the bypass the refusal names?
+#
+# QUESTION: from a live SSH editing session from 127.0.0.1 to 127.0.0.1:$PORT, a peer gets the
+# remote side 127.0.0.1/32.
+#   1. Does `commit now` fail, name the peer, and name `commit confirmed` and the bypass?
+#   2. Does `commit now` go in once the bypass is set, and does the session live on?
+# WHY NOT A UNIT TEST: proves that the addresses of the live SSH socket reach the check that
+# the ike plugin registers, through the session editor, and that the bypass the message
+# names keeps the session on a real kernel.
+#
+# VALIDATES: AC-12 of spec-ipsec-hold-before-delivery, its refusal and its bypass.
+# PREVENTS: an operator who ends his own session with a plain commit.
+#
+# MUTATION: dropping RegisterCommitCheck from register_commit_lockout.go accepts step 1.
+
+# bpf: the default `vpn ipsec application-override deny` loads a cgroup setsockopt guard.
+option=needs-linux:caps=net-admin,bpf
+# Serialize against every other real-XFRM ipsec test: the SPD is NODE-WIDE.
+option=exclusive:group=ipsec-xfrm
+option=timeout:value=90s
+option=storage:value=disk
+option=env:var=ze_test_ike_port:value=$PORT2
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=hold-confirm.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass
+		esp-group esp-default { lifetime 3600; proposal 1 { encryption aes256; hash sha256; } }
+		ike-group ike-default { key-exchange ikev2; lifetime 28800; proposal 1 { dh-group 14; encryption aes256; hash sha256; } }
+		site-to-site {
+			peer branch {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.3
+				traffic-selector 1 { local { prefix 127.0.0.0/8; } remote { prefix 198.18.1.0/24; } }
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=hold-confirm.script:terminator=EOF_SCRIPT
+# 1. The peer would take the session: the plain commit is refused.
+send set vpn ipsec site-to-site peer branch traffic-selector 1 remote prefix 127.0.0.1/32
+send commit now
+wait this commit gives the traffic of your own session from 127.0.0.1 to the IPsec tunnel of site-to-site peer branch
+wait commit confirmed <seconds>
+# The screen wraps the line after "remote", so the wait ends there.
+wait set vpn ipsec policy my-session remote
+
+# 2. The bypass that the refusal names keeps the session outside the tunnel.
+send set vpn ipsec policy my-session action bypass
+send set vpn ipsec policy my-session direction both
+send set vpn ipsec policy my-session local prefix 127.0.0.1/32
+send set vpn ipsec policy my-session remote prefix 127.0.0.1/32
+send set vpn ipsec policy my-session protocol 6
+send set vpn ipsec policy my-session order 1999
+send commit now
+wait committed
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start hold-confirm.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=3:exec=le test fixture plugin/session-editor $PORT hold-confirm.conf hold-confirm.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=stop:seq=4:name=daemon:signal=term

@@ -1,0 +1,142 @@
+# Test: Does a hub keep one entry that drops for each tunnel that is down, behind every
+#       operator order, and does it refuse a later discard with a way out that works?
+#
+# QUESTION: a hub with two spokes, neither up.
+#   1. Is a discard with an order behind the peers refused by `ze config validate`, with both
+#      ways out?
+#   2. Is the same discard accepted with the named order?
+#   3. Does a daemon list one `tunnel-hold` for each spoke, at priority 4294967291, on the
+#      real kernel?
+# WHY NOT A UNIT TEST: 3 is the kernel's own answer for what a start installs, read through
+# the operator command. 1 and 2 are the offline door, a process with no daemon.
+#
+# VALIDATES: AC-10 and AC-14 of spec-ipsec-hold-before-delivery.
+# PREVENTS: a start that leaves a spoke with no hold, so that what another spoke sends to it
+#           leaves in the clear.
+#
+# MUTATION: dropping installHoldsAtStart from applyConfigLocked lists no hold. Dropping
+# deliveredDiscardRefusals from spdOrderRefusals accepts the first configuration.
+
+# bpf: the default `vpn ipsec application-override deny` loads a cgroup setsockopt guard.
+option=needs-linux:caps=net-admin,bpf
+# Serialize against every other real-XFRM ipsec test: the SPD is NODE-WIDE.
+option=exclusive:group=ipsec-xfrm
+option=env:var=ze_test_ike_port:value=$PORT2
+option=timeout:value=90s
+option=env:var=ze_log_ike:value=info
+
+stdin=late:terminator=EOF_LATE
+vpn {
+	ipsec {
+		unmatched discard
+		policy inside {
+			action discard
+			order 4000
+			local { prefix 198.18.0.0/16; }
+			remote { prefix 198.18.0.0/16; }
+		}
+		esp-group esp-default { lifetime 3600; proposal 1 { encryption aes256; hash sha256; } }
+		ike-group ike-default { key-exchange ikev2; lifetime 28800; proposal 1 { dh-group 14; encryption aes256; hash sha256; } }
+		site-to-site {
+			peer spoke-a {
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.1
+				traffic-selector 1 { local { prefix 198.18.0.0/16; } remote { prefix 198.18.1.0/24; } }
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_LATE
+
+stdin=early:terminator=EOF_EARLY
+vpn {
+	ipsec {
+		unmatched discard
+		policy inside {
+			action discard
+			order 1999
+			local { prefix 198.18.0.0/16; }
+			remote { prefix 198.18.0.0/16; }
+		}
+		esp-group esp-default { lifetime 3600; proposal 1 { encryption aes256; hash sha256; } }
+		ike-group ike-default { key-exchange ikev2; lifetime 28800; proposal 1 { dh-group 14; encryption aes256; hash sha256; } }
+		site-to-site {
+			peer spoke-a {
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.1
+				traffic-selector 1 { local { prefix 198.18.0.0/16; } remote { prefix 198.18.1.0/24; } }
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_EARLY
+
+stdin=daemon:terminator=EOF_DAEMON
+bus {
+	endpoint engine-steps {
+		external {
+			run "le mock engine-steps ./engine-steps.json";
+		}
+		encoding json;
+	}
+}
+
+vpn {
+	ipsec {
+		unmatched bypass
+		esp-group esp-default { lifetime 3600; proposal 1 { encryption aes256; hash sha256; } }
+		ike-group ike-default { key-exchange ikev2; lifetime 28800; proposal 1 { dh-group 14; encryption aes256; hash sha256; } }
+		site-to-site {
+			peer spoke-a {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.1
+				traffic-selector 1 { local { prefix 198.18.0.0/16; } remote { prefix 198.18.1.0/24; } }
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+			peer spoke-b {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.3
+				policy-priority 1000
+				traffic-selector 1 { local { prefix 198.18.0.0/16; } remote { prefix 198.18.2.0/24; } }
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_DAEMON
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=late:exit=1
+expect=stdout:contains=vpn ipsec policy inside (discard, order 4000) drops packets that the tunnel of site-to-site peer spoke-a brings
+expect=stdout:contains=set vpn ipsec policy inside local prefix
+expect=stdout:contains=set vpn ipsec policy inside order 1999
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=early:exit=0
+expect=stdout:contains=configuration valid
+
+# The engine steps end with `request shutdown`, so this process exits when they are done.
+cmd=foreground:seq=3:exec=ze -:stdin=daemon:timeout=80s
+
+# ── Engine steps, dispatched inside the daemon ──
+
+command=show vpn ipsec dataplane policy | json
+expect=output:matches="action": ?"discard",[^}]*"direction": ?"out",[^}]*"dst": ?"198\.18\.1\.0/24",[^}]*"owner": ?"spoke-a",[^}]*"priority": ?4294967291,[^}]*"role": ?"tunnel-hold":timeout=30
+expect=output:matches="action": ?"discard",[^}]*"direction": ?"out",[^}]*"dst": ?"198\.18\.2\.0/24",[^}]*"owner": ?"spoke-b",[^}]*"priority": ?4294967291,[^}]*"role": ?"tunnel-hold":timeout=10
+
+expect=exit:code=0
+expect=stderr:contains=engine-steps: all steps passed
