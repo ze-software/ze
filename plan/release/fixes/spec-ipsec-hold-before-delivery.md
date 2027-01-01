@@ -9,7 +9,7 @@
 | Release reason | With default settings on Linux, a hub sends the traffic of a spoke whose tunnel is down in the clear when another spoke sent it |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 3/3, built, review repairs written |
+| Phase | 3/3, built and committed (62b42f16c4, 67e2b236cf, a0418dcd4d). The last packet tests pass. The run of `ipsec-hold-confirmed-comes-back` is open |
 | Handoff | - |
 | Updated | 2027-01-01 |
 
@@ -249,8 +249,8 @@ An `in` or `both` `bypass` does not pass forwarded traffic that a hold names, be
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Engine to dataplane package | `InstallPolicy` and `RemovePolicyParams`, role `tunnel-hold` | No |
-| Engine to the commit | `InProcessConfigVerifier`, `VerifyWarning`, `RegisterCommitCheck` | No |
+| Engine to dataplane package | `InstallPolicy` and `RemovePolicyParams`, role `tunnel-hold` | Yes: `test/ipsec/ipsec-hold-before-delivery.ci` |
+| Engine to the commit | `InProcessConfigVerifier`, `VerifyWarning`, `RegisterCommitCheck` | The refusals, yes: both files in `test/ipsec/`. The warnings in a unit test alone |
 
 ### Changed-Wire Census
 
@@ -271,12 +271,13 @@ No message and no key changes. `show vpn ipsec dataplane policy` lists `tunnel-h
 
 | ID | Assumption / Risk | Basis / Early signal | Validation / Mitigation | Status |
 |----|-------------------|----------------------|-------------------------|--------|
-| A-1 | Both defects are as read | The code. Not run | Phase 1 | unvalidated |
-| A-2 | The kernel compares a narrow and a wide policy by rank alone | Scenario `spd-discard-entry` | `TestHoldStopsWhatAnotherTunnelDelivers` | unvalidated |
-| A-3 | The exemption wins against a hold for its own device alone | Scenario `vti-unmatched-discard-interface-spd` | `TestHoldLetsARoutedTunnelTakeOver` | unvalidated |
-| R-1 | The ledger keeps or puts back the wrong entry | A tunnel carries nothing, or a clear packet after it went | `TestOneSelectorKeepsTheFirstEntry` | open |
-| R-2 | What a tunnel brings no longer arrives | Hosts behind the hub stop answering a spoke | Rows 1 and 2 of "What a commit says" | open |
-| R-3 | Tests expect rank 2001, a refusal that now waits, or a number of policies | Red tests, `TestPolicyOwnersOwnAChildSAForwardAllow` among them | The test judge, with this spec as the source | open |
+| A-1 | Both defects are as read | The code | Phase 1 and phase 2 | the first is validated: the three lab scenarios were red at f4fd4eb38f. For the second no red run is recorded here |
+| A-2 | The kernel compares a narrow and a wide policy by rank alone | Scenario `spd-discard-entry` | `TestHoldStopsWhatAnotherTunnelDelivers` | validated: both green at 67e2b236cf |
+| A-3 | The exemption wins against a hold for its own device alone | Scenario `vti-unmatched-discard-interface-spd` | `TestHoldLetsARoutedTunnelTakeOver` | validated: both green at 67e2b236cf |
+| R-1 | The ledger keeps or puts back the wrong entry | A tunnel carries nothing, or a clear packet after it went | `TestOneSelectorKeepsTheFirstEntry` | mitigated: it passes at 67e2b236cf |
+| R-2 | What a tunnel brings no longer arrives | Hosts behind the hub stop answering a spoke | Rows 1 and 2 of "What a commit says" | mitigated: the rows pass at 67e2b236cf, and the packets of row 2 in `TestHeadOfficeTakesWhatASpokeSendsToTheLAN` |
+| R-3 | Tests expect rank 2001, a refusal that now waits, or a number of policies | Red tests, `TestPolicyOwnersOwnAChildSAForwardAllow` among them | The test judge, with this spec as the source | mitigated: each change has its approval in 62b42f16c4 or 67e2b236cf |
+| R-4 | A packet out of one tunnel meets the forward entry of another tunnel that ranks before it, and the kernel refuses it (`XfrmInTmplMismatch`). Older than the holds | AC-5 with B at 3000 while A is up: the packet is dropped and not carried. It does not leak | `plan/release/fixes/spec-ipsec-forward-entry-hides-another-tunnel.md`, which has the red test | it happened: seen on kernel 7.4.0-ze on 2027-01-01 |
 
 ## Wiring Test
 
@@ -284,6 +285,7 @@ No message and no key changes. `show vpn ipsec dataplane policy` lists `tunnel-h
 |-------------|---|--------------|------|
 | `ze start` with two peers | → | The holds of an apply | `test/ipsec/ipsec-hold-before-delivery.ci` |
 | A commit over SSH that names its own session | → | The registered check | `test/ipsec/ipsec-hold-needs-confirm.ci` |
+| `commit confirmed` of the same, and nobody confirms | → | The holds of an apply, and of its rollback | `test/ipsec/ipsec-hold-confirmed-comes-back.ci`, a draft in `test/draft/ipsec/` |
 | A decrypted packet from one spoke to another | → | The holds, against strongSwan | `hub-spoke-down-no-cleartext-leak` |
 
 ## Acceptance Criteria
@@ -312,30 +314,35 @@ No message and no key changes. `show vpn ipsec dataplane policy` lists `tunnel-h
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestHoldsOfAConfiguration` (`engine`) | "Which selector has a hold", both families. VPP has none | |
-| `TestRanksDoNotFollowOtherPeers` (`engine`) | "The ranks", before and after a peer is added | |
-| `TestOneSelectorKeepsTheFirstEntry` (`dataplane`) | Each pair of the list in both orders of arrival, each removal in one request, and the refusals that stay. Also: the kernel refuses an install, a take-over and a delete, and the next try succeeds; a rekey of the entry in the kernel and of one that waits; a delete by another owner. Phase 2 adds a hold that two peers share when one of them leaves | phase 1 written, not run |
-| `TestPolicyOwnersOwnAChildSAForwardAllow` (`dataplane`, exists) | Changed in what it expects when a tunnel entry meets the forwarding entry of another peer, and in nothing else. Stays: an operator entry on a forwarding entry is refused, a foreign delete never reaches the kernel, and a forwarding entry never replaces a tunnel entry | phase 1 written, for the test judge |
-| `TestWhatACommitSaysAboutHolds` (`engine`) | Rows 1 to 3: a peer with a pool, an unnamed peer, a `discard` that a hold covers whole, a `discard` on the selector of a delivery entry, equal and wider sides and a spoke behind the head office in row 2, one selector for each pair silent, an unnamed tunnel alone under `unmatched bypass`. That the named commands are accepted and silent | written, not run |
-| `TestDoctorNamesAnUnnamedTunnel` (`engine`) | Row 3 in `ze doctor`, without a daemon | written, not run |
-| `TestCommitThatNamesItsSession` (`engine`) | Row 4: adds, widens, unchanged, a `bypass` before and behind the peer, an unknown address | written, not run |
-| `TestHoldsFollowAReload` (`engine`) | AC-11 | written, not run |
-| `TestHoldStopsWhatAnotherTunnelDelivers` (`engine`, integration) | AC-1, AC-3, AC-5. Not AC-7, where a second tunnel carries the traffic, and not the packets of AC-8 | written, not run |
-| `TestHubWithASelectorForEachPair` (`engine`, integration) | AC-6: both tunnels come up in both orders, through a rekey and a teardown. Red before the repair. Phase 2 adds the drop while one is down | phase 1 written, not run |
-| `TestHoldLetsARoutedTunnelTakeOver` (`engine`, integration) | AC-9 for a forwarded IPv4 packet. The IPv6 source entries are proved as entries in `TestXFRMExemptionsFollowApplyAddressAndRelease`, not with a packet | written, not run |
+| `TestHoldsOfAConfiguration` (`engine`) | "Which selector has a hold", both families. VPP has none | passes at 67e2b236cf |
+| `TestRanksDoNotFollowOtherPeers` (`engine`) | "The ranks", before and after a peer is added | passes at 67e2b236cf |
+| `TestOneSelectorKeepsTheFirstEntry` (`dataplane`) | Each pair of the list in both orders of arrival, each removal in one request, and the refusals that stay. Also: the kernel refuses an install, a take-over and a delete, and the next try succeeds; a rekey of the entry in the kernel and of one that waits; a delete by another owner. Phase 2 adds a hold that two peers share when one of them leaves | passes at 67e2b236cf |
+| `TestPolicyOwnersOwnAChildSAForwardAllow` (`dataplane`, exists) | Changed in what it expects when a tunnel entry meets the forwarding entry of another peer, and in nothing else. Stays: an operator entry on a forwarding entry is refused, a foreign delete never reaches the kernel, and a forwarding entry never replaces a tunnel entry | passes at 67e2b236cf. Approved in 62b42f16c4 |
+| `TestWhatACommitSaysAboutHolds` (`engine`) | Rows 1 to 3: a peer with a pool, an unnamed peer, a `discard` that a hold covers whole, a `discard` on the selector of a delivery entry, equal and wider sides and a spoke behind the head office in row 2, one selector for each pair silent, an unnamed tunnel alone under `unmatched bypass`. That the named commands are accepted and silent | passes at 67e2b236cf |
+| `TestDoctorNamesAnUnnamedTunnel` (`engine`) | Row 3 in `ze doctor`, without a daemon | passes at 67e2b236cf |
+| `TestCommitThatNamesItsSession` (`engine`) | Row 4: adds, widens, unchanged, a `bypass` before and behind the peer, an unknown address | passes at 67e2b236cf |
+| `TestHoldsFollowAReload` (`engine`) | AC-11 | passes at 67e2b236cf |
+| `TestHoldStopsWhatAnotherTunnelDelivers` (`engine`, integration) | AC-1, AC-3 and AC-5 while A is down | passes at 67e2b236cf |
+| `TestHubWithASelectorForEachPair` (`engine`, integration) | AC-6: both tunnels come up in both orders, through a rekey and a teardown, and the hold of one that is down is in the kernel | passes at 67e2b236cf. No red run is recorded here |
+| `TestHoldLetsARoutedTunnelTakeOver` (`engine`, integration) | AC-9 for a forwarded IPv4 packet. The IPv6 source entries are proved as entries in `TestXFRMExemptionsFollowApplyAddressAndRelease`, not with a packet | passes at 67e2b236cf |
+| `TestBackupTunnelCarriesTheTrafficOfATunnelThatIsDown` (`engine`, integration) | AC-7, for what another spoke brings: C at 3000, with a half of A's network and with exactly A's selector. C is not up yet, up, and down again | passes on kernel 7.4.0-ze at 41b57f9880 with the new test files. Red with the code broken: not recorded |
+| `TestHeadOfficeTakesWhatASpokeSendsToTheLAN` (`engine`, integration) | The packets of AC-8: H down and up, without and with the `bypass` | the same |
+| `TestICMPErrorFromOneTunnelMeetsTheHoldOfAnother` (`engine`, integration) | "An ICMP error that a hold names" | the same |
+| `TestPacketReachesATunnelThatRanksBeforeItsOwn` | AC-5 while A is up | with A behind B it passed, with A before B it failed (R-4). It moved to `spec-ipsec-forward-entry-hides-another-tunnel` |
 
 ### Functional Tests (when operator-facing)
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `ipsec-hold-before-delivery` | `test/ipsec/ipsec-hold-before-delivery.ci` | A hub starts and lists its holds. A later `discard` is refused, and the named fix is accepted | draft in `test/draft/ipsec/`, not run |
-| `ipsec-hold-needs-confirm` | `test/ipsec/ipsec-hold-needs-confirm.ci` | AC-12, without the confirmed commit and its way back | draft in `test/draft/ipsec/`, not run |
+| `ipsec-hold-before-delivery` | `test/ipsec/ipsec-hold-before-delivery.ci` | A hub starts and lists its holds. A later `discard` is refused, and the named fix is accepted | a0418dcd4d: green, and red with the code taken out |
+| `ipsec-hold-needs-confirm` | `test/ipsec/ipsec-hold-needs-confirm.ci` | AC-12, without the confirmed commit and its way back | a0418dcd4d: green, and red with the code taken out |
+| `ipsec-hold-confirmed-comes-back` | `test/ipsec/ipsec-hold-confirmed-comes-back.ci` | AC-12, the rest: an operator on another host gives his session to a tunnel with `commit confirmed`. It is cut, nobody confirms, and he logs in again | draft in `test/draft/ipsec/`, not run |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `hub-spoke-down-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-1, AC-2. Red before the repair | red on 2027-01-01 before the holds. The green run is owed here |
-| `hub-spoke-unmatched-bypass-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-4. Red before the repair | red on 2027-01-01 before the holds. The green run is owed here |
-| `hub-spoke-ranked-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-3. Red before the repair, also with A up | red on 2027-01-01 before the holds. The green run is owed here |
+| `hub-spoke-down-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-1, and AC-2 for a tunnel that the far end does not narrow. Red before the repair | red at f4fd4eb38f, green at 67e2b236cf |
+| `hub-spoke-unmatched-bypass-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-4. Red before the repair | red at f4fd4eb38f, green at 67e2b236cf |
+| `hub-spoke-ranked-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-3. Red before the repair, also with A up | red at f4fd4eb38f, green at 67e2b236cf |
 
 ## Subsystems changed
 - `internal/component/ike/engine` - the holds, the ranks, the apply, and what a commit and the doctor say
@@ -415,7 +422,11 @@ none
    - Verify: each is red, with clear packets from `spoke-b-host`. A green one sends the design back to research
 3. **Phase: Hold and tell.** The ranks, the holds with their retry, the exemption, the refusals, rows 1 to 4, the doctor, the guide, and the pages and comments that this makes wrong. They reach `main` together, because the holds alone can cut a session. "Phase 2" in "Data Flow" and in the test plan is this phase and the one before it.
    - Verify: AC-1 to AC-14, the lab scenarios, and `responder-two-subnets`, `spd-discard-entry`, `vti-unmatched-discard-interface-spd` and `ipsec-peer-reload-leaves-tunnel-alone`
-   - To check first: an ICMP error from behind one tunnel whose own addresses match the hold of another
+   - State: `responder-two-subnets`, `spd-discard-entry` and `vti-unmatched-discard-interface-spd` are green at 67e2b236cf. `ipsec-peer-reload-leaves-tunnel-alone` passed in a guest at 7370ccfb8e
+
+### An ICMP error that a hold names
+
+An ICMP error comes out of one tunnel, and its own addresses are in the hold of another tunnel that is down. It never leaves in the clear. The hold stops the error itself. Ze's kernel then looks for the tunnel of the return traffic of the packet that the error quotes (RFC 4301 Section 6.2), and sends the error into that one. When there is none, the error is dropped. `TestRFC4301ForwardedICMPErrorUnderOperatorDiscardMapsToReturnSA` proves that step for a `discard` of the operator. `TestICMPErrorFromOneTunnelMeetsTheHoldOfAnother` proves it for a hold.
 
 ## Known Limitations
 
@@ -424,6 +435,7 @@ The wider spec owns the first four.
 - **An operator `bypass` of a later order than the tunnel,** such as the ICMP one of the guide at 3000, passes the traffic of a tunnel that is down, as today.
 - **A route-based spoke whose route is withdrawn.** A delivery entry can pass its traffic.
 - **A stop, a planned restart, a boot and a refused commit** are as today.
+- **Two tunnels that are up, with different `policy-priority` values.** What the one with the higher number brings for the other is dropped and not carried, so AC-5 with B at 3000 holds only while A is down, and in AC-3 the answers of A to B are dropped. `spec-ipsec-forward-entry-hides-another-tunnel` owns it.
 - **Under `unmatched bypass`, three things now need a `bypass`:** a WireGuard backup of a tunnel, an IPv6 packet of the hub itself with a route-based backup, and the question to a name server that a down tunnel names.
 
 ## Owned journal rows
@@ -439,7 +451,7 @@ The wider spec owns the first four.
 
 ## Checklist
 
-- [ ] Tests written
+- [ ] Tests written. Open, with no test that is named in this spec: AC-2 for a tunnel that the far end narrowed, and during a rekey. AC-9 for an IPv6 packet and for a packet of the hub itself. AC-13 for the packets while A is up
 - [ ] Tests FAIL (paste output)
 - [ ] Tests PASS (paste output)
 - [ ] Scoped verification run by main thread: `./le test unit pkg path internal/component/ike/engine/`, `./le test unit pkg path internal/component/ike/dataplane/` and `./le go lint run scope "./internal/component/ike/..."`

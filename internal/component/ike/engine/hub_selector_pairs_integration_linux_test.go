@@ -24,6 +24,8 @@ type hubSpoke struct {
 	name          string
 	outer         string
 	local, remote string
+	// priority is the policy-priority of the peer. Zero is the default, PriorityChildSA.
+	priority uint32
 }
 
 // up brings the tunnel to the spoke up, as an IKE_AUTH exchange that negotiated its
@@ -32,7 +34,7 @@ func (s *hubSpoke) up(t *testing.T, step string, registry *innerSelectorRegistry
 	t.Helper()
 	sa := testSA()
 	sa.PeerName = s.name
-	sa.PeerCfg.RemoteAddress = s.outer
+	sa.PeerCfg.RemoteAddress, sa.PeerCfg.PolicyPriority = s.outer, s.priority
 	sa.IsInitiator = true
 	sa.innerSelectors = registry
 	sa.NegotiatedTSi, sa.NegotiatedTSr = mustCIDRNet(t, s.local), mustCIDRNet(t, s.remote)

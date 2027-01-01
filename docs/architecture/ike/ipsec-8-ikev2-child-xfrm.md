@@ -2214,6 +2214,12 @@ An apply that is refused after the holds went in gives them back to the running 
 (`undoHolds`). A hold that the running configuration wants stays, also when the refused apply
 put it in because the start could not.
 
+**An ICMP error that a hold names.** An error that one tunnel brings can have addresses that
+are in the hold of another tunnel. The hold is a BLOCK like an operator `discard`, so the
+kernel then tries the tunnel of the return traffic that the error quotes
+(["ICMP error messages"](#icmp-error-messages-carried-by-a-child-sa), K1 bit 6). The error goes
+into that tunnel, or is dropped when there is none. It never leaves in the clear.
+
 **A hold outlives a killed `ze`,** as every kernel entry does. The next start takes over the
 holds of the peers it has. When the peer was deleted from the configuration before that start,
 nobody owns its hold, and it drops that traffic until the router starts again.
@@ -2242,6 +2248,7 @@ The warnings have severity `info`, so the commit goes in.
 <!-- test: internal/component/ike/engine/tunnel_hold_test.go TestHoldsOfAConfiguration, TestRanksDoNotFollowOtherPeers, TestWhatACommitSaysAboutHolds, TestCommitThatNamesItsSession, TestHoldsFollowAReload -->
 <!-- test: internal/component/ike/engine/tunnel_hold_undo_test.go TestRefusedCommitKeepsTheRunningHolds, TestHeadOfficeWarningTellsWhatIsSafe, TestWaysOutRankBeforeTheFirstPeer, TestSessionCheckReadsThePorts -->
 <!-- test: internal/component/ike/engine/tunnel_hold_integration_linux_test.go TestHoldStopsWhatAnotherTunnelDelivers, TestHoldLetsARoutedTunnelTakeOver -->
+<!-- test: internal/component/ike/engine/tunnel_hold_carry_integration_linux_test.go TestBackupTunnelCarriesTheTrafficOfATunnelThatIsDown, TestHeadOfficeTakesWhatASpokeSendsToTheLAN, TestICMPErrorFromOneTunnelMeetsTheHoldOfAnother -->
 
 ### Transit traffic
 
@@ -3459,6 +3466,13 @@ entries wait behind it, and A's behind B's, whichever tunnel comes up first.
 
 When A's tunnel goes, its hold takes its place at once, so what B then sends to A is
 dropped (["The holds"](#the-holds)). B's delivery entry waits behind the hold.
+
+**Known defect:** when two tunnels are up and the one that has to carry a packet has a lower
+`policy-priority` than the one that brought it, the kernel meets the forward entry of the
+first before the entry that asks for the SA of the second, and drops the packet
+(`XfrmInTmplMismatch`). Until `plan/release/fixes/spec-ipsec-forward-entry-hides-another-tunnel.md`
+repairs it, give both peers the same `policy-priority`, which works when their own selectors
+do not overlap.
 
 A Child SA that goes takes only the policies that no other Child SA of its peer
 still needs (`removeChildSAKeeping`), judged one at a time. The registry knows

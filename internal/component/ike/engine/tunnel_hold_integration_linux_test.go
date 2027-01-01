@@ -2,6 +2,7 @@
 
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- The holds: the traffic of a tunnel that is down
 // Related: tunnel_hold.go -- installHolds and pruneHolds, the producers of the holds
+// Related: tunnel_hold_carry_integration_linux_test.go -- the packets that another tunnel or a bypass takes past a hold
 // Related: unmatched_xfrm_interface.go -- xfrmInterfaceExemptions, the producer of the exemption
 // Related: rfc4301_transit_delivery_integration_linux_test.go -- transitDeliveryPacket and transitDeliveryArrived, the packet and its arrival
 // Related: rfc4301_forward_icmp_integration_linux_test.go -- icmpForwardHostCapture and icmpForwardChild, the lab and the tunnel that brings the packet
