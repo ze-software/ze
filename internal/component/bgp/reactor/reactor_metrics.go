@@ -198,7 +198,7 @@ func initReactorMetrics(reg metrics.Registry, version, routerID, localAS string)
 	info := reg.GaugeVec("ze_info", "Ze instance information.", []string{"version", "router_id", "local_as", metricLabelNetworkInstance})
 	info.With(version, routerID, localAS, networkinstance.DefaultName).Set(1)
 
-	return &reactorMetrics{
+	m := &reactorMetrics{
 		info:                 info,
 		infoVersion:          version,
 		infoByInstance:       map[string][2]string{"": {routerID, localAS}},
@@ -318,6 +318,8 @@ func initReactorMetrics(reg metrics.Registry, version, routerID, localAS string)
 		// draft-abraitis-idr-addpath-paths-limit Section 1: the send election
 		pathsLimitElectionFailed: reg.CounterVec("ze_bgp_paths_limit_election_failed_total", "Contested routes sent in arrival order because the RIB could not rank their paths under the peer's PATHS-LIMIT.", []string{metricLabelPeer, metricLabelFamily, metricLabelNetworkInstance}),
 	}
+	m.seedInstanceSeries(networkinstance.DefaultName)
+	return m
 }
 
 // bindPeerGauges gives the published peer the series named by its endpoint and
@@ -483,10 +485,26 @@ func addCountDelta(counter metrics.Counter, count uint64, exported *uint64) {
 	*exported = count
 }
 
+// seedInstanceSeries publishes the counters that only the network instance
+// labels, at zero where the instance has not counted yet. A labeled counter
+// has no series until its first use, so without this a scrape cannot tell "no
+// peer was removed" from "not measured", and a rate misses the first event.
+// deleteInstanceSeries removes the same series.
+func (m *reactorMetrics) seedInstanceSeries(instance string) {
+	instLabel := metricInstanceLabel(instance)
+	m.peersAddedTotal.With(instLabel)
+	m.peersRemovedTotal.With(instLabel)
+	m.asSetWithdrawn.With(instLabel)
+	m.rsPrependApplied.With(instLabel)
+	m.rsLargeControlStripped.With(instLabel)
+}
+
 // setInfoForInstance moves the ze_info gauge for instance to routerID and
-// localAS. Deletes the previous series for instance so a scrape never reports
-// two identities for one instance. Caller MUST hold Reactor.mu.
+// localAS, and seeds the instance's counters. Deletes the previous series for
+// instance so a scrape never reports two identities for one instance. Caller
+// MUST hold Reactor.mu.
 func (m *reactorMetrics) setInfoForInstance(instance, routerID, localAS string) {
+	m.seedInstanceSeries(instance)
 	inst := canonicalInstance(instance)
 	if m.infoByInstance == nil {
 		m.infoByInstance = make(map[string][2]string)
