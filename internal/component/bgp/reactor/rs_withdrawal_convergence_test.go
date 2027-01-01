@@ -1556,11 +1556,13 @@ func convergeOnSurvivor(t *testing.T, sources int, losers []int, kind func(int) 
 	before := ownershipLiveRead(t, c).withdrawals[prefix]
 
 	lost := make([]bool, sources)
+	var ended []uint64 // The receipts of the sessions that the losses end.
 	for i, loser := range losers {
 		switch kind(i) {
 		case convergenceLossWithdraw:
 			ownershipLiveSend(t, peers[loser], []netip.Prefix{prefix}, nil) // RFC 4271 Section 4.3.
 		case convergenceLossDown:
+			ended = append(ended, peers[loser].peer.currentSession().sourceReceiptID())
 			_ = peers[loser].remote.Close() //nolint:errcheck // A departure: the session ends with no NOTIFICATION.
 		case convergenceLossUnspecified:
 			t.Fatal("BUG: a loss with no kind")
@@ -1573,24 +1575,39 @@ func convergeOnSurvivor(t *testing.T, sources int, losers []int, kind func(int) 
 		lowEventually(t, func() bool { return convergenceSettled(t, c, prefix, attrs, best) }, "C decided the loss")
 	}
 	best := slices.Index(lost, false)
+	// An election that passes over a source whose session ended, while that end is
+	// still being delivered, decides C's key without it and owes the key once more
+	// when the delivery is over (sourceReceiptStore.note, oweNoted). So C can hold the
+	// survivor and owe nothing before the last election. The losses are decided when
+	// every ended session's receipt has closed too.
+	delivered := func() bool { return !slices.ContainsFunc(ended, sourceReceipts.receiptOpen) }
+	settled := func() bool { return delivered() && convergenceSettled(t, c, prefix, attrs, best) }
 	deadline := time.Now().Add(30 * time.Second)
-	for !convergenceSettled(t, c, prefix, attrs, best) && time.Now().Before(deadline) {
+	for !settled() && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
+	}
+	if !delivered() {
+		t.Error("the end of a lost source's session was never delivered to every process")
 	}
 	// Let any late write for the prefix land before the history is judged.
 	later := netip.MustParsePrefix("10.9.254.0/24")
 	attrsM := firstASAttrs(4, 65101)
 	ownershipLiveSend(t, marker, nil, attrsM, later) // RFC 4271 Section 4.3.
-	view := ownershipLiveThrough(t, c, later, attrsM)
+	ownershipLiveThrough(t, c, later, attrsM)
+	// The close of a receipt owes the key just after it marks the delivery over, so
+	// the last election can still run here. It ends, and the history is judged after it.
+	lowEventually(t, func() bool { return adjOutOwedCount(c.peer) == 0 }, "C owes nothing after every loss")
+	// The key can clear just before C's reader keeps the last frame of that election. A
+	// second marker, written after it, brings every earlier frame into the judged view.
+	last := netip.MustParsePrefix("10.9.252.0/24")
+	ownershipLiveSend(t, marker, nil, attrsM, last) // RFC 4271 Section 4.3.
+	view := ownershipLiveThrough(t, c, last, attrsM)
 	if best < 0 {
 		ownershipLiveAbsent(t, view, prefix)
 		ownershipLiveWithdrawals(t, view, prefix, before+1)
 	} else {
 		ownershipLiveRoute(t, view, prefix, attrs[best])
 		ownershipLiveWithdrawals(t, view, prefix, before)
-	}
-	if got := adjOutOwedCount(c.peer); got != 0 {
-		t.Errorf("C still owes %d keys", got)
 	}
 	remaining := []*lowLivePeer{c, marker}
 	for i := range sources {
