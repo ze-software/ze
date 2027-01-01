@@ -1408,7 +1408,7 @@ Ze also checks for drift by itself, every 300 seconds unless you change it, and
 raises the warning `doctor-dataplane-drift` when one finds drift. Read the warning
 with `show warnings`, and the findings with `show system drift`.
 
-```
+```ze
 set system diagnostics drift-interval 60
 ```
 
