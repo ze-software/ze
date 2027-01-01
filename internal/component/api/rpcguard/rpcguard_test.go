@@ -147,11 +147,14 @@ func TestAStopDoesNotWaitForASilentConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = silent.Close() })
-	// A later call proves that the server accepted the silent connection first.
-	if _, err := gpb.NewGNMIClient(conn).Get(ctx, &gpb.GetRequest{}); err != nil {
+	// The server sends its settings before it reads the client's first bytes, so one
+	// byte of them proves that it accepted the connection and waits for this client.
+	if err := silent.SetReadDeadline(time.Now().Add(StopGrace)); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(50 * time.Millisecond)
+	if _, err := silent.Read(make([]byte, 1)); err != nil {
+		t.Fatalf("the server did not take the silent connection: %v", err)
+	}
 
 	start := time.Now()
 	StopServer(srv, StopGrace)
