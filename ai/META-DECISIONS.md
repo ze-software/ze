@@ -337,6 +337,12 @@ to.
   session recovers from that file. Start a session only when Thomas asks. Up to
   three spec closures may run in parallel (one claim and agent each; main thread
   runs all tests), and each session runs one CPU-intensive job at a time.
+- A session that Thomas makes the coordinator keeps the other agents from being
+  stuck, tells them what they cannot see around them, and keeps disk, memory and
+  compiler slots available. It does no thinking about their work: no audit,
+  review, research, design, or ruling, and it brings no spec question to Thomas.
+  Each agent owns that, and doing it twice costs him twice. Load
+  `/ze-coordinator` before you start.
 - When Thomas sets a multi-phase goal and says he is away, run to completion
   without stopping at phase boundaries; return only for choices no RFC, agreed
   design, or rule answers.
