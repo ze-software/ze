@@ -80,7 +80,7 @@ For multi-VRF BGP, the single GTSM publisher holds per-instance slices (`SetPeer
 <!-- source: internal/component/bgp/reactor/gtsm_publisher.go -- takeOverGTSMPublications, CloseGTSMPublications -->
 <!-- test: internal/component/bgp/reactor/gtsm_withdrawn_test.go TestReplacedReactorLeavesTheKernelStateToTheNextOne, TestGTSMPublishesNothingAfterTheClose -->
 <!-- test: internal/component/bgp/plugin/removed_kernel_state_test.go TestEngineWithdrawsTheKernelStateOfItsReactor -->
-<!-- source: internal/component/bgp/reactor/reactor.go -- StartWithContext, preparePeerStartup -->
+<!-- source: internal/component/bgp/reactor/reactor.go -- StartWithContext, preparePeerStartupByKey -->
 <!-- source: internal/component/bgp/plugin/register.go -- StartAfter, withdrawStoppedKernelState -->
 <!-- source: internal/component/plugin/registry/registry.go -- DaemonStopping -->
 <!-- source: internal/component/plugin/server/server.go -- Server.Stop -->
