@@ -16,11 +16,13 @@
 package hub
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 
 	"github.com/ze-software/ze/internal/component/authz"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
 )
@@ -157,6 +159,43 @@ func mcpAuthReloader(in *mgmtAuthInputs) authReloader {
 		}
 		return authIntent{authenticated: mcpListenerAuthenticated(true, cfg.AuthMode, candidate.Secret)}, true, nil
 	}
+}
+
+// checkMCPWrittenExposure refuses a reload whose environment mcp block names a
+// non-loopback listener without TLS, with the refusal `ze config validate` and a
+// commit give for the same text (zeconfig.ValidateMCP).
+//
+// The change set cannot ask this. It holds the addresses the daemon binds, and
+// --mcp and ze.mcp.listen outrank the ones the block names, so a block that asks
+// for 0.0.0.0 in clear text leaves no change to judge and the reload would report
+// success over an address Ze never opened.
+//
+// Authentication is not judged here, because checkReloadExposure does that with
+// the credential the running server checks. Nor is a reload that brings back a
+// configuration Ze already ran: refusing it would block a confirmed-commit
+// revert. A daemon with no MCP server keeps running whatever its block says, as
+// it does at a start.
+func (m *listenerMigrator) checkMCPWrittenExposure(ctx context.Context, tree *zeconfig.Tree) error {
+	if !m.hasService(svcMCP) {
+		return nil
+	}
+	if transaction.ReloadOriginFrom(ctx).Cause != transaction.ReloadApplies {
+		return nil
+	}
+	cfg, enabled := zeconfig.ExtractMCPConfig(tree)
+	// refuse-by-default: guards reloadListenersMode -- a block that is absent or off asks for no listener, so it exposes none
+	if !enabled {
+		return nil
+	}
+	addrs := make([]string, 0, len(cfg.Servers))
+	for _, server := range cfg.Servers {
+		addrs = append(addrs, server.Listen())
+	}
+	refusals := zeconfig.MCPExposure(addrs, true, tlsPathsConfigured(cfg.TLS.Cert, cfg.TLS.Key)).Refusals()
+	if len(refusals) == 0 {
+		return nil
+	}
+	return refusals[0]
 }
 
 // mcpFixedSettings excludes the fields the live listener migrator applies and

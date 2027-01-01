@@ -1159,7 +1159,8 @@ func (m *listenerMigrator) reloadSSHListener(ctx context.Context, tree *zeconfig
 }
 
 // reloadListeners validates candidate authentication modes, re-runs the
-// exposure guard over the final (address, mode) pair, and migrates listeners.
+// exposure guard over the final (address, mode) pair, refuses an MCP block a
+// commit would refuse (checkMCPWrittenExposure), and migrates listeners.
 // It returns an undo for every listener that may still be on its candidate
 // address. This includes a failed migration whose internal rollback was
 // incomplete, so the reload transaction can retry restoration before making
@@ -1190,6 +1191,9 @@ func (m *listenerMigrator) reloadListenersMode(ctx context.Context, tree *zeconf
 		return noListenerRestore, err
 	}
 	if err := m.checkReloadExposure(changes, intents); err != nil {
+		return noListenerRestore, err
+	}
+	if err := m.checkMCPWrittenExposure(ctx, tree); err != nil {
 		return noListenerRestore, err
 	}
 	if len(changes) == 0 {

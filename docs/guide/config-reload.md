@@ -167,6 +167,7 @@ environment {
 | One service fails after another moved | Ze moves the services that already moved back to their old addresses (with waiting-for-device fallback on named instances so a lost VRF device never blocks rollback), and the whole reload fails |
 | One service takes an address another gives up | Ze moves those two services last and logs `sequenced listener migration (brief gap expected)`. An address cannot be bound before it is released, so a bind that fails here fails the reload as above |
 | The reload leaves a running MCP, REST or gRPC server without a credential to check | The reload is refused on any address, loopback included (a closed service with zero listeners is not refused for a missing login) |
+| An enabled `environment mcp` block names a non-loopback address without TLS while MCP runs | The reload is refused, also when `--mcp` or `ze.mcp.listen` supplies the address MCP binds |
 | A web server in insecure mode | The reload is refused if it would move that server to a non-loopback address |
 | A looking glass | An unchanged `auth-mode open` looking glass can move to public listen addresses. A `secret` or `user` looking glass requires TLS on every non-loopback address |
 <!-- source: internal/component/ssh/listener_open.go -- openListener, refuseAbsentDevice -->
@@ -176,6 +177,7 @@ environment {
 <!-- source: internal/component/telemetry/exporter/server.go -- Exporter.Reconfigure -->
 <!-- source: cmd/ze/hub/service_mcp.go -- mcpServerHandle.Reconfigure -->
 <!-- source: cmd/ze/hub/listener_migrate.go -- migrateListeners, rollbackAppliedListeners, detectConflicts, checkReloadExposure, checkServiceExposure -->
+<!-- source: cmd/ze/hub/mgmt_auth_reload.go -- checkMCPWrittenExposure -->
 
 ## BGP Globals
 
