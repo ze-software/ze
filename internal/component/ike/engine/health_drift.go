@@ -1,11 +1,13 @@
 // Design: docs/architecture/ike/ipsec-dataplane-inspection.md -- kernel dataplane read surface
 // Related: health.go -- checkIPsecHealth, which folds this signal in
+// Related: drift_check.go -- the "ipsec" answer of show system drift, built on the same comparison
 
 package engine
 
 import (
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
@@ -109,27 +111,52 @@ func driftingPeers() (peers []string, known bool) {
 	return driftingPeersFrom(observation), true
 }
 
-// driftingPeersFrom compares only expected identities. Old SAs may coexist with
-// replacements during rekey (RFC 7296 Section 2.8).
-func driftingPeersFrom(observation DataplaneSnapshot) []string {
-	inKernel := make(map[dataplane.SAIdentity]bool, len(observation.SAs))
+// absentChildSAs is one peer whose Child SA the dataplane does not hold whole, and
+// which of the two SAs of the pair is absent. At least one direction is always set.
+type absentChildSAs struct {
+	peer     string
+	inbound  bool
+	outbound bool
+}
+
+// absentChildSAsFrom answers the drifting peers of observation, sorted by name. It is
+// the one comparison of engine belief with the SAD: health, the gauges and the drift
+// check all read it. It compares only expected identities, because old SAs may coexist
+// with replacements during rekey (RFC 7296 Section 2.8).
+func absentChildSAsFrom(observation DataplaneSnapshot) []absentChildSAs {
+	held := make(map[dataplane.SAIdentity]bool, len(observation.SAs))
 	for i := range observation.SAs {
 		sa := &observation.SAs[i]
-		inKernel[dataplane.IdentityOf(sa.SPI, sa.Dst, sa.Proto, sa.IfID)] = true
+		held[dataplane.IdentityOf(sa.SPI, sa.Dst, sa.Proto, sa.IfID)] = true
 	}
-	var peers []string
+	var drifting []absentChildSAs
 	for name := range observation.Peers {
 		info := observation.Peers[name]
 		if !info.HasChild {
 			continue
 		}
-		missing := (info.ChildInSPI != 0 && !inKernel[info.ChildInID]) ||
-			(info.ChildOutSPI != 0 && !inKernel[info.ChildOutID])
-		if missing {
-			peers = append(peers, name)
+		absent := absentChildSAs{
+			peer:     name,
+			inbound:  info.ChildInSPI != 0 && !held[info.ChildInID],
+			outbound: info.ChildOutSPI != 0 && !held[info.ChildOutID],
+		}
+		if absent.inbound || absent.outbound {
+			drifting = append(drifting, absent)
 		}
 	}
-	slices.Sort(peers)
+	slices.SortFunc(drifting, func(a, b absentChildSAs) int {
+		return strings.Compare(a.peer, b.peer)
+	})
+	return drifting
+}
+
+// driftingPeersFrom answers the sorted names of the peers absentChildSAsFrom finds.
+func driftingPeersFrom(observation DataplaneSnapshot) []string {
+	drifting := absentChildSAsFrom(observation)
+	peers := make([]string, 0, len(drifting))
+	for _, absent := range drifting {
+		peers = append(peers, absent.peer)
+	}
 	return peers
 }
 

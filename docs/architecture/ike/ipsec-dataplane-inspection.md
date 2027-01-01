@@ -23,6 +23,7 @@ install side is [`ipsec-8-ikev2-child-xfrm.md`](ipsec-8-ikev2-child-xfrm.md).
 | VPP `/net/ipsec/sa` counter read | `internal/component/vpp/runtime_stats_ipsec.go` |
 | Reported shapes | `internal/component/ike/dataplane/dataplane.go` |
 | Health signal | `internal/component/ike/engine/health_drift.go` |
+| The `ipsec` answer of `show system drift` | `internal/component/ike/engine/drift_check.go` |
 
 <!-- source: internal/component/ike/dataplane/xfrm_linux.go -- ListSAs, saInfoFromState, ListPolicies, policyInfoFromKernel -->
 `PolicyInfo.Action` reports all three dispositions of RFC 4301 Section 4.4.1
@@ -123,8 +124,40 @@ reason, and the counter display keeps engine belief with null counters and
 from this same observation. Raw SA and policy dumps still read the backend
 directly, so an operator can inspect old/new-SA coexistence during rekey.
 
-<!-- source: internal/component/ike/engine/health_drift.go -- ObserveDataplane, beginDataplaneWrite, endDataplaneWrite, driftingPeers, driftingPeersFrom, driftDetail -->
+<!-- source: internal/component/ike/engine/health_drift.go -- ObserveDataplane, beginDataplaneWrite, endDataplaneWrite, driftingPeers, absentChildSAsFrom, driftingPeersFrom, driftDetail -->
 <!-- source: internal/component/ike/engine/health.go -- checkIPsecHealth -->
+
+## Decision: `show system drift` asks the engine, and only a running engine
+
+The engine declares the drift subsystem `ipsec` in its Stage 1 registration and
+answers it from the same observation as health. `show system drift`, the
+`doctor-dataplane-drift` check and the background drift monitor all read that
+answer. Health, the drift gauge and this answer share one comparison,
+`absentChildSAsFrom`, so they cannot disagree on which SA is absent. The check
+writes nothing to the dataplane.
+
+| State | Status | What the answer carries |
+|-------|--------|-------------------------|
+| Every expected SA is present | `clean` | `checked` counts the peers that hold a Child SA |
+| An expected SA is absent | `drifted` | One `missing` finding for each peer, sorted by name. `expected` lists the SPIs that are absent, and `detail` says inbound, outbound or both. The first 64 are listed, `drifted` counts all, and `truncated` says that some are not listed |
+| A Child SA is being installed or removed | `unavailable` | The reason |
+| No backend is loaded, or the engine has no SA table | `unavailable` | The reason |
+| The read failed, or the backend cannot list SAs | `error` | The cause, and the fix where Ze knows one |
+
+A read that failed is never `clean`. An SA that no peer expects is never a
+finding, for the rekey reason above. No finding carries key material.
+
+**A router that configures no IPsec has no `ipsec` row.** Only the `vpn` root
+starts the engine, and the declaration is part of the engine's own registration.
+So nothing answers for `ipsec` there, and nothing dumps the SAD. An
+`unavailable` row was the alternative. It would name a missing check on each
+router that never asked for IPsec. The `ipsec` health row follows the same rule.
+
+<!-- source: internal/component/ike/engine/drift_check.go -- answerDriftCheck, driftReadFailure, driftAnswerFrom, absentChildFinding -->
+<!-- source: internal/component/ike/engine/health_drift.go -- absentChildSAsFrom -->
+<!-- source: internal/component/ike/engine/register.go -- init ConfigRoots, runEngine OnDriftCheck and DriftSubsystems -->
+<!-- source: internal/component/ike/engine/health.go -- ipsecHealthApplies -->
+<!-- test: internal/component/ike/engine/drift_check_test.go TestIKEDriftCheckCleanMissingAndChanging, TestIKEDriftCheckUnreadDataplaneIsNeverClean, TestIKEDriftCheckFindingsBound, TestIKEDriftCheckWiring -->
 
 ## Decision: a gauge with no readable kernel publishes no series
 

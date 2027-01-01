@@ -844,14 +844,16 @@ func runEngine(conn net.Conn) int {
 	// Stage 1 registration below and answered here: the process an operator's own
 	// `ze doctor` runs in holds none of it (engineDoctorChecks, doctor_runtime.go).
 	p.OnDoctorCheck(state.answerDoctorCheck)
+	p.OnDriftCheck(answerDriftCheck)
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 
 	if err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:  []string{configRootVPN},
-		DoctorChecks: engineDoctorCheckDecls(),
-		Sends:        ikeSends(),
+		WantsConfig:     []string{configRootVPN},
+		DoctorChecks:    engineDoctorCheckDecls(),
+		Sends:           ikeSends(),
+		DriftSubsystems: []string{driftSubsystemIPsec},
 	}); err != nil {
 		log.Error("ike engine failed", "error", err)
 		return 1

@@ -3536,7 +3536,27 @@ the truth is that nobody asked the kernel.
 Drift compares expected SA identities: SPI, destination, protocol, and XFRM
 interface ID. Extra kernel SAs are permitted during rekey. RFC 7296 Section 2.8
 permits the old and new Child SAs to coexist until cleanup.
-<!-- source: internal/component/ike/engine/health_drift.go -- driftingPeersFrom -->
+<!-- source: internal/component/ike/engine/health_drift.go -- absentChildSAsFrom -->
+
+`show system drift` runs the same comparison under the subsystem name `ipsec`, beside
+the other dataplanes of the router:
+
+```
+show system drift | limit subsystem ipsec
+```
+
+| Status | Meaning |
+|---|---|
+| `clean` | The dataplane holds each Child SA that Ze expects. `checked` counts the peers that hold a Child SA |
+| `drifted` | One `missing` finding for each peer names the SPIs that are absent and the direction: inbound, outbound or both |
+| `unavailable` | Ze cannot compare now: a Child SA is being installed or removed, or no IPsec dataplane backend is loaded. `error` gives the reason |
+| `error` | Ze could not read the SAs. `error` gives the cause |
+
+A router with no `vpn` configuration has no `ipsec` row. `show doctor` reports the
+`drifted` and `error` answers as `doctor-dataplane-drift`.
+<!-- source: internal/component/ike/engine/drift_check.go -- answerDriftCheck, driftReadFailure, driftAnswerFrom -->
+<!-- source: internal/component/ike/engine/register.go -- runEngine, DriftSubsystems -->
+<!-- source: internal/core/drift/register.go -- checkDataplaneDrift -->
 
 `show vpn ipsec` and `show vpn ipsec | limit peer <name>` carry the kernel counters in each
 child SA object: `bytes-in`, `packets-in`, `bytes-out`, and `packets-out`. They come from
@@ -3587,6 +3607,7 @@ and carries no traffic.
 | `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The SAs the kernel holds. See Reading the kernel dataplane |
 | `show vpn ipsec dataplane policy` | The policies the kernel holds |
 | `show vpn ipsec dataplane drift` | Child SAs the engine expects that the kernel does not hold. Exits non-zero on drift |
+| `show system drift \| limit subsystem ipsec` | The same comparison as a status with findings. Exits zero on drift |
 | `clear vpn ipsec sa all`, `clear vpn ipsec sa peer <name>` | Tear down and re-establish every SA, or one peer's. The bare `clear vpn ipsec sa` is refused and names both forms. Both forms refuse when no IKEv2 engine is running |
 | `monitor vpn ipsec` | Stream `sa-up`, `sa-down`, `child-up`, `child-down`, and `child-rekey` lifecycle events. Subscribes before `vpn ipsec` starts so operators can capture initial `sa-up` events |
 | `show pki certificates` | List loaded certificates with expiry information |
