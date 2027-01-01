@@ -1347,7 +1347,7 @@ cd /
 as_ze() { sudo -u ze -- env ZE_CONFIG_DIR=/etc/ze HOME=/etc/ze XDG_RUNTIME_DIR=/run/ze "$@"; }
 vpp_pid() { systemctl show --property=MainPID --value $unit; }
 ze_pid() { systemctl show --property=MainPID --value ze.service; }
-fail() { echo "FAIL:$1"; as_ze ze show vpp 2>&1 | head -30; sudo journalctl -u ze.service --no-pager -n 60; exit 1; }
+fail() { echo "FAIL:$1"; as_ze ze show vpp 2>&1 | head -30; sudo journalctl -u ze.service --no-pager -n 30; sudo journalctl -u "$unit" --no-pager -n 30; sudo tail -n 40 /run/ze-vpp/vpp-output /var/log/ze-vpp/vpp.log; sudo cat /run/ze-vpp/startup.conf; free -m; exit 1; }
 used() {
   for _i in $(seq 1 120); do
     _now=$(ze_pid)

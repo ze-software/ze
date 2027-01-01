@@ -56,9 +56,9 @@ type vppLifetime struct {
 	cancel       context.CancelFunc
 	done         chan struct{}
 	result       error // published by closing done, then immutable
-	// refused marks a manager that stays although its first start was refused, or still
-	// waits for the VPP of an earlier ze. Only replace sets it, before the lifecycle's
-	// lock is released.
+	// refused marks a manager that stays although its first start failed, or still waits
+	// for the VPP of an earlier ze. Only replace sets it, before the lifecycle's lock is
+	// released.
 	refused bool
 	// cleanup is installed only after the original worker has joined. Its
 	// receipt keeps the original manager alive through explicit cleanup retry.
@@ -226,10 +226,11 @@ func (r *vppLifecycle) runs(settings *VPPSettings) bool {
 }
 
 // replace ends the running manager and starts one for settings. stopVPP is the answer of
-// vppStopFor, or nil. retryRefusal keeps the new manager when its first start of VPP was
-// refused: at boot nothing is there to go back to, so the manager goes on trying, as after
-// any later failed start. A commit goes back to the settings before it instead.
-func (r *vppLifecycle) replace(settings *VPPSettings, stopVPP vppStop, retryRefusal bool) error {
+// vppStopFor, or nil. retryStart keeps the new manager when its first start of VPP failed:
+// at boot nothing is there to go back to, and ze MUST come up so that a person can reach it.
+// So the manager goes on trying, as after any later failed start. A commit goes back to the
+// settings before it instead.
+func (r *vppLifecycle) replace(settings *VPPSettings, stopVPP vppStop, retryStart bool) error {
 	if err := r.stop(); err != nil {
 		return err
 	}
@@ -278,9 +279,13 @@ func (r *vppLifecycle) replace(settings *VPPSettings, stopVPP vppStop, retryRefu
 				r.setDesiredHold(settings.HoldsLinks())
 				return nil
 			}
-			if _, refused := errors.AsType[*bundleRefusalError](failure); refused && retryRefusal {
+			if retryStart && r.ctx.Err() == nil {
 				active.refused = true
-				return failure
+				if _, refused := errors.AsType[*bundleRefusalError](failure); refused {
+					return failure
+				}
+				// The manager reported the failure, and reports each later one.
+				return nil
 			}
 		case <-done:
 			failure = active.result
@@ -301,10 +306,14 @@ func (r *vppLifecycle) replace(settings *VPPSettings, stopVPP vppStop, retryRefu
 			}
 			timer.Reset(time.Until(oldVPPDeadline))
 		case <-timer.C:
-			if onOldVPP && retryRefusal {
+			if retryStart {
 				active.refused = true
-				logger().Warn("vpp: Ze starts without VPP, and still waits for the VPP of an earlier ze",
-					"code", codeDoctorVPPProcess, "why", "vpp recovery alive-time and verify-time say how long", "follow", followVPPCommand)
+				message, why := "vpp: Ze starts without VPP, and still waits for it", "VPP did not become ready within 45 seconds"
+				if onOldVPP {
+					message = "vpp: Ze starts without VPP, and still waits for the VPP of an earlier ze"
+					why = "vpp recovery alive-time and verify-time say how long"
+				}
+				logger().Warn(message, "code", codeDoctorVPPProcess, "why", why, "follow", followVPPCommand)
 				return nil
 			}
 			failure = errors.New("VPP did not publish readiness within 45 seconds")

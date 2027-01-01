@@ -258,6 +258,43 @@ func TestStopOfZeEndsTheVPPOutsideTheUnitOfItsRelease(t *testing.T) {
 	}
 }
 
+// VALIDATES: ze comes up when its first start of VPP fails at boot, whatever the reason, and
+// the manager goes on trying. A commit that corrects the cause gives a running VPP. The
+// same failure in a commit still refuses that commit.
+// PREVENTS: a router without SSH, whose service restarts for ever because VPP does not start.
+func TestBootGoesOnWhenVPPDoesNotStart(t *testing.T) {
+	setupTestRunDir(t, t.TempDir())
+	ended := make(chan string, 4)
+	lc := newVPPLifecycle(t.Context(), func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
+		if settings.Memory.MainHeap == "refused" {
+			ready <- errors.New("the process of VPP ended before it answered")
+		} else {
+			ready <- nil
+		}
+		<-ctx.Done()
+		ended <- settings.Memory.MainHeap
+		return nil
+	})
+	t.Cleanup(func() { _ = lc.Stop() })
+	if err := errors.Join(lc.Install(heapSettings("refused")), lc.Start()); err != nil {
+		t.Fatalf("ze does not come up: %v", err)
+	}
+	select {
+	case heap := <-ended:
+		t.Fatalf("the manager of %q ended, so nobody tries VPP again", heap)
+	default:
+	}
+	if err := lc.Install(heapSettings("1G")); err != nil {
+		t.Fatalf("the commit that corrects the cause: %v", err)
+	}
+	if got := <-ended; got != "refused" {
+		t.Errorf("the commit ended the manager of %q, want the one that failed", got)
+	}
+	if err := lc.Install(heapSettings("refused")); err == nil {
+		t.Error("a commit whose VPP does not start succeeded")
+	}
+}
+
 // VALIDATES: a VPP that an upgrade kept in the unit of the release before is stopped
 // there, and not looked for in the unit of this release.
 // PREVENTS: a commit that stops an empty unit, and a VPP with old settings that stays.

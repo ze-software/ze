@@ -464,6 +464,15 @@ configuration can enable a plugin that this VPP was not given, because it change
 <!-- source: internal/component/vpp/startup_requirements.go -- startupRequirements.needsAnotherVPP, startupRequirements.adopt -->
 <!-- test: internal/component/vpp/absentplugins_test.go TestAdoptedVPPWithoutTheFirewallPluginIsReplaced, TestNoAnswerIsNoAbsentPlugin, TestAdoptedVPPMayLackAPlugin, TestAdoptedVPPWithoutLCPGetsNoLCPCommand, TestLiveCommitSkipsAnAbsentPlugin, TestAbsentPluginWarningEndsWithTheRestart -->
 
+### When the first start of VPP fails
+
+At boot `ze` comes up without VPP, whatever the reason, and its manager goes on trying with
+growing pauses. So SSH is there to correct the cause. Each failed try is reported under its
+own doctor code. A commit whose VPP does not start is refused, and Ze goes back to the
+settings before it.
+<!-- source: internal/component/vpp/startup_lifecycle.go -- vppLifecycle.replace -->
+<!-- test: internal/component/vpp/stopforcommit_test.go TestBootGoesOnWhenVPPDoesNotStart -->
+
 ### When Ze stops a VPP that runs
 
 VPP reads its settings only while it starts, and it can outlive the daemon that started
