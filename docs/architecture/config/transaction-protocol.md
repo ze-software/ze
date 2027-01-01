@@ -15,6 +15,12 @@ individual plugins beyond publishing events.
 
 ---
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| A commit or a reload that fails leaves everything as it was, so everything is checked before anything is changed. Thomas said (typed): "Yes, we should always have things left as they were if the commits fail. So we should check things beforehand to ensure that it's fine. I believe the protocol we have allows us to do multiple passes of checks if required". The rest of this row is the main session's reading, not his words: the rule holds for the kernel, VPP and every plugin, a plugin that the commit starts included; a check has no side effect, so a further pass is added where one pass cannot see everything; and a failure during the apply is undone to the same state | A plugin that programs the kernel, VPP or the network with a candidate that another plugin has not checked yet, its own startup included; a refused commit that leaves a rule, a route, an address or a listener behind; a check that changes state; an apply that starts early because one pass of checks could not see a fault | plan/records/ruling-refused-commit-changes-nothing.md | 2027-01-01 |
+
 ## 1. Design Principles
 
 | Principle | Rationale |
