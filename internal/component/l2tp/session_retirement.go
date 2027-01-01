@@ -139,7 +139,9 @@ func (r *l2tpReactor) markTunnelDiscardedLocked(tunnel *L2TPTunnel) {
 // the peer attribute. Live tunnels and discarded tunnels whose removed
 // sessions' cleanup is unconfirmed share the limit (0 reads as the 16-bit
 // tunnel ID space); before it refuses for the latter it prunes, so a tunnel
-// whose cleanup was confirmed frees its slot at once. Caller holds tunnelsMu.
+// whose cleanup was confirmed frees its slot at once. Then the oldest tunnel that
+// a peer opened and never established makes way (evictHalfOpenLocked), so SCCRQs
+// that nobody follows up do not hold the slots. Caller holds tunnelsMu.
 func (r *l2tpReactor) tunnelSlotsFullLocked(refusal string, peer slog.Attr) bool {
 	limit := int(r.params.MaxTunnels)
 	if limit == 0 {
@@ -152,6 +154,10 @@ func (r *l2tpReactor) tunnelSlotsFullLocked(refusal string, peer slog.Attr) bool
 		r.pruneRetiredSessionsLocked()
 	}
 	if len(r.tunnelsByLocalID)+r.retainingTunnels < limit {
+		return false
+	}
+	// At most one tunnel over: each admission passes here.
+	if r.evictHalfOpenLocked() && len(r.tunnelsByLocalID)+r.retainingTunnels < limit {
 		return false
 	}
 	if r.retainingTunnels != 0 {

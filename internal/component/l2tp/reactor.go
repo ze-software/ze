@@ -10,6 +10,7 @@ package l2tp
 
 import (
 	"bytes"
+	"container/list"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -111,6 +112,13 @@ type l2tpReactor struct {
 	tunnelsByLocalID map[uint16]*L2TPTunnel
 	tunnelsByPeer    map[peerKey]*L2TPTunnel
 	nextLocalTID     uint16
+	// halfOpen lists the tunnels that peers opened and that never came up, oldest
+	// first, and halfOpenBySource counts them for each address
+	// (trackHalfOpenLocked, untrackHalfOpenLocked).
+	halfOpen         list.List
+	halfOpenBySource map[netip.Addr]int
+	// l2tpV3WarnedAt is when an L2TPv3 message last logged its line (warnL2TPv3Due).
+	l2tpV3WarnedAt time.Time
 	// Removed admissions retain their original native and PPP receipts;
 	// reusable wire labels never replace a pending cleanup owner. Each entry
 	// holds an admission slot of the tunnel it was removed from until its
@@ -379,6 +387,9 @@ func (r *l2tpReactor) handle(pkt rxPacket) {
 		if errors.Is(err, ErrUnsupportedVersion) {
 			ver := pkt.bytes[1] & 0x0F
 			if ver == 3 {
+				if !r.warnL2TPv3Due() {
+					return
+				}
 				r.logger.Warn("l2tp: L2TPv3 peer rejected (StopCCN emission arrives in later phase)", "from", pkt.from.String())
 				return
 			}
@@ -427,6 +438,16 @@ func (r *l2tpReactor) handle(pkt rxPacket) {
 		if info.MessageType != MsgSCCRQ {
 			r.logger.Debug("l2tp: TunnelID=0 packet that is not SCCRQ dropped",
 				"from", pkt.from.String(), "message-type", uint16(info.MessageType))
+			return
+		}
+		if info.ChallengePresent && r.cannotAnswerChallenge(pkt.from, info.AssignedTunnelID) {
+			// RFC 2661 Section 7.2.1, idle state: "Receive SCCRQ, not
+			// acceptable | Send StopCCN, Clean up | idle". Ze cannot answer the
+			// challenge, and a tunnel made only to refuse it would hold a slot for
+			// its whole retention, at an address that anybody can write.
+			rejection := *errChallengeWithoutSecret
+			rejection.PeerTunnelID = info.AssignedTunnelID
+			r.answerRefusedSCCRQ(pkt.from, hdr.Ns, &rejection)
 			return
 		}
 		sccrq = &info
@@ -487,6 +508,7 @@ func (r *l2tpReactor) handle(pkt rxPacket) {
 	// no second writer touches the tunnel map (R-2); the ICRQ/OCRQ send joins
 	// this dispatch's outbound batch.
 	if stateBefore != L2TPTunnelEstablished && tunnel.state == L2TPTunnelEstablished {
+		r.untrackHalfOpenLocked(tunnel)
 		outbound = append(outbound, r.placePendingCallLocked(tunnel, now)...)
 	}
 
@@ -501,13 +523,7 @@ func (r *l2tpReactor) handle(pkt rxPacket) {
 	// If the tunnel just reached established and the engine has no
 	// pending retransmits, schedule a HELLO deadline so the keepalive
 	// timer is armed from the start.
-	newDeadline := tunnel.engine.NextDeadline()
-	if tunnel.state == L2TPTunnelEstablished && r.params.HelloInterval > 0 {
-		helloDeadline := now.Add(r.params.HelloInterval)
-		if newDeadline.IsZero() || helloDeadline.Before(newDeadline) {
-			newDeadline = helloDeadline
-		}
-	}
+	newDeadline := r.tunnelDeadlineLocked(tunnel, now)
 	// spec-l2tp-9: capture tunnel info for event emission after unlock.
 	stateAfter := tunnel.state
 	localTID := tunnel.localTID
@@ -796,7 +812,7 @@ func (r *l2tpReactor) sendUnassociatedStopCCN(to netip.AddrPort, peerNs uint16, 
 		MessagePresent: true,
 	})
 	total := ControlHeaderLen + n
-	WriteControlHeader(b, 0, uint16(total), 0, 0, 0, peerNs+1)
+	WriteControlHeader(b, 0, uint16(total), rejection.PeerTunnelID, 0, 0, peerNs+1)
 
 	// Both capture rings, as every other outbound send does, so `ze diag
 	// l2tp` shows this reply beside the SCCRQ that drew it. The header
@@ -925,16 +941,11 @@ func (r *l2tpReactor) handleTick(tr tickReq) {
 		}
 	}
 
-	newDeadline := tunnel.engine.NextDeadline()
-	// If the tunnel is established and has a HELLO interval, ensure
-	// the deadline is at most helloInterval from now so the timer
-	// fires for the next keepalive check.
-	if tunnel.state == L2TPTunnelEstablished && r.params.HelloInterval > 0 {
-		helloDeadline := now.Add(r.params.HelloInterval)
-		if newDeadline.IsZero() || helloDeadline.Before(newDeadline) {
-			newDeadline = helloDeadline
-		}
+	outbound = append(outbound, r.endStalledTunnelLocked(tunnel, now)...)
+	if tunnel.state == L2TPTunnelEstablished {
+		outbound = append(outbound, r.endStalledSetupsLocked(tunnel, now)...)
 	}
+	newDeadline := r.tunnelDeadlineLocked(tunnel, now)
 
 	// Phase 5: collect kernel events (teardownStopCCN may have cleared
 	// sessions). Last before the unlock, so the order ticket the drain issues
@@ -1117,6 +1128,10 @@ func (r *l2tpReactor) locateTunnelLocked(from netip.AddrPort, hdr MessageHeader,
 			return nil, teardowns, downs
 		}
 	}
+	if r.sourceFullLocked(from.Addr()) {
+		r.logger.Debug("l2tp: SCCRQ dropped: its address has too many tunnels that never came up", "from", from.String())
+		return nil, teardowns, downs
+	}
 	// Max-tunnels enforcement. MaxTunnels == 0 means bounded only by the
 	// uint16 TID ceiling. Discarded tunnels whose session cleanup is
 	// unconfirmed still hold their slot (tunnelSlotsFullLocked).
@@ -1134,6 +1149,7 @@ func (r *l2tpReactor) locateTunnelLocked(from netip.AddrPort, hdr MessageHeader,
 	r.bindTunnelAdmissionLocked(t)
 	r.tunnelsByLocalID[localTID] = t
 	r.tunnelsByPeer[t.peerIndexKey] = t
+	r.trackHalfOpenLocked(t)
 	r.logger.Info("l2tp: new tunnel created from SCCRQ",
 		"from", from.String(), "local-tid", localTID, "peer-tid", sccrq.AssignedTunnelID)
 	return t, teardowns, downs
@@ -1225,6 +1241,7 @@ func (r *l2tpReactor) discardTunnelLocked(t *L2TPTunnel, reason string) ([]kerne
 	if r.tunnelsByPeer[t.peerIndexKey] == t {
 		delete(r.tunnelsByPeer, t.peerIndexKey)
 	}
+	r.untrackHalfOpenLocked(t)
 	t.state = L2TPTunnelClosed
 	r.markTunnelDiscardedLocked(t)
 	r.logger.Info("l2tp: tunnel discarded",

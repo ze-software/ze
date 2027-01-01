@@ -308,6 +308,8 @@ func (t *L2TPTunnel) handleOCRP(sess *L2TPSession, payload []byte, now time.Time
 	}
 	sess.remoteSID = info.assignedSessionID
 	sess.transition(L2TPSessionWaitConnect, "OCRP received")
+	sess.repliedAt = now
+	t.armSetupCheck(sess)
 	logger.Info("l2tp: OCRP received; session wait-connect (LNS outgoing)",
 		"local-sid", sess.localSID, "remote-sid", sess.remoteSID)
 	return nil

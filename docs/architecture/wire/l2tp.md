@@ -264,6 +264,26 @@ shared timer goroutine aggregates `NextDeadline()` values across tunnels
 in a min-heap and calls `Tick(now)` on the owning tunnel when its
 deadline expires. No locks are taken inside the engine.
 
+### What an unfinished setup may hold
+
+An SCCRQ needs no login and can carry any source address, so an unfinished setup
+gives its place back soon:
+
+- At `max-tunnels`, the oldest tunnel that a peer opened and never established is
+  discarded for a new one, once it is 1 second old. A tunnel that came up is never
+  discarded this way, and a closed one keeps its retention.
+- One address may hold 256 tunnels that never came up, the closed ones included.
+  At that bound its oldest one whose setup runs makes way in the same manner, because
+  an SCCRQ can carry the address of a real peer.
+- A setup that waits for the peer with nothing left to retransmit is cleared with a
+  StopCCN 1 minute after it began, and a closed tunnel leaves at the end of its retention.
+- An SCCRQ with a Challenge, when Ze has no shared secret, is refused with a StopCCN
+  and makes no tunnel.
+- A call that waits 2 minutes for its ICCN or OCCN ends with a CDN.
+- L2TPv3 messages, which Ze does not speak, log one line a minute.
+
+<!-- source: internal/component/l2tp/setup_limits.go -- trackHalfOpenLocked, sourceFullLocked, endStalledTunnelLocked, evictHalfOpenLocked, endStalledSetupsLocked, warnL2TPv3Due -->
+
 ### Memory ownership
 
 | Buffer | Owned by | Lifetime |

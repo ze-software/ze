@@ -5,6 +5,7 @@
 package l2tp
 
 import (
+	"container/list"
 	"log/slog"
 	"net/netip"
 	"time"
@@ -169,6 +170,16 @@ type L2TPTunnel struct {
 	// receive on LNS side, SCCRQ send on LAC side). Used by the CLI
 	// snapshot to report uptime. Immutable after newTunnel.
 	createdAt time.Time
+
+	// halfOpenEntry is the tunnel's place in the reactor's halfOpen list, nil when
+	// it has none. halfOpenCounted says that halfOpenBySource counts it. Caller MUST
+	// hold the owning reactor's tunnelsMu.
+	halfOpenEntry   *list.Element
+	halfOpenCounted bool
+
+	// setupCheckAt is when the tick next looks for a call whose setup stalled, zero
+	// when none waits. Caller MUST hold the owning reactor's tunnelsMu.
+	setupCheckAt time.Time
 
 	fsmHistory *fsmHistoryRing
 

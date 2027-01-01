@@ -12,6 +12,20 @@ import (
 	"github.com/ze-software/ze/pkg/ze"
 )
 
+// cannotAnswerChallenge reports whether an SCCRQ with a Challenge asks for a new tunnel
+// while Ze has no secret. An SCCRQ that already opened its tunnel is a duplicate, which
+// that tunnel acknowledges, also after a reload removed the secret (RFC 2661 Section
+// 5.8).
+func (r *l2tpReactor) cannotAnswerChallenge(from netip.AddrPort, peerTID uint16) bool {
+	r.tunnelsMu.Lock()
+	defer r.tunnelsMu.Unlock()
+	if r.params.Defaults.SharedSecret != "" {
+		return false
+	}
+	_, opened := r.tunnelsByPeer[peerKey{addr: from, tid: peerTID}]
+	return !opened
+}
+
 // setSharedSecret updates the per-reactor tunnel-default shared secret.
 // Only affects new tunnels (the FSM reads the secret at SCCRQ time).
 // Caller MUST NOT hold tunnelsMu; this method acquires it because

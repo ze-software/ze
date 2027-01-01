@@ -62,8 +62,8 @@ type sccrqRejection struct {
 	// Section 4.4.2 reserves code 8 for "Session or tunnel was shutdown due
 	// to receipt of an unknown AVP with the M-bit set", and a refusal that
 	// sent 3 for that would name the wrong fault on the wire. Every value is
-	// written out below; none is left to the zero value, which is "No general
-	// error" and would contradict the Result Code beside it.
+	// written out below; only errChallengeWithoutSecret leaves the zero value, "No general
+	// error", which would contradict Result Code 2 beside it.
 	ErrorCode uint16
 	// Result is the Result Code the StopCCN carries. It is a field for the
 	// same reason ErrorCode is: RFC 2661 Section 4.4.2 reserves 2 for "General
@@ -72,6 +72,9 @@ type sccrqRejection struct {
 	// unsupported version would make the peer read the Error Code as a fault
 	// rather than as the version ze speaks. Every value is written out below.
 	Result uint16
+	// PeerTunnelID is the tunnel ID the peer assigned, which the header of the answer
+	// carries, or 0 when the SCCRQ gave none that Ze could read.
+	PeerTunnelID uint16
 	// Log is the message of the Info line ze writes when it answers. It is a
 	// field rather than one sentence at the emitter because a zero Assigned
 	// Tunnel ID has been logged by name since ze first answered one, and that
@@ -86,6 +89,7 @@ func (e *sccrqRejection) Error() string { return "l2tp: " + e.Detail }
 const (
 	logMalformedSCCRQ    = "l2tp: malformed SCCRQ answered with StopCCN"
 	logZeroTunnelIDSCCRQ = "l2tp: zero Assigned Tunnel ID SCCRQ answered with StopCCN"
+	logNoSecretSCCRQ     = "l2tp: SCCRQ Challenge AVP present but shared-secret is unset; answered with StopCCN"
 	logBadVersionSCCRQ   = "l2tp: unsupported Protocol Version SCCRQ answered with StopCCN"
 )
 
@@ -111,6 +115,11 @@ var (
 	errSCCRQNoAssignedTunnelID    = &sccrqRejection{Result: resultProtocolError, ErrorCode: errorValueOutOfRange, Log: logMalformedSCCRQ, Detail: "SCCRQ missing Assigned Tunnel ID AVP"}
 	errSCCRQAssignedTunnelIDLen   = &sccrqRejection{Result: resultProtocolError, ErrorCode: errorValueOutOfRange, Log: logMalformedSCCRQ, Detail: "SCCRQ Assigned Tunnel ID AVP must be 2 octets"}
 )
+
+// errChallengeWithoutSecret refuses an SCCRQ that asks Ze to authenticate itself when
+// Ze has no secret. It fails no field, so the Error Code is 0, "No general error"
+// (RFC 2661 Section 4.4.2), and Result Code 4 gives the reason.
+var errChallengeWithoutSecret = &sccrqRejection{Result: resultNotAuthorized, Log: logNoSecretSCCRQ, Detail: "this end has no shared secret to answer the Challenge AVP"}
 
 // errSCCRQHiddenNotRevealed reports a mandatory AVP still hidden when
 // parseSCCRQ meets it: revealHiddenAVPs could not reveal it (no shared secret,

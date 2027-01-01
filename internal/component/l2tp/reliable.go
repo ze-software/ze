@@ -681,6 +681,9 @@ func (e *ReliableEngine) Tick(now time.Time) TickResult {
 
 	e.attempts++
 	if e.attempts > e.maxRetransmit {
+		// Nothing is sent again, so no tick is due for it. A deadline left in the
+		// past would call Tick without a pause until the retention ends.
+		e.deadline = time.Time{}
 		return TickResult{TeardownRequired: true}
 	}
 
@@ -758,6 +761,14 @@ func (e *ReliableEngine) Expired(now time.Time) bool {
 		return false
 	}
 	return now.Sub(e.closedAt) >= e.retention
+}
+
+// RetentionEnd answers when Expired turns true, or the zero time before Close.
+func (e *ReliableEngine) RetentionEnd() time.Time {
+	if !e.closed {
+		return time.Time{}
+	}
+	return e.closedAt.Add(e.retention)
 }
 
 // setPeerTunnelID records the tunnel ID the peer assigned for this tunnel,

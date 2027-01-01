@@ -241,7 +241,7 @@ func (r *l2tpReactor) handleDial(req dialRequest) {
 			t.pendingCalls = append(t.pendingCalls, req.call)
 			sends := r.placePendingCallLocked(t, now)
 			localTID := t.localTID
-			newDeadline := t.engine.NextDeadline()
+			newDeadline := r.tunnelDeadlineLocked(t, now)
 			r.tunnelsMu.Unlock()
 			r.transmit(localTID, sends)
 			select {
@@ -291,7 +291,7 @@ func (r *l2tpReactor) handleDial(req dialRequest) {
 		tb = nil
 	}
 	outbound := t.initiate(now, defaults, tb)
-	newDeadline := t.engine.NextDeadline()
+	newDeadline := r.tunnelDeadlineLocked(t, now)
 	r.tunnelsMu.Unlock()
 
 	r.transmit(localTID, outbound)

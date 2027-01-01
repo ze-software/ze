@@ -198,6 +198,9 @@ func TestPlaceOutgoingCall_Handshake(t *testing.T) {
 
 	// Peer answers OCRP assigning SID 808.
 	out2 := tun.handleOCRP(sess, ocrpBody(808), now, logger)
+	if !tun.setupCheckAt.Equal(now.Add(sessionSetupMax)) {
+		t.Error("a call that waits for its OCCN has no time limit")
+	}
 	require.Nil(t, out2, "OCRP produces no immediate send")
 	require.Equal(t, L2TPSessionWaitConnect, sess.state)
 	require.EqualValues(t, 808, sess.remoteSID)

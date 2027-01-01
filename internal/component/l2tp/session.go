@@ -78,6 +78,9 @@ type L2TPSession struct {
 	// CLI snapshot to report uptime. Immutable after creation.
 	createdAt time.Time
 
+	// repliedAt is when the peer's OCRP arrived, zero for an incoming call.
+	repliedAt time.Time
+
 	// assignedAddr is the peer IPv4 address PPP IPCP negotiated. It is
 	// zero before the assignment arrives or after that network phase ends.
 	// The reactor sends the original address to the shared route reader.
@@ -344,6 +347,7 @@ func (t *L2TPTunnel) addSession(s *L2TPSession) {
 		t.sessions = make(map[uint16]*L2TPSession)
 	}
 	t.sessions[s.localSID] = s
+	t.armSetupCheck(s)
 	t.noteSessionCount()
 }
 
