@@ -57,7 +57,7 @@ func TestAFreePlaceIsTakenWithoutWaiting(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer release()
+		t.Cleanup(release)
 	}
 	if _, err := beginQuery(left); !errors.Is(err, context.Canceled) {
 		t.Errorf("a client that left gets %v when every place is taken, want %v", err, context.Canceled)

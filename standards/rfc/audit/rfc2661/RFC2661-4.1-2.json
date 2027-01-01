@@ -3,7 +3,7 @@
   "requirement_sha": "c54b46bf2c0af1c0",
   "tests": {
     "internal/component/l2tp/rfc2661_obligations_test.go::TestRFC2661EveryEmittedMessageOpensWithMessageType": "055162183ff6df00",
-    "internal/component/l2tp/rfc2661_reactor_test.go::TestReactor_MalformedSCCRQCreatesNoTunnel": "82af18ae18149fca",
+    "internal/component/l2tp/rfc2661_reactor_test.go::TestReactor_MalformedSCCRQCreatesNoTunnel": "3221d6ed3495cd08",
     "internal/component/l2tp/rfc2661_session_fsm_test.go::TestWriteICRPBody": "16ab5003872978c2",
     "test/l2tp/rfc2661-emitted-control-shape.ci": "66cb388d76ec5007"
   },

@@ -39,6 +39,9 @@ const (
 	fixAddressLookup = "ze show interface"
 	fixLSPTableFull  = "ze show rsvp-te lsp"
 	fixUndelivered   = "ze show doctor"
+
+	// showErrorsCommand lists the problems that Ze reported.
+	showErrorsCommand = "ze show errors"
 )
 
 // dropRecord is what Ze keeps about the messages dropped for one cause.

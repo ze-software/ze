@@ -56,7 +56,7 @@ func TestDiscardTunnelUsesOriginalPeerIndexKey(t *testing.T) {
 
 			reactor.handle(rxPacket{
 				from:    test.from,
-				bytes:   buildHello(t, original.localTID, 0, 0),
+				bytes:   buildHello(t, original.localTID, 0),
 				release: func() {}, // The test owns these bytes; no receive slot is borrowed.
 			})
 			wantPeer := test.from

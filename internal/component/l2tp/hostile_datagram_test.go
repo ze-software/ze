@@ -30,7 +30,7 @@ func TestAStrangerCannotTouchATunnel(t *testing.T) {
 	stopCCN := func() []byte { return buildStopCCN(t, orderTestTID, 0, 0, 99, 1) }
 	cases := map[string][]byte{
 		"an acknowledgement": buildZLBAck(orderTestTID, 0, 0),
-		"a hello":            buildHello(t, orderTestTID, 0, 0),
+		"a hello":            buildHello(t, orderTestTID, 0),
 		"a StopCCN":          stopCCN(),
 	}
 	for name, wire := range cases {
@@ -63,11 +63,11 @@ func TestAPeerMovesPortOnlyWithItsNextMessage(t *testing.T) {
 
 	receive(r, moved, buildZLBAck(orderTestTID, 0, 0))
 	require.Equal(t, peer, tunnel.peerAddr, "an empty message moved the peer")
-	receive(r, moved, buildHello(t, orderTestTID, 5, 0))
+	receive(r, moved, buildHello(t, orderTestTID, 5))
 	require.Equal(t, peer, tunnel.peerAddr, "a message out of sequence moved the peer")
-	receive(r, moved, buildHello(t, orderTestTID, 0, 0))
+	receive(r, moved, buildHello(t, orderTestTID, 0))
 	require.Equal(t, moved, tunnel.peerAddr, "the peer's next message did not move it")
-	receive(r, peer, buildHello(t, orderTestTID, 0, 0))
+	receive(r, peer, buildHello(t, orderTestTID, 0))
 	require.Equal(t, moved, tunnel.peerAddr, "a message the tunnel already had moved the peer")
 }
 
@@ -107,7 +107,7 @@ func TestAnSCCRQOutOfSequenceOpensNoTunnel(t *testing.T) {
 func TestAnNrOfAMessageNeverSentIsIgnored(t *testing.T) {
 	now := time.Unix(1000, 0)
 	engine := NewReliableEngine(ReliableConfig{PeerTunnelID: 7})
-	_, err := engine.Enqueue(0, buildHello(t, 0, 0, 0)[ControlHeaderLen:], now, false)
+	_, err := engine.Enqueue(0, buildHello(t, 0, 0)[ControlHeaderLen:], now, false)
 	require.NoError(t, err)
 
 	result := engine.OnReceive(MessageHeader{IsControl: true, Nr: 30000}, nil, now)

@@ -89,7 +89,7 @@ func (e *sccrqRejection) Error() string { return "l2tp: " + e.Detail }
 const (
 	logMalformedSCCRQ    = "l2tp: malformed SCCRQ answered with StopCCN"
 	logZeroTunnelIDSCCRQ = "l2tp: zero Assigned Tunnel ID SCCRQ answered with StopCCN"
-	logNoSecretSCCRQ     = "l2tp: SCCRQ Challenge AVP present but shared-secret is unset; answered with StopCCN"
+	logUnkeyedSCCRQ      = "l2tp: SCCRQ Challenge AVP present but shared-secret is unset; answered with StopCCN"
 	logBadVersionSCCRQ   = "l2tp: unsupported Protocol Version SCCRQ answered with StopCCN"
 )
 
@@ -119,7 +119,7 @@ var (
 // errChallengeWithoutSecret refuses an SCCRQ that asks Ze to authenticate itself when
 // Ze has no secret. It fails no field, so the Error Code is 0, "No general error"
 // (RFC 2661 Section 4.4.2), and Result Code 4 gives the reason.
-var errChallengeWithoutSecret = &sccrqRejection{Result: resultNotAuthorized, Log: logNoSecretSCCRQ, Detail: "this end has no shared secret to answer the Challenge AVP"}
+var errChallengeWithoutSecret = &sccrqRejection{Result: resultNotAuthorized, Log: logUnkeyedSCCRQ, Detail: "this end has no shared secret to answer the Challenge AVP"}
 
 // errSCCRQHiddenNotRevealed reports a mandatory AVP still hidden when
 // parseSCCRQ meets it: revealHiddenAVPs could not reveal it (no shared secret,

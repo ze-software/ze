@@ -182,6 +182,13 @@ linters:
       - path: "internal/plugins/container/seccomp/table_(x86_64|aarch64)\\.go"
         linters:
           - goconst
+      # goconst on the exposed-surface gate: one file is a table that a person
+      # reads, with one row for each place a stranger's bytes enter, and the
+      # other lists Go API names. "off until configured" in 23 rows is 23
+      # separate statements, and a constant would hide what each row says.
+      - path: "internal/le/arch/exposedsurface/(entries|exposedsurface)\\.go"
+        linters:
+          - goconst
       # goconst on the BGP debug module's registration: its flag and scope
       # names ("keepalive", "timer", "bfd", "direction", the "bgp" prefix) are
       # the words an operator types after `debug`, declared once here as a

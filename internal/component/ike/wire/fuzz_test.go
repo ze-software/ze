@@ -23,9 +23,9 @@ func FuzzReadMessage(f *testing.F) {
 }
 
 func FuzzDecodePayload(f *testing.F) {
-	f.Add(uint8(PayloadTypeSA), []byte{0, 0, 0, 20, 1, 1, 0, 1, 0, 0, 0, 12, 1, 0, 0, 12, 0x80, 14, 1, 0})
-	f.Add(uint8(PayloadTypeTSi), []byte{1, 0, 0, 0, 7, 0, 0, 16, 0, 0, 0xff, 0xff, 10, 0, 0, 0, 10, 0, 0, 255})
-	f.Add(uint8(PayloadTypeCP), []byte{1, 0, 0, 0, 0, 1, 0, 0})
+	f.Add(PayloadTypeSA, []byte{0, 0, 0, 20, 1, 1, 0, 1, 0, 0, 0, 12, 1, 0, 0, 12, 0x80, 14, 1, 0})
+	f.Add(PayloadTypeTSi, []byte{1, 0, 0, 0, 7, 0, 0, 16, 0, 0, 0xff, 0xff, 10, 0, 0, 0, 10, 0, 0, 255})
+	f.Add(PayloadTypeCP, []byte{1, 0, 0, 0, 0, 1, 0, 0})
 	f.Fuzz(func(t *testing.T, kind uint8, data []byte) {
 		payload, err := decodePayload(kind, data)
 		if err != nil {

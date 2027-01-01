@@ -31,8 +31,8 @@ func TestACrowdOfLoginsDoesNotHoldAnAuthorization(t *testing.T) {
 	_, err := client.SendAuthorization(&AuthorRequest{User: "user"})
 	require.Error(t, err, "no server answers")
 	select {
-	case <-login:
-		t.Error("a login ran past the bound")
+	case err := <-login:
+		t.Errorf("a login ran past the bound: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
 	for range loginsAtOnce {

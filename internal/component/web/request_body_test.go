@@ -23,7 +23,9 @@ func sendSlowly(t *testing.T, url string, pause time.Duration) (string, error) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	fmt.Fprintf(conn, "POST / HTTP/1.1\r\nHost: ze\r\nContent-Length: 2\r\n\r\na")
+	if _, err := fmt.Fprint(conn, "POST / HTTP/1.1\r\nHost: ze\r\nContent-Length: 2\r\n\r\na"); err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(pause) // sleep(load-model): the client that the server must cut off is slow for this long
 	_, _ = conn.Write([]byte("b"))
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -51,7 +53,9 @@ func TestAStrangersSlowBodyEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	fmt.Fprintf(conn, "POST /login HTTP/1.1\r\nHost: ze\r\nContent-Length: 1000\r\n\r\na")
+	if _, err := fmt.Fprint(conn, "POST /login HTTP/1.1\r\nHost: ze\r\nContent-Length: 1000\r\n\r\na"); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case <-ended:
 	case <-time.After(5 * time.Second):

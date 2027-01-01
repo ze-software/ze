@@ -380,8 +380,8 @@ func TestReactor_TwoTunnelsSamePeer(t *testing.T) {
 }
 
 // buildHello returns a minimal Hello control message addressed to
-// destTID with the given Ns/Nr. Body = single Message Type AVP.
-func buildHello(t *testing.T, destTID, ns, nr uint16) []byte {
+// destTID with the given Ns and an Nr of 0. Body = single Message Type AVP.
+func buildHello(t *testing.T, destTID, ns uint16) []byte {
 	t.Helper()
 	bodyBuf := GetBuf()
 	defer PutBuf(bodyBuf)
@@ -390,7 +390,7 @@ func buildHello(t *testing.T, destTID, ns, nr uint16) []byte {
 	off += WriteAVPUint16(buf, off, true, AVPMessageType, uint16(MsgHello))
 	total := 12 + off
 	pkt := make([]byte, total)
-	WriteControlHeader(pkt, 0, uint16(total), destTID, 0, ns, nr)
+	WriteControlHeader(pkt, 0, uint16(total), destTID, 0, ns, 0)
 	copy(pkt[12:], buf[:off])
 	return pkt
 }
@@ -421,7 +421,7 @@ func TestReactor_RememberPeerAddrPort(t *testing.T) {
 	// peerAddr.
 	clientB := newClient(t, ln)
 	defer clientB.Close()
-	clientB.Send(t, buildHello(t, 1, 1, 0))
+	clientB.Send(t, buildHello(t, 1, 1))
 	waitForLog(t, logs, "Hello received")
 
 	r.tunnelsMu.Lock()

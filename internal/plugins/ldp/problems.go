@@ -43,6 +43,9 @@ const (
 // operator checks which neighbor a discovery or session problem concerns.
 const showNeighborCommand = "ze show ldp neighbor"
 
+// showErrorsCommand lists the problems that Ze reported.
+const showErrorsCommand = "ze show errors"
+
 // helloDiscardQuiet is how long an interface must go with no malformed Hello
 // before the next one is logged again. A neighbor that keeps sending them
 // sends one per Hello interval (5 seconds by default), so a stream is one
@@ -105,7 +108,7 @@ var ldpDiagnosticCodes = []diagnostic.CodeMeta{
 			"next hop can fail to resolve, and packets for that label are lost. Ze reads the list again when the next " +
 			"session starts. Remedy: run ze show interface, which reads the same interfaces and gives the error if it " +
 			"still occurs.",
-		Examples: []string{"ze show errors", "ze show diagnostic doctor-ldp-addresses-unread"},
+		Examples: []string{showErrorsCommand, "ze show diagnostic doctor-ldp-addresses-unread"},
 	},
 	{
 		Code:  codeLDPMessageIgnored,
@@ -114,7 +117,7 @@ var ldpDiagnosticCodes = []diagnostic.CodeMeta{
 			"Message Parameters Notification (RFC 5036 Section 3.5.1.2.1) and kept the session. Ze learned no label from " +
 			"that message. Only the first such message of a session is reported. Remedy: check the LDP software of the " +
 			"neighbor, which ze show ldp neighbor lists.",
-		Examples: []string{"ze show errors", "ze show diagnostic doctor-ldp-message-ignored"},
+		Examples: []string{showErrorsCommand, "ze show diagnostic doctor-ldp-message-ignored"},
 	},
 	{
 		Code:  codeLDPNeighborLimit,
@@ -124,7 +127,7 @@ var ldpDiagnosticCodes = []diagnostic.CodeMeta{
 			"every label it learned stays. LDP does not authenticate a Hello, so a host on the link can also cause this. " +
 			"Only the first time in a session, or on an interface in a quiet minute, is reported. Remedy: check that each " +
 			"neighbor in ze show ldp neighbor is a router you know.",
-		Examples: []string{"ze show errors", "ze show diagnostic doctor-ldp-neighbor-limit"},
+		Examples: []string{showErrorsCommand, "ze show diagnostic doctor-ldp-neighbor-limit"},
 	},
 }
 

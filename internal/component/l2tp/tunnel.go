@@ -44,51 +44,6 @@ func (s L2TPTunnelState) String() string {
 	}
 }
 
-// isPeerAddress reports whether from has the address of the tunnel's peer. A
-// control message from any other address is not the peer's, whatever Tunnel ID it
-// names: the ID has 16 bits and no secret.
-//
-// RFC 2661 Section 8.1: "Once the source and destination ports and addresses are
-// established, they MUST remain static for the life of the tunnel."
-func (t *L2TPTunnel) isPeerAddress(from netip.AddrPort) bool {
-	return from.Addr().Unmap() == t.peerAddr.Addr().Unmap()
-}
-
-// followPeer records from as the peer's address when the message it carries is
-// the one the tunnel expects next. An empty, old or early message proves nothing
-// about who sent it, so it does not move the peer to another port.
-func (t *L2TPTunnel) followPeer(from netip.AddrPort, hdr MessageHeader, payload []byte) {
-	if len(payload) == 0 {
-		return
-	}
-	if !t.engine.expects(hdr) {
-		return
-	}
-	t.peerAddr = from
-}
-
-// acknowledgeTo sends the empty acknowledgements of outbound to from, which has
-// the peer's address and can have another port. A message that the peer sends
-// again after a NAT rebind does not move the peer (followPeer), and its sender
-// still has to learn that it arrived.
-//
-// RFC 2661 Section 5.8, for a duplicate: it "MUST be acknowledged".
-func acknowledgeTo(from netip.AddrPort, outbound []sendRequest) {
-	for index := range outbound {
-		if len(outbound[index].bytes) == ControlHeaderLen {
-			outbound[index].to = from
-		}
-	}
-}
-
-// inSetup reports whether the control connection is being set up.
-func (t *L2TPTunnel) inSetup() bool {
-	if t.state == L2TPTunnelWaitCtlReply {
-		return true
-	}
-	return t.state == L2TPTunnelWaitCtlConn
-}
-
 // L2TPTunnel carries one control connection's state. NOT safe for
 // concurrent use; only the reactor goroutine accesses its fields.
 type L2TPTunnel struct {
@@ -254,6 +209,51 @@ type L2TPTunnel struct {
 	//
 	// Caller MUST hold the owning reactor's tunnelsMu. Set at dial time.
 	pendingCalls []*pendingCall
+}
+
+// isPeerAddress reports whether from has the address of the tunnel's peer. A
+// control message from any other address is not the peer's, whatever Tunnel ID it
+// names: the ID has 16 bits and no secret.
+//
+// RFC 2661 Section 8.1: "Once the source and destination ports and addresses are
+// established, they MUST remain static for the life of the tunnel."
+func (t *L2TPTunnel) isPeerAddress(from netip.AddrPort) bool {
+	return from.Addr().Unmap() == t.peerAddr.Addr().Unmap()
+}
+
+// followPeer records from as the peer's address when the message it carries is
+// the one the tunnel expects next. An empty, old or early message proves nothing
+// about who sent it, so it does not move the peer to another port.
+func (t *L2TPTunnel) followPeer(from netip.AddrPort, hdr MessageHeader, payload []byte) {
+	if len(payload) == 0 {
+		return
+	}
+	if !t.engine.expects(hdr) {
+		return
+	}
+	t.peerAddr = from
+}
+
+// acknowledgeTo sends the empty acknowledgements of outbound to from, which has
+// the peer's address and can have another port. A message that the peer sends
+// again after a NAT rebind does not move the peer (followPeer), and its sender
+// still has to learn that it arrived.
+//
+// RFC 2661 Section 5.8, for a duplicate: it "MUST be acknowledged".
+func acknowledgeTo(from netip.AddrPort, outbound []sendRequest) {
+	for index := range outbound {
+		if len(outbound[index].bytes) == ControlHeaderLen {
+			outbound[index].to = from
+		}
+	}
+}
+
+// inSetup reports whether the control connection is being set up.
+func (t *L2TPTunnel) inSetup() bool {
+	if t.state == L2TPTunnelWaitCtlReply {
+		return true
+	}
+	return t.state == L2TPTunnelWaitCtlConn
 }
 
 // newTunnel constructs a tunnel in the idle state with a pre-wired
