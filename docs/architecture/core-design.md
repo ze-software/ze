@@ -14,7 +14,7 @@ All new code MUST follow these patterns.
 |---------|-------------|
 | **Transport Unit** | `WireUpdate` - BGP UPDATE message as bytes |
 | **Storage Unit** | NLRI → Attribute references (not WireUpdate) |
-| **Deduplication** | Per-attribute-type pools + per-family NLRI pools |
+| **Deduplication** | Attribute tables that store each value once. NLRIs are not shared |
 | **API Model** | Pipe communication with text OR raw wire bytes |
 | **Route Building** | Unified parser with family-specific NLRI builders |
 
@@ -978,92 +978,32 @@ WireUpdate:
 In the RIB, we need:
 - Individual NLRI lookup (route key)
 - Attribute deduplication (many routes share same attrs)
-- Per-attribute-type deduplication (many routes share same LOCAL_PREF)
+- Sharing of each value (two routes that differ in MED alone still share the AS path and the communities)
 
 ### RIB Structure
 
-```go
-type RIB struct {
-    // Routes: NLRI key → attribute references
-    routes map[NLRIKey]*RouteEntry
-
-    // NLRI pools - one per family (different wire formats)
-    nlriPools map[family.Family]*Pool[nlri.NLRI]
-
-    // Attribute pools - per-type deduplication
-    originPool         *Pool[Origin]
-    asPathPool         *Pool[ASPath]
-    localPrefPool      *Pool[uint32]
-    medPool            *Pool[uint32]
-    communityPool      *Pool[Communities]
-    largeCommunityPool *Pool[LargeCommunities]
-    extCommunityPool   *Pool[ExtendedCommunities]
-    clusterListPool    *Pool[ClusterList]
-    originatorPool     *Pool[OriginatorID]
-
-    // Next-hop: pooled but special encoding rules
-    nextHopPool *Pool[NextHop]
-}
-```
-
-### Route Entry (Pool Handles, Not Copies)
-
-```go
-// Route entry with pool handles (design reference)
-type RouteEntry struct {
-    // All fields are opaque handles into attribute pools (not copies)
-    // Use pool.Handle for indirection - enables refcounting and deduplication
-    Origin           pool.Handle // ORIGIN (type 1)
-    ASPath           pool.Handle // AS_PATH (type 2)
-    NextHop          pool.Handle // NEXT_HOP (type 3)
-    LocalPref        pool.Handle // LOCAL_PREF (type 5)
-    MED              pool.Handle // MULTI_EXIT_DISC (type 4)
-    Communities      pool.Handle // COMMUNITIES (type 8)
-    LargeCommunities pool.Handle // LARGE_COMMUNITIES (type 32)
-    ExtCommunities   pool.Handle // EXTENDED_COMMUNITIES (type 16)
-    ClusterList      pool.Handle // CLUSTER_LIST (type 10)
-    OriginatorID     pool.Handle // ORIGINATOR_ID (type 9)
-    // ... other attributes
-}
-```
-<!-- source: internal/component/bgp/attrpool/handle.go -- Handle type -->
-
-### Per-Attribute-Type Deduplication
-
-Each attribute type has its own pool because:
-- ORIGIN has only 3 possible values (IGP, EGP, INCOMPLETE)
-- LOCAL_PREF typically has few unique values (100, 200, etc.)
-- AS_PATH has many unique values but still shares across routes
-- Communities have moderate sharing
+The engine has no RIB. `bgp-rib` keeps the routes of each peer under their NLRI. Each
+route holds a reference to its AS path and one to a list of its other attributes.
+Routes with equal attributes share the list:
 
 ```
 Route 1: 10.0.0.0/24          Route 2: 10.0.1.0/24
   │                              │
-  ├─ ORIGIN ──────────────────────┼──→ Pool: IGP (shared)
-  ├─ AS_PATH ─→ [65001,65002]    │
-  │                              ├─ AS_PATH ─→ [65001,65003] (different)
-  ├─ LOCAL_PREF ──────────────────┼──→ Pool: 100 (shared)
-  └─ COMMUNITY ───────────────────┴──→ Pool: [65000:100] (shared)
+  ├─ AS path ─→ [65001,65002]    ├─ AS path ─→ [65001,65003] (shares 65001)
+  └─ list ───────────────────────┴──→ ORIGIN IGP, LOCAL_PREF 100 (numbers in the list)
+                                      COMMUNITIES ─→ [65000:100] (one stored value)
 ```
 
-### NLRI Pools by Family
+ORIGIN, MULTI_EXIT_DISC, LOCAL_PREF and ORIGINATOR_ID are numbers, so they have no table. AS paths
+are a tree, so paths that begin alike share that part. A prefix is stored with its route, and no
+pool shares it. The full account is in
+[how the attributes of a route are stored](plugin/rib-storage-design.md#how-the-attributes-of-a-route-are-stored).
+<!-- source: internal/component/bgp/plugins/rib/storage/routeentry.go -- RouteEntry -->
+<!-- source: internal/component/bgp/plugins/rib/storage/bundle.go -- attributeList -->
 
-Different families have different NLRI wire formats:
+### NLRI types
 
-```go
-nlriPools map[family.Family]*Pool[nlri.NLRI]
-
-// Contents:
-//   ipv4/unicast  → Pool[*INETPrefix]
-//   ipv6/unicast  → Pool[*INETPrefix]
-//   ipv4/mpls     → Pool[*LabeledPrefix]
-//   ipv4/mpls-vpn → Pool[*VPNPrefix]
-//   ipv4/flowspec → Pool[*FlowSpecRule]
-//   l2vpn/evpn    → Pool[*EVPNRoute]
-//   ...
-```
-
-All NLRI types implement the NLRI interface:
+Different families have different NLRI wire formats. All NLRI types implement the NLRI interface:
 
 ```go
 // Base interface - caller guarantees buffer capacity
@@ -5274,7 +5214,7 @@ Cross-component coupling follows a strict hierarchy:
 | ppp | none (leaf: PPP/LCP/NCP state machines; only `internal/core/textbuf` outside stdlib) |
 | pppoe | config/yang, plugin/dispatch (CLI RPCs), ppp (Driver, DevPPPSetup), iface |
 | radius | aaa (backend registration), config, config/yang, plugin/registry (the metrics hook in `radius/metrics.go`) |
-| ssh | audit, cli, authz, config, config/loginservice, plugin/dispatch |
+| ssh | audit, cli, authz, config, config/confirm, config/loginservice, plugin/dispatch |
 | web | aaa, audit, cli, authz, config, config/loginservice |
 | web/fleetui | web (the route registry, the request's username); the web package never imports it. `web/fleetui/sample` imports `web/fleetui` only, and no shipped build links it (`docs/architecture/fleet-interface.md`) |
 

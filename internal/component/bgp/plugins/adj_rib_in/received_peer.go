@@ -15,7 +15,7 @@ type receivedPeer struct {
 
 // receivedPeerOf keeps missing provenance explicitly observational. It never
 // fills the owner or connection from a current address lookup. Physical facts
-// remain on current RawRoute values, not an unbounded connection-history map.
+// remain with the stored routes, not in an unbounded connection-history map.
 func receivedPeerOf(address netip.Addr, owner, connection uint64) receivedPeer {
 	if owner == 0 {
 		return receivedPeer{address: address}
@@ -44,22 +44,22 @@ func receivedBefore(connection, message, nextConnection, nextMessage uint64) boo
 // receiveCurrentLocked refuses an old physical/ingress replacement while
 // preserving useful current bytes. Caller MUST hold mu through publication.
 func (r *AdjRIBInManager) receiveCurrentLocked(peer receivedPeer, key compactRouteKey, connection, message uint64) bool {
-	current := r.validationStoredRouteLocked(peer, key)
-	if current == nil {
+	current, held := r.heldRouteLocked(peer, key)
+	// refuse-by-default: guards storeArrivedLocked -- a key that holds no route has no newer one to protect, so what arrives is current
+	if !held {
 		return true
 	}
-	return !receivedBefore(connection, message, current.ConnectionID, current.MsgID)
+	return !receivedBefore(connection, message, current.connectionID, current.messageID)
 }
 
 // removeReceivedLocked applies the original physical connection's withdrawal.
 // Caller MUST hold mu and finish with unlockValidation, publishing before return.
 func (r *AdjRIBInManager) removeReceivedLocked(peer receivedPeer, key compactRouteKey, connection, message uint64) {
-	current := r.validationStoredRouteLocked(peer, key)
-	if current != nil {
-		if current.ConnectionID != connection {
+	if current, held := r.heldRouteLocked(peer, key); held {
+		if current.connectionID != connection {
 			return
 		}
-		if receivedBefore(connection, message, current.ConnectionID, current.MsgID) {
+		if receivedBefore(connection, message, current.connectionID, current.messageID) {
 			return
 		}
 	}

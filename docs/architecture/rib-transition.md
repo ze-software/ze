@@ -235,15 +235,15 @@ Engine receives UPDATE → Send event metadata + cached wire message ID → API 
 │                     (Go, Python, Rust, etc.)                            │
 │                                                                         │
 │  ┌─────────────────────────────────────────────────────────────────┐   │
-│  │  Pool System (POOL_ARCHITECTURE.md)                              │   │
-│  │  • Attribute deduplication                                       │   │
-│  │  • Wire-canonical storage                                        │   │
-│  │  • Double-buffer compaction                                      │   │
+│  │  Attribute tables (pool-architecture.md, "Design decisions")     │   │
+│  │  • Each value stored once, with its number of references         │   │
+│  │  • AS paths as a tree                                            │   │
+│  │  • A released value is freed once no reader can see it           │   │
 │  └─────────────────────────────────────────────────────────────────┘   │
 │                                                                         │
 │  ┌─────────────────────────────────────────────────────────────────┐   │
 │  │  RIB (internal/component/bgp/plugins/rib/ is Ze's own)           │   │
-│  │  • Routes with pool handles                                      │   │
+│  │  • Routes with references to their attributes                    │   │
 │  │  • Adj-RIB-In per peer                                           │   │
 │  │  • ribOut entries for replay                                     │   │
 │  └─────────────────────────────────────────────────────────────────┘   │
@@ -298,8 +298,8 @@ What the engine does NOT do:
 ### 2. API Program (Full RIB Owner)
 
 The API program owns all routing logic:
-- **Pool System**: Attribute/NLRI deduplication (see `POOL_ARCHITECTURE.md`)
-- **RIB**: Route storage with pool handles (use `internal/component/bgp/rib/` as reference)
+- **Attribute storage**: each attribute value once (Ze's own plugins use `internal/component/bgp/attrtable`)
+- **RIB**: Route storage with references to the attributes (Ze's own is `internal/component/bgp/plugins/rib/`)
 - **Policy**: Import/export filters, best-path selection
 - **GR/RR**: Graceful restart state, route refresh handling
 - **msg-id Control**: Tell engine which msg-ids to retain/expire
@@ -400,11 +400,10 @@ See [msg-id Cache Control](#msg-id-cache-control) for details.
 
 | Component | Location | Purpose |
 |-----------|----------|---------|
-| Pool | `internal/component/bgp/attrpool/` | Go pool for API programs |
+| Attribute tables | `internal/component/bgp/attrtable/` | How Ze's own plugins store attributes once |
 | RIB | `internal/component/bgp/rib/` | Route storage patterns |
 | Route | `internal/component/bgp/rib/route.go` | Route with handles |
-<!-- source: internal/component/bgp/attrpool/pool.go -- Pool implementation -->
-<!-- source: internal/component/bgp/attrpool/handle.go -- Handle type -->
+<!-- source: internal/component/bgp/attrtable/values.go -- Values, ValueRef -->
 
 ---
 

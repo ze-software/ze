@@ -431,9 +431,9 @@ structs). `ai/rules/performance.md` carries the obligations.
 TCP recv → bufMuxStd / bufMuxExt block-backed buffer
     → WireUpdate (lazy, references the pool buffer)
     → attribute extraction (lazy iterators, no copy)
-    → pool dedup (per-attribute-type, refcounted)
-    → RIB entry (NLRI → attribute handle refs)
-    → route selection (operates on handles)
+    → attribute tables (each value stored once, with a reference count)
+    → RIB entry (NLRI → references to the AS path and the attribute list)
+    → route selection (reads the stored values in place, under a mark)
     → outbound building (WriteTo into the destination peerPool buffer)
     → TCP send → return the peerPool buffer
 ```
@@ -445,7 +445,7 @@ TCP recv → bufMuxStd / bufMuxExt block-backed buffer
 | TCP read | `bufMuxStd` (4K) or `bufMuxExt` (64K) | Wire bytes land in a block-backed pool buffer |
 | Parsing | Same buffer | `WireUpdate` holds a slice into the pool buffer, no copy |
 | Attribute extract | Same buffer | Lazy iterators return sub-slices, no copy |
-| Pool dedup | Attribute pool | First time: copy into the pool slab. Afterwards: refcount++ |
+| Attribute storage | The attribute tables of the plugin | First time: copy into the table. Afterwards: one more reference |
 | Forwarding, same context | Same pool buffer | Zero-copy: matching `ContextID` means the wire bytes are reusable |
 | Forwarding, different context | Destination `peerPool` | Copy-on-modify: the modified UPDATE is built into the outgoing buffer |
 | Overflow | `MixedBufMux` | Byte-budgeted, mixed 4K and 64K blocks |
@@ -509,7 +509,7 @@ none of them is a defect until this table names the new trigger.
 | A malformed BGP frame or panic-unwind frame enters the bad-packet ring | Cold error/panic paths only: `badpacket.Record` copies up to `badpacket.MaxPayloadBytes` (4096 bytes) synchronously on BGP RFC 7606 actions and header/length parse errors across both standard (`readFrame`) and coalesced (`readAndProcessCoalesced`) read paths, and `finishReadBuffer` calls `capturePanicFrame` (`badpacket.CopyBounded`) during a panic unwind ONLY when `!*kept` (proving the buffer was not transferred or `memguard.Poison`ed) before `returnReadBuffer` recycles the slot. Happy paths copy and allocate nothing | `badpacket.Record`, `(*Session).recordBadUpdate`, `(*Session).finishReadBuffer`, `(*Session).capturePanicFrame` |
 | A transactional refresh transition stages one effective candidate (`offer`/`renew`) | The writer must return one bounded effective UPDATE body to the calling RIB without retaining retryable wire bytes in the fixed per-Session settlement register, while pooled build and forward-pool buffers are recycled before the RPC returns. The candidate is copied once out of pooled storage into the `ReplayResult.Candidate` slice; the writer keeps only its 32-byte SHA-256 hash and scalar fence | `(*replayForwardPlan).capture`, `(*reactorAPIAdapter).evaluateOriginatedUpdatePlan`, `shapeOriginatedReplayBody` |
 
-<!-- source: internal/component/bgp/attrpool/pool.go -- shard.intern -->
+<!-- source: internal/component/bgp/attrtable/values.go -- Values.Store -->
 <!-- source: internal/core/badpacket/badpacket.go -- Record, CopyBounded, MaxPayloadBytes -->
 <!-- source: internal/component/bgp/reactor/session_read.go -- finishReadBuffer, capturePanicFrame, readFrame -->
 <!-- source: internal/component/bgp/reactor/session_coalesce.go -- readAndProcessCoalesced, flushCoalesce -->
@@ -550,7 +550,7 @@ one of these fits.
 | Records that many owners hold for a long time, such as one history for each session | `blockpool.Pool[Slot]` | `internal/core/blockpool` | Any Go type, strings and pointers included. A limit, memory taken by block when it is needed, and a panic on a double return. The owner holds the lock |
 | BGP read, build and forward buffers | `BufMux`, `MixedBufMux` | `internal/component/bgp/reactor/bufmux.go` | Raw bytes by block, a byte budget that pools share, a wake-up for waiting readers, and idle blocks given back. Private to the reactor |
 | The buffers one goroutine fills in sequence | A ring over one backing array, like `peerPool` | `internal/component/bgp/reactor/forward_pool.go` | No lock and no shared state |
-| Equal BGP attribute values, stored once | `attrpool.Pool` | `internal/component/bgp/attrpool` | Deduplication by handle ([pool-architecture.md](pool-architecture.md)) |
+| Equal BGP attribute values, stored once | `attrtable.Values`, `Paths`, `Lists` | `internal/component/bgp/attrtable` | One stored value for all its users, with a reference count and a delayed free ([pool-architecture.md](pool-architecture.md), "Design decisions") |
 
 **A pool of bytes can not hold a value that has a pointer in it.** A string, a
 slice, a map, an interface and a `time.Time` all have one. The garbage collector
@@ -574,7 +574,7 @@ its row here in the same change, and name this section in the package's
 | `peerPool` | `internal/component/bgp/reactor/forward_pool.go` | Ring of `peerPoolSize` (64) slots over one contiguous backing array | Per-peer outgoing buffers for copy-on-modify forwarding |
 | `MixedBufMux` | `internal/component/bgp/reactor/bufmux.go` | Byte-budgeted, mixed 4K and 64K blocks | Forward overflow when a peer pool is exhausted |
 | `modBufPool` | `internal/component/bgp/reactor/forward_build.go` | `sync.Pool` of 4096-byte buffers | Progressive-build scratch when no peer-pool slot is free |
-| Per-attribute-type pools | `internal/component/bgp/plugins/rib/pool/attributes.go` | `attrpool.Pool` dedup slabs, one per attribute type | RIB attribute deduplication |
+| Attribute tables | `internal/component/bgp/plugins/rib/pool/attributes.go`, `internal/component/bgp/plugins/adj_rib_in/compact_shared.go` | `attrtable` tables in chunks that never move: 11 in `bgp-rib`, 2 in `bgp-adj-rib-in` | Attributes that routes share |
 | L2TP monitoring rings | `internal/component/l2tp/observer.go` | `blockpool.Pool` of events for each session and of samples for each login | Session history and echo quality |
 | `textbuf` pool | `internal/core/textbuf/textbuf.go`, `parse.go` | `sync.Pool` reached through `Get()` and `Release()`; stack `Buffer` also takes ownership via `Adopt()` | String building, zero-allocation ownership transfer (`Adopt`), and positional counted wire parsing (`parse.go`) |
 

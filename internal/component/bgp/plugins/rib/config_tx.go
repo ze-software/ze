@@ -44,6 +44,7 @@ type ribConfig struct {
 	distances         map[string]uint8
 	configured        bool // the instance has a bgp block: a removed one arrives as an empty section
 	expectedPeers     []netip.Addr
+	metricPeers       []string // refused_route_metric.go
 	aggregates        aggregateConfig
 	inspectionPolicy  *policy.Registry
 }
@@ -556,6 +557,7 @@ func parseBGPConfigFields(cfg ribConfig, bgpCfg map[string]any, groups policygro
 		return ribConfig{}, err
 	}
 	cfg.expectedPeers = configuredPeers(bgpCfg, nil)
+	cfg.metricPeers = metricPeerNames(bgpCfg)
 	// RFC 4271 Section 9.2.2.2, Section 5.1.7; RFC 9774 Section 5.2
 	cfg.aggregates, err = parseAggregateConfig(bgpCfg)
 	if err != nil {

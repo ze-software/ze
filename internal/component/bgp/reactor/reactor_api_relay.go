@@ -921,24 +921,9 @@ func (a *reactorAPIAdapter) buildRelayUpdateWithScratch(routes []rpc.StoredRoute
 	}
 
 	// Compact surviving attributes in place so stripped MP_REACH/MP_UNREACH
-	// bytes do not eat the NLRI region. Zero-length spans are retained at their
-	// original positions so writeRelayPayload still slots a re-added legacy
-	// NEXT_HOP where the source's MP_REACH stood.
+	// bytes do not eat the NLRI region.
 	legacyIPv4 := fam == family.IPv4Unicast && len(nextHop) == 4
-	keptAttrLen := 0
-	for idx := range scanned {
-		s := scanned[idx]
-		if isRelayStrippedAttr(s.code, legacyIPv4) {
-			scanned[idx] = relayAttrSpan{code: s.code, start: keptAttrLen, end: keptAttrLen}
-			continue
-		}
-		n := s.end - s.start
-		if keptAttrLen != s.start {
-			copy(scratchSlice[keptAttrLen:keptAttrLen+n], attrs[s.start:s.end])
-		}
-		scanned[idx] = relayAttrSpan{code: s.code, start: keptAttrLen, end: keptAttrLen + n}
-		keptAttrLen += n
-	}
+	keptAttrLen := compactRelayAttrs(scanned, attrs, legacyIPv4)
 	// If a single route's surviving attributes plus its first NLRI still exceed
 	// a 4K scratch buffer, upgrade once to the 64K scratch slice before
 	// declaring it too large. Only the FIRST element has to fit: a run longer

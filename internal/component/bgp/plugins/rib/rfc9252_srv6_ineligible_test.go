@@ -3,7 +3,6 @@ package rib
 import (
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
@@ -58,13 +57,14 @@ func buildSRMPLSPrefixSID() []byte {
 }
 
 func makeRouteEntryWithOtherAttrs(otherAttrsData []byte) storage.RouteEntry {
-	bundle := storage.NewBundle()
-	if len(otherAttrsData) > 0 {
-		h, _ := pool.OtherAttrs.Intern(otherAttrsData)
-		bundle.OtherAttrs = h
+	entry, err := storage.ParseAttributes(appendOtherAttrsWire(nil, otherAttrsData))
+	if err != nil {
+		panic("BUG: the fixture's attributes do not parse: " + err.Error())
 	}
-	bundleH := storage.Bundles.Intern(bundle)
-	return storage.RouteEntry{Bundle: bundleH}
+	if entry.Attributes().HasOtherAttrs() != (len(otherAttrsData) > 0) {
+		panic("BUG: the fixture's attributes are not the ones given to it")
+	}
+	return entry
 }
 
 // TestIsSRv6Ineligible_ValidSID checks best-path eligibility of a route whose

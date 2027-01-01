@@ -71,7 +71,7 @@ func TestSplitBaseAttributes(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dst := make([]byte, len(row.in))
-			n := splitBaseAttributes(dst, row.in, plainNextHopPlace)
+			n, _ := splitBaseAttributes(dst, row.in, plainNextHopPlace)
 			require.Equal(t, row.want, dst[:n])
 		})
 	}
@@ -86,7 +86,7 @@ func TestSplitBaseAttributesAsksForThePlace(t *testing.T) {
 	in := []byte{0x40, 3, 4, 192, 0, 2, 1, 0x80, 15, 3, 0, 2, 1, 0x40, 1, 1, 0}
 	origin := in[len(in)-4:]
 	dst := make([]byte, len(in))
-	n := splitBaseAttributes(dst, in, func(block []byte) int {
+	n, _ := splitBaseAttributes(dst, in, func(block []byte) int {
 		require.Equal(t, origin, block)
 		return 0
 	})
@@ -110,7 +110,8 @@ func FuzzSplitBaseAttributes(f *testing.F) {
 	f.Add([]byte{0x50, 2, 0})
 	f.Fuzz(func(t *testing.T, in []byte) {
 		dst := make([]byte, len(in))
-		base := dst[:splitBaseAttributes(dst, in, plainNextHopPlace)]
+		n, _ := splitBaseAttributes(dst, in, plainNextHopPlace)
+		base := dst[:n]
 
 		// What came in without the two MP attributes, and its last NEXT_HOP.
 		var received, nextHop []byte
@@ -137,6 +138,7 @@ func FuzzSplitBaseAttributes(f *testing.F) {
 			require.Equal(t, received, restored)
 		}
 		again := make([]byte, len(base))
-		require.Equal(t, base, again[:splitBaseAttributes(again, base, plainNextHopPlace)])
+		n, _ = splitBaseAttributes(again, base, plainNextHopPlace)
+		require.Equal(t, base, again[:n])
 	})
 }

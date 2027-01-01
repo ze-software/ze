@@ -349,7 +349,7 @@ func TestVRFLeakConfigValidationRefusals(t *testing.T) {
 }
 
 // TestVRFLeakZeroCopyAndLocRIBNextHopTableID verifies default <-> named VRF
-// BGP-to-BGP leaking shares Bundle and ASPath handles zero-copy with exact
+// BGP-to-BGP leaking shares the attribute list and the AS path zero-copy with exact
 // refcount balance, preserves full BGP attributes, stamps NextHopTableID in
 // target Loc-RIB, resolves leaked next hops in the source table, and leaves
 // VRFs without import rules completely isolated.
@@ -627,7 +627,7 @@ func TestVRFLeakPerFamilyFiltersAndSets(t *testing.T) {
 	assert.False(t, locRed.Inspect(family.IPv4Unicast, pfxDeny, func(locrib.PathGroup) {}))
 	assert.False(t, locRed.Inspect(family.IPv6Unicast, pfxV6, func(locrib.PathGroup) {}))
 
-	// MED override creates a distinct bundle while ASPath handle remains shared zero-copy.
+	// MED override creates a distinct attribute list while the AS path remains shared zero-copy.
 	defaultMgr.peerMu.RLock()
 	srcEntry, srcOK := defaultMgr.bgpPeers[1].LookupRetained(family.IPv4Unicast, encodeCIDRNLRI(pfxAllow))
 	defaultMgr.peerMu.RUnlock()
@@ -868,7 +868,7 @@ func TestVRFLeakSessionEndFallsBackToALeak(t *testing.T) {
 
 // TestVRFLeakLiveReloadAndTeardown verifies live config reloads adding, updating,
 // and removing import rules cleanly install, update, and withdraw leaked routes
-// and maintain exact attrpool/bundle refcount balance across reloads & teardown.
+// and maintain exact reference counts of the attributes across reloads & teardown.
 func TestVRFLeakLiveReloadAndTeardown(t *testing.T) {
 	const tableRed = uint32(1011)
 	tables := locrib.DefaultTables()

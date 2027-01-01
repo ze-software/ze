@@ -167,14 +167,14 @@ BGP capabilities and negotiation:
 - Extended Message, Route Refresh
 - Graceful Restart
 
-### 4.8 Pool (`internal/component/bgp/attrpool/`)
+### 4.8 Attribute tables (`internal/component/bgp/attrtable/`)
 
 Memory-efficient deduplication:
-- Per-attribute-type pools
-- Handle-based references
-- Alternating buffer compaction
-<!-- source: internal/component/bgp/attrpool/pool.go -- Pool struct -->
-<!-- source: internal/component/bgp/attrpool/handle.go -- Handle type -->
+- One table for each attribute that is not a number, one for AS paths and one for attribute lists
+- Typed references of 32 bits, with a count on each stored value
+- A released value is freed once no reader can see it, and its position is used again
+<!-- source: internal/component/bgp/attrtable/values.go -- Values, ValueRef -->
+<!-- source: internal/component/bgp/attrtable/section.go -- the delayed free -->
 
 ---
 

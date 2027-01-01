@@ -17,11 +17,11 @@ import (
 // Caller MUST hold mu and finish with unlockValidationCommand.
 func (r *AdjRIBInManager) applyOperatorDecisionLocked(address netip.Addr, native compactRouteKey, decision *rpc.ValidationDecision) decisionOutcome {
 	sources := make(map[receivedPeer]struct{})
-	for source, routes := range r.ribIn {
+	for source, table := range r.store.tables {
 		if source.address != address {
 			continue
 		}
-		if _, present := routes.Get(native); present {
+		if _, present := table.lookup(native); present {
 			sources[source] = struct{}{}
 		}
 	}
@@ -38,10 +38,13 @@ func (r *AdjRIBInManager) applyOperatorDecisionLocked(address netip.Addr, native
 	}
 	outcome := decisionApplied
 	for source := range sources {
-		route := r.validationStoredRouteLocked(source, native)
+		route, held := r.heldRouteLocked(source, native)
+		if !held {
+			continue
+		}
 		exact := *decision
 		exact.PeerOwner = source.owner
-		exact.ConnectionID = route.ConnectionID
+		exact.ConnectionID = route.connectionID
 		if r.applyDecision(source, native, &exact) == decisionEarly {
 			outcome = decisionEarly
 		}

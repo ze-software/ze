@@ -372,7 +372,7 @@ func TestReadThatEndsAsTheWorkerLooksWakesIt(t *testing.T) {
 			// What the releases and the start left in the channel is gone, so
 			// only the end of the read can wake the worker.
 			select {
-			case <-tt.group.wake:
+			case <-tt.group.waker():
 			default:
 			}
 			mark.End()
@@ -442,7 +442,7 @@ func TestReadThatEndsLooksAfterItsCount(t *testing.T) {
 		w = startWorker(t, tt.group)
 		receive(t, rests)
 		// The worker takes what the releases left, and still finds the read.
-		require.Eventually(t, func() bool { return len(tt.group.wake) == 0 }, workerWait, time.Millisecond)
+		require.Eventually(t, func() bool { return len(tt.group.waker()) == 0 }, workerWait, time.Millisecond)
 	})
 	mark.End()
 	awaitQueuesAtRest(t, tt.group)

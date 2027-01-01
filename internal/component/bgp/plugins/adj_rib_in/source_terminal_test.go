@@ -47,9 +47,9 @@ func TestAdjTerminalOwnerClearsAllStateBothRails(t *testing.T) {
 				sibling := p.receive(1702, 42, 72, 0)
 				p.receive(0, 0, 73, 4)
 				observedSource := receivedPeer{address: p.address}
-				observedRoutes := p.r.ribIn[observedSource]
+				observedRoutes := p.r.store.tables[observedSource]
 				require.NotNil(t, observedRoutes)
-				require.Equal(t, 1, observedRoutes.Len())
+				require.Equal(t, 1, observedRoutes.length())
 				p.r.validationEnabled = true
 				pending := p.receive(1701, 41, 74, 1)
 				decision := rpc.ValidationDecision{PeerAddr: p.address.String(), PeerOwner: 1701, ConnectionID: 41,
@@ -94,7 +94,7 @@ func TestAdjTerminalOwnerClearsAllStateBothRails(t *testing.T) {
 				terminalAdjState(t, p, 1701)
 				require.False(t, p.r.routePresent(old))
 				require.False(t, p.r.routePresent(pending))
-				for source := range p.r.ribIn {
+				for source := range p.r.store.tables {
 					require.NotEqual(t, uint64(1701), source.owner)
 				}
 				for key := range p.r.pending {
@@ -112,16 +112,16 @@ func TestAdjTerminalOwnerClearsAllStateBothRails(t *testing.T) {
 				require.False(t, p.r.retentionVerdicts.Active(1701, 41))
 				require.False(t, p.r.retentionVerdicts.Active(1701, 43))
 				require.True(t, p.r.routeEligible(sibling, 72))
-				require.Same(t, observedRoutes, p.r.ribIn[observedSource])
-				require.Equal(t, 1, observedRoutes.Len())
+				require.Same(t, observedRoutes, p.r.store.tables[observedSource])
+				require.Equal(t, 1, observedRoutes.length())
 				require.True(t, p.r.peerUp[p.address])
 				require.Contains(t, p.r.sourcePolicy, uint64(1702))
 				require.True(t, p.r.routePresent(siblingPending))
 				require.Contains(t, p.r.earlyDecisions, siblingEarly)
 				require.Error(t, p.policy(1701, rpc.SourcePolicyFinalize, "terminal", 0))
 				terminalAdjState(t, p, 0)
-				require.Same(t, observedRoutes, p.r.ribIn[observedSource], "an unowned terminal event cannot clear manual observations")
-				require.Equal(t, 1, observedRoutes.Len())
+				require.Same(t, observedRoutes, p.r.store.tables[observedSource], "an unowned terminal event cannot clear manual observations")
+				require.Equal(t, 1, observedRoutes.length())
 				require.True(t, p.r.routeEligible(sibling, 72))
 				terminalAdjState(t, p, 1701)
 				require.True(t, p.r.routeEligible(sibling, 72), "duplicate terminal leaves no completed-owner history")

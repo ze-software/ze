@@ -51,6 +51,8 @@ type adjRIBInConfig struct {
 	instances        map[string]prePolicyConfig
 	bgpInstances     map[string]bool
 	inspectionPolicy *policy.Registry
+	// metricPeers comes from every `bgp` block, which this plugin only reads.
+	metricPeers metricPeers
 }
 
 func samePrePolicyConfig(a, b prePolicyConfig) bool {
@@ -117,20 +119,20 @@ func parseInstancePrePolicySection(section sdk.ConfigSection) (instance string, 
 	return inst, preMap, true, nil
 }
 
-// instanceRunsBGP reports whether an instanceRootBGP section holds a `bgp`
-// block. A section without one is the removal of that block.
-func instanceRunsBGP(section sdk.ConfigSection) (instance string, runs bool, err error) {
+// instanceBGPBlock returns the `bgp` block that an instanceRootBGP section holds.
+// A section without one is the removal of that block, and gives an empty one.
+func instanceBGPBlock(section sdk.ConfigSection) (instance, block string, err error) {
 	inst := normalizeAdjRIBInInstance(section.NetworkInstance)
 	if inst == "" {
-		return "", false, fmt.Errorf("read %s: missing network instance name", instanceRootBGP)
+		return "", "", fmt.Errorf("read %s: missing network instance name", instanceRootBGP)
 	}
 	var root map[string]map[string]map[string]struct {
 		BGP json.RawMessage `json:"bgp"`
 	}
 	if err := json.Unmarshal([]byte(section.Data), &root); err != nil {
-		return "", false, fmt.Errorf("read network instance %s bgp: %w", inst, err)
+		return "", "", fmt.Errorf("read network instance %s bgp: %w", inst, err)
 	}
-	return inst, len(root[ni.ConfigRoot][ni.InstanceListKey][inst].BGP) != 0, nil
+	return inst, string(root[ni.ConfigRoot][ni.InstanceListKey][inst].BGP), nil
 }
 
 func parseAdjRIBInConfigSections(base adjRIBInConfig, sections []sdk.ConfigSection) (adjRIBInConfig, bool, error) {
@@ -142,8 +144,15 @@ func parseAdjRIBInConfigSections(base adjRIBInConfig, sections []sdk.ConfigSecti
 	readOtherRoot := false
 	bgpInstances := maps.Clone(base.bgpInstances)
 	nextInstances := maps.Clone(base.instances)
+	peers := maps.Clone(base.metricPeers)
 	for _, section := range sections {
 		switch section.Root {
+		case protocolNameBGP:
+			var err error
+			if peers, err = peers.with("", section.Data); err != nil {
+				return adjRIBInConfig{}, false, fmt.Errorf("read bgp: %w", err)
+			}
+			readOtherRoot = true
 		case policy.RootName:
 			definitions, err := policy.RegistryFromSection(section)
 			if err != nil {
@@ -152,12 +161,15 @@ func parseAdjRIBInConfigSections(base adjRIBInConfig, sections []sdk.ConfigSecti
 			cfg.inspectionPolicy = definitions
 			readOtherRoot = true
 		case instanceRootBGP:
-			inst, runs, err := instanceRunsBGP(section)
+			inst, block, err := instanceBGPBlock(section)
 			if err != nil {
 				return adjRIBInConfig{}, false, err
 			}
 			readOtherRoot = true
-			if !runs {
+			if peers, err = peers.with(inst, block); err != nil {
+				return adjRIBInConfig{}, false, fmt.Errorf("read network instance %s bgp: %w", inst, err)
+			}
+			if block == "" {
 				delete(bgpInstances, inst)
 				continue
 			}
@@ -206,6 +218,7 @@ func parseAdjRIBInConfigSections(base adjRIBInConfig, sections []sdk.ConfigSecti
 		}
 	}
 	cfg.bgpInstances = bgpInstances
+	cfg.metricPeers = peers
 	if readPrePolicy {
 		if len(nextInstances) > 0 {
 			cfg.instances = nextInstances
@@ -245,6 +258,7 @@ func newAdjRIBInHostConfigTx(host *adjRIBHost, r *AdjRIBInManager, inputs *prePo
 		if host != nil {
 			host.setInspectionPolicy(cfg.inspectionPolicy)
 			host.setConfigured(cfg.bgpInstances)
+			host.extendMetricPeers(cfg.metricPeers)
 		} else if r != nil {
 			r.inspectionPolicy.Store(cfg.inspectionPolicy)
 		}

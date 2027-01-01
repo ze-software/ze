@@ -164,6 +164,7 @@ func (r *RIBManager) drainReplayWalk(req drainReplayRequest) (map[string]any, er
 	var peersToResend []uint64
 	groupsToResend := make(map[uint64][]replayGroup)
 	destinations := make(map[uint64]replayDestination)
+	resent, refused := 0, 0
 
 	r.ribOut.RangePeers(func(peer uint64) bool {
 		if !r.peerUp[peer] {
@@ -179,7 +180,7 @@ func (r *RIBManager) drainReplayWalk(req drainReplayRequest) (map[string]any, er
 				"peer", address, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 			return true
 		}
-		groups := r.collectGroupedRibOutRoutesForDrainLocked(peer, req.cut)
+		groups := r.collectGroupedRibOutRoutesForDrainLocked(peer, req.cut, &refused)
 		if len(groups) > 0 {
 			peersToResend = append(peersToResend, peer)
 			destinations[peer] = target
@@ -191,7 +192,6 @@ func (r *RIBManager) drainReplayWalk(req drainReplayRequest) (map[string]any, er
 
 	slices.Sort(peersToResend)
 
-	resent, refused := 0, 0
 	for _, peer := range peersToResend {
 		peerResent, peerRefused := r.resendDrainRoutesWithCursor(destinations[peer], groupsToResend[peer])
 		resent += peerResent
@@ -209,8 +209,12 @@ func (r *RIBManager) drainReplayWalk(req drainReplayRequest) (map[string]any, er
 // the drain replay only re-advertises it so the session writer can apply
 // f(U, scope).
 //
+// An entry whose sent attributes are not stored (ribOutEntry.forgetBlocks) is the
+// one exception. It is added to refused, and the peer keeps the route as it was
+// sent, without what the drain scope adds.
+//
 // Caller MUST hold r.peerMu.
-func (r *RIBManager) collectGroupedRibOutRoutesForDrainLocked(destinationOwner, cut uint64) []replayGroup {
+func (r *RIBManager) collectGroupedRibOutRoutesForDrainLocked(destinationOwner, cut uint64, refused *int) []replayGroup {
 	// refuse-by-default: guards drainReplayCommand -- a peer with zero advertised routes has no ribOut bucket yet
 	if !r.ribOut.HasPeer(destinationOwner) {
 		return nil
@@ -223,6 +227,10 @@ func (r *RIBManager) collectGroupedRibOutRoutesForDrainLocked(destinationOwner, 
 			// RFC 4271 Section 9.2: a write whose sent receipt carries a
 			// message ID above the cut M already went out under the new
 			// drain scope, so skipping it avoids a duplicate UPDATE.
+			return true
+		}
+		if entry.blocksRefused() {
+			*refused++
 			return true
 		}
 		_, receivedLLGRStale := r.sentSourceState(fam, key, entry)

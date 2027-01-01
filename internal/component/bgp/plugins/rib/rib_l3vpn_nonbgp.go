@@ -369,6 +369,9 @@ func (ctrl *l3vpnPEController) processNonBGPLocChange(tableID uint32, fam family
 
 	entry, err := buildSyntheticLocalEntry(best.Metric, best.NextHop)
 	if err != nil {
+		// What is exported names the metric and the next hop of the older route.
+		ctrl.withdrawCustomerRoute(vcfg.name, fam, pfx)
+		ctrl.reportDerivedRefused(derivedVPN, vcfg.name, fam, pfx.String(), err)
 		return
 	}
 	defer entry.Release()
@@ -443,11 +446,7 @@ func (ctrl *l3vpnPEController) installNonBGPImportedRoute(vcfg *l3vpnVRFConfig, 
 	oldEntry, stale := st.imported.upsertLocked(item)
 	var items []vpnImportEntry
 	if !stale {
-		for _, k := range st.imported.byPrefix[pk] {
-			if it, exists := st.imported.byKey[k]; exists {
-				items = append(items, it)
-			}
-		}
+		items = st.imported.holdPrefixLocked(pk)
 	}
 	ctrl.mu.Unlock()
 
@@ -475,11 +474,7 @@ func (ctrl *l3vpnPEController) removeNonBGPImportedRoute(vcfg *l3vpnVRFConfig, k
 	oldEntry, removed := st.imported.deleteLocked(key)
 	var items []vpnImportEntry
 	if removed {
-		for _, k := range st.imported.byPrefix[pk] {
-			if it, exists := st.imported.byKey[k]; exists {
-				items = append(items, it)
-			}
-		}
+		items = st.imported.holdPrefixLocked(pk)
 	}
 	ctrl.mu.Unlock()
 
@@ -492,7 +487,34 @@ func (ctrl *l3vpnPEController) removeNonBGPImportedRoute(vcfg *l3vpnVRFConfig, k
 	ctrl.reconcileNonBGPImportedPrefix(vcfg.tableID, pk, items)
 }
 
+// holdPrefixLocked returns the routes imported for pk, each with a reference of its
+// own, so that they can be judged without the lock: another import can release the
+// stored ones meanwhile. The caller MUST release each of them.
+func (s *vpnImportStore) holdPrefixLocked(pk vpnPrefixKey) []vpnImportEntry {
+	var items []vpnImportEntry
+	for _, k := range s.byPrefix[pk] {
+		item, exists := s.byKey[k]
+		if !exists {
+			continue
+		}
+		held := item.entry.Clone()
+		if held == nil {
+			continue // its attributes cannot be held, so they cannot be judged
+		}
+		item.entry = *held
+		items = append(items, item)
+	}
+	return items
+}
+
+// reconcileNonBGPImportedPrefix installs the best of items for pk, or removes pk
+// when there is none. It releases items, which holdPrefixLocked gave.
 func (ctrl *l3vpnPEController) reconcileNonBGPImportedPrefix(tableID uint32, pk vpnPrefixKey, items []vpnImportEntry) {
+	defer func() {
+		for i := range items {
+			items[i].entry.Release()
+		}
+	}()
 	sink, _, _ := ctrl.ensureForkSink(tableID)
 
 	if len(items) == 0 {
@@ -746,6 +768,9 @@ func (ctrl *l3vpnPEController) reconcileForkedNonBGPPrefix(tableID uint32, vrfNa
 
 	entry, err := buildSyntheticLocalEntry(winner.metric, winner.nextHop)
 	if err != nil {
+		// What is exported names the metric and the next hop of the older route.
+		ctrl.withdrawCustomerRoute(vrfName, fam, pfx)
+		ctrl.reportDerivedRefused(derivedVPN, vrfName, fam, pfx.String(), err)
 		return
 	}
 	defer entry.Release()

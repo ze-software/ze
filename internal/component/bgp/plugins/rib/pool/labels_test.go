@@ -16,7 +16,7 @@ func TestAppendLabelsReadsTheStackIntoTheCallersBuffer(t *testing.T) {
 	ref, err := InternLabels([]uint32{100, 200})
 	require.NoError(t, err)
 	require.False(t, ref.IsNone())
-	t.Cleanup(func() { require.NoError(t, Labels.Release(ref.handle())) })
+	t.Cleanup(func() { require.NoError(t, Labels.Release(ref)) })
 
 	var stack [4]uint32
 	stack[0] = 7

@@ -27,7 +27,6 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
-	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -465,15 +464,13 @@ func TestAdjRIBInSharedKeys(t *testing.T) {
 
 	peer1 := receivedPeer{address: netip.MustParseAddr("192.0.2.1"), owner: 1}
 	peer2 := receivedPeer{address: netip.MustParseAddr("192.0.2.2"), owner: 2}
-	r.ribIn[peer1] = seqmap.New[compactRouteKey, *RawRoute]()
-	r.ribIn[peer2] = seqmap.New[compactRouteKey, *RawRoute]()
-	r.ribIn[peer1].Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/16", 0), 1, &RawRoute{
+	routesFrom(t, r, peer1).Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/16", 0), 1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: hex.EncodeToString(nh1), NHopHex: "c0000201", NLRIHex: "100a00",
 	})
-	r.ribIn[peer1].Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 2, &RawRoute{
+	routesFrom(t, r, peer1).Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 2, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: hex.EncodeToString(nh1), NHopHex: "c0000201", NLRIHex: "180a0001",
 	})
-	r.ribIn[peer2].Put(routeKeyFromStrings(family.IPv4Unicast, "203.0.113.0/24", 0), 3, &RawRoute{
+	routesFrom(t, r, peer2).Put(routeKeyFromStrings(family.IPv4Unicast, "203.0.113.0/24", 0), 3, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: hex.EncodeToString(nh2), NHopHex: "c0000202", NLRIHex: "18cb0071",
 	})
 
@@ -549,13 +546,11 @@ func TestAdjRIBInBGPKeys(t *testing.T) {
 		{source: p1, connection: 0}: {Name: "edge1", ASN: rpc.RemoteASOf(65001)},
 		{source: p2, connection: 0}: {Name: "edge2", ASN: rpc.RemoteASOf(65002)},
 	}
-	r.ribIn[p1] = seqmap.New[compactRouteKey, *RawRoute]()
-	r.ribIn[p2] = seqmap.New[compactRouteKey, *RawRoute]()
-	r.ribIn[p1].Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 1, &RawRoute{
+	routesFrom(t, r, p1).Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: hex.EncodeToString(attrs1), NHopHex: "c0000201", NLRIHex: "180a0001",
 		ValidationState: ValidationValid, SourceOwner: 1,
 	})
-	r.ribIn[p2].Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.2.0/24", 0), 2, &RawRoute{
+	routesFrom(t, r, p2).Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.2.0/24", 0), 2, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: hex.EncodeToString(attrs2), NHopHex: "c0000202", NLRIHex: "180a0002",
 		ValidationState: ValidationInvalid, SourceOwner: 2,
 	})
@@ -740,32 +735,31 @@ func TestAdjRIBInRowsCarryCoreKeys(t *testing.T) {
 	r.validationPeers = map[validationPeerKey]validationPeer{
 		{source: p, connection: 11}: {Name: "edge1", ASN: rpc.RemoteASOf(65001)},
 	}
-	m := seqmap.New[compactRouteKey, *RawRoute]()
-	r.ribIn[p] = m
+	m := routesFrom(t, r, p)
 
 	attrs := hex.EncodeToString(wireAttrsSpec11(0, []uint32{65001}, "192.0.2.1", new(uint32(42)), nil))
 
 	// 1. Eligible IPv4 unicast path (selected by bgp-rib).
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 1, &RawRoute{
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: attrs, NHopHex: "c0000201", NLRIHex: "180a0001",
 		SourceOwner: 1, ConnectionID: 11, ValidationState: ValidationValid,
 	})
 	// 2. Validation-ineligible path.
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.2.0/24", 0), 2, &RawRoute{
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.2.0/24", 0), 2, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: attrs, NHopHex: "c0000201", NLRIHex: "180a0002",
 		SourceOwner: 1, ConnectionID: 11, ValidationState: ValidationInvalid, Ineligible: true,
 	})
 	// 3. RFC 7947 import-filtered path.
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.3.0/24", 0), 3, &RawRoute{
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.3.0/24", 0), 3, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: attrs, NHopHex: "c0000201", NLRIHex: "180a0003",
 		SourceOwner: 1, ConnectionID: 11, ImportFiltered: true, FilterStep: "policy-deny",
 	})
 	// 4. ADD-PATH prefix with two paths (path-id 1 and 2).
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.4.0/24", 1), 4, &RawRoute{
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.4.0/24", 1), 4, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: attrs, NHopHex: "c0000201", NLRIHex: "180a0004",
 		SourceOwner: 1, ConnectionID: 11, HasPathID: true, PathID: 1,
 	})
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.4.0/24", 2), 5, &RawRoute{
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.4.0/24", 2), 5, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: attrs, NHopHex: "c0000201", NLRIHex: "180a0004",
 		SourceOwner: 1, ConnectionID: 11, HasPathID: true, PathID: 2,
 	})
@@ -775,7 +769,7 @@ func TestAdjRIBInRowsCarryCoreKeys(t *testing.T) {
 	require.NoError(t, err)
 	vpnKey, err := r.routeKeyFromNLRI(ipv4VPN, vpnNLRIBytes, 0, false)
 	require.NoError(t, err)
-	m.Put(vpnKey, 6, &RawRoute{
+	m.Put(vpnKey, 6, &hexRoute{
 		Family: ipv4VPN, AttrHex: attrs, NHopHex: "0000000000000000c0000201", NLRIHex: vpnNLRIHex,
 		SourceOwner: 1, ConnectionID: 11,
 	})
@@ -932,11 +926,9 @@ func TestAdjRIBInSelectedFromBGPRib(t *testing.T) {
 		peers := []string{"192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4"}
 		for i, addr := range peers {
 			p := receivedPeer{address: netip.MustParseAddr(addr), owner: uint64(i + 1)}
-			m := seqmap.New[compactRouteKey, *RawRoute]()
-			m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), uint64(i+1), &RawRoute{
+			routesFrom(t, r, p).Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), uint64(i+1), &hexRoute{
 				Family: family.IPv4Unicast, AttrHex: attrs, NHopHex: "c0000201", NLRIHex: "180a0000", SourceOwner: uint64(i + 1),
 			})
-			r.ribIn[p] = m
 		}
 
 		calls := 0
@@ -985,17 +977,16 @@ func TestAdjRIBInSelectedFromBGPRib(t *testing.T) {
 	t.Run("chunks over SelectionBatchMax", func(t *testing.T) {
 		r := newTestManager(t)
 		p := receivedPeer{address: netip.MustParseAddr("192.0.2.1"), owner: 1}
-		m := seqmap.New[compactRouteKey, *RawRoute]()
+		m := routesFrom(t, r, p)
 		total := ribinspect.SelectionBatchMax + 5
 		for i := range total {
 			b2 := byte(i >> 8)
 			b3 := byte(i & 0xff)
 			pfx := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, b2, b3, 0}), 24)
-			m.Put(compactRouteKey{Fam: family.IPv4Unicast, Prefix: pfx}, uint64(i+1), &RawRoute{
+			m.Put(compactRouteKey{Fam: family.IPv4Unicast, Prefix: pfx}, uint64(i+1), &hexRoute{
 				Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "c0000201", NLRIHex: "180a0000", SourceOwner: 1,
 			})
 		}
-		r.ribIn[p] = m
 
 		var chunkSizes []int
 		r.querySelectedDispatch = func(ctx context.Context, cmd string, args ...string) (string, json.RawMessage, error) {
@@ -1129,11 +1120,10 @@ func TestAdjRIBInReadsPolicyLists(t *testing.T) {
 	attrs2 := wireAttrsSpec11(0, []uint32{65002}, "192.0.2.1", nil, []uint32{65000<<16 | 200})
 
 	p := receivedPeer{address: netip.MustParseAddr("192.0.2.1"), owner: 1}
-	r.ribIn[p] = seqmap.New[compactRouteKey, *RawRoute]()
-	r.ribIn[p].Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 1, &RawRoute{
+	routesFrom(t, r, p).Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: hex.EncodeToString(attrs1), NHopHex: "c0000201", NLRIHex: "180a0001", SourceOwner: 1,
 	})
-	r.ribIn[p].Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.2.0/24", 0), 2, &RawRoute{
+	routesFrom(t, r, p).Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.2.0/24", 0), 2, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: hex.EncodeToString(attrs2), NHopHex: "c0000201", NLRIHex: "180a0002", SourceOwner: 1,
 	})
 	inputs.store.observe(prePolicyUpdate(t, prePolicyTestPeer, prePolicyIPv4Body(nil, []byte{24, 10, 0, 1}, attrs1)))
@@ -1270,11 +1260,10 @@ func TestAdjRIBInPipePostProcessAndFilterEdgeCases(t *testing.T) {
 	r := newTestManager(t)
 	r.inspectionPolicy.Store(reg)
 	p := receivedPeer{address: netip.MustParseAddr("192.0.2.1"), owner: 1}
-	r.ribIn[p] = seqmap.New[compactRouteKey, *RawRoute]()
-	r.ribIn[p].Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 1, &RawRoute{
+	routesFrom(t, r, p).Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: hex.EncodeToString(attrsBoth), NHopHex: "c0000201", NLRIHex: "180a0001", SourceOwner: 1,
 	})
-	r.ribIn[p].Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.2.0/24", 0), 2, &RawRoute{
+	routesFrom(t, r, p).Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.2.0/24", 0), 2, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: hex.EncodeToString(attrsOnly1), NHopHex: "c0000201", NLRIHex: "180a0002", SourceOwner: 1,
 	})
 

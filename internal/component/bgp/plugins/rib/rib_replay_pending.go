@@ -145,17 +145,16 @@ func (p *pendingDesiredEntry) asRibOutEntry() ribOutEntry {
 }
 
 // clone creates a snapshot copy of p that owns its own pool reference when
-// inputKind is ribOutInputDistinct. The caller MUST call release() on the
-// returned copy once done.
+// inputKind is ribOutInputDistinct. A copy whose reference is refused has no
+// recorded input, so toRoute answers nil for it. The caller MUST call release() on
+// the returned copy once done.
 func (p *pendingDesiredEntry) clone() *pendingDesiredEntry {
 	if p == nil {
 		return nil
 	}
 	cp := *p
 	if cp.inputKind == ribOutInputDistinct {
-		if !cp.inputHandle.IsNone() {
-			_ = pool.RetainSent(cp.inputHandle)
-		}
+		cp.inputKind, cp.inputHandle = holdInput(cp.inputHandle)
 	}
 	return &cp
 }
@@ -268,7 +267,8 @@ func stampPrePolicyRequestMeta(meta map[string]any, route *Route) {
 // being withdrawn by export policy. Takes its own AddRef on the pre-policy
 // pool handle (or on AttrHandle when InputKind == ribOutInputSharesSent) so
 // releasing the ribOutEntry leaves the pending entry independently owned.
-// Returns nil when entry recorded no export input.
+// Returns nil when entry recorded no export input, or the table refuses the
+// reference: the peer was sent the withdrawal, and no refresh offers the route.
 func pendingDesiredFromRibOut(destOwner, destSession uint64, fam family.Family, key ribOutKey, entry ribOutEntry, denialReceipt string, denialCut uint64) *pendingDesiredEntry {
 	if entry.InputKind == ribOutInputUnrecorded {
 		return nil
@@ -306,19 +306,12 @@ func pendingDesiredFromRibOut(destOwner, destSession uint64, fam family.Family, 
 	}
 	switch entry.InputKind {
 	case ribOutInputDistinct:
-		if entry.InputHandle.IsNone() {
-			return nil
-		}
-		pending.inputKind = ribOutInputDistinct
-		pending.inputHandle = entry.InputHandle
-		_ = pool.RetainSent(pending.inputHandle)
+		pending.inputKind, pending.inputHandle = holdInput(entry.InputHandle)
 	case ribOutInputSharesSent:
 		if entry.AttrHandle.IsNone() {
 			pending.inputKind = ribOutInputEmpty
 		} else {
-			pending.inputKind = ribOutInputDistinct
-			pending.inputHandle = entry.AttrHandle
-			_ = pool.RetainSent(pending.inputHandle)
+			pending.inputKind, pending.inputHandle = holdInput(entry.AttrHandle)
 		}
 	case ribOutInputEmpty:
 		pending.inputKind = ribOutInputEmpty
@@ -326,6 +319,9 @@ func pendingDesiredFromRibOut(destOwner, destSession uint64, fam family.Family, 
 		return nil
 	default:
 		panic("BUG: rib: unknown ribOutInputKind")
+	}
+	if pending.inputKind == ribOutInputUnrecorded {
+		return nil // The table refused the reference, and holdSent logged it.
 	}
 	return pending
 }

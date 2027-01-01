@@ -39,11 +39,14 @@ var nlriKeyVPNWithdrawal = []byte{0x70, 0x80, 0x00, 0x00, 0x00, 0x00, 0xfd, 0xe8
 func storeNLRIKeyVPN(t *testing.T, r *AdjRIBInManager, source netip.Addr) compactRouteKey {
 	t.Helper()
 	r.mu.Lock()
-	r.installComplexNLRIs(receivedPeer{address: source, owner: 1}, nlriKeyVPN, nlriKeyVPNWire, false, "40010100", "0a000001", 100, 5, 1, 41, 0)
+	r.installComplexNLRIs(receivedPeer{address: source, owner: 1}, nlriKeyVPN, nlriKeyVPNWire, &receivedUpdate{
+		attributes: []byte{0x40, 0x01, 0x01, 0x00}, nextHop: []byte{10, 0, 0, 1},
+		messageID: 100, policyEpoch: 5, owner: 1, connectionID: 41,
+	})
 	key, err := r.routeKeyFromNLRI(nlriKeyVPN, nlriKeyVPNWire, 0, false)
 	r.mu.Unlock()
 	require.NoError(t, err)
-	_, stored := r.ribIn[receivedPeer{address: source, owner: 1}].Get(key)
+	_, stored := routesFrom(t, r, receivedPeer{address: source, owner: 1}).Get(key)
 	require.True(t, stored, "the VPN route is stored under its NLRI identity")
 	r.recordPeerStateWithFacts(source, true, 1, 41, peerBusFacts{})
 	return key
@@ -131,7 +134,7 @@ func TestValidationChangeVPNWithdrawalKeyResolves(t *testing.T) {
 	key = storeNLRIKeyVPN(t, r, source)
 	bus.routes = nil
 	r.mu.Lock()
-	r.removePeerInstalled(receivedPeer{address: source, owner: 1})
+	r.removePeerRoutesLocked(receivedPeer{address: source, owner: 1})
 	r.unlockValidation()
 	dropped := emittedFor(t, bus, nlriKeyVPN)
 	requireResolves(t, dropped, key)

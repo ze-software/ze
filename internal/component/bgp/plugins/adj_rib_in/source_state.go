@@ -153,8 +153,7 @@ func (r *AdjRIBInManager) recordSourceStateWithFactsLocked(address netip.Addr, u
 // entries for source when its session declares `rib to disable`. Caller MUST
 // hold mu and finish with unlockValidation.
 func (r *AdjRIBInManager) purgeSourceRoutesLocked(source receivedPeer) {
-	r.removePeerInstalled(source)
-	r.clearPeerPending(source)
+	r.removePeerRoutesLocked(source)
 }
 
 func (r *AdjRIBInManager) setAddressBusFactsLocked(address netip.Addr, facts peerBusFacts) {
@@ -219,9 +218,7 @@ func (r *AdjRIBInManager) peerRIBFromDisabled(address netip.Addr) bool {
 // provenance cannot name an authenticated sibling. Caller MUST hold mu and
 // finish with unlockValidation.
 func (r *AdjRIBInManager) removeObservedRoutesLocked(address netip.Addr) {
-	observed := receivedPeer{address: address}
-	r.removePeerInstalled(observed)
-	r.clearPeerPending(observed)
+	r.removePeerRoutesLocked(receivedPeer{address: address})
 }
 
 // noteSourceProcessed publishes only after this whole UPDATE committed. Both
@@ -333,17 +330,13 @@ func (r *AdjRIBInManager) endSourceOwner(owner uint64) {
 	if err := r.retentionVerdicts.End(owner); err != nil {
 		panic("BUG: nonzero source owner refused terminal cleanup")
 	}
-	for source := range r.ribIn {
+	// A pending route holds its UPDATE in the table of its peer, so the tables
+	// name every source that has a route of either kind.
+	for source := range r.store.tables {
 		if source.owner != owner {
 			continue
 		}
-		r.removePeerInstalled(source)
-	}
-	for key := range r.pending {
-		if key.Peer.owner != owner {
-			continue
-		}
-		r.removePending(key.Peer, key.Route)
+		r.removePeerRoutesLocked(source)
 	}
 	for key := range r.earlyDecisions {
 		if key.Peer.owner != owner {
@@ -356,6 +349,11 @@ func (r *AdjRIBInManager) endSourceOwner(owner uint64) {
 			continue
 		}
 		delete(r.validationPeers, key)
+	}
+	for source := range r.metricNames {
+		if source.owner == owner {
+			delete(r.metricNames, source)
+		}
 	}
 	r.dropSourcePolicyLocked(owner)
 	r.pruneNLRIKeyWarnedOwnerLocked(owner)
@@ -397,15 +395,15 @@ func (r *AdjRIBInManager) sourceDecisionAdmittedLocked(source receivedPeer, key 
 			}
 		}
 	}
-	route := r.validationStoredRouteLocked(source, key)
-	if route == nil {
+	route, held := r.heldRouteLocked(source, key)
+	if !held {
 		return false
 	}
-	if route.ConnectionID != decision.ConnectionID {
+	if route.connectionID != decision.ConnectionID {
 		return false
 	}
 	if decision.MsgID != 0 {
-		if route.MsgID != decision.MsgID {
+		if route.messageID != decision.MsgID {
 			return false
 		}
 	}

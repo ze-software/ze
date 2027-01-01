@@ -343,6 +343,12 @@ UPDATE whose legacy NLRI field is empty has its length checked and its address
 ignored (`messages.md`, UPDATE).
 <!-- source: internal/core/bgp/attribute/attribute.go -- AttrNextHop -->
 
+A NEXT_HOP that Ze adds to a block without one takes the place of the
+MP_REACH_NLRI, or goes before the first attribute of a higher type code (RFC 4271
+Section 5). `NextHopInsertOffset` is that rule, and `WriteWithNextHop` writes a whole
+block under it.
+<!-- source: internal/core/bgp/attribute/nexthop_place.go -- NextHopInsertOffset, WriteWithNextHop -->
+
 ---
 
 ## 4. MULTI_EXIT_DISC (MED) (Code 4)

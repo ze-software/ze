@@ -2306,7 +2306,13 @@ var srv6UnreadableLogged atomic.Bool
 // would answer the question are the ones missing: it fails closed, and the
 // first such failure in the process is logged.
 func isSRv6Ineligible(fam family.Family, entry storage.RouteEntry) bool {
-	b := entry.Attributes()
+	return attributesSRv6Ineligible(fam, entry.Attributes())
+}
+
+// attributesSRv6Ineligible is isSRv6Ineligible for the attributes b of the path.
+// When none of them can be read, HasOtherAttrs answers true and OtherAttrs the
+// error, so that such a path is excluded too.
+func attributesSRv6Ineligible(fam family.Family, b storage.Attributes) bool {
 	if !b.HasOtherAttrs() {
 		return false
 	}

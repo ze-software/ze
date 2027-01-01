@@ -27,7 +27,7 @@ refuse five shapes on newly added or changed lines:
 |-------|---------|---------------|
 | Unmatched switch value | A `default:` arm, or the return after a switch whose every case returns, answering a nil error | An error naming the value |
 | Miss answered as a hit | A branch on `!ok`, on a nil registered slot or on a read error's `err != nil` answering `true`, a lone zero or a nil error; `return err == nil` from a read | An error naming what could not be found or read |
-| ADD-PATH identifier compared with zero | `pathID != 0` and every comparison of a path identifier with `0` | The negotiated capability the route carries (`nlri.HasPathID`, `Route.AddPath`, `RawRoute.HasPathID`): zero is a valid identifier (RFC 7911 Section 2) |
+| ADD-PATH identifier compared with zero | `pathID != 0` and every comparison of a path identifier with `0` | The negotiated capability the route carries (`nlri.HasPathID`, `Route.AddPath`, the `updateHasPathID` flag of `bgp-adj-rib-in`): zero is a valid identifier (RFC 7911 Section 2) |
 | State from a literal | `StatusHealthy` in a function that measures nothing; a check that is one literal `return nil` or `return true`; a literal boolean in a `State`, `Status` or `Health` value, including a direct member assignment | Read the state; where it cannot be read, Unknown with the reason |
 | Error dropped below WARN | A branch on `err != nil` (or the `else` of `err == nil`) whose only record is a `Debug` or `Info` log call, and which then falls through, continues, breaks or returns no error | Return the error, count it, or log it at WARN: Ze logs at WARN by default, so a debug line is no record (the MOBIKE route-source EPERM that stopped UPDATE_SA_ADDRESSES) |
 

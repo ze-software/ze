@@ -53,8 +53,10 @@ type Group struct {
 	// resting says that the worker waits for a read to end. A release then
 	// wakes nobody: the end of that read does.
 	resting atomic.Bool
-	wake    chan struct{} // holds one wake, for a worker that is busy
-	working atomic.Bool   // the group has a worker
+	// wake holds one wake while the group has no worker.
+	wake    chan struct{}
+	worker  atomic.Pointer[Worker] // nil while there is none
+	working atomic.Bool            // the group has a worker, or one is starting or stopping
 }
 
 // NewGroup makes a group with no table.
@@ -86,9 +88,18 @@ func (g *Group) addCore(c *core) {
 // poke wakes the worker. A wake that arrives while it works is kept.
 func (g *Group) poke() {
 	select {
-	case g.wake <- struct{}{}:
+	case g.waker() <- struct{}{}:
 	default:
 	}
+}
+
+// waker is where a wake goes now. One that misses a worker that is starting is not
+// needed: the worker looks at every queue before it sleeps.
+func (g *Group) waker() chan struct{} {
+	if w := g.worker.Load(); w != nil {
+		return w.wake
+	}
+	return g.wake
 }
 
 // tooLong tells the worker that a queue is longer than queueRest. It says so

@@ -53,6 +53,9 @@ type relayAttrSpan struct {
 	code  attribute.AttributeCode
 	start int // offset of the attribute's first header byte within the block
 	end   int // offset just past the attribute's value
+	// nextHopBefore says that a NEXT_HOP the relay adds goes in front of this
+	// attribute. With no such span it goes last.
+	nextHopBefore bool
 }
 
 // scanAttrBlock walks a raw path-attribute block and returns one span per
@@ -60,9 +63,14 @@ type relayAttrSpan struct {
 // header: a partially-understood attribute block must never be re-emitted, since
 // the bytes go straight back onto a peer's session (fail closed).
 //
+// It also marks the place of a NEXT_HOP the block lacks. That has to happen here,
+// on the whole block: the place is that of the MP_REACH_NLRI, whose octets
+// compactRelayAttrs removes before the payload is written.
+//
 // spans is a caller-owned scratch slice; its contents are replaced.
 func scanAttrBlock(spans []relayAttrSpan, block []byte) ([]relayAttrSpan, bool) {
 	spans = spans[:0]
+	hasNextHop := false
 	for off := 0; off < len(block); {
 		if off+attrHdrMinLen > len(block) {
 			return spans, false
@@ -82,10 +90,40 @@ func scanAttrBlock(spans []relayAttrSpan, block []byte) ([]relayAttrSpan, bool) 
 		if end > len(block) {
 			return spans, false
 		}
+		if code == attribute.AttrNextHop {
+			hasNextHop = true
+		}
 		spans = append(spans, relayAttrSpan{code: code, start: off, end: end})
 		off = end
 	}
+	if hasNextHop {
+		return spans, true
+	}
+	nextHopAt := attribute.NextHopInsertOffset(block)
+	for i := range spans {
+		if spans[i].start == nextHopAt {
+			spans[i].nextHopBefore = true
+			break
+		}
+	}
 	return spans, true
+}
+
+// compactRelayAttrs moves the attributes the relay keeps to the front of block, in
+// place, and returns how many octets they take. spans MUST be those of block, and
+// afterwards describe the moved octets. A stripped attribute keeps an empty span,
+// so a NEXT_HOP that takes its place still goes there.
+func compactRelayAttrs(spans []relayAttrSpan, block []byte, legacyIPv4 bool) int {
+	kept := 0
+	for i := range spans {
+		span := &spans[i]
+		start := kept
+		if !isRelayStrippedAttr(span.code, legacyIPv4) {
+			kept += copy(block[kept:], block[span.start:span.end])
+		}
+		span.start, span.end = start, kept
+	}
+	return kept
 }
 
 // isRelayStrippedAttr reports whether an attribute from the stored block must be
@@ -139,35 +177,6 @@ func writeAttrHeader(buf []byte, off int, flags byte, code attribute.AttributeCo
 	buf[off+1] = byte(code)
 	buf[off+2] = byte(valueLen)
 	return attrHdrMinLen
-}
-
-// relayNextHopIndex returns the index of the span an added NEXT_HOP goes before,
-// or len(spans) when it goes last.
-//
-// It takes the place of the source's MP_REACH_NLRI, which carried the next hop.
-// With no such span it goes before the first attribute of a higher type code, as
-// attrEmitter.run inserts an added attribute on the live forward. MP_UNREACH_NLRI
-// is no insertion point there either: the rebuilt block does not carry it.
-//
-// RFC 4271 Section 5: "The sender of an UPDATE message SHOULD order path
-// attributes within the UPDATE message in ascending order of attribute type."
-func relayNextHopIndex(spans []relayAttrSpan) int {
-	index := len(spans)
-	for i, s := range spans {
-		if s.code == attribute.AttrMPReachNLRI {
-			return i
-		}
-		if s.code == attribute.AttrMPUnreachNLRI {
-			continue
-		}
-		if index < len(spans) {
-			continue
-		}
-		if s.code > attribute.AttrNextHop {
-			index = i
-		}
-	}
-	return index
 }
 
 // attrHeaderLen returns the header size writeAttrHeader will emit for valueLen.
@@ -281,8 +290,10 @@ func relayPayloadLen(spans []relayAttrSpan, nextHop, nlri []byte, fam family.Fam
 // very first path attribute in an UPDATE message." The live forward puts a
 // trailing MP attribute first too (buildFwdBody, fwdReorderMPFirst), so one route
 // leaves the daemon as one byte string whichever rail delivered it, which is what
-// test/plugin/role-otc-unicast-scope.ci compares. relayNextHopIndex places a
-// re-added legacy NEXT_HOP.
+// test/plugin/role-otc-unicast-scope.ci compares. A re-added legacy NEXT_HOP goes
+// where scanAttrBlock marked its place by attribute.NextHopInsertOffset, and
+// bgp-adj-rib-in leaves NEXT_HOP out of a stored block only where that rule gives
+// its place back.
 func writeRelayPayload(buf []byte, off int, spans []relayAttrSpan, attrs, nextHop, nlri []byte, fam family.Family, needNextHopAttr bool) int {
 	start := off
 	legacyIPv4 := fam == family.IPv4Unicast && len(nextHop) == 4
@@ -312,14 +323,12 @@ func writeRelayPayload(buf []byte, off int, spans []relayAttrSpan, attrs, nextHo
 	}
 
 	nextHopOwed := legacyIPv4 && needNextHopAttr
-	nextHopIndex := len(spans)
-	if nextHopOwed {
-		nextHopIndex = relayNextHopIndex(spans)
-	}
-	for i, s := range spans {
-		if i == nextHopIndex {
-			off += writeNextHop(off)
-			nextHopOwed = false
+	for _, s := range spans {
+		if nextHopOwed {
+			if s.nextHopBefore {
+				off += writeNextHop(off)
+				nextHopOwed = false
+			}
 		}
 		if isRelayStrippedAttr(s.code, legacyIPv4) {
 			continue

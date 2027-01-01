@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/family"
 )
@@ -662,9 +661,9 @@ func TestAttachCommunity(t *testing.T) {
 	entry, found := r.bgpPeers[1].Lookup(ipv4Family, []byte{24, 10, 0, 0})
 	require.True(t, found)
 	assert.True(t, entry.StaleLevel >= storage.DepreferenceThreshold, "StaleLevel should be raised")
-	grBundle := entry.GetBundle()
-	assert.True(t, grBundle.HasCommunities(), "route should have communities")
-	commData, err := pool.Communities.Get(grBundle.Communities)
+	attributes := entry.Attributes()
+	assert.True(t, attributes.HasCommunities(), "route should have communities")
+	commData, err := attributes.Communities()
 	require.NoError(t, err)
 	assert.True(t, containsCommunity(commData, testCommunityA), "community should be attached")
 }
@@ -742,7 +741,7 @@ func TestAttachCommunity_Idempotent(t *testing.T) {
 	// Verify only one community (4 bytes, not 8)
 	entry, found := peerRIB.Lookup(ipv4Family, nlriBytes)
 	require.True(t, found)
-	commData, err := pool.Communities.Get(entry.GetBundle().Communities)
+	commData, err := entry.Attributes().Communities()
 	require.NoError(t, err)
 	assert.Equal(t, 4, len(commData), "community data should be exactly 4 bytes")
 }
@@ -776,9 +775,9 @@ func TestAttachCommunity_NoCommunities(t *testing.T) {
 
 	entry, found := peerRIB.Lookup(ipv4Family, []byte{24, 10, 0, 0})
 	require.True(t, found)
-	entryBundle := entry.GetBundle()
-	assert.True(t, entryBundle.HasCommunities(), "community should be created")
-	commData, err := pool.Communities.Get(entryBundle.Communities)
+	attributes := entry.Attributes()
+	assert.True(t, attributes.HasCommunities(), "community should be created")
+	commData, err := attributes.Communities()
 	require.NoError(t, err)
 	assert.Equal(t, 4, len(commData))
 	assert.True(t, containsCommunity(commData, testCommunityA))

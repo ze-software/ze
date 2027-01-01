@@ -1,33 +1,27 @@
 # Plugin RIB Storage Design
 
-**Status:** Design Reference for API Programs
-**Location:** Derived from retired summary 059. That design was abandoned for the
-edge speaker and is recorded under Abandoned approaches in
-`plan/learned/DESIGN-HISTORY.md`, "BGP engine: wire encoding and RIB".
-
-This document describes the pool-based RIB storage design for API programs (plugins).
-The Ze engine does NOT implement this - it belongs in API programs like `ze plugin bgp-rs`.
+This page describes how the BGP plugins store routes, and what they do with them. The
+BGP engine stores no route. `bgp-rib` holds the received and the sent routes and chooses
+the best ones. `bgp-adj-rib-in` holds the received routes for validation and replay.
 
 **See also:**
 - `docs/architecture/rib-transition.md` - Architecture overview
 - `docs/architecture/rib/unified-locrib.md` - Unified cross-protocol Loc-RIB design
-- `docs/architecture/pool-architecture.md` - Pool system design
+- `docs/architecture/pool-architecture.md`, "Design decisions" - why attributes are in tables
 
 ---
 
 ## Overview
 
-This is the **implementation reference** for Pool + Wire design in API programs:
-<!-- source: internal/component/bgp/attrpool/pool.go -- Pool struct -->
-<!-- source: internal/component/bgp/attrpool/handle.go -- Handle type -->
-<!-- source: internal/component/bgp/wireu/wire_update.go -- WireUpdate struct -->
+| Plugin | What it keeps of a route | Where |
+|--------|--------------------------|-------|
+| `bgp-rib`, received | A reference to the AS path and a reference to a list of the other attributes | "How the attributes of a route are stored" below |
+| `bgp-rib`, sent | A reference to the attribute block that was sent, and to the export input when that differs | "Adj-RIB-Out native inventory" below |
+| `bgp-adj-rib-in` | A binary record of the route, and one record for its UPDATE that refers to the attribute block and the next hop | "How `bgp-adj-rib-in` stores a route" below |
 
-| This Spec Implements | Design Goal |
-|---------------------|-------------|
-| `Update` interface | Unified access to UPDATE parts |
-| `WireUpdate` / `PooledUpdate` | Mode-specific storage |
-| Pool with `Intern()` / `Get()` | Memory deduplication (RIB mode) |
-| RIB keyed by attribute handle | Efficient route grouping |
+<!-- source: internal/component/bgp/plugins/rib/storage/routeentry.go -- RouteEntry -->
+<!-- source: internal/component/bgp/plugins/rib/ribout_entry.go -- ribOutEntry -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/compact_store.go -- receivedStore, receivedTable -->
 
 ### Network-instance scoping on `ribevents` and RIB config
 
@@ -217,9 +211,8 @@ Inside `bgp-rib`, a single process hosts all configured network instances
 (Option B2). `ribPlugin` holds `ribs map[string]*RIBManager` keyed by canonical
 instance (`""` for `default` on table `254`, `<vrf>` for named instances on
 tables `1000..1999`) alongside `tableToInstance map[uint32]string`. All
-instances share **one** `attrpool` shard set, **one** `runCompaction` scheduler
-(walking every active `RIBManager` on each compaction tick), and **one**
-metrics loop. Each `RIBManager` wires directly to
+instances share **one** set of attribute tables, **one** worker that frees what
+routes released (`startTableWorker`), and **one** metrics loop. Each `RIBManager` wires directly to
 `locrib.DefaultTables().Table(tableID)` in-process or
 `routeinstall.NewForTable(tableID)` when forked, passes its `tableID` on every
 `route-metrics` call, stamps its `NetworkInstance` on all outgoing SDK/event
@@ -265,9 +258,10 @@ leaks of all sources (`nextLeakSeq`), so a source that is removed and configured
 is never behind what its targets were told before. Routes that were
 themselves leaked (`leakedFromTable != 0`) are never re-projected, blocking
 transitive leaking (`default -> red -> blue`) whenever a source lacks or loses
-its native winner. Unchanged-MED leaks share the source `Bundle` and `ASPath`
-handles zero-copy; a policy `set metric` re-interns only `Bundle.MED` while
-keeping `ASPath` and all other handles shared. Target candidate gathering
+its native winner. A leak with an unchanged MED shares the attribute list and the
+AS path of its source, and copies no octets. A policy `set metric` stores a new
+list with that MED. The AS path and every other value in the list stay shared
+(`RouteEntry.ReplaceMED`). Target candidate gathering
 resolves leaked next hops and SRv6 Service SIDs in the source routing table
 (`resolveTableDistance`), and winning leaked routes mirror to target `locrib.Path`
 with `NextHopTableID` set to the source table (`254` for `default`,
@@ -317,9 +311,9 @@ The `doctor-bgp-family-unstorable` finding goes when the session ends
 ### Received attribute flags
 
 The dedicated AGGREGATOR, COMMUNITIES, EXTENDED_COMMUNITIES and
-LARGE_COMMUNITIES pools share values, independently of their received flags.
+LARGE_COMMUNITIES tables share values, independently of their received flags.
 Each `RouteEntry` retains four Partial facts in a private byte beside its stale
-state. Equal values can share the same 48-byte bundle while one received path
+state. Equal values can share the same attribute list while one received path
 is partial and another is complete. `Clone` and retained value copies preserve
 these facts; attribute equality includes them, so a flag-only replacement does
 not keep the previous path's flag.
@@ -370,10 +364,12 @@ preserve them. A byte-only insertion has no source receipt and clears an old
 receipt even when the attributes are unchanged.
 
 Replay carries a route's attributes, next hop and NLRI as bytes in
-`rpc.StoredRoute` (`attr`, `next-hop`, `nlri`). `bgp-adj-rib-in` stores hex text
-and decodes it into bytes the replayed route owns, because the route is read
-after the store's lock is released. Stored text that does not decode is reported
-as an internal defect, and the relay refuses that route.
+`rpc.StoredRoute` (`attr`, `next-hop`, `nlri`). `bgp-adj-rib-in` stores these
+octets and copies them for the replayed route, because the route is read after
+the store's lock is released. Consecutive routes with the same attributes or the
+same next hop share one copy. Octets that cannot be read are reported as an
+internal defect, and the relay refuses that route.
+<!-- source: internal/component/bgp/plugins/adj_rib_in/compact_replay.go -- replayOctets, copyRoute -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- storedRouteWire -->
 
 Replay carries the stored epoch in the typed `rpc.StoredRoute` field
@@ -482,7 +478,7 @@ read them to invalidate and restore a source in place.
 <!-- source: internal/component/bgp/plugins/rib/rib_advertise_capture.go -- advertiseRoute.matches -->
 <!-- source: internal/component/bgp/plugins/rib/rib_recovery.go -- recoveryCandidateWithLabels -->
 <!-- source: internal/component/bgp/plugins/rib/rib_flowspec_validation.go -- flowSpecPath -->
-<!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- RawRoute, replayStoredRoute -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- replayStoredRoute -->
 <!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- groupKey, replayGroupsContext, resendGroupsWithCursor -->
 
 ### Bounded selected output
@@ -978,7 +974,10 @@ ingress message and unchanged source receipt. The receipt remains passive data;
 this optional store acquires no lease or dissemination grant merely by storing it. Older physical callbacks, withdrawals and late UPDATEs
 cannot replace or retire the successor; a same-address owner holds an independent
 store. OPEN metadata is keyed by that same original owner and physical connection
-and is retained only while current installed or pending paths refer to it.
+and is retained only while current installed or pending paths refer to it. Every
+received UPDATE asks that question, so the store counts the UPDATE records of each
+connection and answers without reading a route: after a graceful restart the routes
+of the previous connection are a whole table.
 
 Broad replay, explicit replay and operator address selectors retain their
 existing aggregate behavior, traversing all matching outer stores. Exact
@@ -993,9 +992,9 @@ downstream work is done.
 
 | Phase | `bgp-rib` | `bgp-adj-rib-in` |
 |-------|-----------|------------------|
-| Prepare | Refuses a source whose session is down, a token older than a path it already holds (a stored epoch above `policy-epoch`), and a source another open transaction holds. Pins the identity of every stored path: family, NLRI, received message ID and attribute fingerprint | Same refusals. Pins the `RawRoute` pointers of the source's installed and validation-pending routes |
+| Prepare | Refuses a source whose session is down, a token older than a path it already holds (a stored epoch above `policy-epoch`), and a source another open transaction holds. Pins the identity of every stored path: family, NLRI, received message ID and attribute fingerprint | Same refusals. Pins the source's installed and validation-pending routes, both by the message ID and the connection they came from |
 | Apply | Records the denial bound on the source's `PeerRIB`, keeping the bound it held before: every path stored at or below the captured epoch leaves candidacy (`candidateAdmitted`) and FlowSpec authorization, in place. Withdraws the forwarded copies those paths own at every destination and holds their sent entries, a copy of an older version included, because the change that replaced it can still wait in the client's forward queue, then re-elects each pinned route and emits each best change as soon as its election answers, all before the receipt | Records the bound, keeping the previous one; `routeEligible`, replay and `replay path` exclude the paths, VPN and the other families keyed by NLRI included |
-| Abort | With target zero (prepared, never applied) only releases the pins: no restamp, no re-election, no write; a zero target after apply is refused. Otherwise restamps each pinned path still stored with the same identity to `next-policy-epoch`. After an apply it also drops every other denied path, puts back the bound from before the apply, returns the held copies of restored paths to the sent inventory under the new epoch and announces them again, but for a copy of an older version, whose replacement the forward queue still holds. A held copy whose key another owner now holds at that destination (the survivor a recovery round wrote) is announced again too and stays out of the inventory: the destination owes it to its recovery election, which chooses between the restored path and the survivor and writes the winner. It then re-elects and emits. No Route Refresh and no import evaluation | Restamps the pinned pointers still stored; after an apply, drops the rest and puts back the previous bound |
+| Abort | With target zero (prepared, never applied) only releases the pins: no restamp, no re-election, no write; a zero target after apply is refused. Otherwise restamps each pinned path still stored with the same identity to `next-policy-epoch`. After an apply it also drops every other denied path, puts back the bound from before the apply, returns the held copies of restored paths to the sent inventory under the new epoch and announces them again, but for a copy of an older version, whose replacement the forward queue still holds. A held copy whose key another owner now holds at that destination (the survivor a recovery round wrote) is announced again too and stays out of the inventory: the destination owes it to its recovery election, which chooses between the restored path and the survivor and writes the winner. It then re-elects and emits. No Route Refresh and no import evaluation | Restamps each pinned route it still holds, installed or pending: an origin-validation verdict or a revalidation between prepare and abort moves a route from one to the other, and its pin still names it. After an apply, drops the rest and puts back the previous bound |
 | Finalize | Admitted only after apply: abort closes a transaction that was not applied. Removes the denied paths, so no denied state is retained for a later recovery, and releases the held sent entries. The bound stays | Same, without sent entries |
 
 The ledger both owners keep (stage, captured identity, recorded outcome of
@@ -1945,99 +1944,123 @@ which hands them no positional word.
 
 ---
 
-## Memory Management Design
+## How the attributes of a route are stored
 
-### Mode-Specific Read Strategies
+Both plugins keep attributes in the tables of `internal/component/bgp/attrtable`. Why the
+tables have this form is in `docs/architecture/pool-architecture.md`, "Design decisions".
+How long what a reader gets from them is good is in
+`docs/architecture/memory/lifetime-contracts.md`, "B. Attribute tables".
 
-Different buffer strategies optimize each mode:
+A table holds each value once, with the number of its references. Each plugin process has
+tables of its own, which all its network instances share. A released value waits, and is
+freed once no reader can still see it. Its position then takes another value. Nothing
+moves a stored value, so there is no compaction.
+<!-- source: internal/component/bgp/attrtable/group.go -- Group -->
+<!-- source: internal/component/bgp/attrtable/section.go -- drop, turns -->
+<!-- source: internal/component/bgp/attrtable/slab.go -- slab -->
 
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│  RIB MODE - Reusable buffer + Intern                                    │
-│                                                                         │
-│  conn.Read(reusableBuf) ──► pool.Intern(buf[:n]) ──► reuse buffer      │
-│                                    │                                    │
-│                              Intern COPIES into pool                    │
-│                              1 copy total                               │
-└─────────────────────────────────────────────────────────────────────────┘
+### How `bgp-rib` stores a received route
 
-┌─────────────────────────────────────────────────────────────────────────┐
-│  API MODE - Allocate per read, no copy                                  │
-│                                                                         │
-│  buf := make([]byte, msgLen) ──► conn.Read(buf) ──► WireUpdate owns buf│
-│                                                           │             │
-│                                                     0 copies            │
-│                                                     GC frees when done  │
-└─────────────────────────────────────────────────────────────────────────┘
-```
+`storage.ParseAttributes` reads the attribute block of an UPDATE once, and every route of
+that UPDATE then shares the result. A `RouteEntry` is 64 octets. Beside what is known of
+this route alone, it holds two references:
 
-### RIB Mode Implementation
+| Part | What it holds |
+|------|---------------|
+| AS path | A reference into a tree. Paths that begin alike share that part, from the AS of the neighbor on. A path that is not one plain AS_SEQUENCE is kept as one value |
+| Attribute list (`attributeList`) | ORIGIN, MULTI_EXIT_DISC, LOCAL_PREF and ORIGINATOR_ID as numbers, and ATOMIC_AGGREGATE as a bit. For NEXT_HOP, each kind of community, CLUSTER_LIST and AGGREGATOR, a reference to the value. Every other attribute goes into one more value (`OtherAttrs`) |
 
-```go
-type Connection struct {
-    conn net.Conn
-    buf  []byte  // Reusable buffer (65535 bytes)
-}
+Routes whose attributes are equal apart from the AS path share one list. The path is not in
+the list, because nearly every list would then belong to one path. The length of the path and
+the AS of the neighbor are in the `RouteEntry`, so an election reads neither from the
+table.
 
-func (c *Connection) readUpdateRIB() (*PooledUpdate, error) {
-    n, err := c.conn.Read(c.buf)
-    if err != nil {
-        return nil, err
-    }
-    // Intern copies into pool, buf can be reused immediately
-    return NewPooledUpdate(c.buf[:n], c.ctxID), nil
-}
-```
+`OtherAttrs` keeps MP_REACH_NLRI without its prefixes, so that two UPDATEs for other
+prefixes can share the value. It never keeps MP_UNREACH_NLRI. An attribute of a fixed size
+that has another size is no number, and goes into `OtherAttrs` as it was received.
+MPLS label stacks and sent attribute blocks have a table each (`pool.Labels`,
+`pool.RibOut`). The prefixes themselves are in the store of the route, in no table.
+<!-- source: internal/component/bgp/plugins/rib/storage/attrparse.go -- ParseAttributes, takeNumber, withoutPrefixes -->
+<!-- source: internal/component/bgp/plugins/rib/storage/bundle.go -- attributeList -->
+<!-- source: internal/component/bgp/plugins/rib/storage/routeentry.go -- RouteEntry -->
+<!-- source: internal/component/bgp/plugins/rib/pool/attributes.go -- NextHop, Communities, OtherAttrs -->
+<!-- source: internal/component/bgp/attrtable/paths.go -- Paths, isOneSequence -->
+<!-- test: internal/component/bgp/plugins/rib/attribute_tables_test.go TestRIBRouteThroughAttributeTables, TestStoredMPReachKeepsOnlyItsNextHop -->
 
-### API Mode Implementation
+### How `bgp-adj-rib-in` stores a route
 
-```go
-func (c *Connection) readUpdateAPI() (*WireUpdate, error) {
-    // Allocate fresh buffer for each message
-    buf := make([]byte, msgLen)
-    _, err := io.ReadFull(c.conn, buf)
-    if err != nil {
-        return nil, err
-    }
-    // WireUpdate takes ownership, no copy needed
-    return &WireUpdate{payload: buf, sourceCtxID: c.ctxID}, nil
-}
-```
+A replay has to give back the octets that the source sent, so `bgp-adj-rib-in` does not take
+the attributes apart. It keeps the block of an UPDATE as one value, and the next hop as
+another. MP_REACH_NLRI and MP_UNREACH_NLRI are left out of the block, because they name
+other routes. NEXT_HOP is left out only when the relay can put it back at the octet it had.
 
-### Key Principles
+The rest is a store of its own. Each peer has a table with one record for each UPDATE, which
+refers to the block and the next hop, and one record for each route, which refers to its
+UPDATE. The records are in chunks with no Go pointer for each route, so the garbage
+collector does not walk the routes. Chunks that have lost many of their records are
+merged or rewritten. That moves route records, and never an attribute.
+<!-- source: internal/component/bgp/plugins/adj_rib_in/compact_shared.go -- sharedOctets -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/compact_attributes.go -- splitBaseAttributes -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/compact_store.go -- receivedStore, receivedTable -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/compact_records.go -- recordChunk -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/compact_updates.go -- updateRecord -->
 
-1. **RIB mode:** Reusable connection buffer
-   - `pool.Intern()` copies into pool buffer
-   - Connection buffer reused immediately
-   - 1 copy per message
+### When a table is full
 
-2. **API mode:** Allocate per read
-   - Fresh buffer each message
-   - WireUpdate takes ownership directly
-   - 0 copies per message (just allocation)
-   - GC frees when WireUpdate unreferenced
+A reference has 32 bits, so a table has an end. A table has 16 sections, and the value
+chooses the section. The table refuses a new value when its section has no position left.
 
-3. **Pool owns its data** - `Intern()` copies bytes into pool's internal buffer
-   - Handle points to pool's copy, NOT original
-   - No dangling references
+| What | Room in a section | Room in a table |
+|------|-------------------|-----------------|
+| Different values of one size class | 8,388,608 | 134,217,728 |
+| Different attribute lists | 8,388,608 | 134,217,728 |
+| Nodes of the AS path tree, with two AS numbers each | 134,217,727 | 2,147,483,632 |
+| AS paths of one size class that are kept as one value | 4,194,304 | 67,108,864 |
 
-### Summary
+A value counts at most 1,073,741,823 references. A value can have 87,380 octets
+(`ValueOctetsMax`), which is more than any UPDATE can give it, so no neighbor can make a
+table refuse a route by its length.
 
-| Mode | Allocation | Copies | Buffer Strategy |
-|------|------------|--------|-----------------|
-| RIB (PooledUpdate) | 0 per msg | 1 (into pool) | Reusable buffer |
-| API (WireUpdate) | 1 per msg | 0 | Allocate per read |
+Real routes do not come near these numbers. A recorded table with ten neighbors has
+315,647 different attribute lists. Only lists that nearly all differ could fill a table,
+and the lists would then take about 6 GB, beside at least 64 octets for each route.
+A peer's table in `bgp-adj-rib-in` has an end of its own: it can name 268,435,456 routes of
+one form, and about 67 million UPDATEs.
+<!-- source: internal/component/bgp/attrtable/section.go -- sectionCount, ErrFull, ErrReferences -->
+<!-- source: internal/component/bgp/attrtable/values.go -- ValueOctetsMax, valuePositionBits -->
+<!-- source: internal/component/bgp/attrtable/paths.go -- nodePositionBits, pathCellPositionBits -->
+<!-- source: internal/component/bgp/attrtable/lists.go -- NewLists -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/compact_updates.go -- errReceivedStoreFull -->
+<!-- test: internal/component/bgp/attrtable/table_test.go TestSlabEndsAtItsLimit, TestReferencesHoldTheirFields -->
 
-Both modes efficient. RIB optimizes for memory dedup. API optimizes for simplicity.
-<!-- source: internal/component/bgp/wireu/wire_update.go -- WireUpdate (API mode) -->
+A plugin refuses a route that its tables have no room for, and continues. The
+older route that it replaces is removed too, because its neighbor has withdrawn it
+(RFC 4271 Section 9). The next best route is then elected, as after a withdrawal.
+`ze doctor` reports `doctor-bgp-rib-table-full` or `doctor-bgp-adj-rib-in-store-full`, and
+`ze show metrics pool` shows the tables of `bgp-rib`. A refused route comes
+back when its neighbor announces it again, which a session reset makes it do.
+<!-- source: internal/component/bgp/plugins/rib/rib_refused_routes.go -- refusedForRoom, refuseSection, refusedRouteMessage -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/store_refusals.go -- recordStoreRefusalLocked -->
+<!-- test: internal/component/bgp/plugins/rib/attribute_tables_test.go TestRIBRefusedReplacementRemovesTheOldRoute -->
+<!-- test: internal/component/bgp/plugins/adj_rib_in/compact_limits_test.go TestCompactStorePoolExhaustionFailsClosed -->
 
----
+**Ze does not repair everything that a full table causes.** These stay as they are until the
+session of the neighbor is reset or the route changes:
 
-## Overview
-
-Migrate from direct `[]byte` storage to single `pool.Handle` reference.
-Route stores ONE handle to the UPDATE payload; all parts (withdrawn, attrs,
-NLRI) are derived on access. CPU derives offsets; storage is minimal.
+- A route was sent, and its attributes were refused. The neighbor has the route and keeps it,
+  and a withdrawal still works. Ze cannot send it again, so a route refresh of its family
+  stays open: the other routes are sent, and no End-of-RR follows.
+- A change of export policy or next hop is not applied to such a sent route.
+- A client of a route server or a route reflector can hold a route that Ze forwarded and did
+  not store. When graceful restart of the source ends without that route, Ze
+  withdraws only the routes that it stored, so the client keeps this one.
+- A route that `bgp-rib` makes from another one does not come back by itself: a leak between
+  network instances, a VPN export, or a route for a customer peer. The older
+  one is withdrawn. Ze makes the route again when the one that it comes from changes.
+<!-- source: internal/component/bgp/plugins/rib/rib_sent_refused.go -- forgetBlocks, blocksRefused, sentRefusedMessage -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_input.go -- stampReadInput -->
+<!-- source: internal/component/bgp/plugins/rib/rib_source_mutation.go -- withdrawPhysicalRemovedSentLocked -->
+<!-- source: internal/component/bgp/plugins/rib/rib_refused_routes.go -- reportDerivedRefused -->
 
 ## RFC 4271 UPDATE Format
 
@@ -2059,341 +2082,11 @@ UPDATE Message (Section 4.3):
 All positions derivable from the two length fields.
 <!-- source: internal/component/bgp/wireu/wire_update.go -- ensureParsed, derived accessors -->
 
-## Current State
-
-### Design Doc
-- `POOL_ARCHITECTURE.md` describes the pool system design
-- Double-buffer with MSB handles, incremental compaction
-
-### Current Code
-```go
-// Route stores wire bytes directly (to be changed)
-type Route struct {
-    wireBytes     []byte           // Direct ownership
-    nlriWireBytes []byte           // Direct ownership
-    sourceCtxID   ContextID
-}
-
-// AttributesWire references external buffer - UNCHANGED
-// (per spec-attributes-wire.md, zero-copy reference)
-type AttributesWire struct {
-    packed      []byte             // NOT owned, refs message buffer
-    sourceCtxID ContextID
-    // ...
-}
-```
-
-## Target State
-
-### Two Modes
-
-| Mode | When | Storage | Intern |
-|------|------|---------|--------|
-| **API-controlled** | Adj-RIB disabled | Raw wire bytes | Never |
-| **RIB-enabled** | Adj-RIB on any peer | Pool handle | On RIB insert |
-
-Both expose the same `Update` interface. API mode uses wire bytes directly;
-RIB mode uses pooled handle. On session restart in API mode, API resends routes.
-
-### Single Global Pool (RIB Mode)
-
-```go
-// Global pool shared across all peers (only used when RIB enabled)
-// Stores: attribute bytes, NLRI bytes (for large NLRIs)
-// Deduplication: same bytes = same handle across all peers
-var Pool = pool.NewPool(PoolConfig{
-    InitialBufferSize: 1 << 20,  // 1MB
-    ExpectedEntries:   100000,
-})
-
-// Convenience accessors (all use the same pool)
-var Attrs = Pool   // Attribute bytes
-var NLRIs = Pool   // NLRI bytes (IPv6+, VPN, etc.)
-```
-
-One pool. Shared across peers. Deduplication works globally.
-
-### Attributes Interface
-
-```go
-// Attributes provides access to path attributes.
-// Implemented by AttributesWire.
-type Attributes interface {
-    GetRaw(code AttributeCode) ([]byte, bool)
-    Get(code AttributeCode) (Attribute, error)
-    Has(code AttributeCode) bool
-    Packed() []byte
-    Codes() []AttributeCode
-}
-```
-
-### MP Interfaces (RFC 4760)
-
-```go
-// MPReach wraps MP_REACH_NLRI attribute (code 14)
-// Format: [AFI:2][SAFI:1][NH_Len:1][NextHop:var][Reserved:1][NLRI:var]
-type MPReach interface {
-    AFI() uint16
-    SAFI() uint8
-    NextHop() []byte
-    NLRI() []byte
-    Raw() []byte  // Full attribute bytes
-}
-
-// MPUnreach wraps MP_UNREACH_NLRI attribute (code 15)
-// Format: [AFI:2][SAFI:1][Withdrawn:var]
-type MPUnreach interface {
-    AFI() uint16
-    SAFI() uint8
-    Withdrawn() []byte
-    Raw() []byte  // Full attribute bytes
-}
-```
-
-### Update Interface
-
-```go
-// Update provides access to UPDATE message parts.
-// Same interface for both wire and pooled backing.
-type Update interface {
-    Attrs() Attributes      // Path attributes (interface, not concrete type)
-    NLRI() []byte           // IPv4 unicast NLRI (message body)
-    Withdrawn() []byte      // IPv4 unicast withdrawn (message body)
-    MPReach() MPReach       // MP_REACH_NLRI attr (nil if not present)
-    MPUnreach() MPUnreach   // MP_UNREACH_NLRI attr (nil if not present)
-    SourceCtxID() ContextID
-    Release()
-}
-```
-
-### WireUpdate (API Mode)
-
-```go
-// WireUpdate holds raw UPDATE bytes. No pool interaction.
-// Used when Adj-RIB disabled, API controls route lifecycle.
-type WireUpdate struct {
-    payload     []byte      // Owned buffer (allocated per read, no copy)
-    sourceCtxID ContextID
-}
-
-func (u *WireUpdate) Release() {} // No-op, GC handles it
-```
-
-### PooledUpdate (RIB Mode)
-
-```go
-// PooledUpdate references decomposed UPDATE components.
-// Used when Adj-RIB enabled for deduplication.
-// Reconstructed from RIB data, not stored directly.
-type PooledUpdate struct {
-    attrHandle  pool.Handle   // Interned attrs in global pool
-    nlriSet     NLRISet       // Contains family internally
-    sourceCtxID ContextID
-}
-
-func (u *PooledUpdate) Release() {
-    // Note: RIB owns the attrHandle ref, not PooledUpdate
-    // This is called when done iterating, not for refcount
-}
-```
-
-**Storage per attr set in RIB:** 4 bytes (handle) + NLRISet overhead
-
-### Derived Accessors (shared implementation)
-
-Both `WireUpdate` and `PooledUpdate` use these helpers on their payload.
-
-**Note:** Use `uint32` for offset calculations to avoid overflow with extended messages (RFC 8654).
-
-```go
-// deriveWithdrawn extracts Withdrawn Routes from UPDATE payload
-func deriveWithdrawn(buf []byte) []byte {
-    if len(buf) < 2 {
-        return nil  // Malformed: too short for withdrawn length
-    }
-    wdLen := uint32(binary.BigEndian.Uint16(buf[0:2]))
-    if wdLen == 0 {
-        return nil
-    }
-    if uint32(len(buf)) < 2+wdLen {
-        return nil  // Malformed: withdrawn length exceeds buffer
-    }
-    return buf[2 : 2+wdLen]
-}
-
-// deriveAttrs extracts Path Attributes as Attributes interface
-func deriveAttrs(buf []byte, ctxID ContextID) Attributes {
-    if len(buf) < 2 {
-        return nil  // Malformed: too short for withdrawn length
-    }
-    wdLen := uint32(binary.BigEndian.Uint16(buf[0:2]))
-    attrLenOffset := 2 + wdLen
-    if uint32(len(buf)) < attrLenOffset+2 {
-        return nil  // Malformed: too short for attr length
-    }
-    attrLen := uint32(binary.BigEndian.Uint16(buf[attrLenOffset:]))
-    if attrLen == 0 {
-        return nil
-    }
-    attrStart := attrLenOffset + 2
-    if uint32(len(buf)) < attrStart+attrLen {
-        return nil  // Malformed: attr length exceeds buffer
-    }
-    return NewAttributesWire(buf[attrStart:attrStart+attrLen], ctxID)
-}
-
-// deriveNLRI extracts NLRI from UPDATE payload
-func deriveNLRI(buf []byte) []byte {
-    if len(buf) < 2 {
-        return nil  // Malformed: too short for withdrawn length
-    }
-    wdLen := uint32(binary.BigEndian.Uint16(buf[0:2]))
-    attrLenOffset := 2 + wdLen
-    if uint32(len(buf)) < attrLenOffset+2 {
-        return nil  // Malformed: too short for attr length
-    }
-    attrLen := uint32(binary.BigEndian.Uint16(buf[attrLenOffset:]))
-    nlriStart := attrLenOffset + 2 + attrLen
-    if nlriStart >= uint32(len(buf)) {
-        return nil  // No NLRI present
-    }
-    return buf[nlriStart:]
-}
-
-// MP-BGP types (RFC 4760)
-
-type mpReachWire struct {
-    raw []byte
-}
-
-func (m *mpReachWire) AFI() uint16      { return binary.BigEndian.Uint16(m.raw[0:2]) }
-func (m *mpReachWire) SAFI() uint8      { return m.raw[2] }
-func (m *mpReachWire) NextHop() []byte  {
-    nhLen := m.raw[3]
-    return m.raw[4 : 4+nhLen]
-}
-func (m *mpReachWire) NLRI() []byte {
-    nhLen := m.raw[3]
-    // Skip: AFI(2) + SAFI(1) + NH_Len(1) + NextHop(nhLen) + Reserved(1)
-    return m.raw[4+nhLen+1:]
-}
-func (m *mpReachWire) Raw() []byte { return m.raw }
-
-type mpUnreachWire struct {
-    raw []byte
-}
-
-func (m *mpUnreachWire) AFI() uint16       { return binary.BigEndian.Uint16(m.raw[0:2]) }
-func (m *mpUnreachWire) SAFI() uint8       { return m.raw[2] }
-func (m *mpUnreachWire) Withdrawn() []byte { return m.raw[3:] }
-func (m *mpUnreachWire) Raw() []byte       { return m.raw }
-
-func deriveMPReach(buf []byte, ctxID ContextID) MPReach {
-    attrs := deriveAttrs(buf, ctxID)
-    if attrs == nil {
-        return nil
-    }
-    raw, ok := attrs.GetRaw(14)  // MP_REACH_NLRI
-    if !ok || len(raw) < 5 {
-        return nil
-    }
-    return &mpReachWire{raw: raw}
-}
-
-func deriveMPUnreach(buf []byte, ctxID ContextID) MPUnreach {
-    attrs := deriveAttrs(buf, ctxID)
-    if attrs == nil {
-        return nil
-    }
-    raw, ok := attrs.GetRaw(15)  // MP_UNREACH_NLRI
-    if !ok || len(raw) < 3 {
-        return nil
-    }
-    return &mpUnreachWire{raw: raw}
-}
-```
-
-### WireUpdate Methods
-
-```go
-func (u *WireUpdate) Withdrawn() []byte      { return deriveWithdrawn(u.payload) }
-func (u *WireUpdate) Attrs() Attributes      { return deriveAttrs(u.payload, u.sourceCtxID) }
-func (u *WireUpdate) NLRI() []byte           { return deriveNLRI(u.payload) }
-func (u *WireUpdate) MPReach() MPReach       { return deriveMPReach(u.payload, u.sourceCtxID) }
-func (u *WireUpdate) MPUnreach() MPUnreach   { return deriveMPUnreach(u.payload, u.sourceCtxID) }
-func (u *WireUpdate) SourceCtxID() ContextID { return u.sourceCtxID }
-func (u *WireUpdate) Release()               {} // No-op
-```
-
-### PooledUpdate Methods
-
-```go
-// PooledUpdate is reconstructed from RIB data, not derived from wire bytes.
-// It provides access to decomposed components stored in RIB.
-
-func (u *PooledUpdate) Attrs() Attributes {
-    attrBytes := pool.Attrs.Get(u.attrHandle)
-    return NewAttributesWire(attrBytes, u.sourceCtxID)
-}
-
-func (u *PooledUpdate) NLRI() []byte {
-    // For IPv4 unicast, return concatenated NLRIs from DirectNLRISet
-    if direct, ok := u.nlriSet.(*DirectNLRISet); ok {
-        return direct.data
-    }
-    return nil  // Non-IPv4 uses MPReach, or caller iterates nlriSet
-}
-
-func (u *PooledUpdate) Withdrawn() []byte {
-    return nil  // RIB doesn't store withdrawals - they're processed immediately
-}
-
-func (u *PooledUpdate) MPReach() MPReach {
-    // MP_REACH_NLRI is stored in attrs, extract it
-    attrs := u.Attrs()
-    if attrs == nil {
-        return nil
-    }
-    raw, ok := attrs.GetRaw(14)
-    if !ok || len(raw) < 5 {
-        return nil
-    }
-    return &mpReachWire{raw: raw}
-}
-
-func (u *PooledUpdate) MPUnreach() MPUnreach {
-    return nil  // Unreachable routes not stored in RIB
-}
-
-func (u *PooledUpdate) SourceCtxID() ContextID { return u.sourceCtxID }
-
-func (u *PooledUpdate) Release() {
-    // No-op: RIB owns the attrHandle reference
-}
-```
-
-### AttributesWire UNCHANGED
-
-```go
-// Wraps path attribute bytes - NO POOL interaction
-// Implements Attributes interface
-// References either:
-//   - GC-managed copy (during processing)
-//   - Pooled buffer slice (from PooledUpdate.Attrs())
-type AttributesWire struct {
-    packed      []byte             // Refs external buffer
-    sourceCtxID ContextID
-    index       []attrIndex
-    parsed      map[AttributeCode]Attribute
-    mu          sync.RWMutex
-}
-```
-
 ---
 
 ## RIB Storage Model
 
-An UPDATE contains multiple NLRIs sharing the same attributes. RIB stores routes keyed by attributes, with NLRI lists as values.
+An UPDATE contains multiple NLRIs sharing the same attributes. `bgp-rib` stores each route under its own NLRI, and the routes share the stored attributes.
 
 ### Address Families
 
@@ -2411,64 +2104,22 @@ BGP supports many AFI/SAFI combinations:
 | 2 | 133 | FlowSpec IPv6 | Variable |
 | 25 | 65 | L2VPN/EVPN | Variable |
 
-### Storage Strategy
-
-| NLRI Size | Storage | Reason |
-|-----------|---------|--------|
-| ≤ 4 bytes | Wire format `[]byte` | Smaller than handle overhead |
-| > 4 bytes | `pool.Handle` | Handle (4 bytes) saves space |
-
-```go
-// Family-specific threshold
-func shouldPoolNLRI(afi uint16, safi uint8) bool {
-    switch {
-    case afi == 1 && safi == 1:   // IPv4 Unicast
-        return false              // 1-5 bytes, inline is fine
-    case afi == 1 && safi == 2:   // IPv4 Multicast
-        return false              // 1-5 bytes
-    default:
-        return true               // All others: pool
-    }
-}
-```
-
 ### RIB Structure
 
-```go
-// FamilyKey identifies an address family
-type FamilyKey struct {
-    AFI  uint16
-    SAFI uint8
-}
+`RIBManager.ribInPool` is a map from the source protocol (BGP, BMP and others) to a map
+from the source label of that protocol to a `PeerRIB`. Its BGP slot holds manual injection.
+Authenticated received stores are separate: `bgpPeers` is keyed by the nonzero `uint64` Peer
+owner. Forwarding gathers both populations. Ordinary learned output gathers only admitted
+received candidates. Show commands and metrics read both, and every other protocol slot.
 
-// RIBManager.ribInPool is a two-level map:
-//   map[redistevents.ProtocolID]map[string]*PeerRIB
-// The outer key is the source protocol (BGP, BMP, etc.); the inner key
-// is the protocol's source label. The BGP slot holds manual injection.
-// Authenticated received stores are separate: bgpPeers is keyed by
-// nonzero uint64 Peer owner. Forwarding gathers both populations;
-// ordinary learned output gathers only admitted received candidates.
-// Show commands and metrics iterate both plus every other protocol slot.
-
-// PeerRIB is the Adj-RIB-In for one peer
-// Each peer has its own RIB, but all share the global pool
-type PeerRIB struct {
-    peerID   PeerID
-    mu       sync.RWMutex
-    families map[FamilyKey]*FamilyRIB
-}
-
-// FamilyRIB stores routes for one AFI/SAFI
-// NOTE: Current implementation uses per-attribute dedup (not whole-blob).
-// FamilyRIB wraps a generic *Store[RouteEntry] which dispatches between a
-// BART trie (non-ADD-PATH) and a map keyed by NLRIKey (ADD-PATH).
-// FamilyRIB adds pool-handle lifecycle methods (Release, MarkStale,
-// PurgeStale, StaleCount) on top of the pure storage primitives.
-// See internal/component/bgp/plugins/rib/storage/familyrib_bart.go.
-type FamilyRIB struct {
-    store *Store[RouteEntry]  // generic storage with BART+map dispatch
-}
-```
+`PeerRIB` is the Adj-RIB-In of one peer, with one lock. It holds a `FamilyRIB` for each
+address family. A `FamilyRIB` keeps the routes of a CIDR family in a trie keyed by prefix.
+With ADD-PATH, the prefix leads to a `pathSet` with one `RouteEntry` for each path. Any other family
+is a map keyed by its NLRI. `FamilyRIB` releases the references of each
+route that it removes.
+<!-- source: internal/component/bgp/plugins/rib/storage/peerrib.go -- PeerRIB -->
+<!-- source: internal/component/bgp/plugins/rib/storage/familyrib.go -- FamilyRIB -->
+<!-- source: internal/component/bgp/plugins/rib/storage/pathset.go -- pathSet -->
 
 The generic `storage.NewPeerRIB(name)` keeps the supplied source label opaque,
 even when it looks like an IP address. `storage.NewAddressPeerRIB(address)`
@@ -2488,7 +2139,7 @@ pre-policy UPDATE bytes on the distinct `update-filtered` rail carrying the
 denying step name (`FilterStep`). `bgp-adj-rib-in` is the sole subscriber to
 `update-filtered direction received`: it installs each entry directly into
 `ribIn` with `ImportFiltered: true` and `FilterStep`, independent of RPKI
-`Ineligible`. `walkReplayRoutes`, `replayPathCommand`, and `routeEligible`
+`Ineligible`. `walkReplayRoutesLocked`, `replayPathCommand`, and `routeEligible`
 withhold `ImportFiltered` entries unconditionally, and subsequent validation
 decisions cannot promote or delete them. Explicit withdrawals and peer DOWN
 remove them normally. For `rs-client true` peers with a configured prefix
@@ -2497,7 +2148,8 @@ retained key set so unmatched withdrawals cannot grow retained entries beyond
 the configured maximum.
 <!-- source: internal/component/bgp/reactor/reactor_notify.go -- enqueueFilteredIngress, notifyOneMessage -->
 <!-- source: internal/component/bgp/reactor/session_prefix.go -- prefixCounts.retained, newPrefixCounts -->
-<!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- RawRoute.ImportFiltered, walkReplayRoutes -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/compact_updates.go -- updateImportFiltered -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- walkReplayRoutesLocked -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go -- routeEligible -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_replay_path.go -- replayPathCommand -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_validation.go -- applyToInstalled -->
@@ -2542,7 +2194,22 @@ rows precede import policy and BGP selection; `| adj-rib-in` populates
 `selected` from `bgp-rib` via `request bgp rib query-selected` and sets
 `hidden: true` with `hidden-reason` `validation-ineligible` or
 `import-policy-denied`.
-`coverage.complete`
+
+On `| adj-rib-in`, `attr-hex` is the path attributes as the source sent them,
+without `MP_REACH_NLRI` (14) and `MP_UNREACH_NLRI` (15). `request bgp adj-rib-in
+revalidate` and the snapshot of `enable-validation refresh`, which `bgp-rpki` reads,
+carry the same text. The store leaves `NEXT_HOP` out where the relay can put it back
+at the octet it had, and these answers put it back in the same place. A flag on the
+UPDATE record says that it was left out, so a route whose source sent no `NEXT_HOP`
+shows none. When one UPDATE carries IPv4 routes in its body and other routes in
+`MP_REACH_NLRI`, the `NEXT_HOP` applies to the routes of the body, and the others can
+lack it.
+<!-- source: internal/component/bgp/plugins/adj_rib_in/attr_hex.go -- attrHexWriter -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/compact_updates.go -- updateNextHopLeftOut -->
+<!-- source: internal/core/bgp/attribute/nexthop_place.go -- NextHopInsertOffset, WriteWithNextHop -->
+<!-- test: internal/component/bgp/plugins/adj_rib_in/attr_hex_test.go TestAnswersShowReceivedAttributes, TestAttrHexGivesReceivedAttributesBack -->
+
+On `| pre-policy`, `coverage.complete`
 reports whether every selected exchange is complete. `coverage.families` explains
 the state of each selected peer and family. The `routes` rows show the
 currently held paths, including paths that import policy denied.
@@ -2612,7 +2279,7 @@ each decoded native path independently on both event transports. A forked `bgp-r
 sends the routes and best changes of one event together
 ([one BGP event](../forked-route-install.md#one-bgp-event-sends-its-routes-together)).
 
-The peer-up replay (`walkReplayRoutes`) covers every stored route of every
+The peer-up replay (`walkReplayRoutesLocked`) covers every stored route of every
 source peer other than the target, within the requested from-index and
 max-msg-id cut, except FlowSpec routes, whose snapshots come
 only from the selecting RIB, routes a validation decision marked
@@ -2640,7 +2307,7 @@ left out are deleted before the next read, which costs the owner one empty page.
 
 <!-- source: internal/component/bgp/plugins/adj_rib_in/compact_key.go -- compactRouteKey, routeKeyFromNLRI -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_complex.go -- installComplexNLRIs, removeComplexNLRIs -->
-<!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- handleReceived, selfReplayRoutes, walkReplayRoutes, runPeerUpReplay, reportPeerUpReplayFailure -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- handleReceived, selfReplayRoutes, walkReplayRoutesLocked, runPeerUpReplay, reportPeerUpReplayFailure -->
 <!-- test: internal/component/bgp/plugins/adj_rib_in/replay_undecided_test.go TestReplayPageNamesTheUndecidedSource, TestReplayPeerRefusesAnUndecidedSource -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/source_state.go -- recordSourceStateWithFactsLocked, sourceDecisionAdmittedLocked -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go -- routeEligible -->
@@ -2788,7 +2455,8 @@ After changing it, Adj-RIB-In releases its lock and emits `ValidationChange`;
 Loc-RIB, including withdrawal or selection of another peer's path. Recovery
 therefore needs no new UPDATE. Each notified `ValidationRoute` includes the
 original stable Peer owner as well as its display address, family and path ID.
-The receive store retains that owner in `RawRoute`, including pending routes;
+The receive store retains that owner with the UPDATE of each route
+(`updateOrigin.owner`), including pending routes;
 eligibility and presence queries refuse an unrecorded or different owner.
 The selecting RIB reads the original owner from its retained source reference,
 and the forwarding path carries the received UPDATE's captured source owner.
@@ -3801,278 +3469,6 @@ withdrawal reaches the prefix the route was stored under.
 <!-- source: internal/component/bgp/plugins/rib/storage/familyrib.go -- SetLabels, LookupLabels, Withdraw, LabeledWithdrawnPrefix -->
 <!-- source: internal/core/bgp/nlri/nlrisplit/nlrisplit.go -- SplitWithdrawn -->
 
-See `DirectNLRISet.nlriLen()` for parsing implementation.
-
-### Reverse Index
-
-For efficient prefix lookup and withdrawal:
-
-```go
-// Insert adds NLRI to RIB, managing pool refcount internally.
-// Caller passes raw attr bytes, RIB manages all pool references.
-// Key invariant: each unique attrHandle in r.entries has exactly ONE pool ref.
-func (r *FamilyRIB) Insert(attrBytes []byte, nlri []byte) {
-    h := pool.Attrs.Intern(attrBytes)  // refcount++ (1 for new, +1 for existing)
-
-    // Check reverse index for implicit withdraw
-    nlriKey := string(nlri)  // NLRI bytes as key (includes path-id if ADD-PATH)
-    if oldHandle, exists := r.prefixIndex[nlriKey]; exists {
-        if oldHandle != h {
-            // Implicit withdraw: remove from old attr set
-            r.removeFromSet(oldHandle, nlri)
-        } else {
-            // Same prefix, same attrs → no-op (route refresh)
-            pool.Attrs.Release(h)  // Undo Intern's ref
-            return
-        }
-    }
-
-    // Add to forward index
-    set, exists := r.entries[h]
-    if exists {
-        pool.Attrs.Release(h)  // Already own a ref for this attr set
-    } else {
-        // New attr set in RIB - keep the ref from Intern()
-        set = NewNLRISet(r.family, r.addPath)
-        r.entries[h] = set
-    }
-    set.Add(nlri)
-
-    // Update reverse index
-    r.prefixIndex[nlriKey] = h
-}
-
-// Lookup by prefix
-func (r *FamilyRIB) Lookup(nlri []byte) (pool.Handle, bool) {
-    handle, exists := r.prefixIndex[string(nlri)]
-    return handle, exists
-}
-
-// Remove removes NLRI from RIB, releasing pool ref when attr set empty.
-func (r *FamilyRIB) Remove(nlri []byte) bool {
-    nlriKey := string(nlri)
-    h, exists := r.prefixIndex[nlriKey]
-    if !exists {
-        return false
-    }
-
-    set := r.entries[h]
-    set.Remove(nlri)
-    delete(r.prefixIndex, nlriKey)
-
-    // Last NLRI removed → release RIB's ref to attrs
-    if set.Len() == 0 {
-        set.Release()              // Release NLRI handles if pooled
-        delete(r.entries, h)
-        pool.Attrs.Release(h)      // Release RIB's single ref
-    }
-    return true
-}
-```
-
-### NLRISet Interface
-
-```go
-// NLRISet stores NLRIs for one attribute set
-type NLRISet interface {
-    // Add appends NLRI to the set
-    Add(nlri []byte)
-
-    // Remove removes NLRI from the set, returns true if found
-    Remove(nlri []byte) bool
-
-    // Contains checks if NLRI exists
-    Contains(nlri []byte) bool
-
-    // Iterate calls fn for each NLRI (wire bytes)
-    Iterate(fn func(nlri []byte) bool)
-
-    // Len returns number of NLRIs
-    Len() int
-
-    // Release frees any pool handles (no-op for direct)
-    Release()
-}
-```
-
-### DirectNLRISet (IPv4 Unicast/Multicast)
-
-```go
-// DirectNLRISet stores small NLRIs as concatenated wire bytes
-// Used for IPv4 where NLRI (1-5 bytes) < handle overhead
-type DirectNLRISet struct {
-    data    []byte     // Concatenated wire-format NLRIs
-    count   int        // Number of NLRIs (avoid re-parsing for Len())
-    family  FamilyKey  // AFI + SAFI
-    addPath bool       // If true, NLRIs have 4-byte path-id prefix
-}
-
-// nlriLen returns the wire length of an NLRI at offset
-func (s *DirectNLRISet) nlriLen(offset int) int {
-    if offset >= len(s.data) {
-        return 0
-    }
-    if s.addPath {
-        // ADD-PATH: [path-id:4][prefix-len:1][prefix-bytes]
-        if offset+4 >= len(s.data) {
-            return 0
-        }
-        prefixLen := s.data[offset+4]
-        return 4 + 1 + (int(prefixLen)+7)/8
-    }
-    // Standard: [prefix-len:1][prefix-bytes]
-    prefixLen := s.data[offset]
-    return 1 + (int(prefixLen)+7)/8
-}
-
-func (s *DirectNLRISet) Add(nlri []byte) {
-    s.data = append(s.data, nlri...)
-    s.count++
-}
-
-func (s *DirectNLRISet) Remove(nlri []byte) bool {
-    offset := 0
-    for offset < len(s.data) {
-        length := s.nlriLen(offset)
-        if length == 0 {
-            break
-        }
-        if bytes.Equal(s.data[offset:offset+length], nlri) {
-            // Found - remove by shifting remaining data
-            copy(s.data[offset:], s.data[offset+length:])
-            s.data = s.data[:len(s.data)-length]
-            s.count--
-            return true
-        }
-        offset += length
-    }
-    return false
-}
-
-func (s *DirectNLRISet) Contains(nlri []byte) bool {
-    offset := 0
-    for offset < len(s.data) {
-        length := s.nlriLen(offset)
-        if length == 0 {
-            break
-        }
-        if bytes.Equal(s.data[offset:offset+length], nlri) {
-            return true
-        }
-        offset += length
-    }
-    return false
-}
-
-func (s *DirectNLRISet) Iterate(fn func(nlri []byte) bool) {
-    offset := 0
-    for offset < len(s.data) {
-        length := s.nlriLen(offset)
-        if length == 0 {
-            break
-        }
-        if !fn(s.data[offset : offset+length]) {
-            return
-        }
-        offset += length
-    }
-}
-
-func (s *DirectNLRISet) Len() int {
-    return s.count
-}
-
-func (s *DirectNLRISet) Release() {} // No-op, GC handles data
-```
-
-### PooledNLRISet (IPv6, VPN, EVPN, FlowSpec)
-
-```go
-// PooledNLRISet stores large NLRIs as pool handles
-// Used for IPv6+ where NLRI > handle size (4 bytes)
-type PooledNLRISet struct {
-    handles []pool.Handle
-    family  FamilyKey  // AFI + SAFI
-    addPath bool       // If true, NLRIs have 4-byte path-id prefix
-}
-
-func (s *PooledNLRISet) Add(nlri []byte) {
-    h := pool.NLRIs.Intern(nlri)
-    s.handles = append(s.handles, h)
-}
-
-func (s *PooledNLRISet) Remove(nlri []byte) bool {
-    // Lookup without modifying refcount
-    targetHandle, exists := pool.NLRIs.Lookup(nlri)
-    if !exists {
-        return false
-    }
-
-    for i, h := range s.handles {
-        if h == targetHandle {
-            // Found - remove by swap with last
-            pool.NLRIs.Release(h)  // Release our ref
-            s.handles[i] = s.handles[len(s.handles)-1]
-            s.handles = s.handles[:len(s.handles)-1]
-            return true
-        }
-    }
-    return false
-}
-
-func (s *PooledNLRISet) Contains(nlri []byte) bool {
-    // Lookup without modifying refcount
-    targetHandle, exists := pool.NLRIs.Lookup(nlri)
-    if !exists {
-        return false
-    }
-
-    for _, h := range s.handles {
-        if h == targetHandle {
-            return true
-        }
-    }
-    return false
-}
-
-func (s *PooledNLRISet) Iterate(fn func(nlri []byte) bool) {
-    for _, h := range s.handles {
-        if !fn(pool.NLRIs.Get(h)) {
-            return
-        }
-    }
-}
-
-func (s *PooledNLRISet) Len() int {
-    return len(s.handles)
-}
-
-func (s *PooledNLRISet) Release() {
-    for _, h := range s.handles {
-        pool.NLRIs.Release(h)
-    }
-    s.handles = nil
-}
-```
-
-### Factory
-
-```go
-// NewNLRISet creates appropriate implementation for family
-func NewNLRISet(family FamilyKey, addPath bool) NLRISet {
-    if shouldPoolNLRI(family.AFI, family.SAFI) {
-        return &PooledNLRISet{fam: family, addPath: addPath}
-    }
-    return &DirectNLRISet{fam: family, addPath: addPath}
-}
-```
-
-### Why Key by Attributes?
-
-1. **Deduplication:** Many routes share same AS_PATH, communities, etc.
-2. **Efficient lookup:** Find all routes with same attributes
-3. **UPDATE building:** Group routes by attrs for efficient encoding
-
 ### Route Change Time
 
 Each stored route holds the time its stored attributes last changed, so a
@@ -4336,131 +3732,20 @@ and `mark-stale` its routes are held and no restart time is known yet.
 
 ## Update → RIB Flow
 
-The RIB decomposes incoming Updates, interns components, and can reconstruct pooled Updates.
+1. `storage.ParseRouteEntry` stores the attributes of the UPDATE once and answers with a
+   `RouteEntry`, which owns one reference to its attribute list and one to its AS path.
+2. `PeerRIB.InsertEntry` stores the entry under each announced NLRI. Each stored route takes
+   references of its own. A route whose attributes did not change keeps the ones it has.
+3. A replaced route, a withdrawn one and a purged one leave the store first, and then give their
+   references back (`RouteEntry.Release`).
+4. The caller releases the parsed entry after the last insert. The receive buffer can be
+   reused, because the tables hold copies.
 
-### Decomposition and Interning
-
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│  RECEIVE                                                                 │
-│                                                                         │
-│  conn.Read(buf) ──► Parse UPDATE ──► Temporary access to parts         │
-│                          │                                              │
-│                    [withdrawn][attrs][nlri][mp_reach][mp_unreach]       │
-└─────────────────────────────────────────────────────────────────────────┘
-                           │
-                           ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│  INTERN INTO GLOBAL POOL                                                 │
-│                                                                         │
-│  attrs bytes ──► pool.Attrs.Intern() ──► attrHandle                    │
-│                                              │                          │
-│  (Same attrs from any peer = same handle)    │                          │
-│                                              ▼                          │
-│  nlri bytes ──► RIB.Insert(attrHandle, nlri)                           │
-│                       │                                                 │
-│                 ┌─────┴─────┐                                          │
-│                 │           │                                          │
-│           IPv4: direct   IPv6+: pool.NLRIs.Intern()                    │
-└─────────────────────────────────────────────────────────────────────────┘
-                           │
-                           ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│  STORE IN PER-PEER RIB                                                  │
-│                                                                         │
-│  PeerRIB[family].entries[attrHandle] ──► NLRISet                       │
-│  PeerRIB[family].prefixIndex[nlri] ──► attrHandle                      │
-│                                                                         │
-│  (Each peer has own RIB, but handles point to shared pool)              │
-└─────────────────────────────────────────────────────────────────────────┘
-```
-
-### Reconstructing Update from Pool
-
-When we need an Update interface from stored data, PooledUpdate is constructed
-from RIB entries. See "PooledUpdate (RIB Mode)" section for struct definition
-and "PooledUpdate Methods" section for accessor implementations.
-
-**Note:** Family information is stored in NLRISet, not in PooledUpdate directly.
-
-### Processing Flow Summary
-
-```go
-func (peer *Peer) processUpdate(buf []byte) error {
-    // 1. Parse into temporary accessors
-    wdLen := binary.BigEndian.Uint16(buf[0:2])
-    // ... derive all parts
-    attrBytes := buf[attrStart:attrEnd]
-
-    // 2. Process withdrawals (no pool interaction)
-    for each withdrawn nlri {
-        peer.rib.Remove(family, nlri)
-    }
-
-    // 3. Store announcements - RIB manages pool refs internally
-    for each announced nlri {
-        peer.rib.Insert(family, attrBytes, nlri)  // RIB calls Intern()
-    }
-
-    // 4. Original buffer can be reused immediately
-    return nil
-}
-```
-
-**Key:** Caller never touches pool directly for RIB operations. RIB.Insert() takes raw bytes, handles all refcounting.
-
-### Lifecycle Management
-
-RIB manages pool handle lifecycle. See "Reverse Index" section above for full Insert/Remove implementations.
-
-**Key invariant:** Each unique `attrHandle` in `r.entries` has exactly ONE pool reference, regardless of how many NLRIs share those attributes.
-
-### Reference Counting Flow
-
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│  INSERT (first NLRI for new attr set)                                    │
-│                                                                         │
-│  RIB.Insert(attrBytes, nlri)                                            │
-│        │                                                                │
-│        ├──► pool.Intern(attrBytes) ──► handle (refcount = 1)           │
-│        │                                                                │
-│        ├──► entries[handle] not found                                   │
-│        │        └──► keep the ref, create new NLRISet                  │
-│        │                                                                │
-│        └──► set.Add(nlri), prefixIndex[nlri] = handle                  │
-└─────────────────────────────────────────────────────────────────────────┘
-
-┌─────────────────────────────────────────────────────────────────────────┐
-│  INSERT (additional NLRI for existing attr set)                          │
-│                                                                         │
-│  RIB.Insert(attrBytes, nlri)                                            │
-│        │                                                                │
-│        ├──► pool.Intern(attrBytes) ──► same handle (refcount = 2)      │
-│        │                                                                │
-│        ├──► entries[handle] found                                       │
-│        │        └──► pool.Release(handle) ──► refcount = 1             │
-│        │                                                                │
-│        └──► set.Add(nlri), prefixIndex[nlri] = handle                  │
-└─────────────────────────────────────────────────────────────────────────┘
-
-┌─────────────────────────────────────────────────────────────────────────┐
-│  REMOVE (last NLRI for attr set)                                         │
-│                                                                         │
-│  RIB.Remove(nlri)                                                       │
-│        │                                                                │
-│        ├──► handle = prefixIndex[nlri]                                  │
-│        ├──► set.Remove(nlri)                                            │
-│        │                                                                │
-│        └──► set.Len() == 0                                              │
-│                  ├──► set.Release() (NLRI handles if pooled)            │
-│                  ├──► delete(entries, handle)                           │
-│                  └──► pool.Release(handle) ──► refcount = 0 ──► freed  │
-└─────────────────────────────────────────────────────────────────────────┘
-```
-
-**RIB owns the lifecycle.** Callers pass bytes, never handles. Pool refcount matches RIB entries exactly.
-<!-- source: internal/component/bgp/attrpool/pool.go -- Intern, Release refcounting -->
+The number of references on a value is the number of routes, and of readers that retained a
+route, that use it. A value with no reference left waits before it is freed.
+<!-- source: internal/component/bgp/plugins/rib/storage/attrparse.go -- ParseRouteEntry -->
+<!-- source: internal/component/bgp/plugins/rib/storage/peerrib.go -- InsertEntry, Remove -->
+<!-- source: internal/component/bgp/plugins/rib/storage/routeentry.go -- AddRef, Release -->
 
 ### Reading the RIB for an Answer
 
@@ -4470,19 +3755,19 @@ in play and neither one covers what a reader needs for the whole walk.
 | Lock | What it protects |
 |------|------------------|
 | `RIBManager.peerMu` | the peer-keyed maps, and nothing inside a `PeerRIB` |
-| `PeerRIB.mu` | that peer's routes, including the pool handles each entry holds |
+| `PeerRIB.mu` | that peer's routes, including the references each entry holds |
 
-`PeerRIB.Lookup` returns a COPY of the entry and gives its lock back, so the
-handles in that copy are safe to HOLD and unsafe to READ once the lock is gone:
-`FamilyRIB.Remove` releases them under `PeerRIB.mu` alone, a released slot goes
-on its shard free list, and a release build re-interns that slot with other
-bytes. A reader that dereferences one afterwards reads another route's
-attributes rather than an error.
+`PeerRIB.Lookup` returns a COPY of the entry and gives its lock back. The copy owns
+no reference, so its attributes MUST NOT be read once the lock is gone:
+`FamilyRIB.Remove` releases them under `PeerRIB.mu` alone. A released value waits, and
+then its position takes another value. A reader that looks then reads the attributes of
+another route rather than an error.
 
 **`PeerRIB.LookupRetained` is the read for a walk that must not hold a lock.** It
-takes a reference to the entry's handles inside the read lock, so the caller
-dereferences them with no lock held, and the caller MUST call `Release` on the
-entry exactly once.
+takes a reference to the attribute list and the AS path inside the read lock, so the
+caller reads them with no lock held, and the caller MUST call `Release` on the
+entry exactly once. A reader that waits for nothing can use a mark (`pool.Mark`) in place
+of a reference (`docs/architecture/memory/lifetime-contracts.md`, "B. Attribute tables").
 
 The best-path walk is built on it. `newBestSource` reads BGP's recorded
 selections without re-running elections during the walk: Phase 1 collects
@@ -4764,547 +4049,7 @@ form, since neither the sent sources nor the best-path source take a walk.
 <!-- source: internal/component/sysrib/register_route_value_kinds.go -- checkExactPrefix, checkRoutePrefixText -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- prefixFilter, parsePipelineOperations, showPipeline -->
 
-### Example: IPv4 Unicast
-
-```
-Received UPDATE:
-  Attrs: AS_PATH=[65001], NEXT_HOP=10.0.0.1
-  NLRI: [192.168.1.0/24, 192.168.2.0/24, 192.168.3.0/24]
-
-RIB stores (IPv4 unicast, inline wire bytes):
-  families[{1,1}].entries[attrHandle] = &DirectNLRISet{
-      data:  [0x18 0xC0 0xA8 0x01][0x18 0xC0 0xA8 0x02][0x18 0xC0 0xA8 0x03]
-      count: 3
-  }
-```
-
-### Example: VPNv4
-
-```
-Received UPDATE:
-  Attrs: AS_PATH=[65001], NEXT_HOP=10.0.0.1, RT=65001:100
-  MP_REACH_NLRI: VPNv4 [RD:label:prefix, RD:label:prefix]
-
-RIB stores (VPNv4, pooled handles):
-  families[{1,128}].entries[attrHandle] = &PooledNLRISet{
-      handles: [handle1, handle2]
-  }
-```
-
 ---
-
-## Mode Selection
-
-### Global Mode Decision
-
-```go
-// Mode is determined globally at startup and when peers change
-type UpdateMode int
-
-const (
-    ModeWire   UpdateMode = iota  // WireUpdate - no pooling
-    ModePooled                     // PooledUpdate - with pooling
-)
-
-func DetermineMode(peers []PeerConfig) UpdateMode {
-    for _, p := range peers {
-        if p.AdjRIBEnabled() {
-            slog.Info("RIB enabled on peer, using pooled mode", "peer", p.Name)
-            return ModePooled
-        }
-    }
-    slog.Info("No peer has RIB enabled, using wire mode (API-controlled)")
-    return ModeWire
-}
-```
-
-### Behavior
-
-| Condition | Mode | Log Message |
-|-----------|------|-------------|
-| No peer has Adj-RIB | `ModeWire` | "No peer has RIB enabled, using wire mode (API-controlled)" |
-| Any peer has Adj-RIB | `ModePooled` | "RIB enabled on peer, using pooled mode" |
-
-### Runtime Considerations
-
-- Mode is set at startup
-- If peer config changes (add peer with RIB), mode switches to `ModePooled`
-- Once in `ModePooled`, stays there (no downgrade to `ModeWire`)
-
-## Migration Phases
-
-### Phase 1: Pool Core ✅
-
-**File:** `internal/component/bgp/attrpool/pool.go`
-<!-- source: internal/component/bgp/attrpool/pool.go -- Pool, Intern, Get, Release -->
-<!-- source: internal/component/bgp/attrpool/handle.go -- Handle layout -->
-
-> **Note:** The implementation uses a hybrid handle layout. See `docs/architecture/pool-architecture.md` for current design.
-
-```go
-package pool
-
-type Handle uint32
-
-// Handle layout: bufferBit(1) | poolIdx(5) | flags(2) | slot(24)
-const InvalidHandle Handle = 0xFFFFFFFF  // poolIdx=31 (reserved)
-
-// Core operations (all return errors for validation)
-func (p *Pool) Intern(data []byte) Handle
-func (p *Pool) InternWithError(data []byte) (Handle, error)
-func (p *Pool) Get(h Handle) ([]byte, error)
-func (p *Pool) AddRef(h Handle) error
-func (p *Pool) Release(h Handle) error
-func (p *Pool) Length(h Handle) (int, error)
-
-// Normalized access (by slot index)
-func (p *Pool) GetBySlot(slotIdx uint32) ([]byte, error)
-func (p *Pool) ReleaseBySlot(slotIdx uint32) error
-```
-
-**Tests:**
-- Intern returns same handle for identical data
-- Get returns correct bytes
-- AddRef/Release reference counting
-- Compaction preserves data integrity
-- Fuzz tests for handle encoding
-
-### Phase 2: Per-Attribute Pools
-
-**File:** `internal/component/bgp/plugins/rib/pool/attributes.go` (implemented per-attribute pools; the original single global pool sketch below was superseded by Level 3 per-attribute deduplication)
-
-```go
-// Global pool shared across all peers
-// Stores attribute bytes and large NLRIs
-// Deduplication: same bytes = same handle
-var Pool = NewPool(PoolConfig{
-    InitialBufferSize: 1 << 20,  // 1MB
-    ExpectedEntries:   100000,
-})
-
-// Convenience aliases (same pool, for code clarity)
-var Attrs = Pool
-var NLRIs = Pool
-```
-
-Single pool. Shared globally. Deduplicates identical bytes across all peers.
-
-### Phase 3: Update Types
-
-**File:** `internal/component/bgp/message/update.go`
-
-```go
-// Update interface - same API for both modes
-type Update interface {
-    Attrs() Attributes
-    NLRI() []byte
-    Withdrawn() []byte
-    MPReach() MPReach
-    MPUnreach() MPUnreach
-    SourceCtxID() ContextID
-    Release()
-}
-
-// WireUpdate - API mode (no RIB)
-// Takes ownership of payload buffer (allocated per read)
-type WireUpdate struct {
-    payload     []byte
-    sourceCtxID ContextID
-}
-
-func NewWireUpdate(payload []byte, ctxID ContextID) *WireUpdate {
-    // Takes ownership - caller allocated buffer, we own it now
-    // No copy needed - buffer was allocated for this message
-    return &WireUpdate{payload: payload, sourceCtxID: ctxID}
-}
-
-// PooledUpdate - RIB mode (reconstructed from RIB entries)
-// Family info stored in nlriSet, not here
-type PooledUpdate struct {
-    attrHandle  pool.Handle   // Interned attrs
-    nlriSet     NLRISet       // Contains family internally
-    sourceCtxID ContextID
-}
-
-// Note: No NewPooledUpdate constructor - RIB constructs these
-// from stored entries when iterating routes
-```
-
-### Phase 4: RIB Storage Model
-
-**File:** `internal/component/bgp/plugins/rib/storage/familyrib.go` (historical sketch below; implemented in `internal/component/bgp/plugins/rib/` and `internal/component/bgp/plugins/rib/storage/`)
-
-```go
-// NLRISet interface with two implementations
-type NLRISet interface {
-    Add(nlri []byte)
-    Remove(nlri []byte) bool
-    Contains(nlri []byte) bool
-    Iterate(fn func(nlri []byte) bool)
-    Len() int
-    Release()
-}
-
-// DirectNLRISet - IPv4 (wire bytes, no pool)
-type DirectNLRISet struct {
-    data    []byte
-    count   int
-    family  FamilyKey  // AFI + SAFI
-    addPath bool
-}
-
-// PooledNLRISet - IPv6+, VPN, EVPN (pool handles)
-type PooledNLRISet struct {
-    handles []pool.Handle
-    family  FamilyKey  // AFI + SAFI
-    addPath bool
-}
-
-// FamilyRIB stores routes for one AFI/SAFI
-type FamilyRIB struct {
-    afi      uint16
-    safi     uint8
-    entries  map[pool.Handle]NLRISet  // attrHandle → NLRIs
-}
-```
-
-### Phase 5: Compaction (Future/Optional)
-
-**Status:** Not needed for MVP. Pool grows without reclaiming. Add when memory pressure matters.
-
-**File:** `internal/component/bgp/attrpool/scheduler.go`
-<!-- source: internal/component/bgp/attrpool/scheduler.go -- Scheduler, Run -->
-
-#### The Problem: Fragmentation
-
-```
-Pool buffer over time with Release() calls:
-
-Initial:  [entry1][entry2][entry3][entry4][entry5][...........]
-                                                    ↑ free space
-
-After releases:
-          [entry1][freed][entry3][freed][entry5][...........]
-                    ↑            ↑
-                  holes - wasted space, cannot be reused
-                  (entries are variable size)
-```
-
-Without compaction, pool grows indefinitely even if most entries are released.
-
-#### The Solution: Double-Buffer Compaction
-
-```
-Buffer A (current):  [e1][--][e3][--][e5][--][e7]  ← fragmented
-Buffer B (target):   [e1][e3][e5][e7][............]  ← compact
-
-1. Copy live entries from A → B (incrementally)
-2. Update slot offsets to point to B
-3. Flip: B becomes current, A becomes target
-4. A is now empty, ready for next compaction cycle
-```
-
-#### Handle Design Supports This
-
-> **Note:** Current implementation uses hybrid layout. See `docs/architecture/pool-architecture.md`.
-
-```
-Handle layout: bufferBit(1) | poolIdx(5) | flags(2) | slot(24)
-
-Handle 0x80000005 → bufferBit=1, poolIdx=0, flags=0, slot=5
-Handle 0x00000005 → bufferBit=0, poolIdx=0, flags=0, slot=5
-```
-
-- Handle encodes buffer bit + pool index + flags + slot
-- Slot stores offset in BOTH buffers
-- During compaction, slot is valid in both buffers
-- After compaction, flip the buffer bit for new allocations
-
-#### Incremental Compaction
-
-```go
-type CompactionScheduler struct {
-    pool          *Pool
-    state         CompactionState
-    cursor        uint32          // Current slot being migrated
-    batchSize     int             // Slots per iteration
-    idleThreshold time.Duration   // Wait for idle before compacting
-}
-
-type CompactionState int
-
-const (
-    Idle       CompactionState = iota
-    Compacting
-    Flipping
-)
-
-func (s *CompactionScheduler) Run(ctx context.Context) {
-    for {
-        select {
-        case <-ctx.Done():
-            return
-        case <-time.After(s.idleThreshold):
-            if s.pool.ShouldCompact() {
-                s.compactBatch()
-            }
-        }
-    }
-}
-
-func (s *CompactionScheduler) compactBatch() {
-    // Move batchSize slots from old buffer to new
-    // Pause if BGP activity detected
-    // Resume on next idle period
-}
-```
-
-#### When to Compact
-
-| Trigger | Threshold |
-|---------|-----------|
-| Fragmentation ratio | > 30% of buffer is freed slots |
-| Memory pressure | Pool size > configured limit |
-| Idle time | No BGP activity for N seconds |
-
-#### Activity-Based Pausing
-
-```go
-func (s *CompactionScheduler) compactBatch() {
-    for i := 0; i < s.batchSize; i++ {
-        if s.pool.HasRecentActivity() {
-            // BGP traffic - pause compaction
-            return
-        }
-        s.migrateSlot(s.cursor)
-        s.cursor++
-    }
-}
-```
-
-Compaction yields to BGP processing - never blocks message handling.
-
-#### MVP: Skip Compaction
-
-For initial implementation:
-- Pool grows without bound
-- No compaction scheduler
-- Acceptable for short-lived sessions or small route tables
-- Add compaction when memory profiling shows need
-
-```go
-type CompactionScheduler struct {
-    pool *Pool
-    // ... per POOL_ARCHITECTURE.md
-}
-
-func (s *CompactionScheduler) Run(ctx context.Context)
-```
-
-**Integration:** Start scheduler in reactor initialization (when implemented).
-
-## API Changes
-
-### New: Update Interface
-
-| Type | Mode | Storage |
-|------|------|---------|
-| `WireUpdate` | API-controlled (no RIB) | Owned `[]byte` copy |
-| `PooledUpdate` | RIB-enabled | `pool.Handle` |
-
-Both implement `Update` interface with same methods.
-
-### Breaking Changes
-
-| Before | After |
-|--------|-------|
-| Direct `[]byte` storage | `Update` interface |
-| N/A | `Update.Release()` MUST be called (no-op for WireUpdate) |
-
-### Unchanged (Zero-Copy Preserved)
-
-| Component | Why Unchanged |
-|-----------|---------------|
-| `AttributesWire` | Keeps zero-copy reference (to wire or pooled buffer) |
-| `NewAttributesWire()` | No pool interaction |
-| `AttributesWire.Packed()` | Returns reference, not pool data |
-
-### New Requirements
-
-1. **Mode selection:** Use `WireUpdate` when Adj-RIB disabled, `PooledUpdate` when enabled
-2. **Lifecycle management:** Always call `Release()` (safe no-op for WireUpdate)
-3. **No modification:** Bytes from `Update.NLRI()` etc. MUST NOT be modified
-4. **Thread safety:** Pool operations are thread-safe
-
-## Memory Analysis
-
-### Without Pool (Current)
-
-| Routes | Memory per Route | Total |
-|--------|------------------|-------|
-| 1M | ~200 bytes (attrs+nlri copy) | ~200MB |
-
-### With Pool (Target)
-
-| Routes | Memory per Route | Total |
-|--------|------------------|-------|
-| 1M | 8 bytes (handle+ctxID) | 8MB + pooled data |
-
-**Deduplication:** Identical UPDATE payloads share storage.
-For route reflectors forwarding same UPDATE to many peers → significant savings.
-
-## Checklist
-
-### Phase 1: Pool Core ✅
-- [x] Implement `internal/component/bgp/attrpool/pool.go`
-- [x] Implement `internal/component/bgp/attrpool/handle.go`
-- [x] Implement `pool.Lookup()` for read-only handle lookup
-- [x] Tests for Intern/Get/Lookup/AddRef/Release
-- [x] Tests for deduplication
-- [x] Tests for concurrent access
-
-### Phase 2: Per-Attribute Pools ✅
-- [x] Implemented per-attribute pools in `internal/component/bgp/plugins/rib/pool/attributes.go` (superseded single global pool sketch)
-
-### Phase 3: Update Types
-- [ ] Define `Attributes` interface
-- [ ] Make `AttributesWire` implement `Attributes`
-- [ ] Define `MPReach` and `MPUnreach` interfaces
-- [ ] Implement `mpReachWire` and `mpUnreachWire` structs
-- [ ] Define `Update` interface
-- [ ] Implement `WireUpdate` (API mode)
-- [ ] Implement `PooledUpdate` (RIB mode)
-- [ ] Implement derived accessors: `Withdrawn()`, `Attrs()`, `NLRI()`
-- [ ] Implement MP-BGP accessors: `MPReach()`, `MPUnreach()`
-- [ ] Implement mode selection (`DetermineMode()`)
-- [ ] Add logging for mode selection
-- [ ] Tests for all types
-- [ ] Update message processing to use Update interface
-
-### Phase 4: RIB Storage Model
-- [ ] Define `NLRISet` interface (with `family` field)
-- [ ] Implement `DirectNLRISet` (IPv4: wire bytes)
-- [ ] Implement `PooledNLRISet` (IPv6+: pool handles, uses `Lookup()`)
-- [ ] Implement `NewNLRISet()` factory with ADD-PATH support
-- [ ] Implement `FamilyKey`, `PeerRIB`, `FamilyRIB` types
-- [ ] Implement reverse index (prefix → attrHandle)
-- [ ] Implement RIB-bound refcounting (RIB.Insert takes bytes, not handles)
-- [ ] Implement `shouldPoolNLRI()` for family-specific storage
-- [ ] Implement implicit withdraw (same prefix, new attrs)
-- [ ] Implement ADD-PATH aware NLRI parsing
-- [ ] Implement Update → RIB decomposition flow
-- [ ] Implement PooledUpdate reconstruction from RIB data
-- [ ] Tests for all address families
-- [ ] Tests for ADD-PATH scenarios
-- [ ] Tests for refcount invariant (1 ref per entries key)
-
-### Phase 5: Compaction (Future)
-- [ ] Implement CompactionScheduler
-- [ ] Integrate with reactor
-- [ ] Test incremental compaction
-- [ ] Test activity-based pausing
-
-**Note:** AttributesWire is NOT modified - it remains a zero-copy view.
-
-## Dependencies
-
-- `docs/architecture/pool-architecture.md` - Pool system design specification
-
-## Risks
-
-| Risk | Mitigation |
-|------|------------|
-| Forgetting Release() | Static analysis, runtime leak detection |
-| Pool contention | Sharding if needed |
-| Compaction latency | Incremental, pause on activity |
-| Lower dedup ratio | Full UPDATE less likely to match than attrs alone |
-
-## Deduplication Granularity
-
-### Three Levels of Deduplication
-
-| Level | What's Deduplicated | Storage/Route | Dedup Ratio | Status |
-|-------|---------------------|---------------|-------------|--------|
-| **1. UPDATE blob** | Entire UPDATE message | 8 bytes | Low (exact match only) | ❌ Not used |
-| **2. Attribute blob** | All attrs as one blob | handle + NLRI | Medium (same attr set shared) | Superseded |
-| **3. Per-attribute** | Each attr type separately | `BundlePool` + `ASPath` handle | High (partial sharing) | ✅ **Current** |
-
-### Superseded Implementation (Level 2)
-
-```
-Route A: ORIGIN=IGP, AS_PATH=[65001], LP=100, MED=0
-Route B: ORIGIN=IGP, AS_PATH=[65001], LP=100, MED=50
-         ↓
-pool.Attributes.Intern(attrBytes)  → TWO different blobs (MED differs)
-```
-
-**Limitation:** Routes sharing ORIGIN, AS_PATH, LOCAL_PREF but differing in MED get NO sharing.
-
-### Current Implementation (Level 3)
-
-```
-Route A: ORIGIN=IGP, AS_PATH=[65001], LP=100, MED=0
-Route B: ORIGIN=IGP, AS_PATH=[65001], LP=100, MED=50
-         ↓
-RouteEntry {
-    StaleLevel: 0
-    Bundle:     BundlePool.Intern(Bundle{Origin, NextHop, LP, MED, ...}) → SHARED if identical
-    ASPath:     pool.ASPath.Intern([65001])                              → separate handle
-}
-```
-
-`RouteEntry` is 64 bytes on the current 64-bit layout: it holds stale state,
-received Partial facts, the route's change time, message and source-policy
-provenance, an attribute fingerprint and length, the bundle and AS_PATH handles,
-and a local source-lease reference. The Partial byte and the four-byte change
-time occupy existing padding before the message ID. With the change time the
-64-byte figure is expected, to be confirmed by `TestRouteEntrySize`.
-The 12 non-AS_PATH attribute handles live in a `Bundle` struct (48 bytes) stored
-in `BundlePool`. Routes with identical attribute values share that bundle even
-when their received Partial facts differ.
-
-`Bundle` is a comparable Go struct (12 Handle fields), used directly as a
-`map[Bundle]uint32` key for zero-serialization dedup. BundlePool manages
-refcounting; when a bundle's refcount reaches zero, all 12 inner attribute
-handles are cascade-released.
-
-<!-- source: internal/component/bgp/plugins/rib/storage/bundle.go -- Bundle, BundlePool -->
-
-**Benefit:** 1M routes with same ORIGIN/LP but different MED → ~3 ORIGIN refs + ~100 LP refs vs 1M blobs.
-
-### Memory Impact
-
-| Scenario | Level 2 (blob) | Level 3 (per-attr) |
-|----------|----------------|-------------------|
-| 1M routes, same ORIGIN/LP/AS_PATH | Good (if identical) | Same |
-| 1M routes, same except MED | 1M × ~50B = 50MB | ~1MB (shared + MED pool) |
-| Route reflector (identical attrs) | Excellent | Same |
-
-### Phase 6 Implementation
-
-Per-attribute deduplication is implemented across:
-- `internal/component/bgp/plugins/rib/pool/attributes.go` - Per-attribute pools (`Origin`, `ASPath`, `LocalPref`, `MED`, `NextHop`, communities, `OtherAttrs`, etc.)
-- `internal/component/bgp/plugins/rib/storage/routeentry.go` and `internal/component/bgp/plugins/rib/storage/bundle.go` - `RouteEntry` and `BundlePool`
-- `internal/component/bgp/plugins/rib/storage/attrparse.go` - Attribute parser using `AttrIterator`
-- `internal/component/bgp/plugins/rib/storage/familyrib.go` - Wire reconstruction (`RouteEntry.ToWireBytes`)
-
-**Dependencies:**
-- `internal/core/bgp/attribute/iterator.go` - `AttrIterator`
-- `internal/component/bgp/attrpool/pool.go` - Pool infrastructure
-<!-- source: internal/component/bgp/plugins/rib/pool/attributes.go -- AllNamedPools, AllPools -->
-<!-- source: internal/core/bgp/attribute/iterator.go -- AttrIterator -->
-<!-- source: internal/component/bgp/attrpool/pool.go -- Pool with Intern/Get/Release -->
-
----
-
-## Current Decision
-
-**Level 3 (per-attribute dedup)** is implemented via `internal/component/bgp/plugins/rib/pool/` and `storage.BundlePool`, superseding Level 2 blob dedup. Routes sharing most attributes while differing in one (for example MED) share the unchanged attribute pool entries.
-
----
-
-**Created:** 2026-01-01
-**Updated:** 2026-01-03 - Fixed design: decomposed attrs+NLRIs, RIB-bound refcounting, pool.Lookup()
 
 ### Admitted scoped origins
 
@@ -6346,9 +5091,10 @@ Loc-RIB under `vpnLocRIBInstance` (`bgpLocRIBInstance + 3`) with `Labels: [vpnLa
 CE BGP peers via `update hex attr set <raw> nhop set self`.
 
 **Export & RFC 4364 Security:** Customer routes from CE BGP peers and non-BGP
-VRFs share zero-copy `attrpool.Handle` attribute bundles (`overrideEntryExtCommunities`
-keeps `ASPath`, `Origin`, `Communities`, `LargeCommunities`, and unknown
-transitive `OtherAttrs` untouched while replacing `ExtCommunities`). Default
+VRFs share their AS path and the values of their attribute list
+(`overrideEntryExtCommunities` stores a list with other EXTENDED_COMMUNITIES, and
+the AS path, the numbers, the other communities and the unknown transitive
+attributes stay as they are). Default
 export strips CE-supplied Route Targets, preserves non-RT extended communities
 such as Site-of-Origin (Section 7), enforces `allow-ce` when non-empty by
 dropping unauthorized CE routes, and gates VPNv4/VPNv6 origination on

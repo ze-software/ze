@@ -1302,7 +1302,9 @@ func TestShowRIBLastKeepsAttributesUntilRendered(t *testing.T) {
 	first := storage.NewPeerRIB("192.0.2.1")
 	second := storage.NewPeerRIB("192.0.2.2")
 	firstNLRI := []byte{24, 203, 0, 113}
-	first.Insert(fam, concatBytes(testWireOriginIGP, testWireNextHop), firstNLRI)
+	// No other route has this AS path, so only the store and the ring can hold it.
+	asn := 65000 + seededASNs.Add(1) - 1
+	first.Insert(fam, concatBytes(testWireOriginIGP, wireASPath(asn), testWireNextHop), firstNLRI)
 	second.Insert(fam, testWireOriginIGP, []byte{24, 198, 51, 100})
 	r.bgpPeers[1], r.bgpPeers[2] = first, second
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
@@ -1317,6 +1319,8 @@ func TestShowRIBLastKeepsAttributesUntilRendered(t *testing.T) {
 	require.True(t, more)
 	require.Equal(t, "203.0.113.0/24", item.Prefix)
 	require.True(t, first.Remove(fam, firstNLRI))
+	require.True(t, item.HasInEntry)
+	requireStillHeld(t, &item.InEntry, "the ring")
 	row := showRow(&item)
 	attrs, ok := row[rowKeyAttributes].(map[string]any)
 	require.True(t, ok, "route row must nest path attributes under attributes")
@@ -1794,7 +1798,7 @@ func BenchmarkShowLargeTable(b *testing.B) {
 // dereference pool handles (via match/community filters and best-path lookups)
 // must be mutually exclusive with the writers that release those handles. The
 // readers hold peerMu.RLock for the whole drain; the writer churns routes under
-// peerMu.Lock, freeing and re-interning bundle handles. Run under -race -- before
+// peerMu.Lock, releasing and storing attribute lists. Run under -race -- before
 // the fix (deref outside peerMu) a concurrent withdraw could free a handle the
 // reader was still dereferencing.
 func TestShowPipelineConcurrentChurn(t *testing.T) {
@@ -1842,7 +1846,7 @@ func TestShowPipelineConcurrentChurn(t *testing.T) {
 			nlri := []byte{24, byte(10 + p), byte(iter % routeCount), 0}
 			r.peerMu.Lock()
 			if peerRIB := r.bgpPeers[owner]; peerRIB != nil {
-				peerRIB.Remove(fam, nlri)            // frees the bundle pool handles
+				peerRIB.Remove(fam, nlri)            // releases its attributes
 				peerRIB.Insert(fam, attrBytes, nlri) // re-interns
 			}
 			r.peerMu.Unlock()

@@ -76,8 +76,9 @@ func (r *AdjRIBInManager) routeEligible(key ribevents.ValidationRoute, msgID uin
 		return true
 	}
 	// Peers whose compiled bus rib block says `to disable` store no routes in
-	// Adj-RIB-In (spec design item 9). Bypass the empty-ribIn check so live
-	// forwarding on bgp-rr/bgp-rs is not blocked while RPKI validation is active.
+	// Adj-RIB-In (spec design item 9), so the lookup below would refuse each of
+	// them. Answer first, so that live forwarding on bgp-rr/bgp-rs is not blocked
+	// while RPKI validation is active.
 	if r.sourceRIBToDisabledLocked(receivedPeerOf(key.Peer, key.PeerOwner, key.ConnectionID), key.ConnectionID) {
 		return true
 	}
@@ -85,43 +86,39 @@ func (r *AdjRIBInManager) routeEligible(key ribevents.ValidationRoute, msgID uin
 	if !named {
 		return false
 	}
-	if pending := r.pending[pendingKey(receivedPeerOf(key.Peer, key.PeerOwner, key.ConnectionID), rk)]; pending != nil {
-		if pending.route.validationSourceMatches(key) {
+	peer := receivedPeerOf(key.Peer, key.PeerOwner, key.ConnectionID)
+	if pending := r.pending[pendingKey(peer, rk)]; pending != nil {
+		facts := r.pendingFactsLocked(pending)
+		if facts.validationSourceMatches(key) {
 			return false
 		}
 	}
-	routes := r.ribIn[receivedPeerOf(key.Peer, key.PeerOwner, key.ConnectionID)]
-	if routes == nil {
-		return false
-	}
-	route, ok := routes.Get(rk)
+	route, ok := r.store.table(peer).lookup(rk)
 	if !ok {
 		return false
 	}
-	if route.SourceOwner != key.PeerOwner {
-		return false
-	}
-	if route.ConnectionID != key.ConnectionID {
+	facts := route.facts()
+	if !facts.validationSourceMatches(key) {
 		return false
 	}
 	// RFC 7947 Section 2.1: an import-filtered entry is retained in Adj-RIB-In
 	// only and is never eligible for selection or advertisement, regardless of
 	// validation decisions.
-	if route.ImportFiltered {
+	if facts.importFiltered {
 		return false
 	}
 	// RFC 8212 Section 3: an applied import denial excludes the route.
-	if r.sourcePolicyDeniedLocked(route.SourceOwner, route.SourcePolicyEpoch) {
+	if r.sourcePolicyDeniedLocked(facts.owner, facts.policyEpoch) {
 		return false
 	}
-	if newer := r.earlyDecisions[pendingKey(receivedPeerOf(key.Peer, key.PeerOwner, key.ConnectionID), rk)]; newer != nil && receivedBefore(route.ConnectionID, route.MsgID, newer.connectionID, newer.msgID) {
+	if newer := r.earlyDecisions[pendingKey(peer, rk)]; newer != nil && receivedBefore(facts.connectionID, facts.messageID, newer.connectionID, newer.msgID) {
 		return false
 	}
-	if r.validationEnabled && route.Ineligible {
+	if r.validationEnabled && facts.ineligible {
 		return false
 	}
 	if msgID != 0 {
-		return route.MsgID == msgID
+		return facts.messageID == msgID
 	}
 	return true
 }
@@ -142,27 +139,28 @@ func (r *AdjRIBInManager) routePresent(key ribevents.ValidationRoute) bool {
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if pending := r.pending[pendingKey(receivedPeerOf(key.Peer, key.PeerOwner, key.ConnectionID), rk)]; pending != nil {
-		if pending.route.validationSourceMatches(key) {
+	peer := receivedPeerOf(key.Peer, key.PeerOwner, key.ConnectionID)
+	if pending := r.pending[pendingKey(peer, rk)]; pending != nil {
+		facts := r.pendingFactsLocked(pending)
+		if facts.validationSourceMatches(key) {
 			return true
 		}
 	}
-	if routes := r.ribIn[receivedPeerOf(key.Peer, key.PeerOwner, key.ConnectionID)]; routes != nil {
-		route, present := routes.Get(rk)
-		if present {
-			return route.validationSourceMatches(key)
-		}
+	route, present := r.store.table(peer).lookup(rk)
+	if !present {
+		return false
 	}
-	return false
+	facts := route.facts()
+	return facts.validationSourceMatches(key)
 }
 
 // validationSourceMatches compares immutable received provenance. A caller MUST
 // already have refused an unrecorded query; this method grants no authority.
-func (route *RawRoute) validationSourceMatches(key ribevents.ValidationRoute) bool {
-	if route.SourceOwner != key.PeerOwner {
+func (f *routeFacts) validationSourceMatches(key ribevents.ValidationRoute) bool {
+	if f.owner != key.PeerOwner {
 		return false
 	}
-	return route.ConnectionID == key.ConnectionID
+	return f.connectionID == key.ConnectionID
 }
 
 // generationMatches reports whether a stored route's message ID satisfies a
@@ -251,28 +249,31 @@ func (r *AdjRIBInManager) routeValidationStateLocked(key ribevents.ValidationRou
 	}
 	peer := receivedPeerOf(key.Peer, key.PeerOwner, key.ConnectionID)
 	if pending := r.pending[pendingKey(peer, rk)]; pending != nil {
-		if pending.route.validationSourceMatches(key) && generationMatches(pending.route.MsgID, msgID) {
+		facts := r.pendingFactsLocked(pending)
+		if facts.validationSourceMatches(key) && generationMatches(facts.messageID, msgID) {
 			return ribevents.ValidationStatePending
 		}
 		return ribevents.ValidationStateUnavailable
 	}
-	// refuse-by-default: guards ribevents.RouteValidationStateBatch -- a peer with no installed routes returns ValidationStateUnavailable so the state batch refuses the query
-	routes := r.ribIn[peer]
-	if routes == nil {
-		return ribevents.ValidationStateUnavailable
-	}
-	// refuse-by-default: guards ribevents.RouteValidationStateBatch -- a missing installed route returns ValidationStateUnavailable so the state batch refuses the query
-	route, ok := routes.Get(rk)
+	// refuse-by-default: guards ribevents.RouteValidationStateBatch -- a missing installed route, or a peer with none, returns ValidationStateUnavailable so the state batch refuses the query
+	route, ok := r.store.table(peer).lookup(rk)
 	if !ok {
 		return ribevents.ValidationStateUnavailable
 	}
-	if !route.validationSourceMatches(key) {
+	facts := route.facts()
+	if !facts.validationSourceMatches(key) {
 		return ribevents.ValidationStateUnavailable
 	}
-	if !generationMatches(route.MsgID, msgID) {
+	if !generationMatches(facts.messageID, msgID) {
 		return ribevents.ValidationStateUnavailable
 	}
-	return mapValidationState(route.ValidationState)
+	return mapValidationState(facts.validationState)
+}
+
+// validationNotedLocked reports whether a change of a route's eligibility has
+// anybody to be told (noteValidationChange says when). MUST hold mu.
+func (r *AdjRIBInManager) validationNotedLocked() bool {
+	return r.emitValidation != nil && r.validationGate
 }
 
 // noteValidationChange MUST run under mu. The caller MUST finish with a
@@ -292,17 +293,14 @@ func (r *AdjRIBInManager) routeValidationStateLocked(key ribevents.ValidationRou
 // with the notified key finds the route. The caller MUST note such a route
 // while it is still stored: a removal notes before it deletes.
 func (r *AdjRIBInManager) noteValidationChange(peer receivedPeer, key compactRouteKey) {
-	if r.emitValidation == nil {
+	if !r.validationNotedLocked() {
 		return
 	}
-	if !r.validationGate {
+	route, held := r.heldRouteLocked(peer, key)
+	if !held {
 		return
 	}
-	route := r.validationStoredRouteLocked(peer, key)
-	if route == nil {
-		return
-	}
-	change := ribevents.ValidationRoute{NetworkInstance: r.networkInstance, Peer: peer.address, PeerOwner: route.SourceOwner, ConnectionID: route.ConnectionID, Family: key.Fam, Prefix: key.Prefix, PathID: key.PathID}
+	change := ribevents.ValidationRoute{NetworkInstance: r.networkInstance, Peer: peer.address, PeerOwner: route.owner, ConnectionID: route.connectionID, Family: key.Fam, Prefix: key.Prefix, PathID: key.PathID}
 	if key.keyedByNLRI() {
 		nlri, named := r.validationNLRILocked(peer, key)
 		if !named {
@@ -327,46 +325,27 @@ func (r *AdjRIBInManager) noteValidationChange(peer receivedPeer, key compactRou
 // decode back to key: a ValidationRoute no subscriber could resolve is never
 // emitted. MUST hold mu.
 func (r *AdjRIBInManager) validationNLRILocked(peer receivedPeer, key compactRouteKey) (nlri string, named bool) {
-	route := r.validationStoredRouteLocked(peer, key)
-	if route == nil {
+	route, held := r.heldRouteLocked(peer, key)
+	if !held {
 		return "", false
 	}
-	wire, err := hex.DecodeString(route.NLRIHex)
-	if err != nil {
-		logger().Error("validation change not announced: the stored route's NLRI is not hex, so no subscriber could find the route; this is a bgp-adj-rib-in defect, report it with this line",
-			"code", diagnostic.CodeDoctorInternalDefect, "peer", peer.address, "peer-owner", peer.owner, "family", key.Fam, "route", key.routeName(), "error", err)
-		r.reportInternalDefect("validation-nlri-hex/"+peer.address.String(), "stored route NLRI is not valid hex", err)
-		return "", false
-	}
-	change := ribevents.ValidationRoute{NetworkInstance: r.networkInstance, Peer: peer.address, PeerOwner: route.SourceOwner, ConnectionID: route.ConnectionID, Family: key.Fam, PathID: key.PathID, NLRI: string(wire)}
+	var small [64]byte
+	wire := route.appendNLRI(small[:0])
+	change := ribevents.ValidationRoute{NetworkInstance: r.networkInstance, Peer: peer.address, PeerOwner: route.owner, ConnectionID: route.connectionID, Family: key.Fam, PathID: key.PathID, NLRI: string(wire)}
 	resolved, ok := validationRouteKey(change)
 	if !ok {
 		logger().Error("validation change not announced: the stored route's NLRI does not parse as a store key, so no subscriber could find the route; this is a bgp-adj-rib-in defect, report it with this line",
-			"code", diagnostic.CodeDoctorInternalDefect, "peer", peer.address, "peer-owner", peer.owner, "family", key.Fam, "route", key.routeName(), "nlri", route.NLRIHex)
+			"code", diagnostic.CodeDoctorInternalDefect, "peer", peer.address, "peer-owner", peer.owner, "family", key.Fam, "route", key.routeName(), "nlri", hex.EncodeToString(wire))
 		r.reportInternalDefect("validation-nlri-key/"+peer.address.String(), "stored route NLRI does not parse as a store key", nil)
 		return "", false
 	}
 	if resolved != key {
 		logger().Error("validation change not announced: the stored route's NLRI does not name its own store key, so no subscriber could find the route; this is a bgp-adj-rib-in defect, report it with this line",
-			"code", diagnostic.CodeDoctorInternalDefect, "peer", peer.address, "peer-owner", peer.owner, "family", key.Fam, "route", key.routeName(), "nlri", route.NLRIHex)
+			"code", diagnostic.CodeDoctorInternalDefect, "peer", peer.address, "peer-owner", peer.owner, "family", key.Fam, "route", key.routeName(), "nlri", hex.EncodeToString(wire))
 		r.reportInternalDefect("validation-nlri-mismatch/"+peer.address.String(), "stored route NLRI does not name its own store key", nil)
 		return "", false
 	}
 	return change.NLRI, true
-}
-
-// validationStoredRouteLocked borrows the original pending or installed value.
-// A nil result means neither store holds that path. The caller MUST hold mu
-// through every read of the returned route.
-func (r *AdjRIBInManager) validationStoredRouteLocked(peer receivedPeer, key compactRouteKey) *RawRoute {
-	if pending := r.pending[pendingKey(peer, key)]; pending != nil {
-		return pending.route
-	}
-	if routes := r.ribIn[peer]; routes != nil {
-		route, _ := routes.Get(key)
-		return route
-	}
-	return nil
 }
 
 // unlockValidation follows ordinary receive mutations that note validation
@@ -762,46 +741,6 @@ func (r *AdjRIBInManager) tellGate(state ribevents.ValidationGateState) error {
 	}
 	r.clearGateFailure(gateFailureValidationAnnounce)
 	return nil
-}
-
-// removeInstalled also invalidates a replaced path before its replacement has
-// a validation result. The old path must not remain selectable or replayable.
-//
-// The change is noted before the delete, while the route still supplies the
-// NLRI that names it (noteValidationChange).
-func (r *AdjRIBInManager) removeInstalled(peer receivedPeer, key compactRouteKey) {
-	r.noteValidationChange(peer, key)
-	if routes := r.ribIn[peer]; routes != nil {
-		if old, existed := routes.Get(key); existed && old.ImportFiltered {
-			r.adjustFilteredCountLocked(peer.address, -1)
-		}
-		routes.Delete(key)
-	}
-}
-
-func (r *AdjRIBInManager) removePeerInstalled(peer receivedPeer) {
-	removedFiltered := 0
-	if routes := r.ribIn[peer]; routes != nil {
-		routes.Range(func(key compactRouteKey, _ uint64, rt *RawRoute) bool {
-			if rt.ImportFiltered {
-				removedFiltered++
-			}
-			r.noteValidationChange(peer, key)
-			return true
-		})
-	}
-	delete(r.ribIn, peer)
-	if removedFiltered > 0 {
-		r.adjustFilteredCountLocked(peer.address, -removedFiltered)
-	}
-	for key := range r.validationPeers {
-		if key.source == peer {
-			delete(r.validationPeers, key)
-		}
-	}
-	if peer.owner != 0 {
-		r.dropSourcePolicyLocked(peer.owner)
-	}
 }
 
 // eligibilityProgress is a causal processing fact, never a route verdict or a

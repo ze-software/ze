@@ -7,11 +7,11 @@
 ## What it is
 Route storage and RFC 4271 §9.1.2 best-path selection live entirely in the `bgp-rib`
 plugin, not the engine (the reactor holds no RIB; see `docs/architecture/rib-transition.md`).
-`bgp-rib` keeps a per-peer Adj-RIB-In in pool-deduplicated storage, computes the winning
+`bgp-rib` keeps a per-peer Adj-RIB-In whose routes share their stored attributes, computes the winning
 path per prefix on every insert/withdraw, mirrors each best-path change into the shared
-cross-protocol Loc-RIB, and publishes a change batch on the EventBus. A second, simpler
-plugin `bgp-adj-rib-in` stores raw-hex UPDATEs purely for replay to other peers (route-server
-style) and does no best-path.
+cross-protocol Loc-RIB, and publishes a change batch on the EventBus. A second
+plugin `bgp-adj-rib-in` stores received routes as binary records, with the attribute block of
+each UPDATE as octets, for validation and for replay to other peers, and does no best-path.
 
 ## Flow
 Received UPDATE → best-path change (all `file:line` in `internal/component/bgp/plugins/rib/` unless noted):
@@ -55,23 +55,24 @@ Received UPDATE → best-path change (all `file:line` in `internal/component/bgp
 | `internal/component/bgp/plugins/rib/forward_handle.go` | `ribForwardHandle`: refcounted zero-copy wrapper of UPDATE wire bytes handed to Loc-RIB |
 | `internal/component/bgp/plugins/rib/storage/peerrib.go` | `PeerRIB` = one peer's Adj-RIB-In; per-family map + own RWMutex |
 | `internal/component/bgp/plugins/rib/storage/familyrib.go` | `FamilyRIB`: per-family storage, Insert/Remove, fingerprint no-op skip, CIDR(BART)/opaque(map)/ADD-PATH backends |
-| `internal/component/bgp/plugins/rib/storage/routeentry.go` | `RouteEntry`: `Bundle` handle + separate `ASPath` handle, refcount AddRef/Release, StaleLevel |
-| `internal/component/bgp/plugins/rib/storage/bundle.go` | `Bundle` (12 non-AS_PATH attr handles) + `BundlePool` dedup (pool idx 15) |
+| `internal/component/bgp/plugins/rib/storage/routeentry.go` | `RouteEntry`: reference to the attribute list + separate reference to the AS path, AddRef/Release, StaleLevel |
+| `internal/component/bgp/plugins/rib/storage/bundle.go` | `attributeList` (numbers and references of the attributes other than AS_PATH), and the tables of lists and paths |
 | `internal/component/bgp/plugins/rib/storage/pathset.go` | ADD-PATH per-(path-id) RouteEntry list living in the value layer (RFC 7911) |
-| `internal/component/bgp/plugins/rib/pool/attributes.go` | Per-attribute-type pools (idx 2–14) for fine-grained dedup; `RibOut` is idx 16 |
-| `internal/component/bgp/plugins/adj_rib_in/rib.go` | Separate `bgp-adj-rib-in` plugin: raw-hex per-peer store for replay-to-peers, RPKI validation gate; no best-path |
+| `internal/component/bgp/plugins/rib/pool/attributes.go` | One `attrtable.Values` table for each attribute that is not a number; `RibOut` (`ribout.go`) holds sent blocks |
+| `internal/component/bgp/plugins/adj_rib_in/compact_store.go` | The store of `bgp-adj-rib-in`: one record per route, one per UPDATE, attribute blocks and next hops in `attrtable` |
+| `internal/component/bgp/plugins/adj_rib_in/rib.go` | Separate `bgp-adj-rib-in` plugin: replay-to-peers, RPKI validation gate; no best-path |
 
 ## Invariants & gotchas
-- **Storage model:** `bgpPeers[netip.Addr] → PeerRIB → FamilyRIB[family] → RouteEntry` keyed by
-  prefix (or prefix+path-id under ADD-PATH). A `RouteEntry` holds only two pool handles: a
-  `Bundle` (12 non-AS_PATH attrs, ~97% shared) and a separate `ASPath` handle (kept apart
-  because best-path reads it on every candidate; ~87% shared). Per-attribute pools (idx 2–14),
-  the `BundlePool` (idx 15), and `RibOut` wire blobs (idx 16) are all refcounted; every
-  Insert/Remove must balance AddRef/Release or leak/double-free.
+- **Storage model:** `bgpPeers[owner] → PeerRIB → FamilyRIB[family] → RouteEntry` keyed by
+  prefix (or prefix+path-id under ADD-PATH). A `RouteEntry` holds two references: one to a shared
+  `attributeList`, and one to the AS path, kept apart because far fewer routes share a path. The
+  length of the path and its first AS are in the entry, so best-path reads no table for them.
+  Lists, values, paths and `RibOut` blocks are all reference-counted; every
+  Insert/Remove must balance AddRef/Release. A leak keeps memory, and a second release is refused and logged.
 - **Dedup / no-op fast path:** `RouteEntry.AttrFingerprint` (FNV-1a of attr bytes + ASN4 flag)
   plus `AttrLen` let a re-announcement with identical attributes skip `ParseAttributes`
-  entirely (`familyrib.go`+`216`). Deeper equality is handle equality: `entriesEqual` =
-  `Bundle == Bundle && ASPath == ASPath` (`familyrib.go`). Fingerprint collision → a missed
+  entirely (`familyrib.go`). Deeper equality is reference equality (`entriesEqual`,
+  `familyrib.go`). Fingerprint collision → a missed
   attribute update, recovered by RIB refresh (documented in `routeentry.go`).
 - **Route change time:** `RouteEntry.ChangedAt` (`storage.RouteTime`, whole seconds on the
   RIB's own clock plus one, zero = unrecorded, in the record's padding) is written on a first

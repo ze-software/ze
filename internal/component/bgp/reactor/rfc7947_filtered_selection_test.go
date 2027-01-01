@@ -20,11 +20,13 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // filteredSelectedLive adds the selecting RIB and recipient observations to
@@ -207,7 +209,7 @@ func (f *filteredSelectedLive) assertReplayWithheld(t *testing.T, prefix netip.P
 		if hex.EncodeToString(route.NLRI) == control {
 			controlFound = true
 			require.False(t, route.Withdraw)
-			require.Equal(t, firstASAttrs(4, 65003), route.Attr)
+			requireReplayedAttrs(t, firstASAttrs(4, 65003), route)
 		}
 	}
 	require.True(t, controlFound, "the accepted control must remain available to the peer-up replay walk")
@@ -225,7 +227,17 @@ func (f *filteredSelectedLive) assertReplayWithheld(t *testing.T, prefix netip.P
 		f.control.peer.Settings().Address.String(), "ipv4/unicast", filteredReceivedControl().String(), "0", controlOwner, controlConn), &accepted))
 	require.Len(t, accepted.Routes, 1)
 	require.False(t, accepted.Routes[0].Withdraw)
-	require.Equal(t, firstASAttrs(4, 65003), accepted.Routes[0].Attr)
+	requireReplayedAttrs(t, firstASAttrs(4, 65003), &accepted.Routes[0])
+}
+
+// requireReplayedAttrs requires that the attributes and the next hop of a replayed
+// route give every octet of want, which its source sent.
+func requireReplayedAttrs(t *testing.T, want []byte, route *rpc.StoredRoute) {
+	t.Helper()
+	require.Len(t, route.NextHop, 4)
+	whole := make([]byte, len(route.Attr)+attribute.NextHopAttributeOctets)
+	whole = whole[:attribute.WriteWithNextHop(whole, 0, route.Attr, [4]byte(route.NextHop))]
+	require.Equal(t, want, whole)
 }
 
 // TestRFC7947FilteredReceivedExcludedFromSelection observes the denied UPDATE

@@ -89,7 +89,14 @@ func (e ribOutEntry) stampReplayInput(route *Route) bool {
 
 // stampReadInput is stampReplayInput for an input that replayInput already read.
 // It can write a log line, so a marked read MUST end before it.
+//
+// It writes no line for a route whose attributes the tables refused
+// (blocksRefused): noteSentRefused reported that when the route was sent, and a
+// full table can refuse a line for each route of a refresh.
 func (e ribOutEntry) stampReadInput(route *Route, input wireu.PrePolicyInput, meta map[string]any, readable bool) bool {
+	if e.blocksRefused() {
+		return false
+	}
 	if e.InputKind == ribOutInputUnrecorded {
 		logger().Warn("route left out of the replay: its sent record has no recorded export input, and replaying the sent attributes would apply export policy to them a second time",
 			"family", route.Family.String(), "prefix", route.Prefix, "sent-message", route.MsgID,

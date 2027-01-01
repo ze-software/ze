@@ -355,6 +355,11 @@ func (r *RIBManager) abortSourcePolicy(peer netip.Addr, input rpc.SourcePolicyIn
 	// announcement stands alone, and a refused one fails the abort.
 	var refused []error
 	for _, write := range announces {
+		if write.command == "" { // restoreSentLocked had no attributes to announce.
+			refused = append(refused, fmt.Errorf("peer %s lacks such a route: %w; reset its session with `%s`, so that Ze sends its routes again",
+				write.peer, errSentBlockRefused, bgp.ResetPeerCommand(r.networkInstance, write.peer)))
+			continue
+		}
 		var digits [20]byte
 		meta := map[string]any{metaKeyReplay: true,
 			"destination-owner":           strconv.FormatUint(write.owner, 10),
@@ -380,6 +385,8 @@ func (r *RIBManager) abortSourcePolicy(peer netip.Addr, input rpc.SourcePolicyIn
 // another announcement holds at that destination is still re-sent, so the
 // reactor owes it to the recovery election between the two paths, and it
 // stays in txn.sent too: the election's write is what the inventory records.
+// A copy whose attributes are not stored (ribOutEntry.forgetBlocks) cannot be
+// announced: its write has no command, which MUST fail the abort.
 // MUST hold peerMu.
 func (r *RIBManager) restoreSentLocked(txn *sourcePolicyTxn, restored removedReceivedOwners, target uint64) []sentLifecycleWrite {
 	var writes []sentLifecycleWrite
@@ -396,6 +403,13 @@ func (r *RIBManager) restoreSentLocked(txn *sourcePolicyTxn, restored removedRec
 			continue
 		}
 		address, _ := r.peerAddressLocked(s.destination)
+		if s.entry.blocksRefused() {
+			// The peer lacks the route since the apply withdrew it, so the inventory
+			// does not say again that the peer holds it.
+			writes = append(writes, sentLifecycleWrite{owner: s.destination, peer: address.String()})
+			kept = append(kept, s)
+			continue
+		}
 		write := sentLifecycleWrite{owner: s.destination, peer: address.String(),
 			command: bgp.FormatAnnounceCommand(reconstructRoute(s.entry, s.fam, s.key)), message: s.entry.MsgID}
 		if _, taken := r.ribOut.Get(s.destination, s.fam, s.key); taken {

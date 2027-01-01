@@ -379,7 +379,7 @@ func TestAdjRIBInSuspendForRevalidationKeepsImportFiltered(t *testing.T) {
 	require.Len(t, routes, 1, "only the accepted route should be suspended for RPKI revalidation")
 	assert.Equal(t, "10.0.1.0/24", routes[0]["prefix"])
 
-	// The import-filtered route must remain in r.ribIn, absent from r.pending,
+	// The import-filtered route must remain in the store, absent from r.pending,
 	// and keep ze_adjribin_routes_filtered == 1.
 	r.mu.RLock()
 	pendingCount := len(r.pending)

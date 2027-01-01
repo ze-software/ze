@@ -3,22 +3,22 @@
     "rid": "RFC4271-9-4",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go::TestRFC4271AdjRIBInPlacesNewRoute",
-    "unit-sha": "77542c1c657948b2",
+    "unit-sha": "68a69f9eecd8142a",
     "claim-sha": "629a73936b139249",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/adj_rib_in/rib.go::installStructuredNLRIsWithFilter",
-    "producer-sha": "24ee3326f10a502f",
-    "break": "line 813: \"r.putInstalledRouteLocked(peerAddr, rk, route)\" -\u003e \"if r.ribIn[peerAddr] == nil { r.putInstalledRouteLocked(peerAddr, rk, route) }\""
+    "producer": "internal/component/bgp/plugins/adj_rib_in/rib.go::installStructuredNLRIs",
+    "producer-sha": "e564ae4cabdd6548",
+    "break": "line 653: \"r.storeArrivedLocked(\u0026arrived, routeKeyFromWire(fam, pfx, pathID), wirePrefix)\" -\u003e \"if arrived.table.length() == 0 { r.storeArrivedLocked(\u0026arrived, routeKeyFromWire(fam, pfx, pathID), wirePrefix) }\""
   },
   {
     "rid": "RFC4271-9-4",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go::TestRFC4271AdjRIBInPlacesNewRoute",
-    "unit-sha": "77542c1c657948b2",
+    "unit-sha": "68a69f9eecd8142a",
     "claim-sha": "090a89390aee22f7",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/adj_rib_in/rib.go::installStructuredNLRIsWithFilter",
-    "producer-sha": "24ee3326f10a502f",
-    "break": "line 813: \"r.putInstalledRouteLocked(peerAddr, rk, route)\" -\u003e \"if m := r.ribIn[peerAddr]; m != nil { if _, exists := m.Get(rk); exists { continue } }; r.putInstalledRouteLocked(peerAddr, rk, route)\""
+    "producer": "internal/component/bgp/plugins/adj_rib_in/rib.go::installStructuredNLRIs",
+    "producer-sha": "e564ae4cabdd6548",
+    "break": "line 653: \"r.storeArrivedLocked(\u0026arrived, routeKeyFromWire(fam, pfx, pathID), wirePrefix)\" -\u003e \"if _, held := arrived.table.lookup(routeKeyFromWire(fam, pfx, pathID)); !held { r.storeArrivedLocked(\u0026arrived, routeKeyFromWire(fam, pfx, pathID), wirePrefix) }\""
   }
 ]

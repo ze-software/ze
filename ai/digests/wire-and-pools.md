@@ -31,14 +31,14 @@ capabilities so a same-context forward stays a raw byte passthrough.
    parse, no copy. Only `Get`/`All`/`ForEach` lock, and only to fill the parsed-value side
    table (`attribute/wire.go`). The receive path publishes the base after every branch
    that rewrites the body (`reactor/session_validation.go`, `publishBase`).
-4. **Pool dedup (RIB store side).** `storage.ParseAttributes` iterates the attr wire with
-   `attribute.NewAttrIterator` and interns each value into its per-type pool
-   (`pool.Origin.Intern(value)`, …), bundling the 12 non-AS_PATH handles and keeping AS_PATH
-   separate (`internal/component/bgp/plugins/rib/storage/attrparse.go`). The
-   `pool.*` vars are `attrpool.Pool` instances (`internal/component/bgp/plugins/rib/pool/attributes.go`).
-   `Pool.Intern` → `shard.intern` dedups by content: an existing live entry bumps refcount;
-   a new value is copied once into the shard buffer with refcount 1
-   (`internal/component/bgp/attrpool/pool.go`).
+4. **Attribute tables (RIB store side).** `storage.ParseAttributes` iterates the attr wire with
+   `attribute.NewAttrIterator`. AS_PATH goes into the tree of paths. ORIGIN, MED, LOCAL_PREF and
+   ORIGINATOR_ID go as numbers into an `attributeList`, and each other value into its table
+   (`pool.Communities.Store(value)`, …), whose reference goes into the list. The list is then
+   stored once too (`internal/component/bgp/plugins/rib/storage/attrparse.go`, `bundle.go`). The
+   tables are `attrtable.Values`, `Paths` and `Lists`
+   (`internal/component/bgp/plugins/rib/pool/attributes.go`): a value that is there gets one more
+   reference, and a new one is copied once (`internal/component/bgp/attrtable/values.go`).
 
 **Path 2, API/build → attribute building → Update → wire bytes.**
 1. **Build into scratch.** `UpdateBuilder.BuildUnicast` (from a pool-backed builder,
@@ -76,11 +76,11 @@ capabilities so a same-context forward stays a raw byte passthrough.
 | `internal/component/bgp/message/update.go` | `Update` wire repr; `UnpackUpdate` (shared parser); `WriteTo` header+skip-and-backfill |
 | `internal/component/bgp/message/update_build.go` | `UpdateBuilder` + reusable `scratch`; `GetUpdateBuilder` pool; `alloc()`; `BuildUnicast` |
 | `internal/component/bgp/message/chunk_mp_nlri.go` | `ChunkMPNLRI`/`SplitMPNLRI` zero-copy split on element boundaries; per-family size funcs |
-| `internal/component/bgp/attrpool/pool.go` | Sharded, refcounted, double-buffer dedup pool; `Intern`/`Get`/`Release`/compaction |
-| `internal/component/bgp/attrpool/handle.go` | `Handle uint32` bit layout (bufferBit\|poolIdx\|slot, shardID carved from slot); stable across compaction |
-| `internal/component/bgp/attrpool/scheduler.go` | Incremental compaction scheduler; round-robin over shards, pause while pool busy |
-| `internal/component/bgp/plugins/rib/pool/attributes.go` | Per-attribute-type pool instances (idx 2–14); hot vs cold shard counts |
-| `internal/component/bgp/plugins/rib/storage/attrparse.go` | `ParseAttributes`, interns each attr value into its pool, groups into Bundle |
+| `internal/component/bgp/attrtable/values.go` | `Values`, a table of octets in 16 sections; `Store`/`Value`/`Retain`/`Release`; `ValueRef` typed 32-bit reference |
+| `internal/component/bgp/attrtable/paths.go`, `lists.go` | `Paths`, AS paths as an index-linked tree; `Lists`, structs of numbers and references |
+| `internal/component/bgp/attrtable/section.go`, `mark.go`, `worker.go` | The delayed free: queue per section, reader marks and epochs, the worker that shortens long queues |
+| `internal/component/bgp/plugins/rib/pool/attributes.go` | The tables of `bgp-rib`, one for each attribute that is not a number |
+| `internal/component/bgp/plugins/rib/storage/attrparse.go` | `ParseAttributes`, stores each attribute and groups them into one `attributeList` |
 | `internal/component/bgp/reactor/forward_body.go` | `buildFwdBody`, same-context passthrough vs cross-context re-encode |
 
 ## Invariants & gotchas
@@ -113,19 +113,17 @@ capabilities so a same-context forward stays a raw byte passthrough.
   stays legal for pool `New`, session buffers, result copies to callers, JSON, and tests, e.g.
   `expandASPath2to4`/`packWithContext` allocate because they produce a fresh pool-input copy
   (`attrparse.go`, `attribute/wire.go`). Length fields use skip-and-backfill (`message/update.go`).
-- **Pool dedup + refcount.** `attrpool.Pool` is content-hash sharded (`shardOf`), each shard
-  owning its own lock, double buffer, and `map[string]Handle` dedup index whose keys point
-  into the buffer (zero-copy). `Intern` returns the existing `Handle` and bumps slot+buffer
-  refcounts on a hit, else copies bytes into the current buffer with refcount 1
-  (`attrpool/pool.go`); `Release` decrements and marks the slot dead at 0 for slot reuse
-  (`attrpool/pool.go`). `Get` returns a slice into the buffer **valid only while the handle is live**
-  (`attrpool/pool.go`). A `Handle` is an opaque `uint32` (bufferBit/poolIdx/slot) stable across
-  compaction, retain the Handle and `AddRef`, never a raw `Get` slice.
-- **Compaction moves the bytes under you.** The `Scheduler` round-robins shards and, when a
-  shard's dead ratio exceeds 0.25, incrementally migrates live slots into the alternate
-  double buffer (`scheduler.go`, `attrpool/pool.go`), pausing while the owning pool is
-  non-idle. This is why the pool ABI is Handle-based: slice identity is not stable, Handle
-  identity is.
+- **A stored attribute is borrowed under a mark, a reference, or the store's lock.** `Values.Value`
+  (`attrtable/values.go`) lends the stored octets with no lock. They are good while the caller's
+  `Mark` lasts, while it holds a reference (`Retain`), or while it holds the lock of the store that
+  the route is in. A mark MUST end before anything that can wait. Keep a reference, never a raw
+  `Value` slice. While a value is held, equal references mean equal values.
+- **A released value is freed later, and nothing is compacted.** At zero references a value waits in
+  the queue of its section until no marked reader can see it (`attrtable/section.go`, `mark.go`).
+  Its position then takes another value, so a late reader meets another route's attribute and no error.
+  A debug build poisons the position and does not use it again.
+- **A table can refuse.** `ErrFull` or `ErrTooLong` refuses the route, and the caller also removes the older
+  route that it replaces (`docs/architecture/plugin/rib-storage-design.md`, "When a table is full").
 - **Doc-vs-code drift to know:** `performance.md` names `attribute/pack_context.go` /
   `PackContext` and a `BufWriter` with `Len()`, neither exists as written. The real encoding
   context is `context.EncodingContext` keyed by `context.ContextID`; packing goes through

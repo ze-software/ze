@@ -44,8 +44,12 @@ type Worker struct {
 	group *Group
 	conf  WorkerConfig
 	stop  chan struct{}
-	done  sync.WaitGroup
-	once  sync.Once
+	// wake holds one wake, for a worker that is busy. The worker makes it, because a
+	// group lasts as long as the process: a goroutine that waits on a channel from
+	// outside a testing/synctest bubble never counts as waiting in it.
+	wake chan struct{}
+	done sync.WaitGroup
+	once sync.Once
 
 	// The rest belongs to the goroutine.
 	watching  bool
@@ -62,7 +66,8 @@ func (g *Group) StartWorker(conf WorkerConfig) (*Worker, error) {
 	if !g.working.CompareAndSwap(false, true) {
 		return nil, ErrWorkerRunning
 	}
-	w := &Worker{group: g, conf: conf, stop: make(chan struct{})}
+	w := &Worker{group: g, conf: conf, stop: make(chan struct{}), wake: make(chan struct{}, 1)}
+	g.worker.Store(w) // before the first look at the queues
 	w.done.Go(w.run)
 	return w, nil
 }
@@ -73,6 +78,7 @@ func (w *Worker) Stop() {
 	w.once.Do(func() {
 		close(w.stop)
 		w.done.Wait()
+		w.group.worker.Store(nil)
 		w.group.working.Store(false)
 	})
 }
@@ -85,7 +91,7 @@ func (w *Worker) run() {
 		select {
 		case <-w.stop:
 			return
-		case <-w.group.wake:
+		case <-w.wake:
 		}
 	}
 }

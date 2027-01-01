@@ -1,12 +1,12 @@
 // Design: docs/architecture/bgp/replay-cursor.md -- family-scoped and sequence-paged replay pages
-// Overview: rib.go -- walkReplayRoutes, the walk a sequence page is cut from
+// Overview: rib.go -- walkReplayRoutesLocked, the walk a sequence page is cut from
 // Related: relay_chunk.go -- relayRouteJSONMax, the byte measure a page is bounded by
+// Related: compact_replay.go -- replayOctets, which copies what a page keeps
 // Related: ../../../../core/bgp/ribevents/replay.go -- the page contract and the caller replay loops
 
 package adj_rib_in
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -148,13 +148,6 @@ func (r *AdjRIBInManager) replayFamilyPage(targetPeer netip.Addr, cursorArg, cut
 	return statusDone, page, nil
 }
 
-// replaySeqRoute is one replayed route with the store sequence it sits at,
-// which orders a page and is the cursor the next page resumes from.
-type replaySeqRoute struct {
-	seq   uint64
-	route rpc.StoredRoute
-}
-
 // buildReplayPage answers ribevents.ReplayRoutesCommand: the routes
 // selfReplayRoutes would replay, in ascending sequence, cut to the first
 // budget bytes of serialized routes. More says the walk left routes out; the
@@ -173,29 +166,32 @@ type replaySeqRoute struct {
 // eviction, so every route left out sits above the final LastIndex, and the
 // page holds every eligible route at or below it: no route is skipped.
 //
-// A page therefore keeps at most budget bytes of routes in hand, plus the one
-// it is about to evict, and sorts only those. The walk still visits the first
-// route of each source past fromIndex, and the routes of a source that sit
-// below the page's boundary before the boundary is known.
+// held names routes and copies no bytes. Only the routes the page keeps are
+// copied, after the walk and under the same hold of the lock, so a route that is
+// evicted costs its page nothing. The walk still visits the first route of each
+// source past fromIndex, and the routes of a source that sit below the page's
+// boundary before the boundary is known.
 //
 // Undecided names a source whose routes the page leaves out for a change of its import
-// policy that is not decided (walkReplayRoutes).
+// policy that is not decided (walkReplayRoutesLocked).
 func (r *AdjRIBInManager) buildReplayPage(targetPeer netip.Addr, fromIndex uint64, cut replayCut, budget int) ribevents.ReplayPage {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	var held replayPageHeap
 	// evicted records that held dropped a route past the budget. It is the
 	// guard that lets a source's walk end: before it, held is not full and a
 	// higher sequence may still belong to the page. It is also More, because
 	// an evicted or unvisited route is still owed.
 	evicted := false
-	undecided := r.walkReplayRoutes(targetPeer, fromIndex, cut, func(seq uint64, from string, rt *RawRoute) bool {
-		if evicted && seq > held.seqMax() {
-			return false
+	undecided := r.walkReplayRoutesLocked(targetPeer, fromIndex, cut, func(source string, route storedRoute, facts *routeFacts) bool {
+		at := ribevents.ReplayTupleCursor{Sequence: facts.sequence}
+		if evicted {
+			if at.Compare(held.highest()) > 0 {
+				return false
+			}
 		}
-		held.push(replaySeqRoute{seq: seq, route: r.replayStoredRoute(from, rt)})
-		// A lone route larger than the budget stays: the page carries it
-		// alone, so the caller still advances past it.
-		for held.octets > budget && len(held.routes) > 1 {
-			held.popMax()
+		held.push(&replayPageRoute{at: at, source: source, route: route, octets: r.replayRouteOctets(source, route, facts)})
+		if held.trim(budget) {
 			evicted = true
 		}
 		return true
@@ -204,212 +200,166 @@ func (r *AdjRIBInManager) buildReplayPage(targetPeer netip.Addr, fromIndex uint6
 	if len(held.routes) == 0 {
 		return page
 	}
-	slices.SortFunc(held.routes, func(a, b replaySeqRoute) int { return cmp.Compare(a.seq, b.seq) })
-	page.Routes = make([]rpc.StoredRoute, len(held.routes))
-	for i := range held.routes {
-		page.Routes[i] = held.routes[i].route
-	}
-	page.LastIndex = held.routes[len(held.routes)-1].seq
+	page.Routes = r.replayPageRoutesLocked(&held)
+	page.LastIndex = held.routes[len(held.routes)-1].at.Sequence
 	page.More = evicted
 	return page
 }
 
-// replayPageHeap is a max-heap on sequence of the routes one page holds, with
-// their serialized size (relayRouteJSONMax) summed in octets. Not safe for
-// concurrent use; buildReplayPage owns one for one walk.
-type replayPageHeap struct {
-	routes []replaySeqRoute
-	octets int
-}
-
-// seqMax is the highest held sequence. Caller MUST hold at least one route.
-func (h *replayPageHeap) seqMax() uint64 {
-	return h.routes[0].seq
-}
-
-// push adds item. The sift-up loop is bounded by the heap's depth, log2 of the
-// held count.
-func (h *replayPageHeap) push(item replaySeqRoute) {
-	h.routes = append(h.routes, item)
-	i := len(h.routes) - 1
-	h.octets += relayRouteJSONMax(&h.routes[i].route)
-	for i > 0 {
-		parent := (i - 1) / 2
-		if h.routes[parent].seq > h.routes[i].seq {
-			return
-		}
-		h.routes[parent], h.routes[i] = h.routes[i], h.routes[parent]
-		i = parent
-	}
-}
-
-// popMax removes the route with the highest sequence. Caller MUST hold at
-// least one route. The sift-down loop is bounded by the heap's depth.
-func (h *replayPageHeap) popMax() {
-	last := len(h.routes) - 1
-	h.octets -= relayRouteJSONMax(&h.routes[0].route)
-	h.routes[0] = h.routes[last]
-	h.routes[last] = replaySeqRoute{} // Drop the bytes the slot still references.
-	h.routes = h.routes[:last]
-	i := 0
-	for {
-		largest := i
-		if left := 2*i + 1; left < last {
-			if h.routes[left].seq > h.routes[largest].seq {
-				largest = left
-			}
-		}
-		if right := 2*i + 2; right < last {
-			if h.routes[right].seq > h.routes[largest].seq {
-				largest = right
-			}
-		}
-		if largest == i {
-			return
-		}
-		h.routes[largest], h.routes[i] = h.routes[i], h.routes[largest]
-		i = largest
-	}
-}
-
-// replayTupleRoute is one family-scoped replayed route paired with its
-// (MsgID, store sequence) ordering tuple.
-type replayTupleRoute struct {
-	tuple ribevents.ReplayTupleCursor
-	route rpc.StoredRoute
-}
-
 // buildFamilyReplayPage answers a family-scoped ReplayRoutesCommand request:
 // eligible routes of fam across all other sources strictly after cursor and
-// within cut, ordered by ascending (RawRoute.MsgID, store sequence), bounded
+// within cut, ordered by ascending (message ID, store sequence), bounded
 // to budget bytes (one oversized route still advances).
 //
 // Unlike buildReplayPage, store sequence does not monotonically order MsgID:
 // a route stored at a lower sequence can carry a higher MsgID and still be owed
-// on a later page. The walk therefore scans all live entries via Range (never
-// Since(previousSequence) and with no per-source early stop), filters fam
+// on a later page. The walk therefore reads every route from the first one (never
+// from the previous sequence and with no per-source early stop), filters fam
 // before budgeting, and fails closed if any eligible route of fam lacks a
 // nonzero receive MsgID.
 //
 // Safe for concurrent use; holds r.mu.RLock for the walk.
 func (r *AdjRIBInManager) buildFamilyReplayPage(targetPeer netip.Addr, cursor ribevents.ReplayTupleCursor, cut replayCut, fam family.Family, budget int) (ribevents.ReplayPage, error) {
-	famName := fam.String()
-	var held replayTupleHeap
-	evicted := false
-	undecided := "" // As in buildReplayPage.
-	var walkErr error
-
+	page := ribevents.ReplayPage{
+		NetworkInstance: r.networkInstance,
+		Routes:          []rpc.StoredRoute{},
+		Family:          fam.String(),
+	}
+	// FlowSpec snapshots come only from the mandatory selecting RIB.
+	if ribevents.IsFlowSpec(fam) {
+		return page, nil
+	}
 	r.mu.RLock()
-	for sourcePeer, routes := range r.ribIn {
+	defer r.mu.RUnlock()
+	var held replayPageHeap
+	evicted := false
+	var walkErr error
+	for sourcePeer, table := range r.store.tables {
 		if sourcePeer.address == targetPeer {
 			continue // Don't replay a peer's own routes back to it.
 		}
-		sourceStr := sourcePeer.address.String()
-		routes.Range(func(_ compactRouteKey, seq uint64, rt *RawRoute) bool {
-			if rt.Family != fam {
+		source := sourcePeer.address.String()
+		table.walkAfter(0, func(route storedRoute) bool {
+			if route.header().family() != fam {
 				return true
 			}
-			// FlowSpec snapshots come only from the mandatory selecting RIB.
-			if ribevents.IsFlowSpec(rt.Family) {
+			facts := route.facts()
+			owed, undecided := r.replayStandingLocked(&facts)
+			if !owed {
 				return true
 			}
-			if rt.Ineligible {
-				return true
-			}
-			// RFC 7947 Section 2.1: "These UPDATE messages MAY be omitted from
-			// the route server's Loc-RIB or Loc-RIBs, due to filters configured
-			// for the purpose of implementing routing policy."
-			if rt.ImportFiltered {
-				return true
-			}
-			// RFC 8212 Section 3: an applied import denial excludes the route.
-			denied := r.sourcePolicyDeniedLocked(rt.SourceOwner, rt.SourcePolicyEpoch)
-			if denied && !r.sourcePolicyOpenLocked(rt.SourceOwner, rt.SourcePolicyEpoch) {
-				return true
-			}
-			if rt.MsgID == 0 {
-				walkErr = fmt.Errorf("request bgp adj-rib-in replay routes: eligible %s route from source %s has no receive message ID", famName, sourceStr)
+			if facts.messageID == 0 {
+				walkErr = fmt.Errorf("request bgp adj-rib-in replay routes: eligible %s route from source %s has no receive message ID", page.Family, source)
 				return false
 			}
-			if cut.excludes(rt.MsgID) {
+			if cut.excludes(facts.messageID) {
 				return true
 			}
-			tuple := ribevents.ReplayTupleCursor{MsgID: rt.MsgID, Sequence: seq}
-			if tuple.Compare(cursor) <= 0 {
+			at := ribevents.ReplayTupleCursor{MsgID: facts.messageID, Sequence: facts.sequence}
+			if at.Compare(cursor) <= 0 {
 				return true
 			}
-			if denied {
-				undecided = sourceStr
+			if undecided {
+				page.Undecided = source // As in buildReplayPage.
 				return true
 			}
 			if evicted {
-				if tuple.Compare(held.tupleMax()) > 0 {
+				if at.Compare(held.highest()) > 0 {
 					return true
 				}
 			}
-			held.push(replayTupleRoute{tuple: tuple, route: r.replayStoredRoute(sourceStr, rt)})
-			// A lone route larger than the budget stays: the page carries it
-			// alone, so the caller still advances past it.
-			for held.octets > budget && len(held.routes) > 1 {
-				held.popMax()
+			held.push(&replayPageRoute{at: at, source: source, route: route, octets: r.replayRouteOctets(source, route, &facts)})
+			if held.trim(budget) {
 				evicted = true
 			}
 			return true
 		})
 		if walkErr != nil {
-			break
+			return ribevents.ReplayPage{}, walkErr
 		}
-	}
-	r.mu.RUnlock()
-
-	if walkErr != nil {
-		return ribevents.ReplayPage{}, walkErr
-	}
-
-	page := ribevents.ReplayPage{
-		NetworkInstance: r.networkInstance,
-		Routes:          []rpc.StoredRoute{},
-		Family:          famName,
-		Undecided:       undecided,
 	}
 	if len(held.routes) == 0 {
 		return page, nil
 	}
-	slices.SortFunc(held.routes, func(a, b replayTupleRoute) int {
-		return a.tuple.Compare(b.tuple)
-	})
-	page.Routes = make([]rpc.StoredRoute, len(held.routes))
-	for i := range held.routes {
-		page.Routes[i] = held.routes[i].route
-	}
-	page.LastCursor = held.routes[len(held.routes)-1].tuple.Format()
+	page.Routes = r.replayPageRoutesLocked(&held)
+	page.LastCursor = held.routes[len(held.routes)-1].at.Format()
 	page.More = evicted
 	return page, nil
 }
 
-// replayTupleHeap is a max-heap on (MsgID, Sequence) of the routes one
-// family-scoped page holds, with their serialized size (relayRouteJSONMax)
-// summed in octets. NOT safe for concurrent use; buildFamilyReplayPage owns one
-// for one walk.
-type replayTupleHeap struct {
-	routes []replayTupleRoute
+// replayRouteOctets is what a route adds to a serialized page. Attributes that
+// cannot be read add nothing: the page then carries the route with no bytes, and
+// storedRouteWire reports it.
+func (r *AdjRIBInManager) replayRouteOctets(source string, route storedRoute, facts *routeFacts) int {
+	measured := rpc.StoredRoute{SourcePeer: source, SourceNetworkInstance: r.networkInstance, Family: facts.family.String()}
+	attributes, nextHop, err := route.octets()
+	if err == nil {
+		var small [64]byte
+		measured.Attr, measured.NextHop, measured.NLRI = attributes, nextHop, route.appendNLRI(small[:0])
+	}
+	return relayRouteJSONMax(&measured)
+}
+
+// replayPageRoutesLocked sorts the held routes into the page's order and copies
+// them out of the store. Caller MUST have held mu since the walk that filled held.
+func (r *AdjRIBInManager) replayPageRoutesLocked(held *replayPageHeap) []rpc.StoredRoute {
+	slices.SortFunc(held.routes, func(a, b replayPageRoute) int { return a.at.Compare(b.at) })
+	routes := make([]rpc.StoredRoute, len(held.routes))
+	var octets replayOctets
+	for i := range held.routes {
+		facts := held.routes[i].route.facts()
+		routes[i] = r.replayStoredRoute(held.routes[i].source, held.routes[i].route, &facts, &octets)
+	}
+	return routes
+}
+
+// replayPageRoute is one route of a page with the place that orders it: its
+// store sequence, after its message ID in a family-scoped page. The cursor of the
+// next page is made from the last one.
+type replayPageRoute struct {
+	at     ribevents.ReplayTupleCursor
+	source string
+	route  storedRoute
+	octets int // relayRouteJSONMax of the route it becomes
+}
+
+// replayPageHeap is a max-heap on place of the routes one page holds, with their
+// serialized size summed in octets. It reads the store, so it is good for the
+// hold of the lock it was filled under. Not safe for concurrent use; a page owns
+// one for one walk.
+type replayPageHeap struct {
+	routes []replayPageRoute
 	octets int
 }
 
-// tupleMax is the highest held tuple. Caller MUST hold at least one route.
-func (h *replayTupleHeap) tupleMax() ribevents.ReplayTupleCursor {
-	return h.routes[0].tuple
+// highest is the place of the route the page would evict next. Caller MUST hold
+// at least one route.
+func (h *replayPageHeap) highest() ribevents.ReplayTupleCursor {
+	return h.routes[0].at
+}
+
+// trim evicts the highest routes until the rest fits budget, and reports whether
+// it evicted any. A lone route larger than the budget stays: the page carries it
+// alone, so the caller still advances past it. The loop is bounded by the held
+// count.
+func (h *replayPageHeap) trim(budget int) bool {
+	evicted := false
+	for h.octets > budget && len(h.routes) > 1 {
+		h.popMax()
+		evicted = true
+	}
+	return evicted
 }
 
 // push adds item. The sift-up loop is bounded by the heap's depth, log2 of the
 // held count.
-func (h *replayTupleHeap) push(item replayTupleRoute) {
-	h.routes = append(h.routes, item)
+func (h *replayPageHeap) push(item *replayPageRoute) {
+	h.routes = append(h.routes, *item)
+	h.octets += item.octets
 	i := len(h.routes) - 1
-	h.octets += relayRouteJSONMax(&h.routes[i].route)
 	for i > 0 {
 		parent := (i - 1) / 2
-		if h.routes[parent].tuple.Compare(h.routes[i].tuple) > 0 {
+		if h.routes[parent].at.Compare(h.routes[i].at) > 0 {
 			return
 		}
 		h.routes[parent], h.routes[i] = h.routes[i], h.routes[parent]
@@ -417,24 +367,23 @@ func (h *replayTupleHeap) push(item replayTupleRoute) {
 	}
 }
 
-// popMax removes the route with the highest tuple. Caller MUST hold at least
-// one route. The sift-down loop is bounded by the heap's depth.
-func (h *replayTupleHeap) popMax() {
+// popMax removes the route with the highest place. Caller MUST hold at
+// least one route. The sift-down loop is bounded by the heap's depth.
+func (h *replayPageHeap) popMax() {
 	last := len(h.routes) - 1
-	h.octets -= relayRouteJSONMax(&h.routes[0].route)
+	h.octets -= h.routes[0].octets
 	h.routes[0] = h.routes[last]
-	h.routes[last] = replayTupleRoute{} // Drop the bytes the slot still references.
 	h.routes = h.routes[:last]
 	i := 0
 	for {
 		largest := i
 		if left := 2*i + 1; left < last {
-			if h.routes[left].tuple.Compare(h.routes[largest].tuple) > 0 {
+			if h.routes[left].at.Compare(h.routes[largest].at) > 0 {
 				largest = left
 			}
 		}
 		if right := 2*i + 2; right < last {
-			if h.routes[right].tuple.Compare(h.routes[largest].tuple) > 0 {
+			if h.routes[right].at.Compare(h.routes[largest].at) > 0 {
 				largest = right
 			}
 		}

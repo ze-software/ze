@@ -222,7 +222,8 @@ func (e *equivalence) at() string { return fmt.Sprintf("seed %d, operation %d", 
 // attributes builds an attribute section and what the store has to keep of it,
 // from parts whose place it knows, so the expected octets do not come from the
 // splitter. NEXT_HOP can be in order, last, extended, doubled or too long.
-func (e *equivalence) attributes(nextHop []byte) (received, kept []byte) {
+// leftOut says that the store takes it out.
+func (e *equivalence) attributes(nextHop []byte) (received, kept []byte, leftOut bool) {
 	header := []byte{0x40, 3, byte(len(nextHop))}
 	extended := e.random.IntN(6) == 0
 	if extended {
@@ -264,18 +265,19 @@ func (e *equivalence) attributes(nextHop []byte) (received, kept []byte) {
 	if tail {
 		add(true, 0x40, 3, 250, 1, 2)
 	}
-	return received, kept
+	return received, kept, !keepNextHop
 }
 
 // update builds one UPDATE and the route the model keeps of it.
 func (e *equivalence) update(peer receivedPeer) (*receivedUpdate, modelRoute) {
 	nextHop := make([]byte, []int{4, 12, 16, 24, 32, 48}[e.random.IntN(6)])
 	nextHop[0] = byte(e.random.IntN(5))
-	received, kept := e.attributes(nextHop)
+	received, kept, leftOut := e.attributes(nextHop)
 	e.message += uint64(e.random.IntN(3))
 	facts := updateFacts{
 		messageID: e.message, policyEpoch: uint64(1 + e.random.IntN(3)), owner: peer.owner,
 		receipt: peer.owner * 10, connectionID: uint64(1 + e.random.IntN(2)), hasPathID: e.random.IntN(2) == 0,
+		nextHopLeftOut: leftOut,
 	}
 	if e.random.IntN(8) == 0 {
 		facts.messageID = 0

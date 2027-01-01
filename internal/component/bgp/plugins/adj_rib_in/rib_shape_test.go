@@ -42,7 +42,7 @@ func populatedManager(t *testing.T) *AdjRIBInManager {
 			},
 		},
 	})
-	require.NotEmpty(t, r.ribIn, "the fixture stored no route")
+	require.NotEmpty(t, r.store.tables, "the fixture stored no route")
 	return r
 }
 
@@ -79,7 +79,7 @@ func twoPeerManager(t *testing.T) *AdjRIBInManager {
 	r := newTestManager(t)
 	r.handleReceived(peerRoute(t, firstPeer, firstPrefix, "180a0000"))
 	r.handleReceived(peerRoute(t, secondPeer, secondPrefix, "180a0100"))
-	require.Len(t, r.ribIn, 2, "the fixture stored routes for %d peers, want 2", len(r.ribIn))
+	require.Len(t, r.store.tables, 2, "the fixture stored routes for %d peers, want 2", len(r.store.tables))
 	return r
 }
 

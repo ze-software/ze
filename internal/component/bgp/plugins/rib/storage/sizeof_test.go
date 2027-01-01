@@ -1,21 +1,20 @@
 package storage
 
 import (
+	"net/netip"
 	"runtime"
 	"testing"
 	"unsafe"
 
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/rib/store"
-
-	"net/netip"
 )
 
 func TestRouteEntrySizes(t *testing.T) {
 	var re RouteEntry
-	var b Bundle
+	var list attributeList
 	t.Logf("RouteEntry struct: %d bytes", unsafe.Sizeof(re))
-	t.Logf("Bundle struct:     %d bytes", unsafe.Sizeof(b))
+	t.Logf("attribute list:    %d bytes", unsafe.Sizeof(list))
 }
 
 func TestHeapBytesPerPluginRIBRoute(t *testing.T) {

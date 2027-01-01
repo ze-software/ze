@@ -1,6 +1,7 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — Adj-RIB-In command handlers
 // Design: docs/architecture/api/commands.md — unified show rib route row layout and nested BGP attributes
-// Overview: rib.go — core types, event handlers, and raw hex storage
+// Overview: rib.go — core types and event handlers
+// Detail: attr_hex.go — the attr-hex of every answer
 // Related: rib_validation.go — RPKI validation gate (pending routes, timeout, state constants)
 package adj_rib_in
 
@@ -590,11 +591,16 @@ func (r *AdjRIBInManager) statusWithError(opts *adjRIBInQueryOptions) (any, erro
 			entry.peer, entry.named = src.name, true
 		}
 	}
+	defer opts.endWalkLocked()
 	var walkErr error
-	for peer, routes := range r.ribIn {
-		routes.Range(func(key compactRouteKey, _ uint64, rt *RawRoute) bool {
-			src := r.routeSourceLocked(peer, rt.ConnectionID)
-			ok, _, _, err := opts.admits(peerSel, src, key, rt)
+	for peer, table := range r.store.tables {
+		if !table.named {
+			continue
+		}
+		table.walkAfter(0, func(route storedRoute) bool {
+			facts := route.facts()
+			src := r.routeSourceLocked(peer, facts.connectionID)
+			_, ok, err := opts.admits(peerSel, src, route, &facts)
 			if err != nil {
 				walkErr = err
 				return false
@@ -605,7 +611,7 @@ func (r *AdjRIBInManager) statusWithError(opts *adjRIBInQueryOptions) (any, erro
 			entry := entryOf(peer.address)
 			entry.routes++
 			totalRoutes++
-			if rt.ImportFiltered {
+			if facts.importFiltered {
 				filteredRoutes++
 			}
 			nameEntry(entry, src)
@@ -692,8 +698,11 @@ type adjRIBInQueryOptions struct {
 	hasRPKI     bool
 	rpkiState   uint8
 	attrFilters adjRIBInAttrFilters
-	postOps     []rowPostOp
-	countOnly   bool
+	// attrVerdicts holds what attrFilters said of each attribute block, for one
+	// walk under one hold of the store's lock (endWalkLocked).
+	attrVerdicts map[attributesRef]bool
+	postOps      []rowPostOp
+	countOnly    bool
 }
 
 // admitsPeer reports whether the peer src passes the peer selection of a line,
@@ -751,105 +760,130 @@ func readPeerLimit(view string, asn bool, value, held string) (string, error) {
 	)
 }
 
-// admits reports whether the route rt, held under key for the peer src,
-// passes every `| limit` of o, returning any hex-decoded attribute bytes so
-// callers reuse them instead of decoding rt.AttrHex again. The route rows
+// endWalkLocked forgets the verdicts a walk kept for its attribute blocks. An
+// attributesRef names a block for as long as the store's lock is held: after it the
+// same one can name another route's. So every walk ends with this, before its caller
+// releases mu.
+func (o *adjRIBInQueryOptions) endWalkLocked() { o.attrVerdicts = nil }
+
+// admits reports whether the stored route, received from the peer src, passes
+// every `| limit` of o, and returns the key it is stored under. The route rows
 // (queryRoutes) and the status counts (statusWithError) select through it, so
-// the two answers agree on a line.
-func (o *adjRIBInQueryOptions) admits(peerSel *selector.Selector, src routeSource, key compactRouteKey, rt *RawRoute) (bool, []byte, bool, error) {
-	if o.longestMatchAddr.IsValid() && !o.admitsLongestMatch(key, rt) {
-		return false, nil, false, nil
+// the two answers agree on a line. The caller holds mu, and calls endWalkLocked
+// when its walk is over.
+func (o *adjRIBInQueryOptions) admits(peerSel *selector.Selector, src routeSource, route storedRoute, facts *routeFacts) (compactRouteKey, bool, error) {
+	if !o.admitsSource(peerSel, src, facts) {
+		return compactRouteKey{}, false, nil
 	}
-	return o.admitsSelection(peerSel, src, key, rt)
+	key := route.key()
+	if o.longestMatchAddr.IsValid() && !o.admitsLongestMatch(key) {
+		return key, false, nil
+	}
+	admitted, err := o.admitsSelection(key, route, facts)
+	return key, admitted, err
 }
 
 // admitsLongestMatch reports whether key is the most specific prefix of its
 // family containing the longest-match address, as resolveLongestMatchLocked
 // recorded it.
-func (o *adjRIBInQueryOptions) admitsLongestMatch(key compactRouteKey, rt *RawRoute) bool {
+func (o *adjRIBInQueryOptions) admitsLongestMatch(key compactRouteKey) bool {
 	if !key.Prefix.IsValid() {
 		return false
 	}
 	if !key.Prefix.Contains(o.longestMatchAddr) {
 		return false
 	}
-	bits, held := o.longestBits[rt.Family]
+	bits, held := o.longestBits[key.Fam]
 	if !held {
 		return false
 	}
 	return key.Prefix.Bits() == bits
 }
 
-// admitsSelection reports whether rt passes every `| limit` of o but
-// longest-match, which is judged against what this selection holds, and
-// returns the decoded attribute bytes when attribute predicates decoded them.
-func (o *adjRIBInQueryOptions) admitsSelection(peerSel *selector.Selector, src routeSource, key compactRouteKey, rt *RawRoute) (bool, []byte, bool, error) {
+// admitsSource reports whether a route passes the limits that need neither its
+// key nor its attributes, which a walk asks first because they cost nothing.
+func (o *adjRIBInQueryOptions) admitsSource(peerSel *selector.Selector, src routeSource, facts *routeFacts) bool {
 	if o.emptyTable {
-		return false, nil, false, nil
+		return false
 	}
-	if !admitsPeer(o.peerFilter, peerSel, src) {
-		return false, nil, false, nil
+	if o.hasFamily && facts.family != o.fam {
+		return false
 	}
-	if o.hasFamily && rt.Family != o.fam {
-		return false, nil, false, nil
+	if o.hasRPKI && facts.validationState != o.rpkiState {
+		return false
 	}
+	return admitsPeer(o.peerFilter, peerSel, src)
+}
+
+// admitsSelection reports whether a route that admitsSource let pass passes
+// every other `| limit` of o but longest-match, which is judged against what
+// this selection holds.
+func (o *adjRIBInQueryOptions) admitsSelection(key compactRouteKey, route storedRoute, facts *routeFacts) (bool, error) {
 	if o.hasPrefix {
 		if o.prefixFilter.IsValid() {
 			if !prefixContainedIn(key.Prefix, o.prefixFilter) {
-				return false, nil, false, nil
+				return false, nil
 			}
 		} else if !strings.HasPrefix(key.routeName(), o.prefixRaw) {
-			return false, nil, false, nil
+			return false, nil
 		}
 	}
 	if o.longerFilter.IsValid() && !prefixContainedIn(key.Prefix, o.longerFilter) {
-		return false, nil, false, nil
+		return false, nil
 	}
 	if o.hasExact {
 		if !o.admitsExact(key) {
-			return false, nil, false, nil
+			return false, nil
 		}
 	}
 	if o.coveringAddr.IsValid() {
 		if !key.Prefix.IsValid() {
-			return false, nil, false, nil
+			return false, nil
 		}
 		if !key.Prefix.Contains(o.coveringAddr) {
-			return false, nil, false, nil
+			return false, nil
 		}
-	}
-	if o.hasRPKI && rt.ValidationState != o.rpkiState {
-		return false, nil, false, nil
 	}
 	hasNextHop := o.attrFilters.nextHopAddr.IsValid()
 	if !hasNextHop {
 		if !o.attrFilters.needsAttrBytes() {
-			return true, nil, false, nil
+			return true, nil
 		}
 	}
-	attrBytes, err := rawRouteAttrBytes(rt)
+	attributes, nextHop, err := route.octets()
 	if err != nil {
-		return false, nil, false, err
+		return false, err
 	}
 	if hasNextHop {
-		nh, ok := rawRouteNextHop(rt, attrBytes)
+		nh, ok := decodeWireNextHop(facts.family, nextHop, attributes)
 		if !ok {
-			return false, attrBytes, true, nil
+			return false, nil
 		}
 		if nh != o.attrFilters.nextHopAddr {
-			return false, attrBytes, true, nil
+			return false, nil
 		}
 	}
-	if o.attrFilters.needsAttrBytes() {
-		matched, err := o.attrFilters.matchesWireAttrs(attrBytes, false, false)
-		if err != nil {
-			return false, attrBytes, true, err
-		}
-		if !matched {
-			return false, attrBytes, true, nil
-		}
+	if !o.attrFilters.needsAttrBytes() {
+		return true, nil
 	}
-	return true, attrBytes, true, nil
+	return o.admitsAttributes(route.attributesID(), attributes)
+}
+
+// admitsAttributes reports whether an attribute block passes the attribute
+// limits. Many routes share one block, so a walk judges each block once.
+func (o *adjRIBInQueryOptions) admitsAttributes(id attributesRef, attributes []byte) (bool, error) {
+	if verdict, judged := o.attrVerdicts[id]; judged {
+		return verdict, nil
+	}
+	matched, err := o.attrFilters.matchesWireAttrs(attributes, false, false)
+	if err != nil {
+		return false, err
+	}
+	if o.attrVerdicts == nil {
+		o.attrVerdicts = make(map[attributesRef]bool)
+	}
+	o.attrVerdicts[id] = matched
+	return matched, nil
 }
 
 // admitsExact reports whether key is the route `| limit exact` names: the
@@ -1088,20 +1122,18 @@ func applyRowPipePostProcess(rows []map[string]any, postOps []rowPostOp) ([]map[
 	return rows, nil
 }
 
-// decodeRawRouteAttributes decodes next-hop and BGP path attributes from a
-// stored RawRoute and its already-decoded wire attribute bytes into the nested
-// "attributes" object shared by route rows.
-func decodeRawRouteAttributes(rt *RawRoute, attrBytes []byte) map[string]any {
+// decodeRouteAttributes decodes the next-hop field and the path attributes of a
+// stored route of fam into the nested "attributes" object shared by route rows.
+// The result keeps neither slice.
+func decodeRouteAttributes(fam family.Family, nextHop, attrBytes []byte) map[string]any {
 	attrs := make(map[string]any)
-	if rt.NHopHex != "" {
-		if nhBytes, err := hex.DecodeString(rt.NHopHex); err == nil && len(nhBytes) > 0 {
-			profile := attribute.MPNextHopProfile(attribute.AFI(rt.Family.AFI), attribute.SAFI(rt.Family.SAFI))
-			if hops, err := profile.DecodeNextHops(attribute.AFI(rt.Family.AFI), nhBytes); err == nil && hops.Len() != 0 {
-				addresses := hops.Slice()
-				attrs[routeKeyNextHop] = addresses[0].String()
-				if len(addresses) > 1 {
-					attrs["link-local-next-hop"] = addresses[1].String()
-				}
+	if len(nextHop) > 0 {
+		profile := attribute.MPNextHopProfile(attribute.AFI(fam.AFI), attribute.SAFI(fam.SAFI))
+		if hops, err := profile.DecodeNextHops(attribute.AFI(fam.AFI), nextHop); err == nil && hops.Len() != 0 {
+			addresses := hops.Slice()
+			attrs[routeKeyNextHop] = addresses[0].String()
+			if len(addresses) > 1 {
+				attrs["link-local-next-hop"] = addresses[1].String()
 			}
 		}
 	}
@@ -1185,10 +1217,12 @@ func (r *AdjRIBInManager) queryRoutes(selectorStr string, pipes []sdk.PipeOperat
 	}
 	collected := make([]sortableRoute, 0)
 	if walkErr == nil && !opts.emptyTable {
-		for peer, routes := range r.ribIn {
-			routes.Range(func(key compactRouteKey, seq uint64, rt *RawRoute) bool {
-				src := r.routeSourceLocked(peer, rt.ConnectionID)
-				ok, attrBytes, attrDecoded, err := opts.admits(peerSel, src, key, rt)
+		var attrHex attrHexWriter
+		for peer, table := range r.store.tables {
+			table.walkAfter(0, func(route storedRoute) bool {
+				facts := route.facts()
+				src := r.routeSourceLocked(peer, facts.connectionID)
+				key, ok, err := opts.admits(peerSel, src, route, &facts)
 				if err != nil {
 					walkErr = err
 					return false
@@ -1201,21 +1235,20 @@ func (r *AdjRIBInManager) queryRoutes(selectorStr string, pipes []sdk.PipeOperat
 				keyStr := key.Fam.String() + ":" + routeName
 				// RFC 7911 Section 3 reserves no identifier value, so the key shows
 				// the identifier whenever the route carries one, zero included.
-				if rt.HasPathID {
+				if facts.hasPathID {
 					keyStr += ":" + textbuf.StringUint32(key.PathID)
 				}
-				if !attrDecoded {
-					attrBytes, err = rawRouteAttrBytes(rt)
-					if err != nil {
-						walkErr = opererr.Wrap(err,
-							"corrupt stored path attributes for "+routeName,
-							"Adj-RIB-In could not hex-decode the stored attribute bytes for this route",
-							"ze doctor",
-						)
-						return false
-					}
+				attrBytes, nextHopField, err := route.octets()
+				if err != nil {
+					walkErr = opererr.Wrap(err,
+						"the stored path attributes of "+routeName+" cannot be read",
+						"Adj-RIB-In lost the attributes of this route, which is a defect of Ze",
+						"ze doctor",
+					)
+					return false
 				}
-				attrs := decodeRawRouteAttributes(rt, attrBytes)
+				nlriHex := hex.EncodeToString(route.appendNLRI(nil))
+				attrs := decodeRouteAttributes(facts.family, nextHopField, attrBytes)
 				var nextHopVal any
 				if nextHop, ok := attrs[routeKeyNextHop]; ok {
 					nextHopVal = nextHop
@@ -1227,38 +1260,38 @@ func (r *AdjRIBInManager) queryRoutes(selectorStr string, pipes []sdk.PipeOperat
 				}
 				attrs[routeKeyAddress] = peer.address.String()
 				attrs["key"] = keyStr
-				attrs[routeKeyNHopHex] = rt.NHopHex
-				attrs[routeKeyAttrHex] = rt.AttrHex
-				attrs[routeKeyNLRIHex] = rt.NLRIHex
-				attrs["seq-index"] = seq
-				attrs[routeKeyPeerOwner] = textbuf.StringUint(rt.SourceOwner)
-				attrs[routeKeyConnectionID] = textbuf.StringUint(rt.ConnectionID)
-				attrs[routeKeyValidationState] = rt.ValidationState
-				attrs[routeKeyIneligible] = rt.Ineligible
-				attrs[routeKeyFiltered] = rt.ImportFiltered
+				attrs[routeKeyNHopHex] = hex.EncodeToString(nextHopField)
+				attrs[routeKeyAttrHex] = attrHex.text(attrBytes, nextHopField, facts.nextHopLeftOut)
+				attrs[routeKeyNLRIHex] = nlriHex
+				attrs["seq-index"] = facts.sequence
+				attrs[routeKeyPeerOwner] = textbuf.StringUint(facts.owner)
+				attrs[routeKeyConnectionID] = textbuf.StringUint(facts.connectionID)
+				attrs[routeKeyValidationState] = facts.validationState
+				attrs[routeKeyIneligible] = facts.ineligible
+				attrs[routeKeyFiltered] = facts.importFiltered
 				if src.nameKnown {
 					attrs[routeKeyPeer] = src.name
 				}
-				if rt.HasPathID {
-					attrs[routeKeyPathID] = rt.PathID
+				if facts.hasPathID {
+					attrs[routeKeyPathID] = facts.pathID
 				}
-				if rt.FilterStep != "" {
-					attrs[routeKeyFilterStep] = rt.FilterStep
+				if facts.filterStep != "" {
+					attrs[routeKeyFilterStep] = facts.filterStep
 				}
 
 				hiddenVal := false
 				var hiddenReasonVal any
-				if rt.Ineligible {
+				if facts.ineligible {
 					hiddenVal = true
 					hiddenReasonVal = hiddenReasonValidationIneligible
-				} else if rt.ImportFiltered {
+				} else if facts.importFiltered {
 					hiddenVal = true
 					hiddenReasonVal = hiddenReasonImportPolicyDenied
 				}
 
 				routeMap := map[string]any{
 					routeKeyPrefix:     routeName,
-					routeKeyFamily:     rt.Family.String(),
+					routeKeyFamily:     facts.family.String(),
 					rowKeyProtocol:     protocolNameBGP,
 					rowKeySelected:     false,
 					routeKeyNextHop:    nextHopVal,
@@ -1273,29 +1306,29 @@ func (r *AdjRIBInManager) queryRoutes(selectorStr string, pipes []sdk.PipeOperat
 					rowKeyECMPPaths:    nil,
 					routeKeyAttributes: attrs,
 				}
-				owner := rt.SourceOwner
+				owner := facts.owner
 				if owner == 0 {
 					owner = peer.owner
 				}
 				selQuery := ribinspect.SelectionQuery{
 					Peer:         peer.address,
 					PeerOwner:    owner,
-					ConnectionID: rt.ConnectionID,
-					Family:       rt.Family,
+					ConnectionID: facts.connectionID,
+					Family:       facts.family,
 					Prefix:       key.Prefix,
-					PathID:       rt.PathID,
-					AddPath:      rt.HasPathID,
+					PathID:       facts.pathID,
+					AddPath:      facts.hasPathID,
 				}
 				if !key.Prefix.IsValid() {
-					selQuery.NLRIHex = rt.NLRIHex
+					selQuery.NLRIHex = nlriHex
 				}
 				collected = append(collected, sortableRoute{
 					addr:     peer.address,
 					owner:    peer.owner,
-					fam:      rt.Family,
+					fam:      facts.family,
 					prefix:   routeName,
 					pathID:   key.PathID,
-					seq:      seq,
+					seq:      facts.sequence,
 					row:      routeMap,
 					selQuery: selQuery,
 				})
@@ -1306,6 +1339,7 @@ func (r *AdjRIBInManager) queryRoutes(selectorStr string, pipes []sdk.PipeOperat
 			}
 		}
 	}
+	opts.endWalkLocked()
 	r.mu.RUnlock()
 	if walkErr != nil {
 		return statusError, nil, walkErr
@@ -1675,30 +1709,42 @@ func (r *AdjRIBInManager) revalidateCommand(args []string) (string, any, error) 
 
 	var routes []map[string]any
 	allPrefixes := prefix == "*"
-	for peer, peerRoutes := range r.ribIn {
-		peerRoutes.Range(func(key compactRouteKey, _ uint64, rt *RawRoute) bool {
-			if rt.Family != fam {
+	var readErr error
+	var attrHex attrHexWriter
+	for peer, table := range r.store.tables {
+		table.walkAfter(0, func(route storedRoute) bool {
+			if route.header().family() != fam {
 				return true
 			}
-			if !allPrefixes && key.routeName() != prefix {
+			name := route.key().routeName()
+			if !allPrefixes && name != prefix {
 				return true
+			}
+			facts := route.facts()
+			attributes, nextHop, err := route.octets()
+			if err != nil {
+				readErr = err
+				return false
 			}
 			routes = append(routes, map[string]any{
 				routeKeyPeer:            peer.address.String(),
 				routeKeyFamily:          famStr,
-				routeKeyPrefix:          key.routeName(),
-				routeKeyAttrHex:         rt.AttrHex,
-				routeKeyNHopHex:         rt.NHopHex,
-				routeKeyNLRIHex:         rt.NLRIHex,
-				routeKeyValidationState: rt.ValidationState,
-				routeKeyIneligible:      rt.Ineligible,
-				routeKeyPathID:          rt.PathID,
-				"msg-id":                rt.MsgID,
-				routeKeyPeerOwner:       textbuf.StringUint(rt.SourceOwner), routeKeyConnectionID: textbuf.StringUint(rt.ConnectionID),
-				"source-receipt": textbuf.StringUint(rt.SourceReceipt),
+				routeKeyPrefix:          name,
+				routeKeyAttrHex:         attrHex.text(attributes, nextHop, facts.nextHopLeftOut),
+				routeKeyNHopHex:         hex.EncodeToString(nextHop),
+				routeKeyNLRIHex:         hex.EncodeToString(route.appendNLRI(nil)),
+				routeKeyValidationState: facts.validationState,
+				routeKeyIneligible:      facts.ineligible,
+				routeKeyPathID:          facts.pathID,
+				"msg-id":                facts.messageID,
+				routeKeyPeerOwner:       textbuf.StringUint(facts.owner), routeKeyConnectionID: textbuf.StringUint(facts.connectionID),
+				"source-receipt": textbuf.StringUint(facts.receipt),
 			})
 			return true
 		})
+		if readErr != nil {
+			return statusError, "", fmt.Errorf("request bgp adj-rib-in revalidate: %w", readErr)
+		}
 	}
 
 	return statusDone, map[string]any{"routes": routes}, nil
@@ -1709,23 +1755,28 @@ func (r *AdjRIBInManager) revalidateCommand(args []string) (string, any, error) 
 // the routes the other limits admit, so admits keeps only that prefix's
 // paths. The longest match is taken over the whole selection, never per peer:
 // a peer holding only a shorter covering prefix contributes no row. It does
-// nothing when the line names no longest-match. Caller holds r.mu.
+// nothing when the line names no longest-match. Caller holds r.mu, and keeps it
+// for the walk that follows.
 func (r *AdjRIBInManager) resolveLongestMatchLocked(opts *adjRIBInQueryOptions, peerSel *selector.Selector) error {
 	if !opts.longestMatchAddr.IsValid() {
 		return nil
 	}
 	opts.longestBits = make(map[family.Family]int)
 	var walkErr error
-	for peer, routes := range r.ribIn {
-		routes.Range(func(key compactRouteKey, _ uint64, rt *RawRoute) bool {
+	for peer, table := range r.store.tables {
+		table.walkAfter(0, func(route storedRoute) bool {
+			key := route.key()
 			if !key.Prefix.IsValid() {
 				return true
 			}
 			if !key.Prefix.Contains(opts.longestMatchAddr) {
 				return true
 			}
-			src := r.routeSourceLocked(peer, rt.ConnectionID)
-			ok, _, _, err := opts.admitsSelection(peerSel, src, key, rt)
+			facts := route.facts()
+			if !opts.admitsSource(peerSel, r.routeSourceLocked(peer, facts.connectionID), &facts) {
+				return true
+			}
+			ok, err := opts.admitsSelection(key, route, &facts)
 			if err != nil {
 				walkErr = err
 				return false
@@ -1733,13 +1784,13 @@ func (r *AdjRIBInManager) resolveLongestMatchLocked(opts *adjRIBInQueryOptions, 
 			if !ok {
 				return true
 			}
-			bits, held := opts.longestBits[rt.Family]
+			bits, held := opts.longestBits[key.Fam]
 			if held {
 				if key.Prefix.Bits() <= bits {
 					return true
 				}
 			}
-			opts.longestBits[rt.Family] = key.Prefix.Bits()
+			opts.longestBits[key.Fam] = key.Prefix.Bits()
 			return true
 		})
 		if walkErr != nil {

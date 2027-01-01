@@ -662,21 +662,7 @@ func buildStaleForwardSourcePayload(batch *bgptypes.NLRIBatch, src *relaySource)
 	}
 
 	legacyIPv4 := fam == family.IPv4Unicast && len(nextHop) == 4
-	keptAttrLen := 0
-	for idx := range scanned {
-		s := scanned[idx]
-		if isRelayStrippedAttr(s.code, legacyIPv4) {
-			scanned[idx] = relayAttrSpan{code: s.code, start: keptAttrLen, end: keptAttrLen}
-			continue
-		}
-		n := s.end - s.start
-		if keptAttrLen != s.start {
-			copy(attrsCopy[keptAttrLen:keptAttrLen+n], attrsCopy[s.start:s.end])
-		}
-		scanned[idx] = relayAttrSpan{code: s.code, start: keptAttrLen, end: keptAttrLen + n}
-		keptAttrLen += n
-	}
-	attrs := attrsCopy[:keptAttrLen]
+	attrs := attrsCopy[:compactRelayAttrs(scanned, attrsCopy, legacyIPv4)]
 
 	nlriLen := 0
 	for _, item := range batch.NLRIs {

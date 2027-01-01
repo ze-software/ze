@@ -7922,14 +7922,18 @@ Column orders: `names`, `count`
 
 ### `show metrics pool`
 
-Returns allocated entries, reference counts, and deduplication hit
-rates per attribute type. Watch the dedup rate to gauge how much
-memory pooling is saving you.
+Shows how much memory each table of BGP route attributes uses. Ze
+stores each value once, and routes share it. Live values are in use.
+Waiting values are released and not freed yet, because a read can
+still see them. Some always wait. A number that grows and does not
+come down means that one read lasts too long: see show doctor. Free
+is room that the next values take, and needs no action. The dedup
+rate is the share of the stored values that were there already.
 
 Mode: read-only | Wire: `ze-bgp:pool-stats`
 Usage: `show metrics pool`
 Answer shape: `tab`
-Column orders: `name`, `live-slots`, `dead-slots`, `live-bytes`, `dead-bytes`, `intern`, `hits`, `dedup-rate`
+Column orders: `name`, `live-slots`, `waiting-slots`, `free-slots`, `live-bytes`, `waiting-bytes`, `free-bytes`, `intern`, `hits`, `dedup-rate`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 

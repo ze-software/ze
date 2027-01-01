@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/family"
 )
@@ -45,8 +46,18 @@ func TestMRTDumpKeepsTheAttributesOfARouteWithdrawnDuringIt(t *testing.T) {
 		OnPeer: func(string, uint32, [4]byte, bool) uint16 { return 0 },
 		OnRoute: func(_, _, _ uint16, _ uint8, prefix, attrs []byte) {
 			if len(got) == 0 {
+				var later []storage.RouteEntry
 				for i := byte(1); i <= routes; i++ {
-					require.True(t, peerRIB.Remove(family.IPv4Unicast, []byte{24, 203, 0, i}))
+					nlri := []byte{24, 203, 0, i}
+					stored, found := peerRIB.Lookup(family.IPv4Unicast, nlri)
+					require.True(t, found)
+					if i != prefix[2] { // the dump has read that one already
+						later = append(later, stored)
+					}
+					require.True(t, peerRIB.Remove(family.IPv4Unicast, nlri))
+				}
+				for i := range later {
+					requireStillHeld(t, &later[i], "the dump")
 				}
 				for i := byte(1); i <= routes; i++ {
 					peerRIB.Insert(family.IPv4Unicast, mrtDumpAttrsFrom(routes+i), []byte{24, 198, 51, i})

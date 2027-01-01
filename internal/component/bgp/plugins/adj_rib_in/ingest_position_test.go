@@ -16,14 +16,11 @@ import (
 
 // storePositionRoute stores one route of UPDATE msgID, and then notes the UPDATE, in
 // the order live ingest does it.
-func storePositionRoute(r *AdjRIBInManager, prefix string, msgID uint64) {
+func storePositionRoute(t *testing.T, r *AdjRIBInManager, prefix string, msgID uint64) {
+	t.Helper()
 	r.mu.Lock()
-	source := receivedPeer{address: netip.MustParseAddr("192.0.2.1")}
-	if r.ribIn[source] == nil {
-		r.ribIn[source] = newSeqMap()
-	}
-	r.seqCounter++
-	r.ribIn[source].Put(routeKeyFromStrings(family.IPv4Unicast, prefix, 0), r.seqCounter, &RawRoute{
+	routes := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("192.0.2.1")})
+	routes.Put(routeKeyFromStrings(family.IPv4Unicast, prefix, 0), r.store.sequence+1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000", MsgID: msgID,
 	})
 	r.mu.Unlock()
@@ -40,11 +37,11 @@ func storePositionRoute(r *AdjRIBInManager, prefix string, msgID uint64) {
 func TestReplayPageClaimsNoUpdateItDoesNotHold(t *testing.T) {
 	r := newTestManager(t)
 	r.ingestTracked = true
-	storePositionRoute(r, "10.0.0.0/24", 41)
+	storePositionRoute(t, r, "10.0.0.0/24", 41)
 	target := netip.MustParseAddr("192.0.2.9")
 	page, err := r.pageAtPosition(func() (ribevents.ReplayPage, error) {
 		built := r.buildReplayPage(target, 1, replayUpTo(42), ribevents.ReplayPageBudget)
-		storePositionRoute(r, "10.0.1.0/24", 42)
+		storePositionRoute(t, r, "10.0.1.0/24", 42)
 		return built, nil
 	})
 	require.NoError(t, err)
@@ -67,11 +64,11 @@ func TestReplayPageClaimsNoUpdateItDoesNotHold(t *testing.T) {
 func TestReplayPeerClaimsNoUpdateItDidNotSend(t *testing.T) {
 	r := newTestManager(t)
 	r.ingestTracked = true
-	storePositionRoute(r, "10.0.0.0/24", 41)
+	storePositionRoute(t, r, "10.0.0.0/24", 41)
 	relayed := 0
 	r.routeRelayer = func(_ string, routes []rpc.StoredRoute) error {
 		relayed += len(routes)
-		storePositionRoute(r, "10.0.1.0/24", 42)
+		storePositionRoute(t, r, "10.0.1.0/24", 42)
 		return nil
 	}
 	status, answer, err := r.handleCommand("request bgp adj-rib-in replay peer", []string{"192.0.2.9", "0", "42"}, "")

@@ -23,6 +23,7 @@ type PeerRIB struct {
 	// store. Composite protocol names keep the invalid, unrecorded value.
 	// It is never a configured Peer owner or a source-session receipt.
 	peerAddress netip.Addr
+	metricName  string // NameInMetrics
 	mu          sync.RWMutex
 	families    map[family.Family]*FamilyRIB
 	addPath     map[family.Family]bool // ADD-PATH negotiated per family
@@ -51,6 +52,14 @@ func NewAddressPeerRIB(address netip.Addr) (*PeerRIB, error) {
 // address parsed from a protocol name. Invalid means no IP observation was
 // recorded by the generic constructor. It is immutable and safe concurrently.
 func (r *PeerRIB) PeerAddress() netip.Addr { return r.peerAddress }
+
+// NameInMetrics sets the name that the metrics have for this peer, empty for one
+// that the configuration does not have. It MUST be called before the store is
+// shared, because nothing guards the name.
+func (r *PeerRIB) NameInMetrics(name string) { r.metricName = name }
+
+// MetricName answers the name of NameInMetrics.
+func (r *PeerRIB) MetricName() string { return r.metricName }
 
 // NewPeerRIB creates a new PeerRIB for the given peer.
 func NewPeerRIB(peerAddr string) *PeerRIB {
@@ -270,10 +279,10 @@ func (r *PeerRIB) AppendKeyPathsRetained(fam family.Family, key []byte, dst []Pr
 //
 // It exists because Lookup's copy is safe to HOLD and unsafe to READ once the
 // lock is gone. Remove releases an entry's handles under this lock alone
-// (FamilyRIB.Remove), a released slot goes on its shard's free list, and a
-// release build re-interns that slot with other bytes (attrpool, slotReuseEnabled
-// in validate_release.go). So a reader that dereferences a handle after the lock
-// is given back can read another route's attributes rather than an error, and
+// (FamilyRIB.Remove), and the table gives the position of a value that nothing
+// references to another value once no marked read can see it (package attrtable).
+// So a reader that holds neither a reference nor a mark after the lock is given
+// back can read another route's attributes rather than an error, and
 // no lock outside this type prevents it: RIBManager.peerMu protects the
 // peer-keyed maps and not the routes inside a PeerRIB.
 //

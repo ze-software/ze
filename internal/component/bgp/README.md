@@ -15,7 +15,7 @@ The BGP protocol engine: TCP peer sessions, RFC 4271 FSM, lazy zero-copy UPDATE 
 | `ai/digests/wire-and-pools.md` | Wire encoding, buffer ownership, pools, and zero-copy gotchas |
 | `docs/architecture/encoding-context.md` | When `ContextID` equality permits unchanged wire forwarding |
 | `docs/architecture/buffer-architecture.md` | Buffer ownership, pooling, and deliberate-copy triggers |
-| `docs/architecture/pool-architecture.md` | Sharded double-buffered `attrpool` handles and incremental compaction |
+| `docs/architecture/pool-architecture.md` | "Design decisions": the attribute tables of `attrtable` |
 | `docs/architecture/update-building.md` | Building originated UPDATE messages and splitting oversized routes |
 | `docs/architecture/bgp/structural-forwarding.md` | Route-server forwarding path structure and hot-path optimizations |
 | `docs/architecture/bgp/fanout-dedup.md` | Sharing forwarding plans across peer destinations |
@@ -31,8 +31,7 @@ The BGP protocol engine: TCP peer sessions, RFC 4271 FSM, lazy zero-copy UPDATE 
 ## Packages here
 
 - `.` (`package bgp`) — Shared BGP subsystem types and event parsing helpers.
-- `attrpool` — Sharded, double-buffered, reference-counted deduplication pools for wire attributes and NLRIs.
-- `attrtable` — Attribute tables that store each value, AS path and attribute list once, with reference counts and a delayed free, and the hash index they share with the route store of `bgp-adj-rib-in`. They replace `attrpool` plugin by plugin.
+- `attrtable` — Attribute tables that store each value, AS path and attribute list once, with reference counts and a delayed free, and the hash index they share with the route store of `bgp-adj-rib-in`.
 - `blackholecfg` — Per-peer `blackhole` configuration reader shared by honoring, RPKI, and origination paths.
 - `capturediag` — Diagnostic records for incomplete protocol event captures.
 - `cli` — Offline and online BGP CLI commands (`decode`, `encode`, plugin debug shell).

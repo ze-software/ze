@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
 )
 
@@ -153,9 +154,10 @@ func TestInjectAttributeDiscardStoresRouteWithoutAttribute(t *testing.T) {
 	entry, stored := peerRIB.Lookup(family.IPv4Unicast, []byte{0x18, 0x0a, 0x00, 0x00})
 	require.True(t, stored, "the UPDATE continues to be processed: 10.0.0.0/24 is stored")
 
-	bundle := entry.GetBundle()
-	assert.False(t, bundle.HasAggregator(), "the malformed AGGREGATOR is not stored")
-	assert.True(t, bundle.HasOrigin(), "the valid attributes are stored")
+	present := map[attribute.AttributeCode]bool{}
+	require.NoError(t, entry.EachAttribute(func(code attribute.AttributeCode, _ byte, _ []byte) { present[code] = true }))
+	assert.False(t, present[attribute.AttrAggregator], "the malformed AGGREGATOR is not stored")
+	assert.True(t, present[attribute.AttrOrigin], "the valid attributes are stored")
 	wire, err := entry.ToWireBytes()
 	require.NoError(t, err)
 	assert.True(t, bytes.Contains(wire, []byte{0xc0, 0xfc, 0x06, 0x07, 0x02, 0x00, 0x00, 0x00, 0x00}),

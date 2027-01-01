@@ -11,9 +11,18 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+// putClaimsRoute stores the one route whose replay these tests watch.
+func putClaimsRoute(t *testing.T, r *AdjRIBInManager) {
+	t.Helper()
+	m := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
+		Family: family.IPv4Unicast, AttrHex: "40010100",
+		NHopHex: "0a000001", NLRIHex: "180a0000",
+	})
+}
 
 // claimedManagerWithRoute returns a manager holding one stored route, with the
 // peer-up replay role already claimed by another plugin, and the destinations
@@ -21,12 +30,7 @@ import (
 func claimedManagerWithRoute(t *testing.T) (*AdjRIBInManager, *[]string) {
 	t.Helper()
 	r := newTestManager(t)
-	m := seqmap.New[compactRouteKey, *RawRoute]()
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
-		Family: family.IPv4Unicast, AttrHex: "40010100",
-		NHopHex: "0a000001", NLRIHex: "180a0000",
-	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
+	putClaimsRoute(t, r)
 
 	var destinations []string
 	r.routeRelayer = func(dest string, routes []rpc.StoredRoute) error {
@@ -117,12 +121,7 @@ func TestSelfReplayCoversAPeerTheOwnerIsNotFed(t *testing.T) {
 	// one, so it must not turn self-replay off where it was never on.
 	t.Run("unclaimed plugin ignores the retraction", func(t *testing.T) {
 		r := newTestManager(t)
-		m := seqmap.New[compactRouteKey, *RawRoute]()
-		m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
-			Family: family.IPv4Unicast, AttrHex: "40010100",
-			NHopHex: "0a000001", NLRIHex: "180a0000",
-		})
-		r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
+		putClaimsRoute(t, r)
 		var got []string
 		r.routeRelayer = func(d string, routes []rpc.StoredRoute) error {
 			if len(routes) > 0 {

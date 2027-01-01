@@ -66,17 +66,17 @@ func TestAdjRIBInIsolatesVRFs(t *testing.T) {
 
 	// Default and blue have 1 installed route each; red has 1 pending route and 0 installed.
 	host.forInstance("").mu.RLock()
-	assert.Len(t, host.forInstance("").ribIn, 1)
+	assert.Equal(t, 1, installedCount(host.forInstance("")))
 	assert.Empty(t, host.forInstance("").pending)
 	host.forInstance("").mu.RUnlock()
 
 	host.forInstance("red").mu.RLock()
-	assert.Empty(t, host.forInstance("red").ribIn)
+	assert.Zero(t, installedCount(host.forInstance("red")))
 	assert.Len(t, host.forInstance("red").pending, 1)
 	host.forInstance("red").mu.RUnlock()
 
 	host.forInstance("blue").mu.RLock()
-	assert.Len(t, host.forInstance("blue").ribIn, 1)
+	assert.Equal(t, 1, installedCount(host.forInstance("blue")))
 	assert.Empty(t, host.forInstance("blue").pending)
 	host.forInstance("blue").mu.RUnlock()
 

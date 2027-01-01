@@ -63,10 +63,24 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"`ze request peer <peer> teardown 4` to trigger a fresh replay.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPPeerUpReplayIncomplete},
 	},
+	{
+		Code:  codeDoctorBGPAdjRIBInStoreFull,
+		Title: "Adj-RIB-In has no room for received routes",
+		Description: "The store of received routes is full and refused routes of the peer named in the message. Other peers do not " +
+			"get these routes from a replay, and an older route that a refused one replaces is removed too, because the peer no " +
+			"longer announces it. The report goes when the session of the peer ends. Remedy: make the peer send fewer routes, then " +
+			"reset its session with `ze request peer <peer> teardown 4` so that it sends them again.",
+		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPAdjRIBInStoreFull},
+	},
 }
+
+// codeDoctorBGPAdjRIBInStoreFull fires when a received route is refused because
+// an attribute table or the table of its peer has no room left.
+const codeDoctorBGPAdjRIBInStoreFull = "doctor-bgp-adj-rib-in-store-full"
 
 // doctorEventCodes declares the transient report-bus event codes this package raises.
 var doctorEventCodes = []diagnostic.EventCode{
+	{Code: codeDoctorBGPAdjRIBInStoreFull},
 	{Code: codeDoctorBGPAdjRIBInNLRIKeyFailed},
 	{Code: codeDoctorBGPPeerUpReplayIncomplete},
 }

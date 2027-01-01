@@ -19,12 +19,12 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/ribinspect"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -45,7 +45,7 @@ func newTestManager(t *testing.T) *AdjRIBInManager {
 	t.Cleanup(func() { _ = p.Close() })
 	return &AdjRIBInManager{
 		plugin:                p,
-		ribIn:                 make(map[receivedPeer]*seqmap.Map[compactRouteKey, *RawRoute]),
+		store:                 newReceivedStore(newSharedOctets(), attribute.NextHopInsertOffset),
 		peerUp:                make(map[netip.Addr]bool),
 		pending:               make(map[compactPendingKey]*pendingRoute),
 		earlyDecisions:        make(map[compactPendingKey]*earlyDecision),
@@ -98,10 +98,6 @@ func testPeerJSON(t *testing.T) json.RawMessage {
 	})
 }
 
-// TestStoreReceivedRoute verifies RawRoute is stored with hex fields from format=full event.
-//
-// VALIDATES: RawRoute stored with AttrHex, NHopHex, NLRIHex from format=full event.
-// PREVENTS: Raw hex fields being discarded or parsed into Route structs.
 func mustMarshalAny(v any) []byte {
 	switch d := v.(type) {
 	case json.RawMessage:
@@ -112,6 +108,11 @@ func mustMarshalAny(v any) []byte {
 	}
 }
 
+// TestStoreReceivedRoute verifies what a format=full event leaves in the store.
+//
+// VALIDATES: the attributes, the next hop and the NLRI of the event are stored as
+// the octets they came in.
+// PREVENTS: received octets being discarded, or parsed and written anew.
 func TestStoreReceivedRoute(t *testing.T) {
 	r := newTestManager(t)
 
@@ -130,14 +131,14 @@ func TestStoreReceivedRoute(t *testing.T) {
 
 	r.handleReceived(event)
 
-	require.Contains(t, r.ribIn, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, "should have peer entry")
-	routes := r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}]
+	routes := storedFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	require.NotNil(t, routes, "should have peer entry")
 	require.Equal(t, 1, routes.Len(), "should have 1 route")
 
 	// Find the stored route via Range
-	var route *RawRoute
+	var route *hexRoute
 	var routeSeq uint64
-	routes.Range(func(_ compactRouteKey, seq uint64, rt *RawRoute) bool {
+	routes.Range(func(_ compactRouteKey, seq uint64, rt *hexRoute) bool {
 		route = rt
 		routeSeq = seq
 		return true
@@ -181,11 +182,11 @@ func TestHandleReceivedStructuredIPv4NextHop(t *testing.T) {
 		},
 	})
 
-	routes, ok := r.ribIn[receivedPeer{address: netip.MustParseAddr("172.30.0.3")}]
-	require.True(t, ok, "should have peer entry")
+	routes := storedFrom(t, r, receivedPeer{address: netip.MustParseAddr("172.30.0.3")})
+	require.NotNil(t, routes, "should have peer entry")
 	require.Equal(t, 3, routes.Len(), "should store all announced routes")
 
-	routes.Range(func(key compactRouteKey, _ uint64, route *RawRoute) bool {
+	routes.Range(func(key compactRouteKey, _ uint64, route *hexRoute) bool {
 		assert.Equal(t, "ac1e0003", route.NHopHex, "route %s should keep NEXT_HOP", key)
 		return true
 	})
@@ -202,7 +203,7 @@ func TestStoreAllFamilies(t *testing.T) {
 	r := newTestManager(t)
 
 	// Valid RFC 4364 VPN wire NLRI (label + RD + 10.0.0.0/24).
-	// The full wire NLRI must be stored as-is; prefixToWireHex would produce
+	// The full wire NLRI must be stored as-is; prefixToWire would produce
 	// bare IPv4 bytes "180a0000" which is wrong for VPN wire format.
 	wireNLRI := vpnNLRI(labelOneBottom, rd(1), 10, 0, 0)
 	wireHex := hex.EncodeToString(wireNLRI)
@@ -220,12 +221,13 @@ func TestStoreAllFamilies(t *testing.T) {
 
 	r.handleReceived(event)
 
-	require.Contains(t, r.ribIn, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
-	require.Equal(t, 1, r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Len(), "VPN route should be stored")
+	routes := storedFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	require.NotNil(t, routes)
+	require.Equal(t, 1, routes.Len(), "VPN route should be stored")
 
-	// Verify the full VPN wire NLRI is stored, not bare prefixToWireHex output.
-	var route *RawRoute
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Range(func(_ compactRouteKey, _ uint64, rt *RawRoute) bool {
+	// Verify the full VPN wire NLRI is stored, not bare prefixToWire output.
+	var route *hexRoute
+	routes.Range(func(_ compactRouteKey, _ uint64, rt *hexRoute) bool {
 		route = rt
 		return true
 	})
@@ -248,12 +250,13 @@ func TestStoreAllFamilies(t *testing.T) {
 			},
 		},
 	})
-	assert.NotContains(t, rMalformed.ribIn, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	assert.Zero(t, installedCount(rMalformed), "no route of a malformed NLRI section is stored")
+	assert.Empty(t, rMalformed.pending, "no route of a malformed NLRI section waits for validation")
 }
 
-// TestRemoveWithdrawnRoute verifies withdrawal removes route from ribIn.
+// TestRemoveWithdrawnRoute verifies withdrawal removes route from the store.
 //
-// VALIDATES: Withdrawn routes are removed from ribIn.
+// VALIDATES: Withdrawn routes are removed from the store.
 // PREVENTS: Stale route state after withdrawal.
 func TestRemoveWithdrawnRoute(t *testing.T) {
 	r := newTestManager(t)
@@ -272,7 +275,7 @@ func TestRemoveWithdrawnRoute(t *testing.T) {
 		},
 	}
 	r.handleReceived(announce)
-	require.Equal(t, 1, r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Len())
+	require.Equal(t, 1, routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Len())
 
 	// Then withdraw
 	withdraw := &bgp.Event{
@@ -287,12 +290,12 @@ func TestRemoveWithdrawnRoute(t *testing.T) {
 		},
 	}
 	r.handleReceived(withdraw)
-	assert.Equal(t, 0, r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Len(), "route should be removed after withdrawal")
+	assert.Equal(t, 0, routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Len(), "route should be removed after withdrawal")
 }
 
 // TestAdjRIBInRFC7606TreatAsWithdrawRemovesRoute proves the Adj-RIB-In consequence of RFC
 // 7606 Section 2: when treat-as-withdraw is used, the affected route is REMOVED from the
-// Adj-RIB-In. It observes the ribIn map directly, not merely that a withdrawal-shaped
+// Adj-RIB-In. It observes the store directly, not merely that a withdrawal-shaped
 // message was dispatched -- that dispatch is RFC7606-2-1's concern, proven separately in
 // the reactor (TestSessionRFC7606TreatAsWithdrawDispatchesWithdrawal).
 //
@@ -334,7 +337,7 @@ func TestAdjRIBInRFC7606TreatAsWithdrawRemovesRoute(t *testing.T) {
 		0x08, 0x0a, // NLRI 10.0.0.0/8
 	}
 	feed(announce)
-	require.Equal(t, 1, r.ribIn[receivedPeer{address: peer}].Len(),
+	require.Equal(t, 1, routesFrom(t, r, receivedPeer{address: peer}).Len(),
 		"2-5 positive: a valid UPDATE leaves its route in the Adj-RIB-In")
 
 	// The same prefix re-announced with a MALFORMED ORIGIN (length 2), run through the RFC
@@ -350,7 +353,7 @@ func TestAdjRIBInRFC7606TreatAsWithdrawRemovesRoute(t *testing.T) {
 	withdrawal, changed := message.SynthesizeWithdraw(malformed, false)
 	require.True(t, changed, "treat-as-withdraw must produce a withdrawal for an announced route")
 	feed(withdrawal)
-	assert.Equal(t, 0, r.ribIn[receivedPeer{address: peer}].Len(),
+	assert.Equal(t, 0, routesFrom(t, r, receivedPeer{address: peer}).Len(),
 		"2-5 negative: treat-as-withdraw must remove the route from the Adj-RIB-In")
 }
 
@@ -362,28 +365,25 @@ func TestReplayAllSources(t *testing.T) {
 	r := newTestManager(t)
 
 	// Store routes from peer A
-	m1 := seqmap.New[compactRouteKey, *RawRoute]()
-	m1.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
+	m1 := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m1.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "180a0000",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m1
 
 	// Store routes from peer B
-	m2 := seqmap.New[compactRouteKey, *RawRoute]()
-	m2.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 2, &RawRoute{
+	m2 := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.2")})
+	m2.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 2, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000002", NLRIHex: "180a0001",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.2")}] = m2
 
 	// Store routes from target peer X (should be excluded)
-	m3 := seqmap.New[compactRouteKey, *RawRoute]()
-	m3.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.2.0/24", 0), 3, &RawRoute{
+	m3 := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.3")})
+	m3.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.2.0/24", 0), 3, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000003", NLRIHex: "180a0002",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.3")}] = m3
 
 	// Replay for target peer 10.0.0.3, from-index 0
 	cmds, _ := r.buildReplayRoutes(netip.MustParseAddr("10.0.0.3"), 0, unboundedReplay())
@@ -411,24 +411,23 @@ func TestReplayAllSources(t *testing.T) {
 // The ">= from-index" this previously asserted was the defect, not the contract:
 // bgp-rs feeds the previous call's `last-index` (the highest sequence it has
 // already received) straight back in, so an inclusive read re-relays that route
-// on every delta iteration. See buildReplayRoutes' doc comment.
+// on every delta iteration. See selfReplayRoutes' doc comment.
 func TestReplayFromIndex(t *testing.T) {
 	r := newTestManager(t)
 
-	m := seqmap.New[compactRouteKey, *RawRoute]()
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
+	m := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "180a0000",
 	})
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 5, &RawRoute{
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 5, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "180a0001",
 	})
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.2.0/24", 0), 10, &RawRoute{
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.2.0/24", 0), 10, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "180a0002",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
 
 	// Replay from cursor 5 → only routes with SeqIndex > 5 (the route AT 5 was
 	// already delivered in the batch that produced the cursor).
@@ -443,23 +442,22 @@ func TestReplayFromIndex(t *testing.T) {
 // VALIDATES: buildReplayRoutes(peer, lastIndex) returns zero routes when no route
 // has been stored since lastIndex was issued.
 // PREVENTS: the duplicate a route-server client saw as the same UPDATE arriving
-// twice back to back. seqmap.Since is inclusive (seq >= fromSeq), so before the
-// fix this round trip re-relayed the boundary route; `replayed` was therefore
+// twice back to back. The walk of that time was inclusive (seq >= fromSeq), so
+// before the fix this round trip re-relayed the boundary route; `replayed` was therefore
 // never 0, and bgp-rs's convergence loop (replayConvergenceMax = 10) ran to its
 // cap re-sending that one route on every attempt instead of exiting early.
 func TestReplayCursorRoundTripTerminates(t *testing.T) {
 	r := newTestManager(t)
 
-	m := seqmap.New[compactRouteKey, *RawRoute]()
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
+	m := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "180a0000",
 	})
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 2, &RawRoute{
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 2, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "180a0001",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
 
 	target := netip.MustParseAddr("10.0.0.99")
 
@@ -473,7 +471,7 @@ func TestReplayCursorRoundTripTerminates(t *testing.T) {
 	assert.Zero(t, secondLast, "no routes delivered means no new last-index")
 
 	// A route stored after the cursor is still picked up.
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.2.0/24", 0), 3, &RawRoute{
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.2.0/24", 0), 3, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "180a0002",
 	})
@@ -490,12 +488,11 @@ func TestReplayCursorRoundTripTerminates(t *testing.T) {
 func TestReplayReturnsLastIndex(t *testing.T) {
 	r := newTestManager(t)
 
-	m := seqmap.New[compactRouteKey, *RawRoute]()
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 42, &RawRoute{
+	m := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 42, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "180a0000",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
 
 	_, lastIdx := r.buildReplayRoutes(netip.MustParseAddr("10.0.0.99"), 0, unboundedReplay())
 	assert.Equal(t, uint64(42), lastIdx, "last-index should be max SeqIndex of replayed routes")
@@ -528,7 +525,7 @@ func TestSequenceIndexMonotonic(t *testing.T) {
 
 	// Collect sequence indices via Range
 	var indices []uint64
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Range(func(_ compactRouteKey, seq uint64, _ *RawRoute) bool {
+	routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Range(func(_ compactRouteKey, seq uint64, _ *hexRoute) bool {
 		indices = append(indices, seq)
 		return true
 	})
@@ -545,18 +542,17 @@ func TestSequenceIndexMonotonic(t *testing.T) {
 
 // TestClearPeerOnDown verifies peer down clears that peer's routes.
 //
-// VALIDATES: Peer state=down clears ribIn for that peer.
+// VALIDATES: Peer state=down clears the store for that peer.
 // PREVENTS: Stale routes persisting after peer disconnect.
 func TestClearPeerOnDown(t *testing.T) {
 	r := newTestManager(t)
 
 	// Pre-populate routes
-	m := seqmap.New[compactRouteKey, *RawRoute]()
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
+	m := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "180a0000",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
 	r.peerUp[netip.MustParseAddr("10.0.0.1")] = true
 
 	// Peer goes down
@@ -569,7 +565,7 @@ func TestClearPeerOnDown(t *testing.T) {
 
 	r.handleState(downEvent)
 
-	assert.Nil(t, r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}], "routes should be cleared on peer down")
+	assert.Nil(t, r.store.table(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}), "routes should be cleared on peer down")
 	assert.False(t, r.peerUp[netip.MustParseAddr("10.0.0.1")], "peer should be marked down")
 }
 
@@ -592,7 +588,7 @@ func TestNHopToHex(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := nhopToHex(tt.ip)
+			got := hex.EncodeToString(nextHopFromText(tt.ip))
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -610,14 +606,13 @@ func TestNHopToHex(t *testing.T) {
 func TestReplayRouteCarriesSource(t *testing.T) {
 	r := newTestManager(t)
 
-	m := seqmap.New[compactRouteKey, *RawRoute]()
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
+	m := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
 		Family:  family.IPv4Unicast,
 		AttrHex: "400101004002060201000000c8",
 		NHopHex: "0a000001",
 		NLRIHex: "180a0000",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
 
 	routes, _ := r.buildReplayRoutes(netip.MustParseAddr("10.0.0.99"), 0, unboundedReplay())
 	require.Len(t, routes, 1)
@@ -627,6 +622,8 @@ func TestReplayRouteCarriesSource(t *testing.T) {
 		Attr:       []byte{0x40, 0x01, 0x01, 0x00, 0x40, 0x02, 0x06, 0x02, 0x01, 0x00, 0x00, 0x00, 0xc8},
 		NextHop:    []byte{0x0a, 0x00, 0x00, 0x01},
 		NLRI:       []byte{0x18, 0x0a, 0x00, 0x00},
+		// The store keeps one framing for every route.
+		NLRIFraming: rpc.NLRIFramingPrefixOnly,
 		// A replay is the destination's initial update.
 		InitialUpdate: true,
 	}, routes[0])
@@ -640,14 +637,12 @@ func TestReplayRouteCarriesSource(t *testing.T) {
 func TestHandleCommand_Status(t *testing.T) {
 	r := newTestManager(t)
 
-	m1 := seqmap.New[compactRouteKey, *RawRoute]()
-	m1.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{Family: family.IPv4Unicast})
-	m1.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 2, &RawRoute{Family: family.IPv4Unicast})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m1
+	m1 := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m1.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{Family: family.IPv4Unicast})
+	m1.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 2, &hexRoute{Family: family.IPv4Unicast})
 
-	m2 := seqmap.New[compactRouteKey, *RawRoute]()
-	m2.Put(routeKeyFromStrings(family.IPv6Unicast, "2001:db8::/32", 0), 3, &RawRoute{Family: family.IPv6Unicast})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.2")}] = m2
+	m2 := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.2")})
+	m2.Put(routeKeyFromStrings(family.IPv6Unicast, "2001:db8::/32", 0), 3, &hexRoute{Family: family.IPv6Unicast})
 	status, data, err := r.handleCommand(cmdAdjRIBInQueryStatus, nil, "")
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
@@ -680,14 +675,13 @@ func TestHandleCommand_Status(t *testing.T) {
 func TestHandleCommand_Show(t *testing.T) {
 	r := newTestManager(t)
 
-	m := seqmap.New[compactRouteKey, *RawRoute]()
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
+	m := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
 		Family:  family.IPv4Unicast,
 		AttrHex: "40010100",
 		NHopHex: "0a000001",
 		NLRIHex: "180a0000",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
 	status, data, err := r.handleCommand(
 		cmdAdjRIBInQueryRoutes,
 		nil,
@@ -720,22 +714,20 @@ func TestHandleCommand_Show(t *testing.T) {
 func TestHandleCommand_ShowSelectorArgCompatibility(t *testing.T) {
 	r := newTestManager(t)
 
-	m1 := seqmap.New[compactRouteKey, *RawRoute]()
-	m1.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
+	m1 := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m1.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
 		Family:  family.IPv4Unicast,
 		AttrHex: "40010100",
 		NHopHex: "0a000001",
 		NLRIHex: "180a0000",
 	})
-	m2 := seqmap.New[compactRouteKey, *RawRoute]()
-	m2.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 2, &RawRoute{
+	m2 := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.2")})
+	m2.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 2, &hexRoute{
 		Family:  family.IPv4Unicast,
 		AttrHex: "40010100",
 		NHopHex: "0a000002",
 		NLRIHex: "180a0001",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m1
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.2")}] = m2
 
 	status, data, err := r.handleCommand(
 		cmdAdjRIBInQueryRoutes,
@@ -761,7 +753,7 @@ func TestHandleCommand_ShowSelectorArgCompatibility(t *testing.T) {
 
 // TestMultipleNLRIsPerUpdate verifies multiple NLRIs in single UPDATE are stored individually.
 //
-// VALIDATES: Each NLRI in a multi-NLRI UPDATE gets its own RawRoute entry.
+// VALIDATES: Each NLRI in a multi-NLRI UPDATE gets its own stored route.
 // PREVENTS: Multiple NLRIs being merged into one entry.
 func TestMultipleNLRIsPerUpdate(t *testing.T) {
 	r := newTestManager(t)
@@ -781,10 +773,10 @@ func TestMultipleNLRIsPerUpdate(t *testing.T) {
 
 	r.handleReceived(event)
 
-	require.Equal(t, 2, r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Len(), "each NLRI should be stored separately")
+	require.Equal(t, 2, routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Len(), "each NLRI should be stored separately")
 
 	// Both should share the same AttrHex (from same UPDATE)
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Range(func(_ compactRouteKey, _ uint64, rt *RawRoute) bool {
+	routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Range(func(_ compactRouteKey, _ uint64, rt *hexRoute) bool {
 		assert.Equal(t, "40010100", rt.AttrHex, "all NLRIs share same attributes")
 		assert.Equal(t, "0a000001", rt.NHopHex, "all NLRIs share same next-hop")
 		return true
@@ -799,12 +791,11 @@ func TestAdjRibInReplayArgsPassthrough(t *testing.T) {
 	r := newTestManager(t)
 
 	// Store a route from source peer 10.0.0.1
-	m := seqmap.New[compactRouteKey, *RawRoute]()
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
+	m := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "180a0000",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
 
 	// Capture the relay instead of reaching a live engine. newTestManager's SDK
 	// plugin has closed connections, so the real call fails -- and since
@@ -868,20 +859,18 @@ func TestHandleState_PeerUpTriggersReplay(t *testing.T) {
 	}
 
 	// Pre-populate routes from peer A (10.0.0.1)
-	m1 := seqmap.New[compactRouteKey, *RawRoute]()
-	m1.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
+	m1 := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m1.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "180a0000",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m1
 
 	// Pre-populate routes from peer B (10.0.0.2)
-	m2 := seqmap.New[compactRouteKey, *RawRoute]()
-	m2.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 2, &RawRoute{
+	m2 := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.2")})
+	m2.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 2, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000002", NLRIHex: "180a0001",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.2")}] = m2
 
 	// Peer C (10.0.0.3) comes up -- should trigger replay of routes from A and B.
 	upEvent := &bgp.Event{
@@ -917,7 +906,7 @@ func TestHandleState_PeerUpEmptyRIB(t *testing.T) {
 	var sendCount int
 	r.routeRelayer = func(_ string, routes []rpc.StoredRoute) error { sendCount += len(routes); return nil }
 
-	// No routes in ribIn -- this is the startup scenario.
+	// No routes in the store -- this is the startup scenario.
 	upEvent := &bgp.Event{
 		Type:  "state",
 		State: "up",
@@ -953,20 +942,18 @@ func TestHandleState_PeerUpSelfExclusion(t *testing.T) {
 
 	// Peer 10.0.0.1 has routes from itself (shouldn't happen normally,
 	// but tests the exclusion logic).
-	m1 := seqmap.New[compactRouteKey, *RawRoute]()
-	m1.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
+	m1 := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m1.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "180a0000",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m1
 
 	// Also routes from another peer
-	m2 := seqmap.New[compactRouteKey, *RawRoute]()
-	m2.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 2, &RawRoute{
+	m2 := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.2")})
+	m2.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), 2, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000002", NLRIHex: "180a0001",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.2")}] = m2
 
 	// Peer 10.0.0.1 comes up
 	upEvent := &bgp.Event{
@@ -1012,12 +999,13 @@ func TestComplexFamilyMultiNLRI(t *testing.T) {
 
 	r.handleReceived(event)
 
-	require.Contains(t, r.ribIn, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
-	require.Equal(t, 2, r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Len(),
+	routes := storedFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	require.NotNil(t, routes)
+	require.Equal(t, 2, routes.Len(),
 		"complex family multi-NLRI should store one entry per valid wire NLRI")
 
 	var got []string
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Range(func(_ compactRouteKey, _ uint64, rt *RawRoute) bool {
+	routes.Range(func(_ compactRouteKey, _ uint64, rt *hexRoute) bool {
 		assert.Equal(t, ipv4VPN, rt.Family)
 		got = append(got, rt.NLRIHex)
 		return true
@@ -1043,12 +1031,11 @@ func TestReplayOwnerDedupe(t *testing.T) {
 	newWithRoute := func(t *testing.T) (*AdjRIBInManager, *[]string) {
 		t.Helper()
 		r := newTestManager(t)
-		m := seqmap.New[compactRouteKey, *RawRoute]()
-		m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
+		m := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+		m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
 			Family: family.IPv4Unicast, AttrHex: "40010100",
 			NHopHex: "0a000001", NLRIHex: "180a0000",
 		})
-		r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
 		var destinations []string
 		r.routeRelayer = func(dest string, routes []rpc.StoredRoute) error {
 			if len(routes) > 0 {

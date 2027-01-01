@@ -15,8 +15,9 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 )
 
-// compactRouteKey is a value-type map key for ribIn seqmap entries, 48 bytes for
-// every family. Building one for a plain prefix allocates nothing.
+// compactRouteKey names one route of a peer. receivedTable finds its routes by it,
+// and it is a value-type map key, 48 bytes for every family. Building one for a
+// plain prefix allocates nothing.
 //
 // A route is keyed by Prefix when its family names routes by a CIDR: the plain
 // unicast and multicast families, and labeled unicast once its label stack is

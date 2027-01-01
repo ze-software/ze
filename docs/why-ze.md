@@ -199,7 +199,7 @@ allocation and decoding costs. `WireUpdate` retains the supplied payload and
 parses sections when needed. These techniques reduce particular costs, and their
 effect on throughput depends on the workload.
 <!-- source: internal/component/bgp/wireu/wire_update.go -- NewWireUpdate, InitWireUpdate, ensureParsed -->
-<!-- source: internal/component/bgp/attrpool/pool.go -- attribute pool -->
+<!-- source: internal/component/bgp/attrtable/group.go -- attribute tables -->
 
 The [performance results](performance.md) describe measured scenarios, with
 their dates and environments. They cannot establish a general percentage cost

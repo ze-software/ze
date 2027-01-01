@@ -28,6 +28,7 @@ const (
 	ribOutFlagLocalOrigin
 	ribOutFlagInputASN4
 	ribOutFlagHasExtra
+	ribOutFlagRefused
 )
 
 type ribOutKeyKind uint8
@@ -225,6 +226,9 @@ func flagsFromEntry(e *ribOutEntry, hasExtra bool) uint16 {
 	}
 	if e.InputASN4 {
 		f |= ribOutFlagInputASN4
+	}
+	if e.refused {
+		f |= ribOutFlagRefused
 	}
 	if hasExtra {
 		f |= ribOutFlagHasExtra
@@ -469,6 +473,7 @@ func (p *peerRibOut) decodeCIDR(ce cidrOutEntry, extra ribOutExtra, hasExtra boo
 		InputKind:          ce.inputKind,
 		InputRail:          ce.inputRail,
 		InputASN4:          ce.flags&ribOutFlagInputASN4 != 0,
+		refused:            ce.flags&ribOutFlagRefused != 0,
 		InputHandle:        ce.inputHandle,
 		InputMPNextHop:     prov.inputMPNextHop,
 	}

@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"net/netip"
 	"reflect"
+	"slices"
 	"testing"
 	"unsafe"
 
@@ -151,8 +152,10 @@ func TestCompactStorePoolExhaustionFailsClosed(t *testing.T) {
 			}
 		}
 	}
-	// One attribute of 65535 octets is 65539 with its header.
-	oversized := append([]byte{0xd0, 99, 0xff, 0xff}, make([]byte, math.MaxUint16)...)
+	// Two attributes that no UPDATE has room for together.
+	attribute := append([]byte{0xd0, 99, 0xff, 0xff}, make([]byte, math.MaxUint16)...)
+	oversized := slices.Concat(attribute, attribute)
+	require.Greater(t, len(oversized), attrtable.ValueOctetsMax)
 	med := []byte{0x80, 4, 4, 1, 2, 3, 4}
 
 	t.Run("oversized attributes", func(t *testing.T) {
@@ -163,7 +166,7 @@ func TestCompactStorePoolExhaustionFailsClosed(t *testing.T) {
 	})
 	t.Run("oversized next hop", func(t *testing.T) {
 		table, unchanged := setup(t)
-		_, err := table.receive(&receivedUpdate{attributes: med, nextHop: make([]byte, math.MaxUint16+1), messageID: 500})
+		_, err := table.receive(&receivedUpdate{attributes: med, nextHop: make([]byte, attrtable.ValueOctetsMax+1), messageID: 500})
 		require.ErrorIs(t, err, attrtable.ErrTooLong)
 		unchanged()
 	})

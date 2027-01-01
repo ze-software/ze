@@ -40,7 +40,7 @@ func (r *RIBManager) advertiseDoctorCheck(name string) ([]rpc.DoctorCheckDiagnos
 	findings = append(findings, r.selectedDispatch.doctorFailures()...)
 	if failure != nil {
 		findings = append(findings, rpc.DoctorCheckDiagnostic{Code: codeDoctorBGPSelectedOutput,
-			Severity: "error", Message: advertiseFailureMessage(failure), Fix: r.advertiseRepair()})
+			Severity: doctorSeverityError, Message: advertiseFailureMessage(failure), Fix: r.advertiseRepair()})
 	}
 	return findings, nil
 }

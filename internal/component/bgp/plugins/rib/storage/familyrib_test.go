@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	attrpool "github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/core/family"
 )
 
@@ -62,7 +61,7 @@ func TestFamilyRIB_OpaqueNonCIDR(t *testing.T) {
 // TestFamilyRIB_OpaqueImplicitWithdraw verifies the same-attrs short-circuit
 // and implicit withdraw on the opaque backend.
 //
-// VALIDATES: re-insert with identical attrs reuses the stored handles and
+// VALIDATES: re-insert with identical attrs keeps the stored references and
 // clears the stale flag; different attrs release the old entry.
 func TestFamilyRIB_OpaqueImplicitWithdraw(t *testing.T) {
 	fam := family.Family{AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN}
@@ -74,33 +73,33 @@ func TestFamilyRIB_OpaqueImplicitWithdraw(t *testing.T) {
 
 	rib.Insert(attrs1, nlri)
 	entry1, _ := rib.lookupEntry(nlri)
-	originSlot := entry1.GetBundle().Origin.Slot()
+	held := entry1.AttributeReferences()
 
 	// Mark stale, then re-insert with identical attrs -- stale flag clears,
-	// handles stay the same.
+	// references stay the same.
 	rib.MarkStale(1)
 	rib.Insert(attrs1, nlri)
 	entry2, ok := rib.lookupEntry(nlri)
 	require.True(t, ok)
 	assert.Equal(t, StaleLevelFresh, entry2.StaleLevel, "stale flag cleared on re-insert")
-	assert.Equal(t, originSlot, entry2.GetBundle().Origin.Slot(), "handles reused on identical attrs")
+	assert.Equal(t, entry1.list, entry2.list, "attribute list kept on identical attrs")
+	assert.Equal(t, entry1.path, entry2.path, "AS_PATH kept on identical attrs")
+	assert.Equal(t, held, entry2.AttributeReferences(), "no reference added on identical attrs")
 	assert.Equal(t, 1, rib.Len())
 }
 
 // TestFamilyRIB_PerAttrDedup verifies per-attribute deduplication.
 //
-// VALIDATES: Routes with same ORIGIN/LOCAL_PREF but different MED share common attrs.
+// VALIDATES: Routes that differ in MED alone share the value of each other attribute.
 // PREVENTS: Full blob duplication when only one attribute differs.
 func TestFamilyRIB_PerAttrDedup(t *testing.T) {
 	rib := newFamilyRIB(family.IPv4Unicast, false)
 	defer rib.Release()
 
-	// Two routes with same ORIGIN and LOCAL_PREF but different MED.
-	// ORIGIN=IGP, LOCAL_PREF=100, MED=10.
-	attrs1 := concat(wireOriginIGP, wireLocalPref100, wireMED100)
-	// ORIGIN=IGP, LOCAL_PREF=100, MED=20.
+	// Two routes with the same attributes but a different MED.
+	attrs1 := concat(wireOriginIGP, wireNextHop, wireLocalPref100, wireMED100, wireCommunity)
 	wireMED20 := []byte{0x80, 0x04, 0x04, 0x00, 0x00, 0x00, 0x14}
-	attrs2 := concat(wireOriginIGP, wireLocalPref100, wireMED20)
+	attrs2 := concat(wireOriginIGP, wireNextHop, wireLocalPref100, wireMED20, wireCommunity)
 
 	nlri1 := []byte{24, 10, 0, 0} // 10.0.0.0/24
 	nlri2 := []byte{24, 10, 0, 1} // 10.0.1.0/24
@@ -114,22 +113,26 @@ func TestFamilyRIB_PerAttrDedup(t *testing.T) {
 
 	entry2, ok := rib.lookupEntry(nlri2)
 	require.True(t, ok, "route 2 should exist")
+	list1, list2 := listOf(t, &entry1), listOf(t, &entry2)
 
-	// ORIGIN and LOCAL_PREF should share pool slots (same values).
-	assert.Equal(t, entry1.GetBundle().Origin.Slot(), entry2.GetBundle().Origin.Slot(),
-		"ORIGIN should share pool slot")
-	assert.Equal(t, entry1.GetBundle().LocalPref.Slot(), entry2.GetBundle().LocalPref.Slot(),
-		"LOCAL_PREF should share pool slot")
+	// Each value that a table holds is stored once.
+	require.False(t, list1.nextHop.IsNone())
+	assert.Equal(t, list1.nextHop, list2.nextHop, "NEXT_HOP should be stored once")
+	require.False(t, list1.communities.IsNone())
+	assert.Equal(t, list1.communities, list2.communities, "COMMUNITIES should be stored once")
 
-	// MED should have different slots (different values).
-	assert.NotEqual(t, entry1.GetBundle().MED.Slot(), entry2.GetBundle().MED.Slot(),
-		"MED should have different pool slots")
+	// The lists differ in the MED and in nothing else, ORIGIN and LOCAL_PREF included.
+	assert.NotEqual(t, entry1.list, entry2.list, "the lists should be different")
+	assert.Equal(t, uint32(100), list1.med)
+	assert.Equal(t, uint32(20), list2.med)
+	list2.med = list1.med
+	assert.Equal(t, list1, list2, "ORIGIN and LOCAL_PREF should be equal")
 }
 
 // TestFamilyRIB_Insert verifies basic insert with per-attr storage.
 //
 // VALIDATES: Insert parses attributes and stores RouteEntry.
-// PREVENTS: Insert failing or not using per-attr pools.
+// PREVENTS: Insert failing or not using the attribute tables.
 func TestFamilyRIB_Insert(t *testing.T) {
 	rib := newFamilyRIB(family.IPv4Unicast, false)
 	defer rib.Release()
@@ -143,9 +146,10 @@ func TestFamilyRIB_Insert(t *testing.T) {
 
 	entry, ok := rib.lookupEntry(nlriBytes)
 	require.True(t, ok)
-	assert.True(t, entry.GetBundle().HasOrigin())
+	_, hasOrigin := entry.Attributes().Origin()
+	assert.True(t, hasOrigin)
 	assert.True(t, entry.HasASPath())
-	assert.True(t, entry.GetBundle().HasNextHop())
+	assert.True(t, entry.Attributes().HasNextHop())
 }
 
 // TestFamilyRIB_InsertRejectsMalformedAttributes verifies malformed attributes are not installed.
@@ -176,31 +180,34 @@ func TestFamilyRIB_ImplicitWithdraw(t *testing.T) {
 
 	nlriBytes := []byte{24, 10, 0, 0} // 10.0.0.0/24
 
-	// First insert with MED=10.
-	attrs1 := concat(wireOriginIGP, wireMED100)
+	// First insert with a MED and a next hop that no other test uses.
+	nextHop := []byte{0x40, 3, 4, 198, 18, 104, 1}
+	attrs1 := concat(wireOriginIGP, nextHop, []byte{0x80, 4, 4, 0xFA, 0xCE, 0, 1})
 	rib.Insert(attrs1, nlriBytes)
 
 	entry1, ok := rib.lookupEntry(nlriBytes)
 	require.True(t, ok)
-	// Save slot values before implicit withdraw releases the entry.
-	origin1Slot := entry1.GetBundle().Origin.Slot()
-	med1Slot := entry1.GetBundle().MED.Slot()
+	// Save the list before implicit withdraw releases the entry.
+	list1 := listOf(t, &entry1)
+	require.Equal(t, uint32(1), entry1.AttributeReferences())
 
-	// Second insert with MED=20 (implicit withdraw).
-	wireMED20 := []byte{0x80, 0x04, 0x04, 0x00, 0x00, 0x00, 0x14}
-	attrs2 := concat(wireOriginIGP, wireMED20)
+	// Second insert with another MED (implicit withdraw).
+	attrs2 := concat(wireOriginIGP, nextHop, []byte{0x80, 4, 4, 0xFA, 0xCE, 0, 2})
 	rib.Insert(attrs2, nlriBytes)
 
 	entry2, ok := rib.lookupEntry(nlriBytes)
 	require.True(t, ok)
+	list2 := listOf(t, &entry2)
 
-	// ORIGIN should share pool slot (same value interned twice).
-	assert.Equal(t, origin1Slot, entry2.GetBundle().Origin.Slot(),
-		"ORIGIN should share pool slot after implicit withdraw")
+	// The next hop is stored once (same value stored twice).
+	assert.Equal(t, list1.nextHop, list2.nextHop,
+		"NEXT_HOP should be stored once after implicit withdraw")
+	assert.Equal(t, list1.origin, list2.origin)
 
 	// MED should be different (different values).
-	assert.NotEqual(t, med1Slot, entry2.GetBundle().MED.Slot(),
-		"MED should have different slot after implicit withdraw")
+	assert.NotEqual(t, list1.med, list2.med,
+		"MED should be different after implicit withdraw")
+	assert.Zero(t, entry1.AttributeReferences(), "the replaced route should give its attribute list back")
 
 	// Still only 1 route.
 	assert.Equal(t, 1, rib.Len())
@@ -208,8 +215,8 @@ func TestFamilyRIB_ImplicitWithdraw(t *testing.T) {
 
 // TestFamilyRIB_Remove verifies route removal.
 //
-// VALIDATES: Remove releases RouteEntry handles.
-// PREVENTS: Memory leak from unreleased handles on remove.
+// VALIDATES: Remove releases what the RouteEntry holds.
+// PREVENTS: Memory leak from unreleased references on remove.
 func TestFamilyRIB_Remove(t *testing.T) {
 	rib := newFamilyRIB(family.IPv4Unicast, false)
 	defer rib.Release()
@@ -219,12 +226,16 @@ func TestFamilyRIB_Remove(t *testing.T) {
 
 	rib.Insert(attrs, nlriBytes)
 	assert.Equal(t, 1, rib.Len())
+	entry, ok := rib.lookupEntry(nlriBytes)
+	require.True(t, ok)
+	held := entry.AttributeReferences()
 
 	removed := rib.Remove(nlriBytes)
 	assert.True(t, removed)
 	assert.Equal(t, 0, rib.Len())
+	assert.Equal(t, held-1, entry.AttributeReferences(), "the removed route should give its attribute list back")
 
-	_, ok := rib.lookupEntry(nlriBytes)
+	_, ok = rib.lookupEntry(nlriBytes)
 	assert.False(t, ok, "route should not exist after remove")
 }
 
@@ -246,8 +257,10 @@ func TestFamilyRIB_IterateEntry(t *testing.T) {
 	var count int
 	rib.IterateEntry(func(nlriBytes []byte, entry RouteEntry) bool {
 		count++
-		assert.True(t, entry.GetBundle().HasOrigin())
-		assert.True(t, entry.GetBundle().HasLocalPref())
+		_, hasOrigin := entry.Attributes().Origin()
+		_, hasLocalPref := entry.Attributes().LocalPref()
+		assert.True(t, hasOrigin)
+		assert.True(t, hasLocalPref)
 		return true
 	})
 
@@ -256,8 +269,8 @@ func TestFamilyRIB_IterateEntry(t *testing.T) {
 
 // TestFamilyRIB_NoOpUpdate verifies same attrs don't create duplicates.
 //
-// VALIDATES: Same NLRI+attrs = no-op (no extra pool refs).
-// PREVENTS: Pool ref leaks from redundant updates.
+// VALIDATES: Same NLRI+attrs = no-op (no extra references).
+// PREVENTS: Reference leaks from redundant updates.
 func TestFamilyRIB_NoOpUpdate(t *testing.T) {
 	rib := newFamilyRIB(family.IPv4Unicast, false)
 	defer rib.Release()
@@ -268,13 +281,14 @@ func TestFamilyRIB_NoOpUpdate(t *testing.T) {
 	// Insert twice with same data.
 	rib.Insert(attrs, nlriBytes)
 	entry1, _ := rib.lookupEntry(nlriBytes)
-	originSlot1 := entry1.GetBundle().Origin.Slot()
+	held := entry1.AttributeReferences()
 
 	rib.Insert(attrs, nlriBytes)
 	entry2, _ := rib.lookupEntry(nlriBytes)
 
-	// Should be same entry (or at least same slots).
-	assert.Equal(t, originSlot1, entry2.GetBundle().Origin.Slot())
+	// Should be same entry, with no reference more.
+	assert.Equal(t, entry1.list, entry2.list)
+	assert.Equal(t, held, entry2.AttributeReferences())
 	assert.Equal(t, 1, rib.Len())
 }
 
@@ -305,18 +319,21 @@ func TestFamilyRIB_ToWireBytes(t *testing.T) {
 	require.NoError(t, err)
 	defer entry2.Release()
 
-	// Verify values match by comparing pool data.
-	origData1, _ := attrpool.Origin.Get(entry.GetBundle().Origin)
-	origData2, _ := attrpool.Origin.Get(entry2.GetBundle().Origin)
-	assert.Equal(t, origData1, origData2, "ORIGIN should match")
+	// Verify values match by comparing the stored values.
+	origin1, ok1 := entry.Attributes().Origin()
+	origin2, ok2 := entry2.Attributes().Origin()
+	assert.True(t, ok1 && ok2, "ORIGIN should be in both")
+	assert.Equal(t, origin1, origin2, "ORIGIN should match")
 
-	lpData1, _ := attrpool.LocalPref.Get(entry.GetBundle().LocalPref)
-	lpData2, _ := attrpool.LocalPref.Get(entry2.GetBundle().LocalPref)
-	assert.Equal(t, lpData1, lpData2, "LOCAL_PREF should match")
+	localPref1, ok1 := entry.Attributes().LocalPref()
+	localPref2, ok2 := entry2.Attributes().LocalPref()
+	assert.True(t, ok1 && ok2, "LOCAL_PREF should be in both")
+	assert.Equal(t, localPref1, localPref2, "LOCAL_PREF should match")
 
-	medData1, _ := attrpool.MED.Get(entry.GetBundle().MED)
-	medData2, _ := attrpool.MED.Get(entry2.GetBundle().MED)
-	assert.Equal(t, medData1, medData2, "MED should match")
+	med1, ok1 := entry.Attributes().MED()
+	med2, ok2 := entry2.Attributes().MED()
+	assert.True(t, ok1 && ok2, "MED should be in both")
+	assert.Equal(t, med1, med2, "MED should match")
 }
 
 // TestFamilyRIB_InsertEntry_CIDR verifies that InsertEntry produces the same
@@ -350,7 +367,7 @@ func TestFamilyRIB_InsertEntry_CIDR(t *testing.T) {
 	ribOld.IterateEntry(func(nlri []byte, oldE RouteEntry) bool {
 		newE, ok := ribNew.lookupEntry(nlri)
 		require.True(t, ok, "NLRI %x missing from InsertEntry RIB", nlri)
-		assert.True(t, entriesEqual(oldE, newE), "entries should have same handles for NLRI %x", nlri)
+		assert.True(t, entriesEqual(oldE, newE), "entries should have the same references for NLRI %x", nlri)
 		assert.Equal(t, oldE.AttrFingerprint, newE.AttrFingerprint)
 		assert.Equal(t, oldE.AttrLen, newE.AttrLen)
 		return true
@@ -374,7 +391,7 @@ func TestFamilyRIB_InsertEntry_NoOpFingerprint(t *testing.T) {
 
 	e1, ok := rib.lookupEntry(nlri)
 	require.True(t, ok)
-	bundle1 := e1.Bundle
+	held := e1.AttributeReferences()
 
 	// Second insert with same attrs should be a no-op.
 	entry2, fp2, al2, err := ParseRouteEntry(attrs)
@@ -384,7 +401,8 @@ func TestFamilyRIB_InsertEntry_NoOpFingerprint(t *testing.T) {
 
 	e2, ok := rib.lookupEntry(nlri)
 	require.True(t, ok)
-	assert.Equal(t, bundle1, e2.Bundle, "no-op insert should preserve original entry")
+	assert.Equal(t, e1.list, e2.list, "no-op insert should preserve original entry")
+	assert.Equal(t, held, e2.AttributeReferences(), "no-op insert should keep no reference")
 }
 
 // TestFamilyRIB_InsertEntry_Replace verifies that InsertEntry with different
@@ -403,7 +421,7 @@ func TestFamilyRIB_InsertEntry_Replace(t *testing.T) {
 	entryA.Release()
 
 	e1, _ := rib.lookupEntry(nlri)
-	bundleA := e1.Bundle
+	listA := e1.list
 
 	entryB, fpB, alB, err := ParseRouteEntry(attrsB)
 	require.NoError(t, err)
@@ -412,7 +430,7 @@ func TestFamilyRIB_InsertEntry_Replace(t *testing.T) {
 
 	e2, ok := rib.lookupEntry(nlri)
 	require.True(t, ok)
-	assert.NotEqual(t, bundleA, e2.Bundle, "different attrs should replace entry")
+	assert.NotEqual(t, listA, e2.list, "different attrs should replace entry")
 }
 
 // TestFamilyRIB_InsertEntry_Opaque verifies InsertEntry works for non-CIDR families.

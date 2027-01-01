@@ -248,10 +248,12 @@ func (ctrl *l3vpnPEController) exportCustomerRoute(vrfName string, fam family.Fa
 
 	cloned := entry.Clone()
 	if cloned == nil {
+		ctrl.refuseExport(vrfName, fam, pfx, errDerivedReference)
 		return
 	}
 	defer cloned.Release()
 	if err := overrideEntryExtCommunities(cloned, combinedECs); err != nil {
+		ctrl.refuseExport(vrfName, fam, pfx, err)
 		return
 	}
 
@@ -273,6 +275,15 @@ func (ctrl *l3vpnPEController) exportCustomerRoute(vrfName string, fam family.Fa
 
 	// Distribute directly to matching same-PE VRFs without MPLS encapsulation.
 	ctrl.distributeSamePE(&vcfg, fam, pfx, cloned, combinedECs)
+}
+
+// refuseExport withdraws what is exported of a customer route whose new form cannot
+// be made, as for one that policy does not allow: the older export has attributes
+// that the route no longer has.
+func (ctrl *l3vpnPEController) refuseExport(vrfName string, fam family.Family, pfx netip.Prefix, err error) {
+	ctrl.withdrawOriginatedVPNOnly(vrfName, fam, pfx)
+	ctrl.withdrawSamePEOnly(vrfName, fam, pfx)
+	ctrl.reportDerivedRefused(derivedVPN, vrfName, fam, pfx.String(), err)
 }
 
 func (ctrl *l3vpnPEController) originateVPNRoute(vrfName string, vcfg *l3vpnVRFConfig, vpnLabel uint32, fam family.Family, pfx netip.Prefix, entry *storage.RouteEntry, isCE bool) {

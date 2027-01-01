@@ -56,17 +56,17 @@ func TestBatchValidateEmptyBatchKeepsProviderAdmission(t *testing.T) {
 				source := receivedPeerOf(address, 1, 41)
 				removed := compactRouteKey{Fam: family.IPv4Unicast, Prefix: netip.MustParsePrefix("203.0.113.0/24")}
 				sibling := compactRouteKey{Fam: family.IPv4Unicast, Prefix: netip.MustParsePrefix("203.0.114.0/24")}
-				r.ribIn[source] = newSeqMap()
-				useful := &RawRoute{ConnectionID: 41, SourceOwner: 1, Family: sibling.Fam, MsgID: 102}
-				r.ribIn[source].Put(removed, 101, &RawRoute{ConnectionID: 41, SourceOwner: 1, Family: removed.Fam, MsgID: 101})
-				r.ribIn[source].Put(sibling, 102, useful)
+				routes := routesFrom(t, r, source)
+				useful := &hexRoute{ConnectionID: 41, SourceOwner: 1, Family: sibling.Fam, MsgID: 102}
+				routes.Put(removed, 101, &hexRoute{ConnectionID: 41, SourceOwner: 1, Family: removed.Fam, MsgID: 101})
+				routes.Put(sibling, 102, useful)
 				r.validationEnabled, r.validationGate = true, true
 				refusal := errors.New("original validation publication refused")
 				calls := 0
 				r.emitValidation = func([]ribevents.ValidationRoute) error { calls++; return refusal }
 				_, _, err := r.rejectRoutesCommand([]string{address.String(), "ipv4/unicast", removed.Prefix.String(), "0"})
 				require.ErrorIs(t, err, refusal)
-				_, present := r.ribIn[source].Get(removed)
+				_, present := routes.Get(removed)
 				require.False(t, present, "the genuine provider mutation precedes its refused publication")
 				require.Equal(t, 1, calls)
 				require.Len(t, r.validationChanges, 1)
@@ -77,9 +77,10 @@ func TestBatchValidateEmptyBatchKeepsProviderAdmission(t *testing.T) {
 				require.Nil(t, result)
 				require.Equal(t, 2, calls)
 				require.Equal(t, []ribevents.ValidationRoute{expected}, r.validationChanges)
-				held, present := r.ribIn[source].Get(sibling)
+				held, present := routes.Get(sibling)
 				require.True(t, present)
-				require.Same(t, useful, held)
+				require.Equal(t, useful, held)
+				require.Equal(t, uint64(102), routes.Sequence(sibling), "the sibling is the record that was put, neither stored again nor moved")
 				require.Nil(t, r.validationFailure(), "explicit retry remains recoverable")
 				var published []ribevents.ValidationRoute
 				r.emitValidation = func(changes []ribevents.ValidationRoute) error {
@@ -95,10 +96,11 @@ func TestBatchValidateEmptyBatchKeepsProviderAdmission(t *testing.T) {
 				require.Empty(t, r.validationChanges)
 				require.Empty(t, r.validationOwed)
 				require.NoError(t, r.validationEmitErr)
-				held, present = r.ribIn[source].Get(sibling)
+				held, present = routes.Get(sibling)
 				require.True(t, present)
-				require.Same(t, useful, held)
-				_, present = r.ribIn[source].Get(removed)
+				require.Equal(t, useful, held)
+				require.Equal(t, uint64(102), routes.Sequence(sibling), "the sibling is the record that was put, neither stored again nor moved")
+				_, present = routes.Get(removed)
 				require.False(t, present, "retry publishes debt without restoring removed input")
 			})
 			for _, phase := range []string{"removed", "stopped", "failed"} {

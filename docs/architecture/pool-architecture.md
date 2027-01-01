@@ -724,37 +724,59 @@ Scheduler behavior:
 4. Pool selected if dead ratio >= threshold
 5. Round-robin prevents any pool from starvation
 
-### RIB Plugin Lifecycle Wiring
+### The worker of the tables
 
-The scheduler is wired into the RIB plugin via `OnStarted`:
+`bgp-rib` used this package until 2027-01-01. It now keeps its attributes in the tables of
+`attrtable` ("Design decisions" above), which move no value and need no compaction. One
+worker of the process frees what waits in their queues. It starts with the plugin and
+stops when the plugin has released its routes.
+<!-- source: internal/component/bgp/plugins/rib/compaction.go -- startTableWorker, reportLongRead -->
+<!-- source: internal/component/bgp/plugins/rib/rib_vrf_runtime.go -- startWorkers, shutdown -->
 
-| Lifecycle Event | Action |
-|----------------|--------|
-| Plugin startup (OnStarted) | `go runCompaction(ctx, pool.AllPools())` |
-| Route churn | Dead bytes accumulate, scheduler triggers compaction |
-| Plugin shutdown (context cancel) | Scheduler exits, goroutine stops |
+`pool.AllNamedPools()` is the one list of those tables. `show metrics pool` and the
+`ze_attr_pool_*` gauges read it, so a table added there is in both, under one name.
+<!-- source: internal/component/bgp/plugins/rib/pool/reference.go -- AllNamedPools -->
 
-Implementation: `internal/component/bgp/plugins/rib/compaction.go` (thin wiring), `rib.go` (OnStarted callback).
+### pool-stats, the operator view of the attribute tables
 
-`pool.AllPools()` in `internal/component/bgp/plugins/rib/pool/attributes.go` returns all 14 pools: the 13 attribute pools and `rib-out`.
-It derives from `pool.AllNamedPools()`, the one list of the pools, so a pool
-added there is both scheduled for compaction and reported by `pool-stats`.
-<!-- source: internal/component/bgp/plugins/rib/ -- compaction wiring, AllPools -->
-<!-- source: internal/component/bgp/plugins/rib/pool/attributes.go -- AllNamedPools -->
+`show metrics pool` (RPC `ze-bgp:pool-stats`) shows the tables of `bgp-rib`
+(`attrtable`), and not an `attrpool` pool. It answers one row per table in
+`pool.AllNamedPools()` order, which is by name: `live-slots`, `waiting-slots`,
+`free-slots`, `live-bytes`, `waiting-bytes`, `free-bytes`, `intern`, `hits` and
+`dedup-rate`, then the `count` of rows and the `total-*` sums. What each key
+tells an operator is in [the command page](api/commands.md#metrics-commands-ze).
+<!-- source: internal/component/bgp/plugins/rib/poolcmd/pool_stats.go -- handlePoolStats -->
+<!-- source: internal/component/bgp/plugins/rib/pool/reference.go -- AllNamedPools -->
 
-### pool-stats, the operator view of the attribute pools
+A slot is the position of one stored value, of one node of the AS path tree, or
+of one attribute list. Each slot is counted once:
 
-`show metrics pool` (RPC `ze-bgp:pool-stats`) answers one row per pool in
-`pool.AllNamedPools()` order, `rib-out` included, each under its own name:
-`live-slots`, `dead-slots`, `live-bytes`, `dead-bytes`, `intern`, `hits` and
-`dedup-rate`, then the `count` of rows and the `total-*` sums. The handler is
-the `poolcmd` package inside the rib plugin
+- **Live:** something holds a reference to it. A value that only a waiting list
+  holds is live, and so is a node that only a waiting node holds. The release
+  that gives the last reference back takes the slot out of this count at once.
+- **Waiting:** nothing holds a reference to it, and its position is not given to
+  another value yet. A quiet queue keeps its last 16 entries. Each table has 16
+  queues, and `as-path` has 32, so up to 256 slots, or 512, wait on a quiet router.
+- **Free:** the next value can take it. Ze gives a block of slots back when none of
+  them holds a value, and the free slots of every other block stay in this count. A
+  value above 4096 octets has an allocation of its own, which goes when it is freed,
+  so its slot adds nothing to `free-bytes`.
+
+The bytes are those of the positions, which can be larger than the values in
+them. A row is read one section after the other, so while routes change it is not
+the state of one moment.
+<!-- source: internal/component/bgp/attrtable/section.go -- Figures, core.addTo, core.drop, core.turns, queueRest -->
+<!-- source: internal/component/bgp/attrtable/values.go -- cells.spare -->
+<!-- source: internal/component/bgp/attrtable/paths.go -- Paths.Figures -->
+<!-- source: internal/component/bgp/attrtable/slab.go -- slab.free, slab.drop -->
+
+The handler is the `poolcmd` package inside the rib plugin
 (`internal/component/bgp/plugins/rib/poolcmd/`), with its command module
-`ze-rib-poolstats-cmd.yang` beside it in `poolcmd/yang/`. It reads the pools
+`ze-rib-poolstats-cmd.yang` beside it in `poolcmd/yang/`. It reads the tables
 the rib plugin owns, in process, so removing the rib plugin removes the command
 with it. The `ze-bgp:` prefix on the RPC name is a legacy label, not an
 ownership claim. `test/plugin/bgp-pool-stats.ci` proves the path.
-<!-- source: internal/component/bgp/plugins/rib/poolcmd/pool_stats.go -- handlePoolStats -->
+<!-- source: internal/component/bgp/plugins/rib/poolcmd/register.go -- init -->
 
 ---
 

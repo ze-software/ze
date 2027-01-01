@@ -2,6 +2,7 @@
 package adj_rib_in
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"time"
 
@@ -40,24 +41,31 @@ func (r *AdjRIBInManager) rememberValidationPeer(source receivedPeer, connection
 	r.validationPeers[key] = identity
 }
 
-func (r *AdjRIBInManager) validationRouteData(peer receivedPeer, key compactRouteKey, route *RawRoute) map[string]any {
-	identity := r.validationPeers[validationPeerKey{source: peer, connection: route.ConnectionID}]
+// validationRouteData is what a validator gets of one pending route. Caller MUST
+// hold mu, and gives one attrHex to all the routes of its walk.
+func (r *AdjRIBInManager) validationRouteData(pending *pendingRoute, attrHex *attrHexWriter) (map[string]any, error) {
+	peer, facts := pending.peerAddr, r.pendingFactsLocked(pending)
+	attributes, nextHop, err := r.store.table(peer).updateOctets(pending.update)
+	if err != nil {
+		return nil, err
+	}
+	identity := r.validationPeers[validationPeerKey{source: peer, connection: facts.connectionID}]
 	data := map[string]any{
 		routeKeyPeer: peer.address.String(), routeKeyPeerName: identity.Name, "peer-group": identity.Group,
 		"local-as":     identity.LocalAS,
-		routeKeyFamily: route.Family.String(), routeKeyPrefix: key.Prefix.String(),
-		routeKeyAttrHex: route.AttrHex, routeKeyNHopHex: route.NHopHex, routeKeyNLRIHex: route.NLRIHex,
-		routeKeyValidationState: route.ValidationState, routeKeyIneligible: route.Ineligible,
-		routeKeyPathID: route.PathID, "msg-id": route.MsgID,
-		routeKeyPeerOwner: textbuf.StringUint(route.SourceOwner), routeKeyConnectionID: textbuf.StringUint(route.ConnectionID),
-		"source-receipt": textbuf.StringUint(route.SourceReceipt),
-		"gr-retained":    route.retainedForValidation,
+		routeKeyFamily: facts.family.String(), routeKeyPrefix: pending.routeKey.Prefix.String(),
+		routeKeyAttrHex: attrHex.text(attributes, nextHop, facts.nextHopLeftOut), routeKeyNHopHex: hex.EncodeToString(nextHop), routeKeyNLRIHex: hex.EncodeToString(pending.nlri),
+		routeKeyValidationState: facts.validationState, routeKeyIneligible: facts.ineligible,
+		routeKeyPathID: facts.pathID, "msg-id": facts.messageID,
+		routeKeyPeerOwner: textbuf.StringUint(facts.owner), routeKeyConnectionID: textbuf.StringUint(facts.connectionID),
+		"source-receipt": textbuf.StringUint(facts.receipt),
+		"gr-retained":    facts.retained,
 	}
 	// Absent, never 0, while the peer's AS is not known (rpc.RemoteAS).
 	if peerAS, known := identity.ASN.ASN(); known {
 		data["peer-as"] = peerAS
 	}
-	return data
+	return data, nil
 }
 
 // suspendForRevalidation moves only RPKI-owned families to pending and returns
@@ -66,32 +74,45 @@ func (r *AdjRIBInManager) validationRouteData(peer receivedPeer, key compactRout
 func (r *AdjRIBInManager) suspendForRevalidation() []map[string]any {
 	var snapshots []map[string]any
 	now := time.Now()
-	for peer, routes := range r.ribIn {
-		var pending []*pendingRoute
-		routes.Range(func(key compactRouteKey, _ uint64, route *RawRoute) bool {
-			if !isSimplePrefixFamily(route.Family) {
+	for peer, table := range r.store.tables {
+		var suspended []*pendingRoute
+		table.walkAfter(0, func(route storedRoute) bool {
+			facts := route.facts()
+			if !isSimplePrefixFamily(facts.family) {
 				return true
 			}
 			// RFC 7947 Section 2.1: import-filtered routes remain retained
 			// pre-policy and are never suspended into RPKI validation pending.
-			if route.ImportFiltered {
+			if facts.importFiltered {
 				return true
 			}
-			pending = append(pending, &pendingRoute{
-				peerAddr: peer, family: route.Family, prefix: key.Prefix.String(), routeKey: key,
-				route: route, receivedAt: now, state: ValidationPending,
+			update := route.header().receivedRef()
+			table.hold(update) // The pending route keeps what the record is about to give back.
+			suspended = append(suspended, &pendingRoute{
+				peerAddr: peer, routeKey: route.key(), update: update, nlri: route.appendNLRI(nil),
+				verdict: facts.routeVerdict, receivedAt: now,
 			})
 			return true
 		})
-		for _, route := range pending {
-			r.removeInstalled(peer, route.routeKey)
-			r.pending[pendingKey(peer, route.routeKey)] = route
+		for _, pending := range suspended {
+			r.removeInstalled(peer, pending.routeKey)
+			key := pendingKey(peer, pending.routeKey)
+			r.dropPendingLocked(key)
+			r.pending[key] = pending
 		}
 	}
-	for _, route := range r.pending {
-		if isSimplePrefixFamily(route.family) {
-			snapshots = append(snapshots, r.validationRouteData(route.peerAddr, route.routeKey, route.route))
+	var attrHex attrHexWriter
+	for _, pending := range r.pending {
+		if !isSimplePrefixFamily(pending.routeKey.Fam) {
+			continue
 		}
+		data, err := r.validationRouteData(pending, &attrHex)
+		if err != nil {
+			facts := r.pendingFactsLocked(pending)
+			r.reportUnreadableLocked(pending.peerAddr.address.String(), &facts, "not given to the validator, so it waits for its timeout", err)
+			continue
+		}
+		snapshots = append(snapshots, data)
 	}
 	return snapshots
 }
@@ -109,47 +130,47 @@ func (r *AdjRIBInManager) disableValidationCommand() (status string, data any, e
 	defer r.unlockValidationCommand(&status, &data, &err)
 	r.validationEnabled = false
 	for key, pending := range r.pending {
-		if !isSimplePrefixFamily(pending.family) {
+		if !isSimplePrefixFamily(key.Route.Fam) {
 			continue
 		}
-		pending.route.Ineligible = false
-		r.promoteToInstalled(pending, ValidationNotValidated)
 		delete(r.pending, key)
+		pending.verdict.ineligible = false
+		r.promoteToInstalled(pending, ValidationNotValidated)
 	}
-	for peer, routes := range r.ribIn {
+	for peer, table := range r.store.tables {
 		var recovered []compactRouteKey
-		routes.Range(func(key compactRouteKey, _ uint64, route *RawRoute) bool {
-			if !isSimplePrefixFamily(route.Family) {
+		table.walkAfter(0, func(route storedRoute) bool {
+			facts := route.facts()
+			if !isSimplePrefixFamily(facts.family) {
 				return true
 			}
-			if route.ImportFiltered {
+			if facts.importFiltered {
 				return true
 			}
+			key := route.key()
 			newer := r.earlyDecisions[pendingKey(peer, key)]
-			blocked := newer != nil && receivedBefore(route.ConnectionID, route.MsgID, newer.connectionID, newer.msgID)
-			if route.Ineligible && !blocked {
+			blocked := newer != nil && receivedBefore(facts.connectionID, facts.messageID, newer.connectionID, newer.msgID)
+			if facts.ineligible && !blocked {
 				recovered = append(recovered, key)
 			}
-			if route.Ineligible != blocked || route.ValidationState != ValidationNotValidated {
-				route.Ineligible = blocked
-				route.ValidationState = ValidationNotValidated
+			if facts.ineligible != blocked || facts.validationState != ValidationNotValidated {
+				verdict := facts.routeVerdict
+				verdict.ineligible = blocked
+				verdict.validationState = ValidationNotValidated
+				r.setVerdictLocked(peer, route, verdict)
 				r.noteValidationChange(peer, key)
 			}
 			return true
 		})
 		for _, key := range recovered {
-			route, _ := routes.Get(key)
-			r.seqCounter++
-			routes.Put(key, r.seqCounter, route)
+			r.resequenceLocked(peer, key)
 		}
 	}
 	for key, decision := range r.earlyDecisions {
-		if routes := r.ribIn[key.Peer]; routes != nil {
-			if route, ok := routes.Get(key.Route); ok && receivedBefore(route.ConnectionID, route.MsgID, decision.connectionID, decision.msgID) {
-				decision.action = earlyAccept
-				decision.state = ValidationNotValidated
-				continue
-			}
+		if r.installedBeforeLocked(key, decision) {
+			decision.action = earlyAccept
+			decision.state = ValidationNotValidated
+			continue
 		}
 		delete(r.earlyDecisions, key)
 	}
@@ -182,28 +203,8 @@ type validationPeerKey struct {
 }
 
 // validationPeerPresentLocked keeps metadata only while original received bytes
-// use it. Caller MUST hold mu; current stored/pending paths bound both loops.
+// use it, those of an installed or of a pending route. Every received UPDATE asks
+// it, so it MUST NOT walk the routes. Caller MUST hold mu.
 func (r *AdjRIBInManager) validationPeerPresentLocked(key validationPeerKey) bool {
-	present := false
-	if routes := r.ribIn[key.source]; routes != nil {
-		routes.Range(func(_ compactRouteKey, _ uint64, route *RawRoute) bool {
-			if route.ConnectionID == key.connection {
-				present = true
-				return false
-			}
-			return true
-		})
-	}
-	if present {
-		return true
-	}
-	for candidate, pending := range r.pending {
-		if candidate.Peer != key.source {
-			continue
-		}
-		if pending.route.ConnectionID == key.connection {
-			return true
-		}
-	}
-	return false
+	return r.store.table(key.source).holdsConnection(key.connection)
 }

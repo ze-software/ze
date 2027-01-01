@@ -6814,7 +6814,7 @@ Streaming command: use in interactive `ze cli` or via SSH. Press Esc to stop.
 |---------|--------|---------|
 | `show metrics values` | read-only | Prometheus text format metrics |
 | `show metrics list` | read-only | List metric names |
-| `show metrics pool` | read-only | Per-attribute-pool occupancy, dedup rates, and aggregate totals (15 BGP pools: 13 attributes, `labels`, `rib-out`) <!-- source: internal/component/cmd/metrics/ -- show metrics values/list/pool RPCs --> |
+| `show metrics pool` | read-only | Memory use and dedup rate of the 11 tables of BGP route attributes, with totals. `live` is in use. `waiting` is released and not freed yet: some always wait, and a number that grows and does not come down means that one read lasts too long (`ze show doctor` names it). `free` is room for the next values, and needs no action. [What each key means](../architecture/api/commands.md#metrics-commands-ze) <!-- source: internal/component/bgp/plugins/rib/poolcmd/pool_stats.go -- handlePoolStats --> |
 
 ### gNMI
 

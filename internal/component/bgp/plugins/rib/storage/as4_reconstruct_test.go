@@ -13,8 +13,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	pool "github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 )
 
 var (
@@ -81,8 +79,8 @@ func TestParseAttributesReconciliesNothing(t *testing.T) {
 	require.NoError(t, err)
 	defer entry.Release()
 
-	stored, err := pool.ASPath.Get(entry.ASPath)
+	stored, err := entry.AppendASPath(nil)
 	require.NoError(t, err)
 	assert.Equal(t, wireASPathThreeHops[3:], stored,
-		"the AS_PATH is interned as it arrived, with no leading part taken from it")
+		"the AS_PATH is stored as it arrived, with no leading part taken from it")
 }

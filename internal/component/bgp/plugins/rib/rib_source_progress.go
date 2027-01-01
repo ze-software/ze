@@ -106,6 +106,9 @@ func (r *RIBManager) validEmptyReceived(event *Event) bool {
 		return false
 	}
 	entry, _, _, err := storage.ParseRouteEntry(attrs)
+	if storage.RefusedForRoom(err) {
+		return true // They were read, and an UPDATE with no route needs no room.
+	}
 	// refuse-by-default: guards handleReceived -- an event whose attributes do not parse is not a valid empty UPDATE
 	if err != nil {
 		return false

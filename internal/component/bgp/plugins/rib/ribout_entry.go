@@ -74,9 +74,12 @@ type ribOutEntry struct {
 	// InputKind says where the input attributes live: in AttrHandle
 	// (SharesSent, no second reference), in InputHandle (Distinct, one pool
 	// reference this entry owns and release drops), or nowhere (Empty).
-	InputKind   ribOutInputKind
-	InputRail   wireu.PrePolicyRail
-	InputASN4   bool
+	InputKind ribOutInputKind
+	InputRail wireu.PrePolicyRail
+	InputASN4 bool
+	// refused says that the tables had no room for the attributes of this route
+	// (forgetBlocks). A route can also have been sent with none to store.
+	refused     bool
 	InputHandle pool.SentRef
 	// InputMPNextHop is the input MP_REACH_NLRI's AFI, SAFI, length and
 	// next-hop octets; empty for a legacy input section. Shared, immutable.

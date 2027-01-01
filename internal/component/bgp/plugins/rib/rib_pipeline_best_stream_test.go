@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -283,8 +284,8 @@ func TestBestPipelineNoLockAcrossWrite(t *testing.T) {
 // lock, because the walk holds a REFERENCE to the entry rather than a lock over
 // it.
 // PREVENTS: the row reading attributes the RIB has already released. In a
-// release build a released slot returns to its shard's free list and is
-// re-interned with other bytes (attrpool, slotReuseEnabled), so the row would
+// release build the position of a released value takes another value once it was
+// freed (attrtable), so the row would
 // carry another route's attributes rather than an error.
 func TestBestPipelineHandleSafeOutsideLock(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -292,7 +293,9 @@ func TestBestPipelineHandleSafeOutsideLock(t *testing.T) {
 
 	fam := family.IPv4Unicast
 	nlri := []byte{24, 10, 0, 0}
-	attrs := concatBytes(testWireOriginIGP, testWireASPath65001, testWireNextHop, testWireLocalPref100)
+	// No other route has this AS path, so only the store and the walk can hold it.
+	asn := 65000 + seededASNs.Add(1) - 1
+	attrs := concatBytes(testWireOriginIGP, wireASPath(asn), testWireNextHop, testWireLocalPref100)
 	peerRIB := storage.NewPeerRIB("192.0.2.1")
 	peerRIB.Insert(fam, attrs, nlri)
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
@@ -311,6 +314,8 @@ func TestBestPipelineHandleSafeOutsideLock(t *testing.T) {
 	// anything (rib_structured.go), so holding peerMu would not have stopped
 	// this.
 	require.True(t, peerRIB.Remove(fam, nlri))
+	require.True(t, item.HasInEntry)
+	requireStillHeld(t, &item.InEntry, "the walk")
 
 	// The row is built after the route is gone and still carries the attributes
 	// it was selected with, because Next took a reference to them inside the
@@ -348,8 +353,10 @@ func TestBestPathRowsReleaseWhenTheWalkStops(t *testing.T) {
 	// The RIB gives back its own reference. Nothing else may be holding one.
 	require.True(t, peerRIB.Remove(fam, first))
 
-	// entry came from Lookup and holds no reference, so it reads nothing now.
-	_, err := entry.AppendASPath(nil)
+	// entry came from Lookup and holds no reference. No other route has its AS
+	// path, so once the tables free what was released, the path takes no reference.
+	require.Zero(t, pool.DrainForTest())
+	err := entry.AddRef()
 	require.Error(t, err, "the walk kept a reference to a row it had already handed over")
 }
 
@@ -366,8 +373,8 @@ func TestBestPathRowsReleaseWhenTheWalkStops(t *testing.T) {
 // dereference is safe outside the lock, for `show rib bgp | best | last N` as well
 // as for the bare walk.
 // PREVENTS: the row reading attributes the RIB has already released. In a
-// release build a released slot returns to its shard's free list and is
-// re-interned with other bytes (attrpool, slotReuseEnabled), so the row would
+// release build the position of a released value takes another value once it was
+// freed (attrtable), so the row would
 // carry another route's attributes rather than an error.
 func TestBestPathRowsHandleSafeUnderLastFilter(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -391,6 +398,7 @@ func TestBestPathRowsHandleSafeUnderLastFilter(t *testing.T) {
 	// The withdrawal an UPDATE performs, on the path that performs it. The RIB
 	// gives back its own reference; only the ring's reference is left.
 	require.True(t, peerRIB.Remove(fam, first))
+	requireStillHeld(t, &item.InEntry, "the ring")
 
 	row := showRow(&item)
 	assert.Equal(t, "10.0.0.1", row[rowKeyNextHop], "the row lost the next hop its reference was taken for")
@@ -434,8 +442,9 @@ func TestBestPathRowsLastFilterReleasesItsRing(t *testing.T) {
 	// The RIB gives back its own reference. Nothing else may be holding one.
 	require.True(t, peerRIB.Remove(fam, first))
 
-	// entry came from Lookup and holds no reference, so it reads nothing now.
-	_, err := entry.AppendASPath(nil)
+	// As in TestBestPathRowsReleaseWhenTheWalkStops.
+	require.Zero(t, pool.DrainForTest())
+	err := entry.AddRef()
 	require.Error(t, err, "`last N` kept a reference to a row the walk had finished with")
 }
 

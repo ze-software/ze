@@ -101,20 +101,12 @@ func TestGateQueryAnswersValidationState(t *testing.T) {
 
 		addPending := func(rt ribevents.ValidationRoute, msgID uint64, receivedAt time.Time) {
 			rk := compactRouteKey{Fam: rt.Family, Prefix: rt.Prefix, PathID: rt.PathID}
-			r.pending[pendingKey(peer, rk)] = &pendingRoute{
-				peerAddr:   peer,
-				family:     rt.Family,
-				prefix:     rt.Prefix.String(),
-				routeKey:   rk,
-				receivedAt: receivedAt,
-				state:      ValidationPending,
-				route: &RawRoute{
-					Family:       rt.Family,
-					MsgID:        msgID,
-					SourceOwner:  owner,
-					ConnectionID: conn,
-				},
-			}
+			routesFrom(t, r, peer).Await(rk, receivedAt, &hexRoute{
+				Family:       rt.Family,
+				MsgID:        msgID,
+				SourceOwner:  owner,
+				ConnectionID: conn,
+			})
 		}
 
 		r.mu.Lock()

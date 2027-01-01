@@ -49,7 +49,7 @@ var (
 	// It is an ErrFull too: the caller refuses the route in the same way.
 	ErrReferences = fmt.Errorf("%w: a stored value has the most references it can count (1,073,741,823)", ErrFull)
 	// ErrTooLong is returned for a value longer than ValueOctetsMax.
-	ErrTooLong = errors.New("the value is longer than an attribute can be (65,535 octets)")
+	ErrTooLong = errors.New("the value is longer than the attributes of an UPDATE can be (87,380 octets)")
 	// ErrNotHeld is returned for a reference that names nothing in the table:
 	// it was never given out, or its item was freed. Only a defect in Ze
 	// produces one.

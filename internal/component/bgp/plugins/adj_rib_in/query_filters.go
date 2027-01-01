@@ -6,7 +6,6 @@ package adj_rib_in
 import (
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"net/netip"
 	"strconv"
@@ -562,25 +561,6 @@ func decodeWireNextHop(fam family.Family, nhBytes, attrBytes []byte) (netip.Addr
 		}
 	}
 	return netip.Addr{}, false
-}
-
-// rawRouteNextHop decodes the primary next-hop address of a stored RawRoute.
-func rawRouteNextHop(rt *RawRoute, attrBytes []byte) (netip.Addr, bool) {
-	var nhBytes []byte
-	if rt.NHopHex != "" {
-		if decoded, err := hex.DecodeString(rt.NHopHex); err == nil {
-			nhBytes = decoded
-		}
-	}
-	return decodeWireNextHop(rt.Family, nhBytes, attrBytes)
-}
-
-// rawRouteAttrBytes decodes rt.AttrHex when non-empty.
-func rawRouteAttrBytes(rt *RawRoute) ([]byte, error) {
-	if rt.AttrHex == "" {
-		return nil, nil
-	}
-	return hex.DecodeString(rt.AttrHex)
 }
 
 // prefixContainedIn reports whether routePfx is valid and contained within (or

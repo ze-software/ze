@@ -8227,7 +8227,7 @@ When the engine adds `NEXT_HOP`, it takes the place of the received
 `MP_REACH_NLRI`, or goes before the first attribute of a higher type code when
 there was none (RFC 4271 Section 5), as on the live forward.
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- grouping stored-route-attributes -->
-<!-- source: internal/component/bgp/reactor/relay_payload.go -- relayNextHopIndex, writeRelayPayload -->
+<!-- source: internal/component/bgp/reactor/relay_payload.go -- scanAttrBlock, compactRelayAttrs, writeRelayPayload -->
 <!-- test: internal/component/bgp/reactor/relay_stored_bytes_test.go TestRelayPlacesAddedNextHop, TestRelayLeavesStoredBytesUnchanged -->
 
 It also carries `source-owner`, `source-receipt` and

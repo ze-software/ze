@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp/attrtable"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/core/family"
 )
@@ -97,7 +98,8 @@ func TestPeerRIB_Lookup(t *testing.T) {
 	entry, found := rib.Lookup(family.IPv4Unicast, prefix)
 	require.True(t, found)
 	require.NotNil(t, entry)
-	assert.True(t, entry.GetBundle().HasOrigin(), "should have ORIGIN attribute")
+	_, hasOrigin := entry.Attributes().Origin()
+	assert.True(t, hasOrigin, "should have ORIGIN attribute")
 
 	// Non-existent.
 	_, found = rib.Lookup(family.IPv4Unicast, []byte{24, 10, 0, 1})
@@ -126,7 +128,8 @@ func TestPeerRIB_Iterate(t *testing.T) {
 	count := 0
 	rib.Iterate(func(fam family.Family, nlriBytes []byte, entry RouteEntry) bool {
 		count++
-		assert.True(t, entry.GetBundle().HasOrigin())
+		_, hasOrigin := entry.Attributes().Origin()
+		assert.True(t, hasOrigin)
 		return true
 	})
 
@@ -301,8 +304,9 @@ func TestPeerRIBRetainedPathsSurviveReplacement(t *testing.T) {
 				if !IsCIDRFamily(tc.fam) {
 					require.Equal(t, string(tc.key), paths[0].Route)
 				}
-				asPath := paths[0].Entry.ASPath
-				nextHop := paths[0].Entry.GetBundle().NextHop
+				held := paths[0].Entry
+				asPath := held.ASPathRef()
+				nextHop := listOf(t, &held).nextHop
 				labels := paths[0].Labels
 
 				require.True(t, rib.Remove(tc.fam, wire))
@@ -315,23 +319,24 @@ func TestPeerRIBRetainedPathsSurviveReplacement(t *testing.T) {
 						t.Fatal("could not attach replacement labels")
 					}
 				}
-				data, err := pool.ASPath.Get(asPath)
-				require.NoError(t, err)
-				require.Equal(t, []byte{2, 1, 0xFE, 0xDC, 0xBA, 0x98}, data)
-				data, err = pool.NextHop.Get(nextHop)
+				// The tables free what nothing holds, so the reads below find what the
+				// snapshots hold and nothing else.
+				requireNothingWaits(t)
+				requireStoredPath(t, asPath, "the snapshots still own AS_PATH")
+				require.Equal(t, []byte{2, 1, 0xFE, 0xDC, 0xBA, 0x98}, asPathOf(t, &held))
+				data, err := pool.NextHop.Value(nextHop)
 				require.NoError(t, err)
 				require.Equal(t, []byte{198, 18, 247, 246}, data)
 				if tc.labeled {
 					require.Equal(t, oldLabels, pool.ResolveLabels(labels))
 				}
 				paths[0].Release()
-				_, err = pool.ASPath.Get(asPath)
-				require.NoError(t, err, "second snapshot still owns AS_PATH")
+				requireNothingWaits(t)
+				requireStoredPath(t, asPath, "second snapshot still owns AS_PATH")
 				paths[1].Release()
-				_, err = pool.ASPath.Get(asPath)
-				require.Error(t, err, "final snapshot must release AS_PATH")
-				_, err = pool.NextHop.Get(nextHop)
-				require.Error(t, err, "final snapshot must release bundle attributes")
+				requireNothingWaits(t)
+				require.ErrorIs(t, retainStoredPath(asPath), attrtable.ErrNotHeld, "final snapshot must release AS_PATH")
+				requireValueFreed(t, pool.NextHop, nextHop, "final snapshot must release the attribute list")
 				if tc.labeled {
 					require.Error(t, pool.RetainLabels(labels), "final snapshot must release label side-data")
 				}

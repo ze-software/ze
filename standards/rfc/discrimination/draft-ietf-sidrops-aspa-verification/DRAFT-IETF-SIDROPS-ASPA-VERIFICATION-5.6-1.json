@@ -3,23 +3,23 @@
     "rid": "DRAFT-IETF-SIDROPS-ASPA-VERIFICATION-5.6-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/adj_rib_in/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go::TestASPARetainedPathReplayRecovery",
-    "unit-sha": "c38aa64418db5353",
+    "unit-sha": "6af8f37ae9e63c23",
     "claim-sha": "4fb1d37f42fde379",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/adj_rib_in/rib_validation.go::applyDecision",
-    "producer-sha": "8b229d7437ea3984",
-    "break": "line 165: \"if d.Accept || d.Ineligible {\" -\u003e \"if d.Accept {\""
+    "producer-sha": "87fb58b59d4040a3",
+    "break": "line 170: \"if d.Accept || d.Ineligible {\" -\u003e \"if d.Accept {\""
   },
   {
     "rid": "DRAFT-IETF-SIDROPS-ASPA-VERIFICATION-5.6-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/adj_rib_in/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go::TestASPARetainedPathReplayRecovery",
-    "unit-sha": "c38aa64418db5353",
+    "unit-sha": "6af8f37ae9e63c23",
     "claim-sha": "9542b31f14971dcc",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/adj_rib_in/rib_validation.go::applyDecision",
-    "producer-sha": "8b229d7437ea3984",
-    "break": "line 166: \"pr.route.Ineligible = d.Ineligible\" -\u003e \"pr.route.Ineligible = false\""
+    "producer-sha": "87fb58b59d4040a3",
+    "break": "line 172: \"pr.verdict.ineligible = d.Ineligible\" -\u003e \"pr.verdict.ineligible = false\""
   },
   {
     "rid": "DRAFT-IETF-SIDROPS-ASPA-VERIFICATION-5.6-1",

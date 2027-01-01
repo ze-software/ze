@@ -26,13 +26,13 @@ over TLS. CLI access to the running daemon uses SSH.
 <!-- source: internal/component/plugin/all/all.go -- plugin blank imports -->
 
 **Wire-first design.** BGP messages are byte buffers, not parsed structs. Parsing happens
-lazily through offset-based iterators. Attributes are deduplicated in per-type memory pools
-with refcounted handles. When source and destination peers share the same encoding context
+lazily through offset-based iterators. Routes share their attributes, which tables store
+once each with the number of their references. When source and destination peers share the same encoding context
 (ContextID), UPDATE messages are forwarded as raw wire bytes with zero parsing. The
 design aims to reduce per-UPDATE allocations and garbage collection. See
 [Performance Trade-offs](#performance-trade-offs) for the limits of the measurements.
 <!-- source: internal/component/bgp/wireu/wire_update.go -- WireUpdate lazy-parsed byte buffer -->
-<!-- source: internal/component/bgp/attrpool/pool.go -- per-attribute-type dedup pools -->
+<!-- source: internal/component/bgp/attrtable/group.go -- attribute tables -->
 <!-- source: internal/core/bgp/context/registry.go -- ContextID for zero-copy decisions -->
 
 **Broad protocol coverage.** 23 address families (IPv4/IPv6 unicast, multicast, VPN,
@@ -92,15 +92,15 @@ broader protocol support, and a plugin ecosystem.
 |-----------|------|
 | Buffer-first | All wire encoding writes into pooled, bounded buffers via `WriteTo(buf, off) int`. No `append()`, no `make([]byte)` in encoding helpers, no `Pack()` returning a slice. |
 | Lazy over eager | Pass raw byte slices, not parsed structs. Use offset-based iterators (`Next()` yields one element), not collected slices. Never wrap raw data in a struct with accessor methods when existing wire type methods work. |
-| Pool-based dedup | Per-attribute-type pools (ORIGIN, AS_PATH, LOCAL_PREF, ...) with refcounted handles. Per-family NLRI pools. ORIGIN has 3 possible values; LOCAL_PREF has a handful; dedup saves memory at scale. |
+| Attributes stored once | A table for each attribute that is not a number, one for AS paths and one for attribute lists. Each value is there once, with the number of its references. ORIGIN, MED and LOCAL_PREF are numbers in the list. Prefixes are not shared. |
 | One representation | Wire bytes are the source of truth. Everything else (iterators, JSON, text) is a view. WireUpdate is a byte buffer with lazy accessor methods, not a parsed struct. |
 | Engine is stateless for routes | The engine forwards wire bytes and caches them for zero-copy forwarding. Plugins own RIB storage, policy, and route selection. |
 | Abstract when you can | Two concrete implementations justify an abstraction; abstract at the second, don't wait for a third. Boring code that obviously works over clever code that might. |
 | YANG-modeled everything | All RPCs and config schemas are YANG-defined. CLI dispatch, plugin registration, schema discovery, and config parsing all flow from YANG modules. |
 
 <!-- source: internal/component/bgp/reactor/session.go -- bufMuxStd, bufMuxExt, getBuildBuf -->
-<!-- source: internal/component/bgp/attrpool/pool.go -- Pool, per-attribute-type dedup -->
-<!-- source: internal/component/bgp/attrpool/handle.go -- Handle opaque reference -->
+<!-- source: internal/component/bgp/attrtable/values.go -- Values, ValueRef -->
+<!-- source: internal/component/bgp/plugins/rib/storage/bundle.go -- attributeList -->
 <!-- source: internal/component/bgp/wireu/wire_update.go -- WireUpdate byte buffer with lazy accessors -->
 <!-- source: internal/component/config/yang/default.go -- DefaultLoader links the built-in schema -->
 
@@ -213,35 +213,34 @@ through `EncodingContext`.
 <!-- source: internal/core/bgp/context/registry.go -- ContextID type and hashing -->
 <!-- source: internal/core/bgp/context/context.go -- EncodingContext encoding rules -->
 
-### Pool-Based Deduplication
+### Attributes Stored Once
 
-RIB storage (in plugins) uses per-attribute-type pools. Each pool stores unique values
-and returns opaque handles. Route entries are collections of handles, not copies:
+RIB storage (in plugins) keeps attributes in tables. Each table stores a value once and
+answers with a reference. A route in `bgp-rib` holds a reference to its AS path and one
+to a list of its other attributes, which equal routes share:
 
 ```mermaid
 graph LR
     R1["Route 1<br/>10.0.0.0/24"]
     R2["Route 2<br/>10.0.1.0/24"]
 
-    O["ORIGIN pool<br/>IGP"]
-    AP1["AS_PATH pool<br/>[65001,65002]"]
-    AP2["AS_PATH pool<br/>[65001,65003]"]
-    LP["LOCAL_PREF pool<br/>100"]
-    C["COMMUNITY pool<br/>[65000:100]"]
+    AP1["AS path<br/>[65001,65002]"]
+    AP2["AS path<br/>[65001,65003]"]
+    L["Attribute list<br/>ORIGIN IGP, LOCAL_PREF 100"]
+    C["COMMUNITIES table<br/>[65000:100]"]
 
-    R1 -- "ORIGIN" --> O
-    R2 -- "ORIGIN" --> O
     R1 -- "AS_PATH" --> AP1
     R2 -- "AS_PATH" --> AP2
-    R1 -- "LOCAL_PREF" --> LP
-    R2 -- "LOCAL_PREF" --> LP
-    R1 -- "COMMUNITY" --> C
-    R2 -- "COMMUNITY" --> C
+    R1 -- "other attributes" --> L
+    R2 -- "other attributes" --> L
+    L -- "COMMUNITIES" --> C
 ```
 
-Pools use a double-buffer compaction scheme: active buffer receives new entries while
-the alternate buffer holds the compacted set. Migration is incremental, never
-stop-the-world.
+A released value waits until no reader can still see it. Its position then takes another
+value. No value is ever moved, so nothing is compacted and no reader is paused
+([pool architecture](architecture/pool-architecture.md), "Design decisions").
+<!-- source: internal/component/bgp/plugins/rib/storage/routeentry.go -- RouteEntry -->
+<!-- source: internal/component/bgp/attrtable/section.go -- the delayed free -->
 
 ---
 
@@ -308,7 +307,7 @@ are kebab-case. Address families are `"afi/safi"` strings (`"ipv4/unicast"`,
 |--------|---------|
 | `bgp` | Core BGP speaker subsystem plugin |
 | `bgp-rib` | Mandatory Route Information Base (received/sent routes, in-memory reconnect history) |
-| `bgp-adj-rib-in` | Adj-RIB-In with raw hex replay |
+| `bgp-adj-rib-in` | Adj-RIB-In with replay of received routes |
 | `bgp-rs` | Route server, client-to-client reflection (RFC 7947) |
 | `bgp-gr` | Graceful Restart (RFC 4724) + Long-Lived GR (RFC 9494) |
 | `bgp-route-refresh` | Route Refresh handling (RFC 2918, RFC 7313) |
@@ -972,8 +971,8 @@ For a full discussion of when Ze is and is not the right choice, see
 | Buffer-first encoding (`WriteTo(buf, off)`) | `append()` and `make([]byte)` in wire writing |
 | Skip-and-backfill | Double traversal (`Len()` then `WriteTo()`) for variable-length sections |
 | ContextID matching | Re-encoding when source and destination peers share capabilities |
-| Per-attribute-type pools with refcounting | Per-route attribute copies; GC pressure from millions of small objects |
-| Double-buffer compaction | Pausing all readers during pool compaction (compacts incrementally instead) |
+| Attribute tables with reference counts | Per-route attribute copies; GC pressure from millions of small objects |
+| Delayed free of released values | A lock around each read of a stored attribute, and a compaction |
 | DirectBridge for internal plugins | JSON serialization and IPC overhead on the hot path |
 | Long-lived worker goroutines | Per-event goroutine creation and scheduling overhead |
 | Per-destination forward workers | Head-of-line blocking across peers; write lock contention |
@@ -1027,15 +1026,16 @@ This is not zero-copy in the kernel-bypass sense that Rust with `bytes::Bytes` o
 | `WireUpdate` | Lazy-parsed BGP UPDATE (iterators over wire bytes, no intermediate structs) |
 | `EncodingContext` | Negotiated capabilities that determine encoding (ASN4, ADD-PATH, extended next hop) |
 | `ContextID` | If source and dest peers share ContextID, forward wire bytes unchanged |
-| `Pool` | Per-attribute-type pools with refcounted handles and incremental compaction |
-| `Handle` | Opaque reference into a pool (buffer bit + pool index + slot) |
+| `Values`, `Paths`, `Lists` | Tables that store attribute values, AS paths and attribute lists once each |
+| `ValueRef`, `PathRef`, `ListRef` | Typed 32-bit references into those tables. Equal references mean equal values while the value is held |
 | `DirectBridge` | Bypasses IPC serialization for internal plugins (direct function calls) |
 
 <!-- source: internal/component/bgp/wireu/wire_update.go -- WireUpdate -->
 <!-- source: internal/core/bgp/context/context.go -- EncodingContext, NewEncodingContext -->
 <!-- source: internal/core/bgp/context/registry.go -- ContextID -->
-<!-- source: internal/component/bgp/attrpool/pool.go -- Pool -->
-<!-- source: internal/component/bgp/attrpool/handle.go -- Handle -->
+<!-- source: internal/component/bgp/attrtable/values.go -- Values, ValueRef -->
+<!-- source: internal/component/bgp/attrtable/paths.go -- Paths, PathRef -->
+<!-- source: internal/component/bgp/attrtable/lists.go -- Lists, ListRef -->
 <!-- source: pkg/plugin/rpc/bridge.go -- DirectBridge -->
 
 ---
@@ -1046,7 +1046,7 @@ This is not zero-copy in the kernel-bypass sense that Rust with `bytes::Bytes` o
 cmd/ze/                              CLI binary and subcommands (ze_core base, ze_le developer tools)
 internal/component/bgp/              BGP subsystem (reactor, FSM, wire, message, capability)
 internal/component/bgp/plugins/      Plugin implementations (rib, rs, gr, role, evpn, ...)
-internal/component/bgp/attrpool/     Memory pools (per-attribute-type dedup)
+internal/component/bgp/attrtable/    Attribute tables (each value stored once)
 internal/component/config/           Configuration pipeline
 internal/component/plugin/           Plugin infrastructure (registry, process, server)
 internal/component/hub/yang/         Environment and daemon YANG module (ze-hub-conf)

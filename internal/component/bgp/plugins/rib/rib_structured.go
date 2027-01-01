@@ -318,7 +318,11 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 		var parseErr error
 		parsed, fp, attrLen, parseErr = storage.ParseRouteEntry(attrBytes)
 		if parseErr != nil {
-			valid = false
+			// A refused route counts as applied (insertPoolNLRIs). Each insert below
+			// parses the attributes again, and is refused and counted.
+			if !storage.RefusedForRoom(parseErr) {
+				valid = false
+			}
 		}
 		if parseErr == nil {
 			haveParsed = true
@@ -353,18 +357,21 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 				r.noteNLRISplitFailure(peerRIB.PeerAddr(), ipv4Family, nlriOpAnnounce, splitErr, len(prefixes))
 			}
 			for _, wirePrefix := range prefixes {
+				var insertErr error
 				if haveParsed {
-					peerRIB.InsertEntry(ipv4Family, parsed, fp, attrLen, wirePrefix) //nolint:errcheck // a refused route leaves the stored one, which the election reads
+					insertErr = peerRIB.InsertEntry(ipv4Family, parsed, fp, attrLen, wirePrefix)
 				} else {
-					peerRIB.InsertAt(ipv4Family, attrBytes, wirePrefix, changedAt) //nolint:errcheck // a refused route leaves the stored one, which the election reads
+					insertErr = peerRIB.InsertAt(ipv4Family, attrBytes, wirePrefix, changedAt)
 				}
-				peerRIB.ModifyFamilyEntry(ipv4Family, wirePrefix, func(entry *storage.RouteEntry) {
-					entry.MsgID = msg.MessageID
-					entry.SourcePolicyEpoch = msg.SourcePolicyEpoch
-					entry.SourceReceipt = msg.SourceReceipt
-					entry.SetSourceReference(source)
-					entry.ReceivedLLGRStale = receivedStale
-				})
+				if !r.refusedForRoom(peerRIB, ipv4Family, insertErr) {
+					peerRIB.ModifyFamilyEntry(ipv4Family, wirePrefix, func(entry *storage.RouteEntry) {
+						entry.MsgID = msg.MessageID
+						entry.SourcePolicyEpoch = msg.SourcePolicyEpoch
+						entry.SourceReceipt = msg.SourceReceipt
+						entry.SetSourceReference(source)
+						entry.ReceivedLLGRStale = receivedStale
+					})
+				}
 				affected = append(affected, affectedPrefix{fam: ipv4Family, nlriBytes: wirePrefix, addPath: addPath})
 			}
 		}
@@ -403,18 +410,21 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 							r.insertLabeled(peerRIB, fam, attrBytes, wirePrefix, addPath, receivedStale, msg.MessageID, msg.SourcePolicyEpoch, msg.SourceReceipt, &affected, source)
 						}
 					} else {
+						var insertErr error
 						if haveParsed {
-							peerRIB.InsertEntry(fam, parsed, fp, attrLen, wirePrefix) //nolint:errcheck // a refused route leaves the stored one, which the election reads
+							insertErr = peerRIB.InsertEntry(fam, parsed, fp, attrLen, wirePrefix)
 						} else {
-							peerRIB.InsertAt(fam, attrBytes, wirePrefix, changedAt) //nolint:errcheck // a refused route leaves the stored one, which the election reads
+							insertErr = peerRIB.InsertAt(fam, attrBytes, wirePrefix, changedAt)
 						}
-						peerRIB.ModifyFamilyEntry(fam, wirePrefix, func(entry *storage.RouteEntry) {
-							entry.MsgID = msg.MessageID
-							entry.SourcePolicyEpoch = msg.SourcePolicyEpoch
-							entry.SourceReceipt = msg.SourceReceipt
-							entry.SetSourceReference(source)
-							entry.ReceivedLLGRStale = receivedStale
-						})
+						if !r.refusedForRoom(peerRIB, fam, insertErr) {
+							peerRIB.ModifyFamilyEntry(fam, wirePrefix, func(entry *storage.RouteEntry) {
+								entry.MsgID = msg.MessageID
+								entry.SourcePolicyEpoch = msg.SourcePolicyEpoch
+								entry.SourceReceipt = msg.SourceReceipt
+								entry.SetSourceReference(source)
+								entry.ReceivedLLGRStale = receivedStale
+							})
+						}
 						affected = append(affected, affectedPrefix{fam: fam, nlriBytes: wirePrefix, addPath: addPath})
 					}
 				}
@@ -563,6 +573,7 @@ func (r *RIBManager) admitReceivedPeer(se *rpc.StructuredEvent, peerAddr netip.A
 			return nil, false, createErr
 		}
 		peerRIB = created
+		peerRIB.NameInMetrics(metricPeerName(se.PeerName, se.PeerGroup))
 		r.bgpPeers[se.PeerOwner] = peerRIB
 	}
 	// Noted before the inserts below: events reach this handler one at a
@@ -573,7 +584,7 @@ func (r *RIBManager) admitReceivedPeer(se *rpc.StructuredEvent, peerAddr netip.A
 }
 
 // handleSentStructured processes sent UPDATE events from wire types.
-// Interns wire attribute bytes into pool.RibOut for deduplication.
+// It stores the attributes of the UPDATE once, in the table pool.RibOut.
 func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	if sent, _ := se.RawMessage.(*bgptypes.RawMessage); sent != nil {
 		r.noteEndOfRIBApplied(se.PeerOwner, se.DestinationSession, sent.WireUpdate)
@@ -655,19 +666,20 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	// undrained egress attribute block U so ribOut retains U while the wire
 	// body stays untouched for BMP and MRT. The reference is given back when every
 	// entry has its own; the export input's goes with the deferred input.release.
-	var sentRef pool.SentRef
-	if len(msg.UndrainedAttrs) > 0 {
-		sentRef, _ = pool.StoreSent(msg.UndrainedAttrs)
-	} else if msg.AttrsWire != nil {
-		if packed := msg.AttrsWire.Packed(); len(packed) > 0 {
-			sentRef, _ = pool.StoreSent(packed)
-		}
+	sentBlock := msg.UndrainedAttrs
+	if len(sentBlock) == 0 && msg.AttrsWire != nil {
+		sentBlock = msg.AttrsWire.Packed()
 	}
+	sentRef, sentStored := r.storeSentBlock(address.String(), sentBlock)
 	defer pool.ReleaseSent(sentRef)
 
 	// The export input beside the sent view, stored before peerMu too. AttrHandle
-	// names the packed sent attributes, so a shared input is their non-MP part.
-	input := r.newSentInput(se.PeerAddress, msg.PrePolicy, false, se.Meta)
+	// names the packed sent attributes, so a shared input is their non-MP part. With
+	// no sent view there is no input either (ribOutEntry.forgetBlocks).
+	var input sentInput
+	if sentStored {
+		input = r.newSentInput(address.String(), msg.PrePolicy, false, se.Meta)
+	}
 	defer input.release()
 
 	sourcePeer := se.SourcePeerStr
@@ -1073,34 +1085,43 @@ func (r *RIBManager) insertLabeled(peerRIB *storage.PeerRIB, fam family.Family, 
 	// handler: this is the fallback for an UPDATE whose attributes were not
 	// parsed once, which already parses them again for each route, and the
 	// parsed path (insertLabeledEntry) carries the handler's one reading.
-	peerRIB.InsertAt(fam, attrBytes, cidrBytes, r.routeClock.now()) //nolint:errcheck // a refused route leaves the stored one, which the election reads
-	peerRIB.ModifyFamilyEntry(fam, cidrBytes, func(stored *storage.RouteEntry) {
+	changedAt := r.routeClock.now()
+	insert := func() error { return peerRIB.InsertAt(fam, attrBytes, cidrBytes, changedAt) }
+	stamp := func(stored *storage.RouteEntry) {
 		stored.MsgID = message
 		stored.SourcePolicyEpoch = sourcePolicyEpoch
 		stored.SourceReceipt = sourceReceipt
 		stored.SetSourceReference(source)
 		stored.ReceivedLLGRStale = receivedStale
-	})
-	if !bindLabels(peerRIB, fam, cidrBytes, labels) {
-		return
 	}
-	*affected = append(*affected, affectedPrefix{fam: fam, nlriBytes: cidrBytes, addPath: addPath})
+	elect, _ := r.storeWithLabels(peerRIB, fam, cidrBytes, labels, insert, stamp)
+	if elect {
+		*affected = append(*affected, affectedPrefix{fam: fam, nlriBytes: cidrBytes, addPath: addPath})
+	}
 }
 
-// bindLabels stores the label stack of a received route beside the route, and
-// reports whether the route was there to take it. A stack that cannot be stored
-// leaves the route with no labels, which the log names.
-func bindLabels(peerRIB *storage.PeerRIB, fam family.Family, cidrBytes []byte, labels []uint32) bool {
+// storeWithLabels stores a received route and its label stack. elect says that the
+// routes to its prefix have to be elected again, and refused that the tables had no
+// room for it. The stack is stored first, so a route whose stack has no room is
+// refused as a whole and is never in the RIB without its labels. insert stores the
+// route, and stamp writes on it what the message says of it.
+func (r *RIBManager) storeWithLabels(peerRIB *storage.PeerRIB, fam family.Family, cidrBytes []byte, labels []uint32, insert func() error, stamp func(*storage.RouteEntry)) (elect, refused bool) {
 	ref, err := pool.InternLabels(labels)
+	// refuse-by-default: guards insertLabeledEntry -- refused is the answer: refuseRoute removed the older route and counted this one
 	if err != nil {
-		logger().Warn("bgp rib: the label stack of a received route could not be stored, so the route has no labels",
-			"code", diagnostic.CodeDoctorInternalDefect, "peer", peerRIB.PeerAddr(), "family", fam.String(), "labels", labels, "error", err)
+		r.refuseRoute(peerRIB, fam, cidrBytes, err)
+		return true, true
 	}
+	if r.refusedForRoom(peerRIB, fam, insert()) {
+		pool.ReleaseLabels(ref)
+		return true, true
+	}
+	peerRIB.ModifyFamilyEntry(fam, cidrBytes, stamp)
 	if peerRIB.SetLabelsIfRouteExists(fam, cidrBytes, ref) {
-		return true
+		return true, false
 	}
 	pool.ReleaseLabels(ref)
-	return false
+	return false, false
 }
 
 // receivedLLGRStaleFromMeta reads the stale level the GR ingress step wrote for
@@ -1123,19 +1144,19 @@ func receivedLLGRStaleFromMeta(meta map[string]any) bool {
 // pre-parsed RouteEntry. Same as insertLabeled but avoids re-parsing attributes.
 // receivedStale is written on the stored route whichever insert branch ran, as
 // the unlabeled path does (RFC 9494 Section 4.3).
-func (r *RIBManager) insertLabeledEntry(peerRIB *storage.PeerRIB, fam family.Family, entry storage.RouteEntry, fp uint64, attrLen uint32, wireEntry []byte, addPath, receivedStale bool, affected *[]affectedPrefix) {
+func (r *RIBManager) insertLabeledEntry(peerRIB *storage.PeerRIB, fam family.Family, entry storage.RouteEntry, fp uint64, attrLen uint32, wireEntry []byte, addPath, receivedStale bool, affected *[]affectedPrefix) (refused bool) {
 	labels, cidrBytes, err := nlrisplit.ExtractLabels(wireEntry, addPath)
+	// refuse-by-default: guards insertPoolNLRIs -- an NLRI that names no prefix is not a route, so no table refused one
 	if err != nil || len(cidrBytes) == 0 {
-		return
+		return false
 	}
-	peerRIB.InsertEntry(fam, entry, fp, attrLen, cidrBytes) //nolint:errcheck // a refused route leaves the stored one, which the election reads
-	peerRIB.ModifyFamilyEntry(fam, cidrBytes, func(stored *storage.RouteEntry) {
-		stored.ReceivedLLGRStale = receivedStale
-	})
-	if !bindLabels(peerRIB, fam, cidrBytes, labels) {
-		return
+	insert := func() error { return peerRIB.InsertEntry(fam, entry, fp, attrLen, cidrBytes) }
+	stamp := func(stored *storage.RouteEntry) { stored.ReceivedLLGRStale = receivedStale }
+	elect, refused := r.storeWithLabels(peerRIB, fam, cidrBytes, labels, insert, stamp)
+	if elect {
+		*affected = append(*affected, affectedPrefix{fam: fam, nlriBytes: cidrBytes, addPath: addPath})
 	}
-	*affected = append(*affected, affectedPrefix{fam: fam, nlriBytes: cidrBytes, addPath: addPath})
+	return refused
 }
 
 // removeLabeled handles a single labeled unicast NLRI withdrawal, wireEntry

@@ -30,8 +30,7 @@ func TestRFC8212SourcePolicyComplexFamilyEligibility(t *testing.T) {
 	key, err := r.routeKeyFromNLRI(vpn, wire, 0, false)
 	r.mu.Unlock()
 	require.NoError(t, err)
-	r.ribIn[receivedPeer{address: source, owner: 1}] = newSeqMap()
-	r.ribIn[receivedPeer{address: source, owner: 1}].Put(key, 1, &RawRoute{ConnectionID: 41, Family: vpn, AttrHex: "40010100", MsgID: 100, SourcePolicyEpoch: 5, SourceOwner: 1})
+	routesFrom(t, r, receivedPeer{address: source, owner: 1}).Put(key, 1, &hexRoute{ConnectionID: 41, Family: vpn, AttrHex: "40010100", MsgID: 100, SourcePolicyEpoch: 5, SourceOwner: 1})
 	r.recordPeerStateWithFacts(source, true, 1, 41, peerBusFacts{})
 	query := ribevents.ValidationRoute{ConnectionID: 41, Peer: source, PeerOwner: 1, Family: vpn, NLRI: string(wire)}
 
@@ -63,7 +62,7 @@ func TestRFC8212SourcePolicyAbortRestoresPreviousBound(t *testing.T) {
 	require.NoError(t, runSourcePolicy(t, r, rpc.SourcePolicyFinalize, "tx1", f.source, 5, 0))
 	require.Equal(t, uint64(5), r.policyDenied[1])
 
-	r.ribIn[receivedPeer{address: f.source, owner: 1}].Put(f.keys[0], 10, &RawRoute{ConnectionID: 41, Family: family.IPv4Unicast, AttrHex: "40010100",
+	f.routes(t).Put(f.keys[0], 10, &hexRoute{ConnectionID: 41, Family: family.IPv4Unicast, AttrHex: "40010100",
 		NLRIHex: "180a0100", MsgID: 300, SourcePolicyEpoch: 6, SourceOwner: 1})
 	require.NoError(t, runSourcePolicy(t, r, rpc.SourcePolicyPrepare, "tx2", f.source, 6, 0))
 	require.NoError(t, runSourcePolicy(t, r, rpc.SourcePolicyApply, "tx2", f.source, 6, 7))

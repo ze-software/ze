@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -51,26 +52,30 @@ func TestSplitRawNLRIHexSkipsPathIdentifiers(t *testing.T) {
 		{"add-path, identifier with no prefix", "00000001", true, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, splitRawNLRIHex(tc.rawHex, family.IPv4Unicast, tc.addPath))
+			var got []string
+			for _, entry := range splitRawNLRI(hexOctets(t, tc.rawHex), family.IPv4Unicast, tc.addPath) {
+				got = append(got, hex.EncodeToString(entry))
+			}
+			assert.Equal(t, tc.want, got)
 		})
 	}
 
-	assert.Nil(t, splitRawNLRIHex("00000001180a0000", ipv4VPN, true),
+	assert.Nil(t, splitRawNLRI(hexOctets(t, "00000001180a0000"), ipv4VPN, true),
 		"a complex family does not split into per-route prefixes")
 }
 
 // TestPrefixToWireHexWritesBarePrefix verifies the text-prefix fallback writes
 // RFC 4271 NLRI and nothing else.
 //
-// VALIDATES: one storage framing. The Path Identifier travels on
-// RawRoute.PathID, so the bytes carry it never.
+// VALIDATES: one storage framing. The Path Identifier travels in the route key,
+// so the bytes carry it never.
 // PREVENTS: the asymmetry this replaces -- four octets written only when the
 // identifier was non-zero, which stored a legal identifier of 0 as a bare prefix
 // and made the two indistinguishable.
 func TestPrefixToWireHexWritesBarePrefix(t *testing.T) {
-	assert.Equal(t, "180a0000", prefixToWireHex(family.IPv4Unicast, "10.0.0.0/24"))
-	assert.Equal(t, "20c1000201", prefixToWireHex(family.IPv4Unicast, "193.0.2.1/32"))
-	assert.Equal(t, "", prefixToWireHex(family.IPv4Unicast, "not-a-prefix"))
+	assert.Equal(t, hexOctets(t, "180a0000"), prefixToWire(family.IPv4Unicast, "10.0.0.0/24"))
+	assert.Equal(t, hexOctets(t, "20c1000201"), prefixToWire(family.IPv4Unicast, "193.0.2.1/32"))
+	assert.Nil(t, prefixToWire(family.IPv4Unicast, "not-a-prefix"))
 }
 
 // TestHandleReceivedAddPathStoresIdentifier verifies the legacy JSON ingest path
@@ -102,7 +107,10 @@ func TestHandleReceivedAddPathStoresIdentifier(t *testing.T) {
 	route := onlyStoredRoute(t, r)
 	assert.Equal(t, "180a0000", route.NLRIHex, "the four Path Identifier octets are not stored in the bytes")
 	assert.Equal(t, uint32(7), route.PathID)
-	assert.Equal(t, rpc.NLRIFramingPrefixOnly, route.NLRIFraming)
+	// The store keeps one framing for every route, so a replay is where it shows.
+	replayed, _ := r.buildReplayRoutes(netip.MustParseAddr("10.0.0.99"), 0, unboundedReplay())
+	require.Len(t, replayed, 1)
+	assert.Equal(t, rpc.NLRIFramingPrefixOnly, replayed[0].NLRIFraming)
 }
 
 // TestHandleReceivedStructuredAddPathStoresIdentifier verifies the in-process
@@ -140,19 +148,24 @@ func TestHandleReceivedStructuredAddPathStoresIdentifier(t *testing.T) {
 		},
 	})
 
-	routes, ok := r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}]
-	require.True(t, ok, "should have peer entry")
+	routes := storedFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	require.NotNil(t, routes, "should have peer entry")
 	require.Equal(t, 2, routes.Len(), "two Path Identifiers for one prefix are two paths")
 
-	byPathID := map[uint32]*RawRoute{}
-	routes.Range(func(_ compactRouteKey, _ uint64, rt *RawRoute) bool {
+	byPathID := map[uint32]*hexRoute{}
+	routes.Range(func(_ compactRouteKey, _ uint64, rt *hexRoute) bool {
 		byPathID[rt.PathID] = rt
 		return true
 	})
 	require.Len(t, byPathID, 2, "the two stored paths carry distinct identifiers")
 	for pathID, rt := range byPathID {
 		assert.Equal(t, "180a0000", rt.NLRIHex, "path %d stores the bare prefix", pathID)
-		assert.Equal(t, rpc.NLRIFramingPrefixOnly, rt.NLRIFraming)
+	}
+	// The store keeps one framing for every route, so a replay is where it shows.
+	replayed, _ := r.buildReplayRoutes(netip.MustParseAddr("10.0.0.99"), 0, unboundedReplay())
+	require.Len(t, replayed, 2)
+	for i := range replayed {
+		assert.Equal(t, rpc.NLRIFramingPrefixOnly, replayed[i].NLRIFraming)
 	}
 	assert.Contains(t, byPathID, uint32(0), "identifier 0 is a path, not an absence")
 	assert.Contains(t, byPathID, uint32(1))
@@ -167,15 +180,13 @@ func TestHandleReceivedStructuredAddPathStoresIdentifier(t *testing.T) {
 // prefix and an identifier-plus-prefix are both well formed.
 func TestBuildReplayRoutesCarriesFraming(t *testing.T) {
 	r := newTestManager(t)
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = newSeqMap()
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Put(
-		routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
-			Family:      family.IPv4Unicast,
-			AttrHex:     "40010100",
-			NHopHex:     "0a000001",
-			NLRIHex:     "180a0000",
-			PathID:      0,
-			NLRIFraming: rpc.NLRIFramingPrefixOnly,
+	routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Put(
+		routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
+			Family:  family.IPv4Unicast,
+			AttrHex: "40010100",
+			NHopHex: "0a000001",
+			NLRIHex: "180a0000",
+			PathID:  0,
 		})
 
 	routes, _ := r.buildReplayRoutes(netip.MustParseAddr("10.0.0.99"), 0, unboundedReplay())
@@ -195,16 +206,16 @@ func TestBuildReplayRoutesCarriesFraming(t *testing.T) {
 
 // onlyStoredRoute returns the single route stored for a peer, failing when the
 // count is not one.
-func onlyStoredRoute(t *testing.T, r *AdjRIBInManager) *RawRoute {
+func onlyStoredRoute(t *testing.T, r *AdjRIBInManager) *hexRoute {
 	t.Helper()
 	// Every caller drives the one source peer testPeerJSON names, so the address
 	// is a property of the fixture rather than an argument.
 	const peer = "10.0.0.1"
-	routes, ok := r.ribIn[receivedPeer{address: netip.MustParseAddr(peer)}]
-	require.True(t, ok, "no entry for peer %s", peer)
+	routes := storedFrom(t, r, receivedPeer{address: netip.MustParseAddr(peer)})
+	require.NotNil(t, routes, "no entry for peer %s", peer)
 	require.Equal(t, 1, routes.Len(), "expected exactly one stored route")
-	var out *RawRoute
-	routes.Range(func(_ compactRouteKey, _ uint64, rt *RawRoute) bool {
+	var out *hexRoute
+	routes.Range(func(_ compactRouteKey, _ uint64, rt *hexRoute) bool {
 		out = rt
 		return true
 	})
@@ -231,7 +242,7 @@ func rfc2545Attrs() (attrHex, nextHopHex, nlriHex string) {
 // ingest path against RFC 2545 Section 3.
 //
 // VALIDATES: the stored next hop is the WHOLE Network Address of Next Hop field,
-// so a 32-octet global plus link-local pair survives into RawRoute.NHopHex.
+// so a 32-octet global plus link-local pair survives into the store.
 // PREVENTS: the truncation this replaces. MPReachWire.NextHop returns one
 // netip.Addr and keeps the first 16 octets, so the store dropped the link-local
 // half. RFC 2545's own pitfall list names the consequence: a speaker holding
@@ -338,16 +349,17 @@ func TestHandleReceivedKeepsEventNextHopWithoutMPReach(t *testing.T) {
 
 // TestMPReachNextHopHexRefusesWhatItCannotRead covers the derivation's own edges.
 //
-// VALIDATES: mpReachNextHopHex reports nothing rather than something wrong when
+// VALIDATES: mpReachNextHop reports nothing rather than something wrong when
 // the block is absent, unparseable, or carries no MP_REACH.
-// PREVENTS: a guard whose zero value looks like an answer. "" is what routes the
+// PREVENTS: a guard whose zero value looks like an answer. Nil is what routes the
 // caller back to the event's address string, so each of these must produce it
-// (ai/rules/evidence.md).
+// (ai/rules/evidence.md). Text that is no hex never gets here:
+// TestHandleReceivedDropsAttributesThatAreNotHex.
 func TestMPReachNextHopHexRefusesWhatItCannotRead(t *testing.T) {
 	attrHex, nextHopHex, _ := rfc2545Attrs()
 
-	got, fam := mpReachNextHopHex(attrHex)
-	assert.Equal(t, nextHopHex, got)
+	got, fam := mpReachNextHop(hexOctets(t, attrHex))
+	assert.Equal(t, nextHopHex, hex.EncodeToString(got))
 	assert.Equal(t, family.IPv6Unicast, fam)
 
 	for _, tc := range []struct {
@@ -355,17 +367,50 @@ func TestMPReachNextHopHexRefusesWhatItCannotRead(t *testing.T) {
 		in   string
 	}{
 		{"empty", ""},
-		{"not-hex", "zz"},
 		{"odd-length", "400101"},
 		{"no-mp-reach", "40010100" + "4003040a000001"},
 		{"mp-reach-declares-more-than-it-holds", "800e050002012000"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			hexOut, famOut := mpReachNextHopHex(tc.in)
-			assert.Empty(t, hexOut)
+			nextHop, famOut := mpReachNextHop(hexOctets(t, tc.in))
+			assert.Empty(t, nextHop)
 			assert.Equal(t, family.Family{}, famOut)
 		})
 	}
+}
+
+// TestHandleReceivedDropsAttributesThatAreNotHex feeds the JSON ingest path an
+// event whose raw attributes are no hex text, which only a Ze defect produces.
+//
+// VALIDATES: nothing of the event is stored, and the defect is reported once, with
+// the peer it came from.
+// PREVENTS: a route stored with the next hop of the event's address string and no
+// attributes, which no replay could ever relay, and a loss that nobody is told of.
+func TestHandleReceivedDropsAttributesThatAreNotHex(t *testing.T) {
+	r := newTestManager(t)
+	published, queue := startDoctorIssueQueue(t, r)
+
+	r.handleReceived(&bgp.Event{
+		Message:       &bgp.MessageInfo{Type: rpc.EventKindUpdate, ID: 103},
+		Peer:          testPeerJSON(t),
+		RawAttributes: "zz",
+		RawNLRI:       map[family.Family]string{family.IPv4Unicast: "180a0000"},
+		FamilyOps: map[family.Family][]bgp.FamilyOperation{
+			family.IPv4Unicast: {{
+				NextHop: "10.0.0.1",
+				Action:  routeaction.Add,
+				NLRIs:   []any{map[string]any{"prefix": "10.0.0.0/24"}},
+			}},
+		},
+	})
+	queue.Flush()
+
+	assert.Zero(t, installedCount(r), "no route of the event is installed")
+	assert.Empty(t, r.pending, "no route of the event waits for validation")
+	issues := snapshotDoctorIssues(published)
+	require.Len(t, issues, 1)
+	assert.Equal(t, diagnostic.CodeDoctorInternalDefect, issues[0].Code)
+	assert.Contains(t, issues[0].Subject, "10.0.0.1")
 }
 
 // TestMPReachNextHopHexFromUpdate verifies extracting the verbatim MP_REACH_NLRI
@@ -373,7 +418,7 @@ func TestMPReachNextHopHexRefusesWhatItCannotRead(t *testing.T) {
 // 32-octet RFC 2545 IPv6 pairs (with and without withdrawn routes), 48-octet
 // RD-framed VPNv6 pairs, and malformed/truncated bodies.
 //
-// VALIDATES: mpReachNextHopHexFromUpdate parses the UPDATE body's path-attribute
+// VALIDATES: mpReachNextHopFromUpdate parses the UPDATE body's path-attribute
 // section safely and preserves the entire MP_REACH_NLRI next-hop field verbatim.
 // PREVENTS: forked JSON bgp-adj-rib-in losing the link-local half of a 32-octet
 // IPv6 next hop or RD bytes of VPN next hops because raw.attributes excludes
@@ -385,9 +430,9 @@ func TestMPReachNextHopHexFromUpdate(t *testing.T) {
 
 	// 1. 32-octet IPv6 global + link-local pair with no withdrawn routes.
 	bodyNoWd := append([]byte{0x00, 0x00, byte(len(attrBytes) >> 8), byte(len(attrBytes))}, attrBytes...)
-	got, fam := mpReachNextHopHexFromUpdate(bodyNoWd)
-	assert.Equal(t, nextHop32, got)
-	assert.Len(t, got, 64)
+	got, fam := mpReachNextHopFromUpdate(bodyNoWd)
+	assert.Equal(t, nextHop32, hex.EncodeToString(got))
+	assert.Len(t, got, 32)
 	assert.Equal(t, family.IPv6Unicast, fam)
 
 	// 2. Same attributes preceded by a 4-byte withdrawn route (10.0.0.0/24).
@@ -397,8 +442,8 @@ func TestMPReachNextHopHexFromUpdate(t *testing.T) {
 	bodyWithWd = append(bodyWithWd, wd...)
 	bodyWithWd = append(bodyWithWd, byte(len(attrBytes)>>8), byte(len(attrBytes)))
 	bodyWithWd = append(bodyWithWd, attrBytes...)
-	gotWd, famWd := mpReachNextHopHexFromUpdate(bodyWithWd)
-	assert.Equal(t, nextHop32, gotWd)
+	gotWd, famWd := mpReachNextHopFromUpdate(bodyWithWd)
+	assert.Equal(t, nextHop32, hex.EncodeToString(gotWd))
 	assert.Equal(t, family.IPv6Unicast, famWd)
 
 	// 3. 48-octet RD-framed VPNv6 next-hop pair (RD+global + RD+link-local).
@@ -414,9 +459,9 @@ func TestMPReachNextHopHexFromUpdate(t *testing.T) {
 	vpnAttrs, err := hex.DecodeString("40010100" + "800e36" + vpnMPValue)
 	require.NoError(t, err)
 	vpnBody := append([]byte{0x00, 0x00, byte(len(vpnAttrs) >> 8), byte(len(vpnAttrs))}, vpnAttrs...)
-	gotVPN, famVPN := mpReachNextHopHexFromUpdate(vpnBody)
-	assert.Equal(t, nextHop48, gotVPN)
-	assert.Len(t, gotVPN, 96, "48 octets = 96 hex chars")
+	gotVPN, famVPN := mpReachNextHopFromUpdate(vpnBody)
+	assert.Equal(t, nextHop48, hex.EncodeToString(gotVPN))
+	assert.Len(t, gotVPN, 48, "both RD-framed next hops, whole")
 	assert.Equal(t, family.Family{AFI: family.AFIIPv6, SAFI: family.SAFIVPN}, famVPN)
 
 	// 4. Truncated, malformed, or non-MP UPDATE bodies return empty cleanly.
@@ -435,8 +480,8 @@ func TestMPReachNextHopHexFromUpdate(t *testing.T) {
 		{"no-mp-reach", noMPBody},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			hexOut, famOut := mpReachNextHopHexFromUpdate(tc.body)
-			assert.Empty(t, hexOut)
+			nextHop, famOut := mpReachNextHopFromUpdate(tc.body)
+			assert.Empty(t, nextHop)
 			assert.Equal(t, family.Family{}, famOut)
 		})
 	}
@@ -501,7 +546,9 @@ func TestFullJSONRoundTripPreservesRFC2545NextHop(t *testing.T) {
 	require.Equal(t, body, event.GetRawUpdateBytes())
 
 	// Prove raw.attributes itself does NOT carry MP_REACH_NLRI on real format=full output.
-	attrOnlyNH, _ := mpReachNextHopHex(event.GetRawAttributesHex())
+	attributes, err := event.GetRawAttributesBytes()
+	require.NoError(t, err)
+	attrOnlyNH, _ := mpReachNextHop(attributes)
 	require.Empty(t, attrOnlyNH, "format=full strips MP_REACH_NLRI from raw.attributes")
 
 	r := newTestManager(t)

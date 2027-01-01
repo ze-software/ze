@@ -18,7 +18,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -60,13 +59,12 @@ func TestAdjRIBInSkipsReplayForRIBFromDisabledPeer(t *testing.T) {
 	newSeededManager := func(t *testing.T) (*AdjRIBInManager, *int, *[]string) {
 		t.Helper()
 		r := newTestManager(t)
-		m := seqmap.New[compactRouteKey, *RawRoute]()
-		m.Put(routeKeyFromStrings(family.IPv4Unicast, "198.51.100.0/24", 0), 1, &RawRoute{
+		m := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr(sourceAddr), owner: 1})
+		m.Put(routeKeyFromStrings(family.IPv4Unicast, "198.51.100.0/24", 0), 1, &hexRoute{
 			Family: family.IPv4Unicast, AttrHex: "40010100",
 			NHopHex: "0a000001", NLRIHex: "18c63364",
 			SourceOwner: 1, ConnectionID: 11, MsgID: 1,
 		})
-		r.ribIn[receivedPeer{address: netip.MustParseAddr(sourceAddr), owner: 1}] = m
 
 		relayed := 0
 		r.routeRelayer = func(_ string, routes []rpc.StoredRoute) error {
@@ -157,14 +155,12 @@ func TestStoreTakesNothingFromRIBToDisabledPeer(t *testing.T) {
 	r.validationEnabled = true
 	// Seed a pre-UP route for peerA (owner 10) to prove UP with ribToDisable purges it.
 	srcA := receivedPeer{address: peerA, owner: 10}
-	m := seqmap.New[compactRouteKey, *RawRoute]()
 	preKey := routeKeyFromStrings(family.IPv4Unicast, "198.51.100.0/24", 0)
-	m.Put(preKey, 1, &RawRoute{
+	routesFrom(t, r, srcA).Put(preKey, 1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "18c63364",
 		SourceOwner: 10, ConnectionID: 101, MsgID: 5,
 	})
-	r.ribIn[srcA] = m
 	r.mu.Unlock()
 
 	// UP with rib-to-disable purges the pre-UP route and records the fact.
@@ -186,7 +182,7 @@ func TestStoreTakesNothingFromRIBToDisabledPeer(t *testing.T) {
 	})
 
 	r.mu.RLock()
-	assert.Nil(t, r.ribIn[srcA], "pre-UP routes must be purged when UP carries rib-to-disable")
+	assert.Nil(t, r.store.table(srcA), "pre-UP routes must be purged when UP carries rib-to-disable")
 	r.mu.RUnlock()
 
 	// Deliver a structured UPDATE from peerA: must store nothing.
@@ -223,7 +219,7 @@ func TestStoreTakesNothingFromRIBToDisabledPeer(t *testing.T) {
 	})
 
 	r.mu.RLock()
-	assert.Nil(t, r.ribIn[srcA], "no installed route may be stored for a rib-to-disable peer")
+	assert.Nil(t, r.store.table(srcA), "no installed route may be stored for a rib-to-disable peer")
 	assert.Empty(t, r.pending, "no pending route may be held for a rib-to-disable peer")
 	r.mu.RUnlock()
 
@@ -248,13 +244,13 @@ func TestStoreTakesNothingFromRIBToDisabledPeer(t *testing.T) {
 	assert.Equal(t, 0, earlyLen)
 	assert.Equal(t, uint64(0), dropped)
 
-	// routeEligible MUST return true for excluded peerA despite empty ribIn,
-	// and false for normal peerC with empty ribIn.
+	// routeEligible MUST return true for excluded peerA, of which the store holds
+	// nothing, and false for normal peerC, of which it holds nothing either.
 	pfx := netip.MustParsePrefix("203.0.113.0/24")
 	assert.True(t, r.routeEligible(ribevents.ValidationRoute{
 		Peer: peerA, PeerOwner: 10, ConnectionID: 101, Family: family.IPv4Unicast, Prefix: pfx,
 	}, 20), "excluded rib-to-disable peer must remain eligible for live forwarding")
 	assert.False(t, r.routeEligible(ribevents.ValidationRoute{
 		Peer: peerC, PeerOwner: 30, ConnectionID: 301, Family: family.IPv4Unicast, Prefix: pfx,
-	}, 20), "normal peer with empty ribIn stays ineligible")
+	}, 20), "normal peer with no stored route stays ineligible")
 }

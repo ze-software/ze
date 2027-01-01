@@ -561,10 +561,15 @@ func (r *RIBManager) injectRoute(_ string, args []string) (string, any, error) {
 	// one route, so it reads the route clock once. Injecting the same route
 	// again is an equal re-announcement to storage.FamilyRIB.InsertAt, by its
 	// fingerprint or by its parsed attributes, so the stored time stays.
-	routes.InsertAt(fam, attrBytes, nlriBytes, r.routeClock.now()) //nolint:errcheck // a refused route leaves the stored one, which the election reads
+	insertErr := routes.InsertAt(fam, attrBytes, nlriBytes, r.routeClock.now())
 	r.peerMu.Unlock()
 
+	// A route refused for room took the older one with it, so the prefix is
+	// elected again either way.
 	r.reconcileBestPath(fam, nlriBytes)
+	if insertErr != nil {
+		return statusError, nil, errInjectedRouteNotStored(prefix, insertErr)
+	}
 
 	resp := map[string]any{
 		jsonKeyInjected: prefix,

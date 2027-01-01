@@ -327,7 +327,7 @@ func TestAdjObservedStateKeepsBookkeepingWithoutAuthorityBothRails(t *testing.T)
 			p.state(0, 0, false)
 			require.True(t, p.r.peerUp[p.address], "unowned DOWN cannot lower actual sibling state")
 			require.True(t, p.r.routeEligible(useful, 71))
-			require.NotContains(t, p.r.ribIn, receivedPeer{address: p.address})
+			require.NotContains(t, p.r.store.tables, receivedPeer{address: p.address})
 			p.state(1701, 41, false)
 			require.False(t, p.r.peerUp[p.address])
 			require.False(t, p.r.routePresent(useful))
@@ -362,7 +362,7 @@ func TestAdjCapturedReceiptSurvivesPendingAndReplayBothRails(t *testing.T) {
 			p.r.validationEnabled = true
 			query := p.receive(1701, 41, 71, 0)
 			key := pendingKey(receivedPeer{address: p.address, owner: 1701}, routeKeyFromStrings(family.IPv4Unicast, "10.77.0.0/24", 0))
-			require.Equal(t, p.receipt, p.r.pending[key].route.SourceReceipt)
+			require.Equal(t, p.receipt, pendingHex(t, p.r, p.r.pending[key]).SourceReceipt)
 			_, err := p.r.handleBatchValidateTyped([]rpc.ValidationDecision{{PeerAddr: p.address.String(), PeerOwner: 1701, ConnectionID: 41,
 				Family: "ipv4/unicast", Prefix: "10.77.0.0/24", MsgID: 71, Accept: true, ValState: ValidationValid}})
 			require.NoError(t, err)
@@ -382,7 +382,7 @@ func TestAdjCapturedReceiptSurvivesPendingAndReplayBothRails(t *testing.T) {
 			p.state(1701, 43, true)
 			p.receipt = 0
 			p.receive(1701, 43, 73, 0)
-			require.Zero(t, p.r.pending[key].route.SourceReceipt, "unrecorded replacement cannot inherit old receipt")
+			require.Zero(t, pendingHex(t, p.r, p.r.pending[key]).SourceReceipt, "unrecorded replacement cannot inherit old receipt")
 		})
 	}
 }

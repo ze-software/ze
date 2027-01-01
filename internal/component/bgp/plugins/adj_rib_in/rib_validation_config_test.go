@@ -17,6 +17,7 @@ import (
 	bgp "github.com/ze-software/ze/internal/component/bgp"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/rr"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -44,9 +45,12 @@ func TestRPKIDisablePreservesReceivedGenerations(t *testing.T) {
 	routes, _ := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Equal(t, []rpc.StoredRoute{{
 		SourcePeer: "192.0.2.1", SourceOwner: 1, SourceConnectionID: 41, Family: "ipv4/unicast", MsgID: 40, PathID: 1,
-		Attr: body[4:18], NextHop: []byte{0x0a, 0x00, 0x00, 0x01},
+		Attr: body[4:11], NextHop: []byte{0x0a, 0x00, 0x00, 0x01},
 		NLRI: []byte{0x18, 0xcb, 0x00, 0x71}, NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true,
 	}}, routes, "only the unsuperseded pending sibling is released")
+	received := make([]byte, len(routes[0].Attr)+attribute.NextHopAttributeOctets)
+	attribute.WriteWithNextHop(received, 0, routes[0].Attr, [4]byte(routes[0].NextHop))
+	require.Equal(t, body[4:18], received, "the released attributes and next hop give every received octet back")
 	// A queued decision after disable must not recreate its removed policy.
 	retainedDecision(t, r, "i", 1, 40)
 	afterLateDecision, _ := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
@@ -74,9 +78,12 @@ func TestRPKIDisablePreservesReceivedGenerations(t *testing.T) {
 	recovered, _ := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Equal(t, []rpc.StoredRoute{{
 		SourcePeer: "192.0.2.1", SourceOwner: 1, SourceConnectionID: 41, Family: "ipv4/unicast", MsgID: 41,
-		Attr: newBody[4:18], NextHop: []byte{0x0a, 0x00, 0x00, 0x02},
+		Attr: newBody[4:11], NextHop: []byte{0x0a, 0x00, 0x00, 0x02},
 		NLRI: []byte{0x18, 0xcb, 0x00, 0x71}, NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true,
 	}}, recovered, "re-enabled validation replays only the accepted current generation")
+	received = make([]byte, len(recovered[0].Attr)+attribute.NextHopAttributeOctets)
+	attribute.WriteWithNextHop(received, 0, recovered[0].Attr, [4]byte(recovered[0].NextHop))
+	require.Equal(t, newBody[4:18], received, "the replayed attributes and next hop give every received octet back")
 }
 
 // A configured deadline controls fail-open for undecided routes; a rejected

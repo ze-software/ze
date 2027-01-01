@@ -102,18 +102,26 @@ func (r *AdjRIBInManager) removeValidationOwner(string) error {
 	return nil
 }
 
-// releaseRemoved ends a store that its host dropped: it stops validating and
-// its gauges go to zero. It reports whether the store validated. The lookup of
-// the process stays registered, because the other instances still answer it.
+// releaseRemoved ends a store that its host dropped: it takes no route any more,
+// stops validating, its gauges go to zero, and it gives back what it holds in the
+// tables that the other instances share. It reports whether the store validated.
+// The lookup of the process stays registered, because the other instances still
+// answer it. Caller MUST NOT hold mutationMu or mu.
 func (r *AdjRIBInManager) releaseRemoved() bool {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	validated := r.validationEnabled
 	r.validationEnabled = false
+	if r.terminal == nil {
+		// A refused cleanup left the owner live. Nobody can reach this store again,
+		// and an event still on its way must not store into what is given back.
+		r.terminal = errReceiveStoreRemoved
+	}
 	for addr := range r.filteredByPeer {
 		setFilteredRoutesMetricInInstance(r.networkInstance, addr, 0)
 	}
 	clear(r.filteredByPeer)
+	r.mu.Unlock()
+	r.releaseStore()
 	return validated
 }
 

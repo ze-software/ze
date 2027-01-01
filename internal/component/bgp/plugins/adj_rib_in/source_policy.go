@@ -17,18 +17,22 @@ import (
 // sourcePolicyOwner opens every refusal bgp-adj-rib-in's ledger returns.
 const sourcePolicyOwner sourcepolicy.Owner = "bgp-adj-rib-in"
 
-// sourcePolicyTxn is one source's transaction and its undo pins. The pins are
-// the RawRoute pointers the store held at prepare: no route is copied, and a
-// pin restores only while the store still holds that same pointer, so a path
-// the source withdrew, a path its session lost, and a path a later UPDATE
-// replaced are never restored. previousBound is the denial bound the source
-// held before apply raised it (zero for none), which an abort puts back.
-// Guarded by AdjRIBInManager.mu.
+// sourcePolicyTxn is one source's transaction and its undo pins. No route is
+// copied. A route is pinned by what identifies it, its message ID and its
+// connection, because the place of a stored route can go to another one, and a
+// verdict makes an installed route of a pending record. A pin restores only while
+// the store still holds that same route, so a path the source withdrew, a path its
+// session lost, and a path a later UPDATE replaced are never restored.
+// previousBound is the denial bound the source held before apply raised it (zero
+// for none), which an abort puts back. Guarded by AdjRIBInManager.mu.
 type sourcePolicyTxn struct {
 	ledger        sourcepolicy.Ledger
 	previousBound uint64
-	installed     map[compactRouteKey]*RawRoute
-	pending       map[compactPendingKey]*RawRoute
+	// installed and pending pin the routes by where prepare found them. That is not
+	// where they are later: validation installs a pending route, and a revalidation
+	// makes an installed one pending.
+	installed map[compactRouteKey]routePin
+	pending   map[compactRouteKey]routePin
 }
 
 // ledgerOf is the transaction's ledger, nil when the source holds none.
@@ -76,23 +80,22 @@ func (r *AdjRIBInManager) prepareSourcePolicy(peer netip.Addr, input rpc.SourceP
 	}
 	txn := &sourcePolicyTxn{
 		ledger:    sourcepolicy.NewLedger(input),
-		installed: make(map[compactRouteKey]*RawRoute),
-		pending:   make(map[compactPendingKey]*RawRoute),
+		installed: make(map[compactRouteKey]routePin),
+		pending:   make(map[compactRouteKey]routePin),
 	}
 	stale := false
-	if routes := r.ribIn[receivedPeer{address: peer, owner: input.Source.PeerOwner}]; routes != nil {
-		routes.Range(func(key compactRouteKey, _ uint64, route *RawRoute) bool {
-			if route.SourceOwner != input.Source.PeerOwner {
-				return true
-			}
-			if route.SourcePolicyEpoch > input.Source.PolicyEpoch {
-				stale = true
-				return false
-			}
-			txn.installed[key] = route
+	r.store.table(receivedPeer{address: peer, owner: input.Source.PeerOwner}).walkAfter(0, func(route storedRoute) bool {
+		facts := route.facts()
+		if facts.owner != input.Source.PeerOwner {
 			return true
-		})
-	}
+		}
+		if facts.policyEpoch > input.Source.PolicyEpoch {
+			stale = true
+			return false
+		}
+		txn.installed[route.key()] = facts.pin()
+		return true
+	})
 	for key, pending := range r.pending {
 		if pending.peerAddr.address != peer {
 			continue
@@ -100,10 +103,11 @@ func (r *AdjRIBInManager) prepareSourcePolicy(peer netip.Addr, input rpc.SourceP
 		if pending.peerAddr.owner != input.Source.PeerOwner {
 			continue
 		}
-		if pending.route.SourcePolicyEpoch > input.Source.PolicyEpoch {
+		facts := r.pendingFactsLocked(pending)
+		if facts.policyEpoch > input.Source.PolicyEpoch {
 			stale = true
 		}
-		txn.pending[key] = pending.route
+		txn.pending[key.Route] = facts.pin()
 	}
 	if stale {
 		return errors.New("bgp-adj-rib-in: transaction " + input.TransactionID + " captured policy epoch of source " +
@@ -184,18 +188,9 @@ func (r *AdjRIBInManager) abortSourcePolicy(peer netip.Addr, input rpc.SourcePol
 		return err
 	}
 	bound := txn.ledger.Source().PolicyEpoch
-	routes := r.ribIn[receivedPeer{address: peer, owner: input.Source.PeerOwner}]
-	if routes != nil {
-		for key, pinned := range txn.installed {
-			if current, held := routes.Get(key); held && current == pinned && current.SourcePolicyEpoch <= bound {
-				current.SourcePolicyEpoch = input.NextPolicyEpoch
-			}
-		}
-	}
-	for key, pinned := range txn.pending {
-		if current := r.pending[key]; current != nil && current.route == pinned && pinned.SourcePolicyEpoch <= bound {
-			pinned.SourcePolicyEpoch = input.NextPolicyEpoch
-		}
+	source := receivedPeer{address: peer, owner: input.Source.PeerOwner}
+	if table := r.store.table(source); table != nil {
+		r.restampPinnedLocked(source, table.restampTo(input.NextPolicyEpoch), txn)
 	}
 	if txn.ledger.Stage() == sourcepolicy.StageApplied {
 		r.dropDeniedLocked(peer, input.Source.PeerOwner, bound)
@@ -243,23 +238,71 @@ func (r *AdjRIBInManager) restoreDenialLocked(owner, previous uint64) {
 	r.policyDenied[owner] = previous
 }
 
+// restampPinnedLocked gives the pinned routes of source that the store still holds
+// the epoch of restamp, wherever validation moved them since prepare. Prepare pinned
+// none above the bound of the transaction, and only an abort changes the epoch of a
+// route, so a route that is still the pinned one is still at or below it.
+//
+// The routes of one UPDATE share its record, so a route can need a second one. A
+// store without room for it cannot restore the route: it is refused, as an
+// announcement would be, and never left behind with an epoch that no writer takes.
+// MUST hold mu and finish with unlockValidation.
+func (r *AdjRIBInManager) restampPinnedLocked(source receivedPeer, restamp epochRestamp, txn *sourcePolicyTxn) {
+	refused := make(map[compactRouteKey]error)
+	for _, pins := range [...]map[compactRouteKey]routePin{txn.installed, txn.pending} {
+		for key, pin := range pins {
+			if waiting := r.pending[pendingKey(source, key)]; waiting != nil {
+				if err := r.restampWaitingLocked(waiting, pin, &restamp); err != nil {
+					refused[key] = err
+				}
+			}
+			if _, err := restamp.route(key, pin); err != nil {
+				refused[key] = err
+			}
+		}
+	}
+	// Only now: no route may leave the store while restamp is in use.
+	for key, err := range refused {
+		route, held := r.heldRouteLocked(source, key)
+		if !held {
+			continue
+		}
+		r.refuseRouteLocked(source, key, route.connectionID, route.messageID, err)
+	}
+}
+
+// restampWaitingLocked gives a pending route the epoch of restamp if it is the
+// pinned one. On an error the route keeps the epoch it had. MUST hold mu.
+func (r *AdjRIBInManager) restampWaitingLocked(pending *pendingRoute, pin routePin, restamp *epochRestamp) error {
+	facts := r.pendingFactsLocked(pending)
+	if !pin.matches(&facts) {
+		return nil
+	}
+	update, err := restamp.held(pending.update)
+	if err != nil {
+		return err
+	}
+	pending.update = update
+	return nil
+}
+
 // dropDeniedLocked removes the source's installed and pending routes at or
 // below bound. MUST hold mu and finish with unlockValidation.
 func (r *AdjRIBInManager) dropDeniedLocked(peer netip.Addr, owner, bound uint64) {
-	if routes := r.ribIn[receivedPeer{address: peer, owner: owner}]; routes != nil {
-		var denied []compactRouteKey
-		routes.Range(func(key compactRouteKey, _ uint64, route *RawRoute) bool {
-			if route.SourceOwner != owner {
-				return true
-			}
-			if route.SourcePolicyEpoch <= bound {
-				denied = append(denied, key)
-			}
+	source := receivedPeer{address: peer, owner: owner}
+	var denied []compactRouteKey
+	r.store.table(source).walkAfter(0, func(route storedRoute) bool {
+		facts := route.facts()
+		if facts.owner != owner {
 			return true
-		})
-		for _, key := range denied {
-			r.removeInstalled(receivedPeer{address: peer, owner: owner}, key)
 		}
+		if facts.policyEpoch <= bound {
+			denied = append(denied, route.key())
+		}
+		return true
+	})
+	for _, key := range denied {
+		r.removeInstalled(source, key)
 	}
 	for key, pending := range r.pending {
 		if pending.peerAddr.address != peer {
@@ -268,17 +311,22 @@ func (r *AdjRIBInManager) dropDeniedLocked(peer netip.Addr, owner, bound uint64)
 		if pending.peerAddr.owner != owner {
 			continue
 		}
-		if pending.route.SourcePolicyEpoch <= bound {
-			delete(r.pending, key)
+		if r.pendingFactsLocked(pending).policyEpoch <= bound {
+			r.dropPendingLocked(key)
 		}
 	}
 }
 
 // noteSourcePolicyChangesLocked tells selection which keys changed
-// eligibility. MUST hold mu and finish with unlockValidation.
+// eligibility. A route that was pending at prepare is one of them once a verdict
+// installed it. MUST hold mu and finish with unlockValidation.
 func (r *AdjRIBInManager) noteSourcePolicyChangesLocked(peer netip.Addr, txn *sourcePolicyTxn) {
+	source := receivedPeer{address: peer, owner: txn.ledger.Source().PeerOwner}
 	for key := range txn.installed {
-		r.noteValidationChange(receivedPeer{address: peer, owner: txn.ledger.Source().PeerOwner}, key)
+		r.noteValidationChange(source, key)
+	}
+	for key := range txn.pending {
+		r.noteValidationChange(source, key)
 	}
 }
 
@@ -296,7 +344,7 @@ func (r *AdjRIBInManager) sourcePolicyDeniedLocked(owner, epoch uint64) bool {
 // route that an earlier accepted change denied cannot. MUST hold mu (read or write).
 func (r *AdjRIBInManager) sourcePolicyOpenLocked(owner, epoch uint64) bool {
 	txn := r.sourcePolicy[owner]
-	// refuse-by-default: guards walkReplayRoutes -- without a transaction no abort can bring the route back
+	// refuse-by-default: guards walkReplayRoutesLocked -- without a transaction no abort can bring the route back
 	if txn == nil {
 		return false
 	}

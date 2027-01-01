@@ -2,6 +2,7 @@
 // RFC: standards/rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
 // Related: ribout_entry.go -- ribOutEntry, which holds the input beside the sent view
 // Related: rib.go -- handleSent; rib_structured.go -- handleSentStructured
+// Detail: rib_sent_refused.go -- a sent route whose blocks the tables have no room for
 package rib
 
 import (
@@ -93,9 +94,7 @@ func (r *RIBManager) newSentInput(peer string, input wireu.PrePolicyInput, sentA
 		// refuses rather than judge the sent bytes.
 		// refuse-by-default: guards prePolicyAttributes -- Unrecorded makes it refuse
 		if err != nil {
-			logger().Warn(sentInputUnrecorded+": the attribute pool cannot hold it",
-				"code", codeDoctorBGPSelectedOutput, "network-instance", r.networkInstance, "peer", peer,
-				"error", err, "fix", r.sentInputFix(peer))
+			r.noteSentRefused(peer, err)
 			return sentInput{}
 		}
 		result.kind = ribOutInputDistinct
@@ -126,14 +125,18 @@ func (in sentInput) stamp(entry *ribOutEntry, fam family.Family) {
 
 // addRefs takes the stored entry's own references, on its sent view and its
 // distinct input. Called once per entry stored into ribOut, which then owns what
-// release drops.
-func (e ribOutEntry) addRefs() {
+// release drops. The entry names only what it holds: a refused sent view leaves it
+// as forgetBlocks does, and a refused input is an unrecorded one.
+func (e *ribOutEntry) addRefs() {
 	if !e.AttrHandle.IsNone() {
-		_ = pool.RetainSent(e.AttrHandle)
+		if holdSent(e.AttrHandle).IsNone() {
+			e.forgetBlocks()
+			return
+		}
 	}
 	// The kind says whether the entry owns an input reference.
 	if e.InputKind == ribOutInputDistinct {
-		_ = pool.RetainSent(e.InputHandle)
+		e.InputKind, e.InputHandle = holdInput(e.InputHandle)
 	}
 }
 

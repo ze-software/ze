@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — single-process multi-VRF bgp-rib isolation (Option B2)
-// Related: rib_vrf_runtime.go — ribPlugin multi-VRF routing, shared attrpool and single compactor
+// Related: rib_vrf_runtime.go — ribPlugin multi-VRF routing, shared set of attribute tables and single table worker
 // Related: rib_inject.go — per-table inject-wire-route dispatch
 
 package rib
@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
@@ -90,11 +89,11 @@ func vrfTestConfigSections(instances map[string]uint32) []sdk.ConfigSection {
 
 // TestSingleProcessBGPRIBIsolatesVRFs verifies that one bgp-rib plugin process
 // holds independent default (table 254), red (table 1001), and blue (table
-// 1002) RIBManagers over one shared attrpool and one compaction scheduler.
+// 1002) RIBManagers over one set of attribute tables and its one worker.
 //
 // VALIDATES: AC-1, AC-5, AC-6, AC-51, Parent P-5 of spec-vrf-4e-2-bgp-vrf-engine.
 // PREVENTS: Cross-VRF route leakage, cross-table next-hop resolution, duplicate
-// compactors, unconfigured table wire injection, and collateral damage when
+// table workers, unconfigured table wire injection, and collateral damage when
 // removing one VRF.
 func TestSingleProcessBGPRIBIsolatesVRFs(t *testing.T) {
 	prevPlugin := activePlugin.Load()
@@ -163,8 +162,8 @@ func TestSingleProcessBGPRIBIsolatesVRFs(t *testing.T) {
 	require.NoError(t, rp.installConfig(cfg))
 	require.NoError(t, rp.startWorkers(t.Context()))
 
-	// Exactly ONE compactor runs across all three instances.
-	assert.Equal(t, int64(1), rp.compactors.Load(), "single bgp-rib process must run one shared compactor")
+	// Exactly ONE table worker runs across all three instances.
+	assert.True(t, hasTheTableWorker(t, rp), "single bgp-rib process must run one shared table worker")
 
 	// Prove per-table next-hop isolation (AC-6): red resolves its own next hop
 	// in Table(1001) and MUST NOT resolve default's next hop in Table(254).
@@ -176,7 +175,7 @@ func TestSingleProcessBGPRIBIsolatesVRFs(t *testing.T) {
 	// Deliver identical peer IP (192.0.2.2) and identical prefix (10.0.0.0/8)
 	// with distinct next hops into default, red, and blue.
 	peer := netip.MustParseAddr("192.0.2.2")
-	dedupBefore := pool.ASPath.Metrics().InternHits
+	dedupBefore := tableFigures(t, "as-path").Hits
 
 	rp.dispatchStructured(&rpc.StructuredEvent{NetworkInstance: "", EventType: rpc.EventKindState, PeerOwner: 1, DestinationSession: 11, PeerAddress: peer.String(), State: rpc.SessionStateUp})
 	rp.dispatchStructured(&rpc.StructuredEvent{NetworkInstance: "red", EventType: rpc.EventKindState, PeerOwner: 1, DestinationSession: 11, PeerAddress: peer.String(), State: rpc.SessionStateUp})
@@ -186,8 +185,8 @@ func TestSingleProcessBGPRIBIsolatesVRFs(t *testing.T) {
 	rp.dispatchStructured(vrfTestUpdateEvent(t, "red", 1, 1, peer, nhRed))
 	rp.dispatchStructured(vrfTestUpdateEvent(t, "blue", 1, 1, peer, nhBlue))
 
-	// All three instances share ONE attrpool: identical AS_PATH [65001] hits dedup.
-	assert.Greater(t, pool.ASPath.Metrics().InternHits, dedupBefore, "instances must share one attrpool")
+	// All three instances share ONE set of attribute tables: identical AS_PATH [65001] hits dedup.
+	assert.Greater(t, tableFigures(t, "as-path").Hits, dedupBefore, "instances must share one set of attribute tables")
 
 	// Verify distinct best paths landed in each table with zero cross-leakage.
 	assertBestNextHop := func(loc *locrib.RIB, want netip.Addr, label string) {
@@ -270,10 +269,10 @@ func TestSingleProcessBGPRIBIsolatesVRFs(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "table-id")
 
-	// Default and blue stay completely untouched, and compactor count remains 1.
+	// Default and blue stay completely untouched, and table worker count remains 1.
 	assertBestNextHop(locDefault, nhDefault, "default after removing red")
 	assertBestNextHop(locBlue, nhBlue, "blue after removing red")
-	assert.Equal(t, int64(1), rp.compactors.Load(), "compactor count must remain 1 after removing red")
+	assert.True(t, hasTheTableWorker(t, rp), "table worker count must remain 1 after removing red")
 
 	rp.updateAllMetrics()
 	scrapedAfter := scrapeRIBMetrics(t, reg)

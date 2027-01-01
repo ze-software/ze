@@ -1,10 +1,12 @@
-// Design: docs/architecture/plugin/rib-storage-design.md — Adj-RIB-In raw hex storage
+// Design: docs/architecture/plugin/rib-storage-design.md — Adj-RIB-In received-route storage
 // RFC: standards/rfc/short/rfc4271.md -- Adj-RIBs-In stores unprocessed routing information
+// Detail: received_routes.go — how a route enters, waits for and leaves the store
+// Detail: compact_store.go — the store itself, and what it keeps of a route
 // Detail: rib_commands.go — command handlers (status, show, replay, validation)
 // Detail: rib_validation.go — RPKI validation gate (pending routes, timeout, state constants)
 //
 // Package bgp_adj_rib_in implements an Adj-RIB-In plugin for ze.
-// It stores all received routes per source peer as raw hex wire bytes
+// It stores all received routes per source peer as the wire bytes they came in
 // (from format=full events) and replays them, with the source peer attached,
 // through the engine's relay-stored-route call so a replayed route takes the
 // same egress rail a forwarded one does.
@@ -15,7 +17,6 @@ package adj_rib_in
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,7 +42,6 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -82,97 +82,19 @@ func setLogger(l *slog.Logger) {
 	}
 }
 
-// RawRoute stores a route as raw hex wire bytes for efficient replay.
-//
-// AttrHex is the WHOLE path-attribute section as received, MP_REACH_NLRI and
-// MP_UNREACH_NLRI INCLUDED -- it comes from RawMessage.AttrsWire, which
-// reactor_notify.go sets to WireUpdate.Attrs() over the entire attribute block.
-// For an MP family it therefore carries every NLRI of the originating UPDATE,
-// not just this route's, so any consumer rebuilding a single-route UPDATE must
-// strip types 14/15 and re-synthesize MP_REACH (see the reactor's relay_payload.go).
-// This comment previously claimed the opposite. The correction came from
-// assumption A-1 of spec-fixit-bgp-egress-rail-divergence, closed 2026-08-14.
-//
-// NHopHex is the WHOLE next-hop field as the source framed it, not a decoded
-// address. A family whose next hop arrives in MP_REACH_NLRI stores the Network
-// Address of Next Hop field verbatim (mpReachNextHopHexFromUpdate and
-// mpReachNextHopHex, nlri_hex.go).
-// RFC 2545 Section 3 form 2 therefore stores 32 octets. Those are a global
-// address followed by a link-local one.
-//
-// A VPN family stores the Route Distinguisher with the address. Only a family
-// that carries its next hop in the legacy NEXT_HOP attribute stores one 4- or
-// 16-octet address. A consumer that decodes this field as a single IP is wrong
-// for every other case.
-//
-// NLRIHex is the individual NLRI wire bytes in hex.
-// Sequence numbers are tracked by the seqmap, not stored in RawRoute.
-type RawRoute struct {
-	Family  family.Family // Address family (e.g. family.IPv4Unicast)
-	AttrHex string        // Raw path attributes hex from format=full
-	NHopHex string        // Whole next-hop field as wire hex, 4 to 32 octets -- see above
-	NLRIHex string        // Individual NLRI wire bytes hex
-
-	// PathID is the RFC 7911 Path Identifier the source session used, and
-	// NLRIFraming says how NLRIHex is framed. Both travel to the engine on
-	// rpc.StoredRoute, which is where their contract lives.
-	//
-	// The pair exists because NLRIHex alone cannot say whether a path identifier
-	// is present: RFC 7911 Section 3 makes the framing a property of the session.
-	// A zero PathID is a legal identifier, so the marker carries presence and the
-	// value carries the identifier.
-	PathID      uint32
-	NLRIFraming rpc.NLRIFraming
-	// HasPathID records that the source session negotiated ADD-PATH for this
-	// family, so PathID is an identifier the route carries, zero included.
-	// NLRIFramingPrefixOnly cannot say it: a session without ADD-PATH also
-	// stores PathID 0 that way.
-	HasPathID bool
-
-	ValidationState       uint8  // RPKI validation state (0=NotValidated, 1=Valid, 2=NotFound, 3=Invalid)
-	retainedForValidation bool   // Original GR lifetime, never acceptance.
-	Ineligible            bool   // Retained by validation, excluded from selection and replay.
-	ImportFiltered        bool   // RFC 7947 Section 2.1: denied on ingress, retained pre-policy, never selected or replayed.
-	FilterStep            string // Denying ingress step name when ImportFiltered is true.
-
-	// MsgID is the reactor's MessageID of the UPDATE this route arrived in
-	// (reactor.nextMsgID, a process-global monotonic counter stamped on every
-	// RawMessage). It is NOT this plugin's own seqCounter: seqCounter orders
-	// this plugin's stores, whereas MsgID is the ONE quantity bgp-rs and
-	// bgp-adj-rib-in both observe for the same route, which is what lets the
-	// peer-up cut be expressed identically on both sides. See selfReplayRoutes'
-	// maxMsgID bound and rs PeerState.ForwardFrom.
-	//
-	// Zero means the producer supplied no generation. Validation decisions with
-	// MsgID zero apply only to a pending or installed route currently stored;
-	// when no route is stored they are dropped without buffering.
-	MsgID uint64
-	// SourcePolicyEpoch remains the epoch captured when these bytes arrived.
-	// Zero is unrecorded, not permission to load the source's current epoch.
-	SourcePolicyEpoch uint64
-	// SourceOwner is the original authenticated Peer, independent of its
-	// address and a replacement Session. Zero is unrecorded provenance.
-	SourceOwner uint64
-	// SourceReceipt is the unchanged receipt carried by the original UPDATE.
-	// Keeping it acquires no engine lease and grants no output permission.
-	SourceReceipt uint64
-	// ConnectionID stays with these original bytes through pending and installed state.
-	ConnectionID uint64
-}
-
-// AdjRIBInManager implements the Adj-RIB-In plugin.
-// Stores received routes as raw hex for fast replay via relay-stored-route.
+// AdjRIBInManager implements the Adj-RIB-In plugin for one network instance.
+// It keeps what each route arrived with, for replay via relay-stored-route.
 type AdjRIBInManager struct {
 	plugin          *sdk.Plugin
 	host            *adjRIBHost
 	networkInstance string
 	issues          *issuequeue.Queue
 
-	// ribIn stores routes received FROM peers.
-	// (original owner, diagnostic address) → native compactRouteKey → RawRoute.
-	// Address selectors aggregate these stores deliberately; they convey no
-	// authority over another owner at the same address.
-	ribIn map[receivedPeer]*seqmap.Map[compactRouteKey, *RawRoute]
+	// store holds the routes received FROM peers, one table for each original
+	// owner at a diagnostic address, and what the pending routes hold of their
+	// UPDATEs. Address selectors aggregate these tables deliberately; they convey
+	// no authority over another owner at the same address. mu guards it.
+	store *receivedStore
 
 	// filteredByPeer tracks the current import-filtered route count per peer
 	// address for the ze_adjribin_routes_filtered gauge. Protected by mu.
@@ -187,10 +109,9 @@ type AdjRIBInManager struct {
 	peerRIBFromDisable map[netip.Addr]bool
 	peerRIBToDisable   map[netip.Addr]bool
 
-	// seqCounter is the monotonic sequence counter for incremental replay.
-	seqCounter uint64
-
-	// pending stores routes awaiting RPKI validation.
+	// pending stores routes awaiting RPKI validation. Each holds a reference to its
+	// UPDATE in store, so a route leaves the map only through dropPendingLocked or
+	// promoteToInstalled, which give it back.
 	pending map[compactPendingKey]*pendingRoute
 
 	// earlyDecisions buffers versioned RPKI decisions (non-zero MsgID) that
@@ -284,6 +205,10 @@ type AdjRIBInManager struct {
 	gateFailures       [gateFailureCount]gateFailure
 	replayFailures     map[receivedPeer]replayFailureRecord
 	sessionReadyOwed   map[receivedPeer]sessionReadyFailure
+	storeRefusals      map[receivedPeer]*storeRefusal
+	// metricNames is the configured peer, or the dynamic group, for which the
+	// metrics count what a source sends (nameSourceLocked). Guarded by mu.
+	metricNames map[receivedPeer]string
 
 	// nowFn overrides time.Now in unit tests for deterministic window checks.
 	nowFn func() time.Time
@@ -362,11 +287,6 @@ type AdjRIBInManager struct {
 	// eligibility query's msgID match holds there too; it notes no position,
 	// so its replay is unbounded. Set before any event.
 	ingestTracked bool
-}
-
-// newSeqMap creates a new seqmap for route storage.
-func newSeqMap() *seqmap.Map[compactRouteKey, *RawRoute] {
-	return seqmap.New[compactRouteKey, *RawRoute]()
 }
 
 // commandDecls names the commands this plugin serves and states what each
@@ -452,6 +372,9 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 			releaseGateDispatch()
 		}
 		host.releaseValidationOwner()
+		// Everything that reads or changes the stores has ended, and every store
+		// refuses more: give back what they hold, then join the worker that frees it.
+		host.releaseStores()
 		if issues != nil {
 			issues.Stop()
 		}
@@ -488,6 +411,10 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 	inputConfig := newAdjRIBInHostConfigTx(host, nil, inputs)
 	inputConfig.Register(p)
 	p.OnConfigCommitted(func(string) error { return host.dropRemovedInstances() })
+	p.OnConfigComplete(func(context.Context, sdk.ConfigCompleteInput) error {
+		host.settleMetricPeers()
+		return nil
+	})
 	p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
 		if command == cmdAdjRIBInQueryPrePolicy {
 			return queryPrePolicyCommand(inputs.storeForInstance(normalizeAdjRIBInInstance(instance.Name)), args, peer, pipes)
@@ -503,6 +430,7 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 		if err := inputConfig.Configure(sections); err != nil {
 			return err
 		}
+		host.settleMetricPeers()
 		host.applyStartupClaims(p.ClaimActive)
 		return nil
 	})
@@ -522,7 +450,7 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:         []string{prePolicyConfigRoot, instancePrePolicyConfigRoot, instanceRootBGP, policy.RootName},
+		WantsConfig:         []string{prePolicyConfigRoot, instancePrePolicyConfigRoot, protocolNameBGP, instanceRootBGP, policy.RootName},
 		SignalsSessionReady: true,
 		Commands:            commandDecls(),
 		Sends:               adjRIBInBusSends(),
@@ -596,20 +524,13 @@ func (r *AdjRIBInManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 	wu := msg.WireUpdate
 	ctx := bgpctx.Registry.Get(wu.SourceCtxID())
 
-	// Hex-encode attributes once per UPDATE (shared across all NLRIs).
-	var attrHex string
-	if msg.AttrsWire != nil {
-		if packed := msg.AttrsWire.Packed(); len(packed) > 0 {
-			attrHex = hex.EncodeToString(packed)
-		}
-	}
-
 	source := receivedPeerOf(peerAddr, se.PeerOwner, se.ConnectionID)
 	r.mu.Lock()
 	defer r.unlockValidation()
 	if r.sourceRIBToDisabledLocked(source, se.ConnectionID) {
 		return
 	}
+	r.nameSourceLocked(source, se.PeerName, se.PeerGroup)
 	defer r.rememberValidationPeer(source, se.ConnectionID, validationPeer{
 		Name: se.PeerName, Group: se.PeerGroup, ASN: se.PeerAS, LocalAS: se.LocalAS,
 	})
@@ -652,12 +573,27 @@ func (r *AdjRIBInManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 		filterStep = msg.FilterStep
 	}
 
+	// What the routes of this UPDATE share, across its families. The store leaves
+	// the NLRI-bearing attributes out of it (splitBaseAttributes).
+	update := receivedUpdate{
+		messageID:      msg.MessageID,
+		policyEpoch:    msg.SourcePolicyEpoch,
+		owner:          se.PeerOwner,
+		receipt:        msg.SourceReceipt,
+		connectionID:   se.ConnectionID,
+		importFiltered: importFiltered,
+		filterStep:     filterStep,
+	}
+	if msg.AttrsWire != nil {
+		update.attributes = msg.AttrsWire.Packed()
+	}
+
 	// IPv4 unicast announces (body NLRI section).
 	if nlriData, err := wu.NLRI(); err == nil && len(nlriData) > 0 {
 		fam := family.IPv4Unicast
-		addPath := ctx != nil && ctx.AddPath(fam)
-		nhopHex := nhopHexFromWireAttr(msg.AttrsWire)
-		r.installStructuredNLRIsWithFilter(source, fam, nlriData, addPath, attrHex, nhopHex, msg.MessageID, msg.SourcePolicyEpoch, se.PeerOwner, se.ConnectionID, msg.SourceReceipt, importFiltered, filterStep)
+		update.hasPathID = ctx != nil && ctx.AddPath(fam)
+		update.nextHop = nextHopFromAttributes(msg.AttrsWire)
+		r.installStructuredNLRIs(source, fam, nlriData, &update)
 	}
 
 	// MP_REACH_NLRI announces.
@@ -665,7 +601,7 @@ func (r *AdjRIBInManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 		fam := mpReach.Family()
 		nlriBytes := mpReach.NLRIBytes()
 		if len(nlriBytes) > 0 {
-			addPath := ctx != nil && ctx.AddPath(fam)
+			update.hasPathID = ctx != nil && ctx.AddPath(fam)
 			// The WHOLE next-hop field, not a decoded address. RFC 2545 Section 3
 			// lets an IPv6 next hop be a global address followed by a link-local
 			// one, and MPReachWire.NextHop keeps only the global half.
@@ -674,32 +610,34 @@ func (r *AdjRIBInManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 			// relays the source's own bytes. So 16 stored octets for a 32-octet
 			// field put the two rails on different wire, and cost an on-link peer
 			// the link-local next hop it needs (RFC2545-3-1, RFC2545-3-2).
-			nhopHex := hex.EncodeToString(mpReach.NextHopBytes())
+			//
+			// A VPN family keeps the Route Distinguisher in front of the address, so
+			// whoever reads the stored field as one address is wrong for both.
+			update.nextHop = mpReach.NextHopBytes()
 			if isSimplePrefixFamily(fam) {
-				r.installStructuredNLRIsWithFilter(source, fam, nlriBytes, addPath, attrHex, nhopHex, msg.MessageID, msg.SourcePolicyEpoch, se.PeerOwner, se.ConnectionID, msg.SourceReceipt, importFiltered, filterStep)
+				r.installStructuredNLRIs(source, fam, nlriBytes, &update)
 			} else {
 				// Every other family: split and key each NLRI with the family's
 				// registered codec (rib_complex.go).
-				r.installComplexNLRIsWithFilter(source, fam, nlriBytes, addPath, attrHex, nhopHex, msg.MessageID, msg.SourcePolicyEpoch, se.PeerOwner, se.ConnectionID, msg.SourceReceipt, importFiltered, filterStep)
+				r.installComplexNLRIs(source, fam, nlriBytes, &update)
 			}
 		}
 	}
 }
 
-// installStructuredNLRIs walks simple-prefix wire bytes and installs accepted routes.
-// Caller must hold r.mu.
-func (r *AdjRIBInManager) installStructuredNLRIs(peerAddr receivedPeer, fam family.Family, data []byte, addPath bool, attrHex, nhopHex string, msgID, sourcePolicyEpoch, sourceOwner, connectionID, sourceReceipt uint64) {
-	r.installStructuredNLRIsWithFilter(peerAddr, fam, data, addPath, attrHex, nhopHex, msgID, sourcePolicyEpoch, sourceOwner, connectionID, sourceReceipt, false, "")
-}
-
-// installStructuredNLRIsWithFilter walks simple-prefix wire bytes and installs routes,
-// marking them import-filtered when received over the filtered-update rail.
-// Caller must hold r.mu.
-func (r *AdjRIBInManager) installStructuredNLRIsWithFilter(peerAddr receivedPeer, fam family.Family, data []byte, addPath bool, attrHex, nhopHex string, msgID, sourcePolicyEpoch, sourceOwner, connectionID, sourceReceipt uint64, importFiltered bool, filterStep string) {
-	if attrHex == "" || nhopHex == "" {
+// installStructuredNLRIs walks simple-prefix wire bytes and stores their routes,
+// which share update. A route without attributes or without a next hop cannot be
+// relayed, so none is stored. Caller must hold r.mu.
+func (r *AdjRIBInManager) installStructuredNLRIs(peerAddr receivedPeer, fam family.Family, data []byte, update *receivedUpdate) {
+	if len(update.attributes) == 0 {
 		return
 	}
-	iter := nlri.NewNLRIIterator(data, addPath)
+	if len(update.nextHop) == 0 {
+		return
+	}
+	arrived := r.beginArrivalLocked(peerAddr, fam, update)
+	defer r.endArrivalLocked(&arrived)
+	iter := nlri.NewNLRIIterator(data, update.hasPathID)
 	for {
 		wirePrefix, pathID, ok := iter.Next()
 		if !ok {
@@ -709,58 +647,10 @@ func (r *AdjRIBInManager) installStructuredNLRIsWithFilter(peerAddr receivedPeer
 		if !valid {
 			continue
 		}
-		rk := routeKeyFromWire(fam, pfx, pathID)
-		if !r.receiveCurrentLocked(peerAddr, rk, connectionID, msgID) {
-			continue
-		}
 		// wirePrefix starts AFTER the path identifier: nlri.NLRIIterator.Next
 		// consumes those four octets, so the stored bytes are prefix-only and the
-		// identifier survives in PathID (RFC 7911 Section 3).
-		nlriHex := hex.EncodeToString(wirePrefix)
-
-		route := &RawRoute{
-			Family:            fam,
-			AttrHex:           attrHex,
-			NHopHex:           nhopHex,
-			NLRIHex:           nlriHex,
-			PathID:            pathID,
-			NLRIFraming:       rpc.NLRIFramingPrefixOnly,
-			HasPathID:         addPath,
-			ImportFiltered:    importFiltered,
-			FilterStep:        filterStep,
-			MsgID:             msgID,
-			SourcePolicyEpoch: sourcePolicyEpoch,
-			SourceOwner:       sourceOwner,
-			SourceReceipt:     sourceReceipt,
-			ConnectionID:      connectionID,
-		}
-
-		if !importFiltered && r.validationEnabled && isSimplePrefixFamily(fam) {
-			r.removeInstalled(peerAddr, rk)
-			pr := &pendingRoute{
-				peerAddr:   peerAddr,
-				family:     fam,
-				prefix:     pfx.String(),
-				routeKey:   rk,
-				route:      route,
-				receivedAt: r.now(),
-				state:      ValidationPending,
-			}
-			if !r.applyEarlyDecision(peerAddr, rk, pr) {
-				pKey := pendingKey(peerAddr, rk)
-				r.pending[pKey] = pr
-				// Pending membership is visible before it becomes eligible.
-				r.noteValidationChange(peerAddr, rk)
-			}
-		} else {
-			if importFiltered {
-				r.removePending(peerAddr, rk)
-			}
-			r.putInstalledRouteLocked(peerAddr, rk, route)
-			// The registered lookup still fences received generations when
-			// RPKI is disabled. Wake selection if it saw this UPDATE first.
-			r.noteValidationChange(peerAddr, rk)
-		}
+		// identifier survives in the key (RFC 7911 Section 3).
+		r.storeArrivedLocked(&arrived, routeKeyFromWire(fam, pfx, pathID), wirePrefix)
 	}
 }
 
@@ -993,7 +883,7 @@ func (r *AdjRIBInManager) dispatch(event *bgp.Event) {
 }
 
 // handleReceived processes received UPDATE events from peers.
-// Stores routes as raw hex from format=full events.
+// Stores the octets of the routes of format=full events.
 func (r *AdjRIBInManager) handleReceived(event *bgp.Event) {
 	if err := r.admitMutation(false); err != nil {
 		return
@@ -1026,6 +916,7 @@ func (r *AdjRIBInManager) handleReceived(event *bgp.Event) {
 	if r.sourceRIBToDisabledLocked(source, event.ConnectionID) {
 		return
 	}
+	r.nameSourceLocked(source, peer.Name, peer.Group)
 	defer r.rememberValidationPeer(source, event.ConnectionID, peer)
 
 	// The event's own next-hop is an address STRING, so it cannot express the
@@ -1040,25 +931,36 @@ func (r *AdjRIBInManager) handleReceived(event *bgp.Event) {
 	if importFiltered {
 		filterStep = event.FilterStep
 	}
-	mpNhopHex, mpFam := mpReachNextHopHexFromUpdate(event.GetRawUpdateBytes())
-	if mpNhopHex == "" {
-		mpNhopHex, mpFam = mpReachNextHopHex(event.GetRawAttributesHex())
+	attributes, err := event.GetRawAttributesBytes()
+	if err != nil {
+		// Only a Ze delivery defect produces one. Nothing of the event is applied:
+		// a route stored without its attributes could never be relayed.
+		logger().Warn("received event dropped", "code", diagnostic.CodeDoctorInternalDefect, "peer", event.GetPeerAddress(), "error", err)
+		r.reportInternalDefect("received-event/"+event.GetPeerAddress(), "received event dropped because its raw attributes do not decode", err)
+		return
+	}
+	mpNextHop, mpFam := mpReachNextHopFromUpdate(event.GetRawUpdateBytes())
+	if len(mpNextHop) == 0 {
+		mpNextHop, mpFam = mpReachNextHop(attributes)
+	}
+	update := receivedUpdate{
+		attributes:     attributes,
+		messageID:      event.GetMsgID(),
+		policyEpoch:    event.SourcePolicyEpoch,
+		owner:          event.PeerOwner,
+		receipt:        event.SourceReceipt,
+		connectionID:   event.ConnectionID,
+		importFiltered: importFiltered,
+		filterStep:     filterStep,
 	}
 
 	for fam, ops := range event.FamilyOps {
-		// Split raw NLRI hex into individual prefixes for simple families.
-		// Native families below use their raw registered splitter instead of
-		// these prefix-only entries.
-		rawNLRIHex := event.GetRawNLRIHex(fam)
 		// RFC 7911 Section 3 prepends four octets to every NLRI when the session
 		// negotiated ADD-PATH for this family, so the split cannot find the prefix
 		// length without knowing that. The producer sends the flag on the event
 		// (format=full, raw.add-path).
 		addPath := event.AddPath[fam]
-		var splitHexEntries []string
-		if rawNLRIHex != "" {
-			splitHexEntries = splitRawNLRIHex(rawNLRIHex, fam, addPath)
-		}
+		update.hasPathID = addPath
 
 		if !isSimplePrefixFamily(fam) {
 			for _, pass := range [...]routeaction.Action{routeaction.Del, routeaction.Add} {
@@ -1075,22 +977,31 @@ func (r *AdjRIBInManager) handleReceived(event *bgp.Event) {
 						r.removeComplexNLRIs(source, fam, withdrawn, addPath, event.ConnectionID, event.GetMsgID())
 						continue
 					}
-					nlri, err := event.GetRawNLRIBytes(fam)
+					wire, err := event.GetRawNLRIBytes(fam)
 					if err != nil {
 						r.warnComplexRawUndecodableLocked(source, fam, err)
 						continue
 					}
-					nextHop := nhopToHex(op.NextHop)
-					if mpNhopHex != "" {
+					update.nextHop = nextHopFromText(op.NextHop)
+					if len(mpNextHop) != 0 {
 						if mpFam == fam {
-							nextHop = mpNhopHex
+							update.nextHop = mpNextHop
 						}
 					}
-					r.installComplexNLRIsWithFilter(source, fam, nlri, addPath, event.GetRawAttributesHex(), nextHop, event.GetMsgID(), event.SourcePolicyEpoch, event.PeerOwner, event.ConnectionID, event.SourceReceipt, importFiltered, filterStep)
+					r.installComplexNLRIs(source, fam, wire, &update)
 				}
 			}
 			continue
 		}
+
+		// Split the raw NLRI section into individual prefixes. Without it the bytes
+		// of each route are built from its parsed prefix below.
+		rawNLRI, err := event.GetRawNLRIBytes(fam)
+		if err != nil {
+			logger().Warn("received raw NLRI does not decode, so the routes are stored in the form of their parsed prefixes",
+				"code", diagnostic.CodeDoctorInternalDefect, "peer", event.GetPeerAddress(), "family", fam, "error", err)
+		}
+		entries := splitRawNLRI(rawNLRI, fam, addPath)
 
 		// Del before Add, and the order is load-bearing. RFC 4271 Section 4.3 says an
 		// UPDATE naming one prefix in both WITHDRAWN ROUTES and NLRI is treated as though
@@ -1106,7 +1017,7 @@ func (r *AdjRIBInManager) handleReceived(event *bgp.Event) {
 				case routeaction.Add:
 					// Skip adds without essential fields -- routes missing attributes
 					// or next-hop cannot be reconstructed for relay.
-					if event.GetRawAttributesHex() == "" {
+					if len(update.attributes) == 0 {
 						continue
 					}
 					// The MP_REACH field wins for the family that attribute
@@ -1114,80 +1025,29 @@ func (r *AdjRIBInManager) handleReceived(event *bgp.Event) {
 					// 32-octet RFC 2545 pair whole. Every other family, IPv4
 					// unicast through the legacy NEXT_HOP attribute among them,
 					// still takes the event's address string.
-					nhopHex := nhopToHex(op.NextHop)
-					if mpNhopHex != "" && mpFam == fam {
-						nhopHex = mpNhopHex
+					update.nextHop = nextHopFromText(op.NextHop)
+					if len(mpNextHop) != 0 && mpFam == fam {
+						update.nextHop = mpNextHop
 					}
-					if nhopHex == "" {
+					if len(update.nextHop) == 0 {
 						continue
 					}
 
+					arrived := r.beginArrivalLocked(source, fam, &update)
 					for i, nlriVal := range op.NLRIs {
 						prefix, pathID := bgp.ParseNLRIValue(nlriVal)
 						if prefix == "" {
 							continue
 						}
-						rk := routeKeyFromStrings(fam, prefix, pathID)
-
-						if !r.receiveCurrentLocked(source, rk, event.ConnectionID, event.GetMsgID()) {
-							continue
-						}
-
 						// Each simple route stores bare RFC4271 NLRI bytes. ADD-PATH
-						// presence and its identifier remain in their separate fields.
-						var nlriHex string
-						framing := rpc.NLRIFramingPrefixOnly
-						switch {
-						case i < len(splitHexEntries):
-							nlriHex = splitHexEntries[i]
-						default:
-							nlriHex = prefixToWireHex(fam, prefix)
+						// presence stays with the UPDATE, and the identifier in the key.
+						wire := prefixToWire(fam, prefix)
+						if i < len(entries) {
+							wire = entries[i]
 						}
-
-						route := &RawRoute{
-							Family:            fam,
-							AttrHex:           event.GetRawAttributesHex(),
-							NHopHex:           nhopHex,
-							NLRIHex:           nlriHex,
-							PathID:            pathID,
-							NLRIFraming:       framing,
-							HasPathID:         addPath,
-							ImportFiltered:    importFiltered,
-							FilterStep:        filterStep,
-							MsgID:             event.GetMsgID(),
-							SourcePolicyEpoch: event.SourcePolicyEpoch,
-							SourceOwner:       event.PeerOwner,
-							SourceReceipt:     event.SourceReceipt,
-							ConnectionID:      event.ConnectionID,
-						}
-
-						if !importFiltered && r.validationEnabled && isSimplePrefixFamily(fam) {
-							r.removeInstalled(source, rk)
-							pr := &pendingRoute{
-								peerAddr:   source,
-								family:     fam,
-								prefix:     prefix,
-								routeKey:   rk,
-								route:      route,
-								receivedAt: r.now(),
-								state:      ValidationPending,
-							}
-							if !r.applyEarlyDecision(source, rk, pr) {
-								pKey := pendingKey(source, rk)
-								r.pending[pKey] = pr
-								// Pending membership is visible before it becomes eligible.
-								r.noteValidationChange(source, rk)
-							}
-						} else {
-							if importFiltered {
-								r.removePending(source, rk)
-							}
-							r.putInstalledRouteLocked(source, rk, route)
-							if isSimplePrefixFamily(fam) {
-								r.noteValidationChange(source, rk)
-							}
-						}
+						r.storeArrivedLocked(&arrived, routeKeyFromStrings(fam, prefix, pathID), wire)
 					}
+					r.endArrivalLocked(&arrived)
 
 				case routeaction.Del:
 					for _, nlriVal := range op.NLRIs {
@@ -1327,21 +1187,21 @@ func (r *AdjRIBInManager) ingestPosition() (msgID uint64, tracked bool) {
 }
 
 // selfReplayRoutes collects the stored routes that this plugin itself replays to a
-// target peer. Returns the routes and the maximum sequence index among them.
-// Uses seqmap.Since for O(log N + K) delta replay instead of O(N) full scan.
+// target peer. Returns the routes and the maximum sequence index among them. The
+// bytes of a route are copied before the store's lock is released.
 //
 // fromIndex is a RESUME CURSOR, not a first-wanted index: it is the last-index
 // this caller was handed by its previous call, i.e. the highest sequence it has
-// ALREADY received, so this call must resume strictly after it. seqmap.Since is
-// inclusive (`seq >= fromSeq`, internal/core/seqmap/seqmap.go), so relying on it
-// alone re-relays the boundary route on every delta iteration -- and because
-// `replayed` is then never 0, bgp-rs's convergence loop
-// (rs/server_handlers.go, replayConvergenceMax) never exits early and re-sends
-// that one route on all of its attempts. That is the duplicate a route-server
-// client saw as the same UPDATE arriving twice back to back.
+// ALREADY received, so this call must resume strictly after it, which
+// receivedTable.walkAfter does. A walk that included the boundary route would
+// re-relay it on every delta iteration -- and because `replayed` is then never 0,
+// bgp-rs's convergence loop (rs/server_handlers.go, replayConvergenceMax) would
+// never exit early and would re-send that one route on all of its attempts. That
+// was the duplicate a route-server client saw as the same UPDATE arriving twice
+// back to back.
 //
-// fromIndex == 0 (the full replay) is unaffected: seqCounter is pre-incremented
-// before Put, so live entries start at sequence 1 and nothing is ever skipped.
+// fromIndex == 0 is the full replay: the first stored route gets sequence 1, so
+// nothing is ever skipped.
 //
 // Each route carries the peer it was LEARNED from. That is the whole point of
 // this shape: the engine reproduces the egress transform that source implies
@@ -1353,17 +1213,18 @@ func (r *AdjRIBInManager) ingestPosition() (msgID uint64, tracked bool) {
 // spec-fixit-bgp-egress-rail-divergence, closed 2026-08-14.
 //
 // The error says that a source is missing from the routes, because its import policy is
-// being changed (walkReplayRoutes). The routes of the other sources come beside it.
+// being changed (walkReplayRoutesLocked). The routes of the other sources come beside it.
 func (r *AdjRIBInManager) selfReplayRoutes(targetPeer netip.Addr, fromIndex uint64, cut replayCut) ([]rpc.StoredRoute, uint64, error) {
 	var out []rpc.StoredRoute
 	var maxSeq uint64
-	undecided := r.walkReplayRoutes(targetPeer, fromIndex, cut, func(seq uint64, source string, rt *RawRoute) bool {
-		out = append(out, r.replayStoredRoute(source, rt))
-		if seq > maxSeq {
-			maxSeq = seq
-		}
+	var octets replayOctets
+	r.mu.RLock()
+	undecided := r.walkReplayRoutesLocked(targetPeer, fromIndex, cut, func(source string, route storedRoute, facts *routeFacts) bool {
+		out = append(out, r.replayStoredRoute(source, route, facts, &octets))
+		maxSeq = max(maxSeq, facts.sequence)
 		return true
 	})
+	r.mu.RUnlock()
 	if undecided != "" {
 		return out, maxSeq, opererr.New(
 			"adj-rib-in cannot replay the routes of peer "+undecided,
@@ -1373,55 +1234,33 @@ func (r *AdjRIBInManager) selfReplayRoutes(targetPeer netip.Addr, fromIndex uint
 	return out, maxSeq, nil
 }
 
-// walkReplayRoutes calls visit for every stored route a replay to targetPeer
-// owes after fromIndex and inside cut, with the sequence it is stored at and
-// the source it was learned from. It walks one source at a time, in no
-// particular source order, and each source's routes in ascending sequence.
-// visit returns false to end the current source's walk; the walk then moves to
-// the next source.
+// walkReplayRoutesLocked calls visit for every stored route a replay to targetPeer
+// owes after fromIndex and inside cut, with the source it was learned from. It
+// walks one source at a time, in no particular source order, and each source's
+// routes in ascending sequence. visit returns false to end the current source's
+// walk; the walk then moves to the next source.
 //
 // undecided names a source with a route that the walk passed over only because a
 // change of its import policy is applied and not decided yet. An abort of the change
 // brings that route back, so what the walk gave is not the table. Empty stands for no
 // such source.
 //
-// It holds the store's read lock for the whole walk, so visit MUST NOT call
-// back into the store. rt is the store's own route: visit MUST NOT modify it
-// or keep it past the call. visit gets the stored route rather than a built
-// rpc.StoredRoute so that the caller builds the value where it keeps it: a
-// pointer to a value built here escapes, one heap allocation per route.
-func (r *AdjRIBInManager) walkReplayRoutes(targetPeer netip.Addr, fromIndex uint64, cut replayCut, visit func(seq uint64, source string, rt *RawRoute) bool) (undecided string) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	for sourcePeer, routes := range r.ribIn {
+// Caller MUST hold mu, for reading at least, and for as long as it uses a route
+// visit was given: the route reads the store in place. visit MUST NOT change the
+// store, and MUST NOT keep facts, which the next route overwrites.
+func (r *AdjRIBInManager) walkReplayRoutesLocked(targetPeer netip.Addr, fromIndex uint64, cut replayCut, visit func(source string, route storedRoute, facts *routeFacts) bool) (undecided string) {
+	// One for the walk: a pointer given to visit escapes, and one for each route
+	// would be a heap allocation for each route.
+	var facts routeFacts
+	for sourcePeer, table := range r.store.tables {
 		if sourcePeer.address == targetPeer {
 			continue // Don't replay a peer's own routes back to it.
 		}
 		sourceStr := sourcePeer.address.String()
-		routes.Since(fromIndex, func(_ compactRouteKey, seq uint64, rt *RawRoute) bool {
-			// FlowSpec snapshots come only from the mandatory selecting RIB.
-			// Its authorization and stored attributes are authoritative even
-			// when this optional store retains a copy with a nonempty next hop.
-			if ribevents.IsFlowSpec(rt.Family) {
-				return true
-			}
-			if rt.Ineligible {
-				return true
-			}
-			// RFC 7947 Section 2.1: "These UPDATE messages MAY be omitted from
-			// the route server's Loc-RIB or Loc-RIBs, due to filters configured
-			// for the purpose of implementing routing policy."
-			if rt.ImportFiltered {
-				return true
-			}
-			// RFC 8212 Section 3: an applied import denial excludes the route.
-			denied := r.sourcePolicyDeniedLocked(rt.SourceOwner, rt.SourcePolicyEpoch)
-			if denied && !r.sourcePolicyOpenLocked(rt.SourceOwner, rt.SourcePolicyEpoch) {
-				return true
-			}
-			if seq <= fromIndex {
-				// Already delivered in the batch that produced this cursor.
+		table.walkAfter(fromIndex, func(route storedRoute) bool {
+			facts = route.facts()
+			owed, open := r.replayStandingLocked(&facts)
+			if !owed {
 				return true
 			}
 			// The peer-up cut: the reactor MessageID that was the newest bgp-rs
@@ -1432,64 +1271,86 @@ func (r *AdjRIBInManager) walkReplayRoutes(targetPeer netip.Addr, fromIndex uint
 			// carried separately. Routes with an unknown MsgID (legacy ingest,
 			// zero) stay eligible: replaying one twice is idempotent, dropping it
 			// is not.
-			if cut.excludes(rt.MsgID) {
+			if cut.excludes(facts.messageID) {
 				return true
 			}
-			if denied {
+			if open {
 				undecided = sourceStr
 				return true
 			}
-			return visit(seq, sourceStr, rt)
+			return visit(sourceStr, route, &facts)
 		})
 	}
 	return undecided
 }
 
-// replayStoredRoute is the rpc.StoredRoute a replay sends for rt, learned from
-// source in r's network instance.
-func (r *AdjRIBInManager) replayStoredRoute(source string, rt *RawRoute) rpc.StoredRoute {
-	attr, nextHop, nlriWire := r.storedRouteWire(source, rt)
+// replayStandingLocked reports whether a replay owes the route facts describe,
+// whatever its cut and its cursor say. open is true for a route that a change of
+// its source's import policy denies and that an abort of the change brings back:
+// the replay MUST NOT carry it, and MUST name its source as undecided. Caller MUST
+// hold mu.
+func (r *AdjRIBInManager) replayStandingLocked(facts *routeFacts) (owed, open bool) {
+	// FlowSpec snapshots come only from the mandatory selecting RIB.
+	// Its authorization and stored attributes are authoritative even
+	// when this optional store retains a copy with a nonempty next hop.
+	if ribevents.IsFlowSpec(facts.family) {
+		return false, false
+	}
+	if facts.ineligible {
+		return false, false
+	}
+	// RFC 7947 Section 2.1: "These UPDATE messages MAY be omitted from
+	// the route server's Loc-RIB or Loc-RIBs, due to filters configured
+	// for the purpose of implementing routing policy."
+	if facts.importFiltered {
+		return false, false
+	}
+	// RFC 8212 Section 3: an applied import denial excludes the route.
+	if !r.sourcePolicyDeniedLocked(facts.owner, facts.policyEpoch) {
+		return true, false
+	}
+	open = r.sourcePolicyOpenLocked(facts.owner, facts.policyEpoch)
+	return open, open
+}
+
+// replayStoredRoute is the rpc.StoredRoute a replay sends for route, learned from
+// source in r's network instance. Its bytes are copied into octets. Caller MUST
+// hold mu.
+func (r *AdjRIBInManager) replayStoredRoute(source string, route storedRoute, facts *routeFacts, octets *replayOctets) rpc.StoredRoute {
+	attr, nextHop, nlriWire := r.storedRouteWire(source, route, facts, octets)
 	return rpc.StoredRoute{
 		SourceNetworkInstance: r.networkInstance,
 
 		SourcePeer:  source,
-		SourceOwner: rt.SourceOwner, SourceReceipt: rt.SourceReceipt, SourceConnectionID: rt.ConnectionID,
-		Family:      rt.Family.String(),
+		SourceOwner: facts.owner, SourceReceipt: facts.receipt, SourceConnectionID: facts.connectionID,
+		Family:      facts.family.String(),
 		Attr:        attr,
 		NextHop:     nextHop,
 		NLRI:        nlriWire,
-		PathID:      rt.PathID,
-		NLRIFraming: rt.NLRIFraming,
+		PathID:      facts.pathID,
+		NLRIFraming: rpc.NLRIFramingPrefixOnly,
 		// A replay is the destination's initial update: it passes the
 		// fence that holds the peer's live forwards behind it.
 		InitialUpdate:     true,
-		MsgID:             rt.MsgID,
-		SourcePolicyEpoch: rt.SourcePolicyEpoch,
+		MsgID:             facts.messageID,
+		SourcePolicyEpoch: facts.policyEpoch,
 	}
 }
 
-// storedRouteWire decodes the wire bytes of rt, learned from source, into one
-// allocation the answer owns, because a replayed route is read after the lock of
-// the store is released.
+// storedRouteWire copies the wire bytes of route into octets, because a replayed
+// route is read after the lock of the store is released.
 //
-// Stored text that is not hex is a defect of Ze. It is reported, and the answer then
-// holds no bytes at all: the relay refuses a route without an NLRI by name, so the
-// replay fails as incomplete and no route leaves with a part of its attributes.
-func (r *AdjRIBInManager) storedRouteWire(source string, rt *RawRoute) (attr, nextHop, nlriWire []byte) {
-	wire := make([]byte, 0, hex.DecodedLen(len(rt.AttrHex)+len(rt.NHopHex)+len(rt.NLRIHex)))
-	var ends [3]int
-	for i, text := range [3]string{rt.AttrHex, rt.NHopHex, rt.NLRIHex} {
-		decoded, err := hex.AppendDecode(wire, []byte(text))
-		if err != nil {
-			logger().Error("stored route not replayed: its stored bytes are not hex; this is a bgp-adj-rib-in defect, report it with this line",
-				"code", diagnostic.CodeDoctorInternalDefect, "peer", source, "peer-owner", rt.SourceOwner, "family", rt.Family, "nlri", rt.NLRIHex, "error", err)
-			r.reportInternalDefect("replay-stored-hex/"+source, "stored route bytes are not valid hex", err)
-			return nil, nil, nil
-		}
-		wire = decoded
-		ends[i] = len(wire)
+// Attributes that cannot be read are a defect of Ze. It is reported, and the answer
+// then holds no bytes at all: the relay refuses a route without an NLRI by name, so
+// the replay fails as incomplete and no route leaves with a part of its attributes.
+// Caller MUST hold mu.
+func (r *AdjRIBInManager) storedRouteWire(source string, route storedRoute, facts *routeFacts, octets *replayOctets) (attr, nextHop, nlriWire []byte) {
+	attr, nextHop, nlriWire, err := octets.copyRoute(route)
+	if err != nil {
+		r.reportUnreadableLocked(source, facts, "not replayed", err)
+		return nil, nil, nil
 	}
-	return wire[:ends[0]:ends[0]], wire[ends[0]:ends[1]:ends[1]], wire[ends[1]:]
+	return attr, nextHop, nlriWire
 }
 
 // relayRoutes hands stored routes to the engine for relay through the forward

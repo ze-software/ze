@@ -121,6 +121,7 @@ func TestRibOutStoreRoundTrip(t *testing.T) {
 		want := fullCIDR
 		want.MsgID += uint64(i)
 		want.AddPath = i%2 == 0
+		want.refused = i%2 == 1
 		old, existed := s.Set(101, family.IPv4Unicast, key, want)
 		require.False(t, existed)
 		require.Equal(t, ribOutEntry{}, old)
@@ -265,10 +266,8 @@ func TestRibOutStoreReleaseAndDeletePeer(t *testing.T) {
 	s.ReleaseAndDeletePeer(42)
 
 	assert.False(t, s.HasPeer(42))
-	_, err = pool.SentBlock(sentHandle)
-	assert.Error(t, err, "sent AttrHandle must be released")
-	_, err = pool.SentBlock(inputHandle)
-	assert.Error(t, err, "distinct InputHandle must be released")
+	assert.False(t, sentBlockHeld(t, sentHandle), "sent AttrHandle must be released")
+	assert.False(t, sentBlockHeld(t, inputHandle), "distinct InputHandle must be released")
 }
 
 // TestWireToCIDROutKeyParity verifies that wireToCIDR4OutKey and

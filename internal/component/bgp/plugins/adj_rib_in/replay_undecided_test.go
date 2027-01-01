@@ -1,6 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- source-policy lifecycle owner
 // Related: replay_page.go -- buildReplayPage and buildFamilyReplayPage, under test
-// Related: rib.go -- walkReplayRoutes and selfReplayRoutes, under test
+// Related: rib.go -- walkReplayRoutesLocked and selfReplayRoutes, under test
 
 package adj_rib_in
 

@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/rib" // Declares the arguments of the RIB and Adj-RIB-In commands these tests dispatch.
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 )
@@ -157,7 +158,10 @@ func (f *filteredReceivedLive) requireWithheld(t *testing.T, prefix netip.Prefix
 		if hex.EncodeToString(route.NLRI) == control {
 			controlFound = true
 			require.False(t, route.Withdraw)
-			require.Equal(t, firstASAttrs(4, 65003), route.Attr)
+			require.Len(t, route.NextHop, 4)
+			whole := make([]byte, len(route.Attr)+attribute.NextHopAttributeOctets)
+			whole = whole[:attribute.WriteWithNextHop(whole, 0, route.Attr, [4]byte(route.NextHop))]
+			require.Equal(t, firstASAttrs(4, 65003), whole)
 		}
 	}
 	require.True(t, controlFound, "replay must still include the accepted control route")

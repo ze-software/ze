@@ -799,6 +799,35 @@ local address is reported as `doctor-bgp-peer-awaits-address`.
 <!-- source: internal/component/bgp/reactor/peer_readiness.go -- setFilterWaitLocked, filterWaitFinding -->
 <!-- source: internal/core/bgp/fsmstate/fsmstate.go -- State.Number -->
 
+#### Received Routes Refused For Room
+
+`bgp-adj-rib-in` keeps the routes that each peer sent. When it has no room for one, it
+does not store it, and removes the older route that it replaces. These metrics are there for
+each peer of the configuration, before its first session, and go when the peer leaves the
+configuration.
+
+| Metric | Type | Meaning |
+|--------|------|---------|
+| `ze_bgp_peer_routes_total{bgp_peer,network_instance,about="adj-rib-in",direction="in",result="refused"}` | counter | Received routes that were refused. It counts each of them, and the log line and the report come once a minute at most |
+| `ze_bgp_peer_state{bgp_peer,network_instance,about="adj-rib-in",state}` | gauge | 1 for the state that holds and 0 for the other. `present`: the plugin runs. `unreadable`: it died, so the count is old |
+
+`bgp_peer` is the name that the configuration gives the peer, and not its address. The
+members of a dynamic group have no name there, so they are counted together under the name of
+the group. A peer that has the name of a dynamic group shares its count. A peer that was made
+by a command is not in the configuration, and has no count: `ze show doctor` reports its
+refused routes too.
+
+An alert on refused routes:
+
+```
+- alert: BGPRoutesRefused
+  expr: increase(ze_bgp_peer_routes_total{about="adj-rib-in",result="refused"}[5m]) > 0
+```
+
+`ze show doctor` has the reason and the fix, as `doctor-bgp-adj-rib-in-store-full`.
+<!-- source: internal/component/bgp/plugins/adj_rib_in/refused_route_metric.go -- receivedRoutesSubject, metricPeers, countRefusedRouteLocked -->
+<!-- test: internal/component/bgp/plugins/adj_rib_in/refused_route_test.go TestRefusedRouteCounterExistsFromConfiguration -->
+
 #### Session Lifecycle
 
 | Metric | Type | Labels | Description |

@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -29,14 +29,14 @@ func BenchmarkAcceptRoutesIndividual(b *testing.B) {
 
 	r := benchManager(b)
 	r.validationEnabled = true
-	benchPopulatePending(r, prefixes, rKeys)
+	benchPopulatePending(b, r, rKeys)
 
 	b.ResetTimer()
 	for i := range b.N {
 		idx := i % benchN
 		if idx == 0 && i > 0 {
 			b.StopTimer()
-			benchPopulatePending(r, prefixes, rKeys)
+			benchPopulatePending(b, r, rKeys)
 			b.StartTimer()
 		}
 		_, _, _ = r.handleCommand("request bgp adj-rib-in accept-routes", individualArgs[idx], "")
@@ -63,7 +63,7 @@ func BenchmarkAcceptRoutesBatch(b *testing.B) {
 
 	r := benchManager(b)
 	r.validationEnabled = true
-	benchPopulatePending(r, prefixes, rKeys)
+	benchPopulatePending(b, r, rKeys)
 
 	b.ResetTimer()
 	batchIdx := 0
@@ -73,7 +73,7 @@ func BenchmarkAcceptRoutesBatch(b *testing.B) {
 		if batchIdx >= len(batchArgs) {
 			batchIdx = 0
 			b.StopTimer()
-			benchPopulatePending(r, prefixes, rKeys)
+			benchPopulatePending(b, r, rKeys)
 			b.StartTimer()
 		}
 	}
@@ -82,7 +82,7 @@ func BenchmarkAcceptRoutesBatch(b *testing.B) {
 func benchManager(b *testing.B) *AdjRIBInManager {
 	b.Helper()
 	return &AdjRIBInManager{
-		ribIn:          make(map[receivedPeer]*seqmap.Map[compactRouteKey, *RawRoute]),
+		store:          newReceivedStore(newSharedOctets(), attribute.NextHopInsertOffset),
 		peerUp:         make(map[netip.Addr]bool),
 		pending:        make(map[compactPendingKey]*pendingRoute),
 		earlyDecisions: make(map[compactPendingKey]*earlyDecision),
@@ -102,16 +102,14 @@ func benchPrefixTable() ([]string, []compactRouteKey) {
 	return prefixes, rKeys
 }
 
-func benchPopulatePending(r *AdjRIBInManager, prefixes []string, rKeys []compactRouteKey) {
+func benchPopulatePending(b *testing.B, r *AdjRIBInManager, rKeys []compactRouteKey) {
+	b.Helper()
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	waiting := routesFrom(b, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
 	for i := range benchN {
-		r.pending[pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, rKeys[i])] = &pendingRoute{
-			peerAddr: receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, family: family.IPv4Unicast, prefix: prefixes[i],
-			routeKey: rKeys[i], route: &RawRoute{Family: family.IPv4Unicast},
-			state: ValidationPending,
-		}
+		waiting.Await(rKeys[i], time.Time{}, &hexRoute{Family: family.IPv4Unicast})
 	}
-	r.mu.Unlock()
 }
 
 // TestBatchValidateMixedAcceptReject verifies a mixed batch produces
@@ -125,21 +123,10 @@ func TestBatchValidateMixedAcceptReject(t *testing.T) {
 	rKey3 := routeKeyFromStrings(family.IPv6Unicast, "2001:db8::/32", 0)
 
 	r.mu.Lock()
-	r.pending[pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, rKey1)] = &pendingRoute{
-		peerAddr: receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, family: family.IPv4Unicast, prefix: "10.0.0.0/24",
-		routeKey: rKey1, route: &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"},
-		receivedAt: time.Now(), state: ValidationPending,
-	}
-	r.pending[pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, rKey2)] = &pendingRoute{
-		peerAddr: receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, family: family.IPv4Unicast, prefix: "10.0.1.0/24",
-		routeKey: rKey2, route: &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0001"},
-		receivedAt: time.Now(), state: ValidationPending,
-	}
-	r.pending[pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, rKey3)] = &pendingRoute{
-		peerAddr: receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, family: family.IPv6Unicast, prefix: "2001:db8::/32",
-		routeKey: rKey3, route: &RawRoute{Family: family.IPv6Unicast, AttrHex: "40010100", NHopHex: "20010db8", NLRIHex: "2020010db8"},
-		receivedAt: time.Now(), state: ValidationPending,
-	}
+	waiting := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	waiting.Await(rKey1, time.Now(), &hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"})
+	waiting.Await(rKey2, time.Now(), &hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0001"})
+	waiting.Await(rKey3, time.Now(), &hexRoute{Family: family.IPv6Unicast, AttrHex: "40010100", NHopHex: "20010db8", NLRIHex: "2020010db8"})
 	r.mu.Unlock()
 
 	args := []string{"a", "10.0.0.1", "ipv4/unicast", "10.0.0.0/24", "0", "1", "0", "0", "0",
@@ -160,15 +147,16 @@ func TestBatchValidateMixedAcceptReject(t *testing.T) {
 
 	assert.Empty(t, r.pending)
 
-	require.Contains(t, r.ribIn, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
-	rt1, ok := r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Get(rKey1)
+	routes := storedFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	require.NotNil(t, routes)
+	rt1, ok := routes.Get(rKey1)
 	require.True(t, ok, "accepted route 1 should be installed")
 	assert.Equal(t, ValidationValid, rt1.ValidationState)
 
-	_, ok = r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Get(rKey2)
+	_, ok = routes.Get(rKey2)
 	assert.False(t, ok, "rejected route should not be installed")
 
-	rt3, ok := r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Get(rKey3)
+	rt3, ok := routes.Get(rKey3)
 	require.True(t, ok, "accepted route 3 should be installed")
 	assert.Equal(t, ValidationNotFound, rt3.ValidationState)
 }
@@ -186,11 +174,8 @@ func TestBatchValidateOddPeerIdentifiers(t *testing.T) {
 	rKey := routeKeyFromStrings(family.IPv4Unicast, "203.0.113.0/24", 42)
 
 	r.mu.Lock()
-	r.pending[pendingKey(receivedPeer{address: validPeer}, rKey)] = &pendingRoute{
-		peerAddr: receivedPeer{address: validPeer}, family: family.IPv4Unicast, prefix: "203.0.113.0/24",
-		routeKey: rKey, route: &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "18cb0071"},
-		receivedAt: time.Now(), state: ValidationPending,
-	}
+	routesFrom(t, r, receivedPeer{address: validPeer}).Await(rKey, time.Now(),
+		&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "18cb0071"})
 	r.mu.Unlock()
 
 	args := []string{"a", peer, "ipv4/unicast", "203.0.113.0/24", "42", "1", "0", "0", "0"}
@@ -204,7 +189,7 @@ func TestBatchValidateOddPeerIdentifiers(t *testing.T) {
 	defer r.mu.RUnlock()
 
 	assert.Len(t, r.pending, 1, "rejected batch must not mutate pending state")
-	assert.Empty(t, r.ribIn, "rejected batch must not install routes")
+	assert.Zero(t, installedCount(r), "rejected batch must not install routes")
 }
 
 // TestBatchValidateEarlyDecisions verifies batch stores early decisions
@@ -320,7 +305,7 @@ func TestBatchValidateExceedsMaxCount(t *testing.T) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	assert.Empty(t, r.pending, "no state should be mutated on oversized batch")
-	assert.Empty(t, r.ribIn, "no routes should be installed on oversized batch")
+	assert.Empty(t, r.store.tables, "no routes should be installed on oversized batch")
 }
 
 // TestBatchValidateMatchesIndividual verifies batch produces identical state
@@ -336,11 +321,8 @@ func TestBatchValidateMatchesIndividual(t *testing.T) {
 		r.mu.Lock()
 		for i, p := range prefixes {
 			rKey := routeKeyFromStrings(family.IPv4Unicast, p, uint32(i))
-			r.pending[pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, rKey)] = &pendingRoute{
-				peerAddr: receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, family: family.IPv4Unicast, prefix: p,
-				routeKey: rKey, route: &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001"},
-				receivedAt: time.Now(), state: ValidationPending,
-			}
+			routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Await(rKey, time.Now(),
+				&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001"})
 		}
 		r.mu.Unlock()
 		return r
@@ -371,14 +353,15 @@ func TestBatchValidateMatchesIndividual(t *testing.T) {
 	defer batched.mu.RUnlock()
 
 	assert.Equal(t, len(individual.pending), len(batched.pending), "pending count mismatch")
-	assert.Equal(t, len(individual.ribIn), len(batched.ribIn), "ribIn peer count mismatch")
+	assert.Equal(t, len(individual.store.tables), len(batched.store.tables), "stored peer count mismatch")
 
-	for peer, indRoutes := range individual.ribIn {
-		batRoutes, ok := batched.ribIn[peer]
-		require.True(t, ok, "batched missing peer %s", peer)
-		assert.Equal(t, indRoutes.Len(), batRoutes.Len(), "route count mismatch for peer %s", peer)
+	for peer := range individual.store.tables {
+		indRoutes := routesFrom(t, individual, peer)
+		batRoutes := storedFrom(t, batched, peer)
+		require.NotNil(t, batRoutes, "batched missing peer %v", peer)
+		assert.Equal(t, indRoutes.Len(), batRoutes.Len(), "route count mismatch for peer %v", peer)
 
-		indRoutes.Range(func(key compactRouteKey, _ uint64, indRT *RawRoute) bool {
+		indRoutes.Range(func(key compactRouteKey, _ uint64, indRT *hexRoute) bool {
 			batRT, ok := batRoutes.Get(key)
 			require.True(t, ok, "batched missing route key %v", key)
 			assert.Equal(t, indRT.ValidationState, batRT.ValidationState,
@@ -402,11 +385,8 @@ func TestBatchValidateTypedMatchesString(t *testing.T) {
 		r.mu.Lock()
 		for i, p := range prefixes {
 			rKey := routeKeyFromStrings(family.IPv4Unicast, p, uint32(i))
-			r.pending[pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, rKey)] = &pendingRoute{
-				peerAddr: receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, family: family.IPv4Unicast, prefix: p,
-				routeKey: rKey, route: &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001"},
-				receivedAt: time.Now(), state: ValidationPending,
-			}
+			routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Await(rKey, time.Now(),
+				&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001"})
 		}
 		r.mu.Unlock()
 		return r
@@ -443,7 +423,7 @@ func TestBatchValidateTypedMatchesString(t *testing.T) {
 
 	for name, manager := range map[string]*AdjRIBInManager{"string": stringPath, "typed": typedPath} {
 		assert.Empty(t, manager.pending, "%s decisions must settle every pending route", name)
-		routes := manager.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}]
+		routes := storedFrom(t, manager, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
 		require.NotNil(t, routes, "%s accepted routes must exist", name)
 		assert.Equal(t, 2, routes.Len(), "%s must retain exactly the two accepted routes", name)
 		for i, want := range map[uint32]uint8{0: ValidationValid, 2: ValidationInvalid} {
@@ -460,12 +440,13 @@ func TestBatchValidateTypedMatchesString(t *testing.T) {
 	}
 
 	assert.Equal(t, len(stringPath.pending), len(typedPath.pending), "pending count mismatch")
-	for peer, strRoutes := range stringPath.ribIn {
-		typRoutes, ok := typedPath.ribIn[peer]
-		require.True(t, ok, "typed path missing peer %s", peer)
-		assert.Equal(t, strRoutes.Len(), typRoutes.Len(), "route count mismatch for peer %s", peer)
+	for peer := range stringPath.store.tables {
+		strRoutes := routesFrom(t, stringPath, peer)
+		typRoutes := storedFrom(t, typedPath, peer)
+		require.NotNil(t, typRoutes, "typed path missing peer %v", peer)
+		assert.Equal(t, strRoutes.Len(), typRoutes.Len(), "route count mismatch for peer %v", peer)
 
-		strRoutes.Range(func(key compactRouteKey, _ uint64, strRT *RawRoute) bool {
+		strRoutes.Range(func(key compactRouteKey, _ uint64, strRT *hexRoute) bool {
 			typRT, ok := typRoutes.Get(key)
 			require.True(t, ok, "typed path missing route key %v", key)
 			assert.Equal(t, strRT.ValidationState, typRT.ValidationState,
@@ -490,5 +471,5 @@ func TestBatchValidateTypedRejectsInvalidState(t *testing.T) {
 
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	assert.Empty(t, r.ribIn, "no routes should be installed on invalid state")
+	assert.Empty(t, r.store.tables, "no routes should be installed on invalid state")
 }

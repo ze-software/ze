@@ -13,7 +13,6 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -59,10 +58,8 @@ func TestOrdinaryReplayOwnershipKeepsReadiness(t *testing.T) {
 				bridge.SetReady()
 				r := newTestManager(t)
 				r.plugin = p
-				routes := seqmap.New[compactRouteKey, *RawRoute]()
-				routes.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1,
-					&RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "c0000229", NLRIHex: "180a0000"})
-				r.ribIn[receivedPeer{address: netip.MustParseAddr(source)}] = routes
+				routesFrom(t, r, receivedPeer{address: netip.MustParseAddr(source)}).Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1,
+					&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "c0000229", NLRIHex: "180a0000"})
 				if delivery == "structured" {
 					r.handleStructuredState(&rpc.StructuredEvent{PeerAddress: target, PeerOwner: 2, ConnectionID: 471, State: rpc.SessionStateUp,
 						InitialReplay: 471, DestinationSession: 471, OrdinaryReplayOwned: owned})

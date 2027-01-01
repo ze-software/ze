@@ -16,6 +16,7 @@ import (
 	"os"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
+	_ "github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage" // makes the tables of AS paths and attribute lists
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -57,8 +58,8 @@ func poolStats(ctx context.Context, p *sdk.Plugin) error {
 			return fmt.Errorf("show metrics pool: row %d is %T", i, raw)
 		}
 		name, _ := row[fieldName].(string)
-		if name != want[i].Name {
-			return fmt.Errorf("show metrics pool: row %d named %q, want %q", i, name, want[i].Name)
+		if name != want[i].Name() {
+			return fmt.Errorf("show metrics pool: row %d named %q, want %q", i, name, want[i].Name())
 		}
 		if _, hasRate := row["dedup-rate"].(string); !hasRate {
 			return errors.New("show metrics pool: row " + name + " has no dedup-rate")

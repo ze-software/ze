@@ -24,12 +24,12 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/internal/test/pluginengine"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -56,15 +56,14 @@ func TestReplayRoutesWholeTableAcrossPages(t *testing.T) {
 
 	attrHex := strings.Repeat("ab", 65535)
 	const routeCount = 200
-	m := seqmap.New[compactRouteKey, *RawRoute]()
+	m := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
 	for i := range routeCount {
 		prefix := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(i / 256), byte(i % 256), 0}), 24)
-		m.Put(routeKeyFromStrings(family.IPv4Unicast, prefix.String(), 0), uint64(i+1), &RawRoute{
+		m.Put(routeKeyFromStrings(family.IPv4Unicast, prefix.String(), 0), uint64(i+1), &hexRoute{
 			Family: family.IPv4Unicast, AttrHex: attrHex, NHopHex: "0a000001",
 			NLRIHex: "18" + hex.EncodeToString(prefix.Addr().AsSlice()[:3]),
 		})
 	}
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
 
 	answers := 0
 	dispatch := func(_ context.Context, command string, args ...string) (string, json.RawMessage, error) {
@@ -119,9 +118,9 @@ func TestReplayRoutesRefusesMissingCursor(t *testing.T) {
 
 // replayTestRoute is the stored route the page tests put at index i: a /24
 // under 10/8 whose attributes are attrHex.
-func replayTestRoute(i int, attrHex string) (compactRouteKey, *RawRoute) {
+func replayTestRoute(i int, attrHex string) (compactRouteKey, *hexRoute) {
 	prefix := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(i / 256), byte(i % 256), 0}), 24)
-	return routeKeyFromStrings(family.IPv4Unicast, prefix.String(), 0), &RawRoute{
+	return routeKeyFromStrings(family.IPv4Unicast, prefix.String(), 0), &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: attrHex, NHopHex: "0a000001",
 		NLRIHex: "18" + hex.EncodeToString(prefix.Addr().AsSlice()[:3]),
 	}
@@ -145,11 +144,10 @@ func replayTestRoute(i int, attrHex string) (compactRouteKey, *RawRoute) {
 func TestReplayRoutesInterleavedSourcesAcrossPages(t *testing.T) {
 	r := newTestManager(t)
 	attrHex := strings.Repeat("ab", 65535)
-	sources := [2]*seqmap.Map[compactRouteKey, *RawRoute]{
-		seqmap.New[compactRouteKey, *RawRoute](), seqmap.New[compactRouteKey, *RawRoute](),
+	sources := [2]sourceRoutes{
+		routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}),
+		routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.3")}),
 	}
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = sources[0]
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.3")}] = sources[1]
 	const routeCount = 200
 	for i := range routeCount {
 		key, route := replayTestRoute(i, attrHex)
@@ -249,11 +247,10 @@ func TestReplayPageAsymmetricSourcesAcrossPages(t *testing.T) {
 
 	for round := range 32 {
 		r := newTestManager(t)
-		sources := [2]*seqmap.Map[compactRouteKey, *RawRoute]{
-			seqmap.New[compactRouteKey, *RawRoute](), seqmap.New[compactRouteKey, *RawRoute](),
+		sources := [2]sourceRoutes{
+			routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}),
+			routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.3")}),
 		}
-		r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = sources[0]
-		r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.3")}] = sources[1]
 		for i := range routeCount {
 			key, route := replayTestRoute(i, attrFor(i))
 			sources[sourceFor(i)].Put(key, uint64(i+1), route)
@@ -307,12 +304,12 @@ func TestReplayPageAsymmetricSourcesAcrossPages(t *testing.T) {
 // benchmarkReplayStore builds a store of routes routes spread over
 // sourceCount sources with interleaved sequences, each with a typical 64-byte
 // attribute block.
-func benchmarkReplayStore(routes, sourceCount int) *AdjRIBInManager {
-	r := &AdjRIBInManager{ribIn: make(map[receivedPeer]*seqmap.Map[compactRouteKey, *RawRoute])}
-	sources := make([]*seqmap.Map[compactRouteKey, *RawRoute], sourceCount)
+func benchmarkReplayStore(b *testing.B, routes, sourceCount int) *AdjRIBInManager {
+	b.Helper()
+	r := &AdjRIBInManager{store: newReceivedStore(newSharedOctets(), attribute.NextHopInsertOffset)}
+	sources := make([]sourceRoutes, sourceCount)
 	for s := range sources {
-		sources[s] = seqmap.New[compactRouteKey, *RawRoute]()
-		r.ribIn[receivedPeer{address: netip.AddrFrom4([4]byte{10, 1, byte(s / 256), byte(s % 256)})}] = sources[s]
+		sources[s] = routesFrom(b, r, receivedPeer{address: netip.AddrFrom4([4]byte{10, 1, byte(s / 256), byte(s % 256)})})
 	}
 	attrHex := strings.Repeat("ab", 64)
 	for i := range routes {
@@ -326,7 +323,7 @@ func benchmarkReplayStore(routes, sourceCount int) *AdjRIBInManager {
 // allocations MUST NOT grow with the route count beyond the result slice's
 // doublings: one allocation per route is the regression it guards.
 func BenchmarkBuildReplayRoutes(b *testing.B) {
-	r := benchmarkReplayStore(10000, 4)
+	r := benchmarkReplayStore(b, 10000, 4)
 	target := netip.MustParseAddr("127.0.0.2")
 	b.ReportAllocs()
 	for b.Loop() {
@@ -341,7 +338,7 @@ func BenchmarkBuildReplayRoutes(b *testing.B) {
 // replay owner does. A page's work MUST stay bounded by the page, not by the
 // table it is cut from.
 func BenchmarkBuildReplayPage(b *testing.B) {
-	r := benchmarkReplayStore(10000, 4)
+	r := benchmarkReplayStore(b, 10000, 4)
 	target := netip.MustParseAddr("127.0.0.2")
 	const budget = 64 << 10
 	b.ReportAllocs()
@@ -372,7 +369,7 @@ func BenchmarkBuildReplayPageManySmallSources(b *testing.B) {
 	const sourceCount = 500
 	for _, perSource := range []int{2000, 4000} {
 		b.Run(strconv.Itoa(perSource), func(b *testing.B) {
-			r := benchmarkReplayStore(sourceCount*perSource, sourceCount)
+			r := benchmarkReplayStore(b, sourceCount*perSource, sourceCount)
 			target := netip.MustParseAddr("127.0.0.2")
 			b.ReportAllocs()
 			for b.Loop() {
@@ -422,10 +419,10 @@ func adjTransportReceivedIPv6(t *testing.T, peer string, owner, connID, id uint6
 		id, peer, peer, strconv.FormatUint(connID, 10), owner, nlriHex, string(prefJSON))
 }
 
-func ipv6TestRoute(index byte, attrHex string, msgID uint64) (compactRouteKey, *RawRoute) {
+func ipv6TestRoute(index byte, attrHex string, msgID uint64) (compactRouteKey, *hexRoute) {
 	prefix := fmt.Sprintf("2001:db8:%x::/48", index)
 	nlriHex := fmt.Sprintf("3020010db800%02x", index)
-	return routeKeyFromStrings(family.IPv6Unicast, prefix, 0), &RawRoute{
+	return routeKeyFromStrings(family.IPv6Unicast, prefix, 0), &hexRoute{
 		Family:  family.IPv6Unicast,
 		AttrHex: attrHex,
 		NHopHex: "20010db8000000000000000000000001",
@@ -457,13 +454,12 @@ func TestAdjRIBInReplayRoutesFamilySelector(t *testing.T) {
 		r := newTestManager(t)
 		srcAddr := netip.MustParseAddr("10.0.0.1")
 		src := receivedPeer{address: srcAddr, owner: 11}
-		m := seqmap.New[compactRouteKey, *RawRoute]()
+		m := routesFrom(t, r, src)
 		k4, rt4 := replayTestRoute(1, "40010100")
 		rt4.MsgID = 10
 		k6, rt6 := ipv6TestRoute(1, "40010100", 20)
 		m.Put(k4, 1, rt4)
 		m.Put(k6, 2, rt6)
-		r.ribIn[src] = m
 		r.sourceLive = map[uint64]sourceLive{
 			11: {address: srcAddr, connectionID: 41, processedMsgID: 20},
 		}
@@ -514,12 +510,9 @@ func TestAdjRIBInReplayRoutesFamilySelector(t *testing.T) {
 		target := netip.MustParseAddr("127.0.0.2")
 		for round := range 16 {
 			r := newTestManager(t)
-			srcA := seqmap.New[compactRouteKey, *RawRoute]()
-			srcB := seqmap.New[compactRouteKey, *RawRoute]()
-			selfSrc := seqmap.New[compactRouteKey, *RawRoute]()
-			r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = srcA
-			r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.3")}] = srcB
-			r.ribIn[receivedPeer{address: target}] = selfSrc
+			srcA := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+			srcB := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.3")})
+			selfSrc := routesFrom(t, r, receivedPeer{address: target})
 
 			// Target's own route (even with MsgID 0) must be excluded.
 			kSelf, rtSelf := ipv6TestRoute(99, smallAttr, 0)
@@ -549,7 +542,7 @@ func TestAdjRIBInReplayRoutesFamilySelector(t *testing.T) {
 			//   5: (25,  4) idx 5 on srcA  <- oversized (> budget), must still advance alone!
 			//   6: (30,  2) idx 6 on srcB  <- seq DECREASES again after oversized row!
 			type entry struct {
-				src    *seqmap.Map[compactRouteKey, *RawRoute]
+				src    sourceRoutes
 				idx    byte
 				attr   string
 				msgID  uint64
@@ -670,16 +663,14 @@ func TestAdjRIBInReplayRoutesFamilySelector(t *testing.T) {
 
 		// Eligible route missing MsgID fails the requested family's walk and names the source peer,
 		// while another family whose eligible routes all have MsgIDs succeeds cleanly.
-		srcGood := seqmap.New[compactRouteKey, *RawRoute]()
+		srcGood := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
 		k4, rt4 := replayTestRoute(1, "40010100")
 		rt4.MsgID = 11
 		srcGood.Put(k4, 1, rt4)
-		r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = srcGood
 
-		srcMissing := seqmap.New[compactRouteKey, *RawRoute]()
+		srcMissing := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.9")})
 		k6, rt6 := ipv6TestRoute(1, "40010100", 0) // MsgID == 0
 		srcMissing.Put(k6, 2, rt6)
-		r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.9")}] = srcMissing
 
 		status, _, err := r.handleCommand(ribevents.ReplayRoutesCommand, []string{"127.0.0.2", "0", "family", "ipv6/unicast"}, "")
 		require.Error(t, err)
@@ -946,10 +937,9 @@ func TestAdjRIBInReplayRoutesFailureDeclarations(t *testing.T) {
 		{
 			name: "scoped_walk_missing_receive_id",
 			setup: func(r *AdjRIBInManager) {
-				src := seqmap.New[compactRouteKey, *RawRoute]()
+				src := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.9")})
 				k6, rt6 := ipv6TestRoute(1, "40010100", 0)
 				src.Put(k6, 2, rt6)
-				r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.9")}] = src
 			},
 			args: []string{"127.0.0.2", "0", "family", "ipv6/unicast"},
 			check: func(t *testing.T, err error) {

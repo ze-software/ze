@@ -106,10 +106,10 @@ func requireAttachLevel(t *testing.T, r *RIBManager, prefix byte, level uint8, c
 	route, found := r.bgpPeers[attachLevelSource].Lookup(family.IPv4Unicast, attachLevelNLRI(prefix))
 	require.True(t, found, "received route")
 	require.Equal(t, level, route.StaleLevel, "received route's stale level")
-	bundle := route.GetBundle()
-	require.Equal(t, communities != nil, bundle.HasCommunities(), "received route holds COMMUNITIES")
+	attributes := route.Attributes()
+	require.Equal(t, communities != nil, attributes.HasCommunities(), "received route holds COMMUNITIES")
 	if communities != nil {
-		held, err := pool.Communities.Get(bundle.Communities)
+		held, err := attributes.Communities()
 		require.NoError(t, err)
 		require.Equal(t, communities, held, "received route's COMMUNITIES")
 	}

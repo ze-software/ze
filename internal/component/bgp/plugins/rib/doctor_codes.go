@@ -53,6 +53,12 @@ const (
 	// codeDoctorBGPAggregateSuppressed is active while a configured
 	// `bgp aggregate` has contributing routes and cannot be formed from them.
 	codeDoctorBGPAggregateSuppressed = "doctor-bgp-aggregate-suppressed"
+	// codeDoctorBGPRIBTableFull fires when an attribute table has no room for a
+	// route that was received, sent, or made from another one.
+	codeDoctorBGPRIBTableFull = "doctor-bgp-rib-table-full"
+	// codeDoctorBGPRIBLongRead is active while one read keeps released attributes
+	// from being freed.
+	codeDoctorBGPRIBLongRead = "doctor-bgp-rib-long-read"
 
 	exampleShowDoctor     = "ze show doctor"
 	exampleDoctorJSON     = "ze doctor '|' json"
@@ -214,12 +220,36 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"The finding names the prefix and the reason, and it clears when the aggregate is created or its rule is removed.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPAggregateSuppressed},
 	},
+	{
+		Code:  codeDoctorBGPRIBTableFull,
+		Title: "The BGP RIB has no room for the attributes of routes",
+		Description: "A table of route attributes is full. The message says which routes are concerned. " +
+			"Received routes: Ze does not use a refused route. An older route that it replaces is removed too, because the peer no longer " +
+			"announces it, and the best of the other routes is selected. Remedy: make the peer send fewer routes, " +
+			"then reset its session with `ze request peer <peer> teardown 4` so that it sends them again. " +
+			"Sent routes: the peer has them and keeps them, but Ze cannot send them again when the peer asks for a route refresh. " +
+			"Remedy: reduce the routes that Ze holds, then reset the session of that peer. " +
+			"Routes that Ze leaks or exports between network instances: the route is not made, and the older one is withdrawn. It comes back when the route that it is made from changes. " +
+			"Routes of a monitored peer (BMP): `show rib` does not show them until the monitored router sends them again. " +
+			"`ze show metrics pool` shows which table is full.",
+		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPRIBTableFull},
+	},
+	{
+		Code:  codeDoctorBGPRIBLongRead,
+		Title: "The BGP RIB cannot free the attributes of withdrawn routes",
+		Description: "One read of the BGP RIB has lasted for more than 30 seconds, and nothing that it can still see is freed. Routes stay " +
+			"correct, but memory grows while routes change. The message names what reads. The report goes when that read ends. " +
+			"Remedy: when it does not go, restart the plugin with " + fixRestartConfiguredPlugin + ", and report it as a defect of Ze.",
+		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPRIBLongRead},
+	},
 }
 
 // doctorEventCodes declares the report-bus codes this package raises: events,
 // and the active warnings that are cleared when their problem ends.
 var doctorEventCodes = []diagnostic.EventCode{
 	{Code: codeDoctorBGPAggregateSuppressed},
+	{Code: codeDoctorBGPRIBTableFull},
+	{Code: codeDoctorBGPRIBLongRead},
 	{Code: codeDoctorBGPNLRIUnsplittable},
 	{Code: codeDoctorBGPRIBEventNotEmitted},
 	{Code: codeDoctorBGPInjectNoSession},

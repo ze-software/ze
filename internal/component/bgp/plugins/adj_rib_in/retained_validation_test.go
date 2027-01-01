@@ -100,7 +100,7 @@ func TestAdjRetainedGateKeepsOriginalValidationBothRails(t *testing.T) {
 			require.True(t, p.r.routeEligible(sibling, 72))
 			p.state(1701, 41, false)
 			require.True(t, p.r.routeEligible(current, 73), "late original DOWN cannot remove successor")
-			require.Equal(t, 2, len(p.r.ribIn))
+			require.Equal(t, 2, len(p.r.store.tables))
 		})
 	}
 }

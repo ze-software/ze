@@ -3,7 +3,7 @@
 // RFC: standards/rfc/short/rfc4364.md -- PE VRF RD/RT control plane, same-PE VRF-to-VRF, and CE security
 // Related: rib_l3vpn_config.go -- L3VPN PE config validation and Route Reflector detection
 // Related: rib_l3vpn_import.go -- vpnImportStore keyed by (rd, fam, pfx) and CE BGP origination
-// Related: rib_l3vpn_export.go -- CE BGP export with zero-copy attrpool reuse and Section 4.3.1 filtering
+// Related: rib_l3vpn_export.go -- CE BGP export, which shares the stored attributes of the route, and Section 4.3.1 filtering
 // Related: rib_l3vpn_nonbgp.go -- lightweight non-BGP VRF lifecycle (in-process Loc-RIB and forked route-change)
 
 package rib

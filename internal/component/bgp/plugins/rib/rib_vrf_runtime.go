@@ -19,7 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
+	"github.com/ze-software/ze/internal/component/bgp/attrtable"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
@@ -43,9 +43,8 @@ import (
 var activePlugin atomic.Pointer[ribPlugin]
 
 // ribPlugin owns all configured network instances' RIBManagers inside the
-// single bgp-rib plugin process (Option B2), sharing one attrpool shard set,
-// one runCompaction scheduler, one metrics polling loop, and one SDK
-// connection. Default uses canonical key "" (table 254, metric label
+// single bgp-rib plugin process (Option B2), sharing the attribute tables and
+// their one worker, one metrics polling loop, and one SDK connection. Default uses canonical key "" (table 254, metric label
 // "default"); named VRFs use their instance name (tables 1000..1999).
 //
 // Safe for concurrent use: mu guards ribs, tableToInstance, and worker
@@ -68,7 +67,7 @@ type ribPlugin struct {
 	workerCtx           context.Context //nolint:containedctx // parent context for dynamically added VRF workers after OnStarted
 	workerCancel        context.CancelFunc
 	workerWG            sync.WaitGroup
-	compactors          atomic.Int64
+	tableWorker         *attrtable.Worker // the one worker of the attribute tables, from startWorkers to the end of shutdown
 	registeredFlowSpec  bool
 	registeredRedirect  bool
 	recovery            *ribevents.RecoveryOwner
@@ -338,6 +337,7 @@ func (rp *ribPlugin) newConfigTx() *sdk.ConfigTx[ribPluginConfig] {
 		rp.runningCfg = &cfgCopy
 		rp.installEpoch++
 		rp.mu.Unlock()
+		extendMetricPeers(&cfgCopy)
 		return nil
 	}
 	return sdk.NewConfigTx(initial, parse, install)
@@ -462,9 +462,9 @@ func (rp *ribPlugin) installConfig(cfg ribPluginConfig) error {
 	return nil
 }
 
-// startWorkers starts ONE shared attrpool compaction scheduler, ONE shared
-// metrics loop across all instances, and per-instance AIGP/aggregate workers
-// on every active RIBManager.
+// startWorkers starts ONE worker of the attribute tables and ONE metrics loop
+// for all instances, and per-instance AIGP/aggregate workers on every active
+// RIBManager.
 func (rp *ribPlugin) startWorkers(parent context.Context) error {
 	rp.mu.Lock()
 	if rp.stopped {
@@ -482,13 +482,17 @@ func (rp *ribPlugin) startWorkers(parent context.Context) error {
 	managers := rp.allRIBsLocked()
 	rp.mu.Unlock()
 
-	// ONE shared compaction scheduler across all instances over the shared
-	// attrpool shard set.
-	rp.compactors.Add(1)
-	rp.workerWG.Go(func() {
-		defer rp.compactors.Add(-1)
-		runCompaction(workerCtx, pool.AllPools())
-	})
+	// The worker of the attribute tables has a stop of its own, because it
+	// outlives every worker below (shutdown).
+	tableWorker, err := startTableWorker(rp.issues, clock.RealClock{})
+	if err != nil {
+		// The tables still work: a release frees what it can itself.
+		logger().Error("bgp-rib: a second RIB runs in this process, and shares the worker of the first. "+
+			"This is a defect in Ze: report it with this line", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
+	}
+	rp.mu.Lock()
+	rp.tableWorker = tableWorker
+	rp.mu.Unlock()
 	if metricsPtr.Load() != nil {
 		rp.workerWG.Go(func() {
 			rp.runMetricsLoop(workerCtx)
@@ -503,7 +507,7 @@ func (rp *ribPlugin) startWorkers(parent context.Context) error {
 }
 
 // runMetricsLoop periodically refreshes Prometheus gauges for all active
-// RIBManagers and polls shared attrpool counters once per tick.
+// RIBManagers, and those of the attribute tables they share once per tick.
 func (rp *ribPlugin) runMetricsLoop(ctx context.Context) {
 	ticker := time.NewTicker(metricsUpdateInterval)
 	defer ticker.Stop()
@@ -518,7 +522,7 @@ func (rp *ribPlugin) runMetricsLoop(ctx context.Context) {
 }
 
 // updateAllMetrics updates per-instance metrics across every active RIBManager
-// and polls the shared attrpool counters once.
+// and those of the attribute tables they share once.
 func (rp *ribPlugin) updateAllMetrics() {
 	m := metricsPtr.Load()
 	if m == nil {
@@ -564,6 +568,15 @@ func (rp *ribPlugin) shutdown() {
 	}
 	if defaultMgr != nil {
 		defaultMgr.shutdownReceivedSources()
+	}
+	// Last of the workers: it works on what the stores released just now. It
+	// reports through rp.issues, which stops below.
+	rp.mu.Lock()
+	tableWorker := rp.tableWorker
+	rp.tableWorker = nil
+	rp.mu.Unlock()
+	if tableWorker != nil {
+		tableWorker.Stop()
 	}
 
 	if rp.registeredInjector {
@@ -1091,6 +1104,7 @@ func (rp *ribPlugin) retireManager(mgr *RIBManager) {
 // (selectionCompletion.returned).
 func (rp *ribPlugin) handleConfigComplete(_ context.Context, input sdk.ConfigCompleteInput) error {
 	defer rp.completion.settle()
+	rp.settleMetricPeers()
 	if input.Accepted {
 		rp.clearRetiredInstances()
 		rp.settleHolds()

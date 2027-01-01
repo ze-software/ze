@@ -14,7 +14,8 @@ Owns the `bgp-rib` plugin: per-peer Adj-RIB-In and Adj-RIB-Out storage, BGP best
 | `docs/architecture/rib/unified-locrib.md` | Cross-protocol Loc-RIB contract that `bgp-rib` mirrors BGP winners into and reads preferences from |
 | `docs/architecture/rib/forward-handle.md` | Zero-copy `ForwardHandle` lifecycle and refcount contract between RIB and Loc-RIB |
 | `docs/architecture/route-selection.md` | BGP best-path decision process, multipath, AIGP, and next-hop resolvability rules |
-| `docs/architecture/pool-architecture.md` | Per-attribute-type pool layout, handle encoding, refcounting, and compaction |
+| `docs/architecture/pool-architecture.md` | "Design decisions": the attribute tables, and why they have this form |
+| `docs/architecture/memory/lifetime-contracts.md` | How long a stored attribute may be read: mark, reference, or lock |
 | `docs/architecture/bgp/replay-cursor.md` | Replay cursor grouping, epoch separation, and bounded resend mechanics |
 | `docs/architecture/config/transaction-protocol.md` | Config verify, apply, and rollback transaction contract |
 | `docs/architecture/api/process-protocol.md` | Plugin RPC wire format, source-policy phases, and process boundary rules |
@@ -29,8 +30,8 @@ Owns the `bgp-rib` plugin: per-peer Adj-RIB-In and Adj-RIB-Out storage, BGP best
 ## Packages here
 
 - `.` — `bgp-rib` plugin runtime, Adj-RIB-In/Adj-RIB-Out management, best-path selection, selected output dispatch, replay, source-policy ownership, Loc-RIB mirroring, and hidden inspection commands (`request bgp rib query-routes` emitting unified `ribrows`-shaped rows with `origin`/`rpki`/`stale` filters for `show rib bgp` and `show rib bmp`, and `request bgp rib query-selected` answering batch selection queries for `bgp-adj-rib-in`, and `request bgp rib query-retained` counting what Graceful Restart retains of one address for the reactor, and `request bgp rib purge-retained` deleting the paths of a retention the reactor ended).
-- `pool` — Per-attribute-type BGP path-attribute pools (`Origin`, `ASPath`, `LocalPref`, `MED`, `NextHop`, communities, labels, SRv6 SID, Adj-RIB-Out) for fine-grained deduplication.
-- `poolcmd` — `pool-stats` (`ze-bgp:pool-stats`) operator command reporting per-attribute-pool occupancy and deduplication rates.
+- `pool` — The attribute tables of the process: one for each attribute that is not a number (`NextHop`, communities, `ClusterList`, `Aggregator`, `OtherAttrs`), the label stacks (`Labels`) and the sent attribute blocks (`RibOut`). It also reads SRv6 SIDs out of stored attributes.
+- `poolcmd` — `pool-stats` (`ze-bgp:pool-stats`) operator command reporting the occupancy and the deduplication rate of each attribute table.
 - `poolcmd/yang` — Embedded compiled YANG schema for the `pool-stats` command.
-- `storage` — Per-peer, per-family RIB storage (`PeerRIB`, `FamilyRIB`, `RouteEntry`, `BundlePool`, `pathSet`) backed by the generic BART store.
+- `storage` — Per-peer, per-family RIB storage (`PeerRIB`, `FamilyRIB`, `RouteEntry`, `pathSet`) backed by the generic BART store, with the tables of AS paths and attribute lists.
 - `yang` — Embedded compiled YANG schema modules for the BGP RIB plugin.

@@ -134,8 +134,8 @@ func TestDisableValidationRefusesIncompleteNotification(t *testing.T) {
 	r.emitValidation = func([]ribevents.ValidationRoute) error { return failure }
 	peer := netip.MustParseAddr("192.0.2.1")
 	key := compactRouteKey{Fam: family.IPv4Unicast, Prefix: netip.MustParsePrefix("203.0.113.0/24")}
-	r.pending[pendingKey(receivedPeer{address: peer, owner: 1}, key)] = &pendingRoute{peerAddr: receivedPeer{address: peer, owner: 1}, family: key.Fam,
-		routeKey: key, route: &RawRoute{ConnectionID: 41, Family: key.Fam, Ineligible: true, SourceOwner: 1}}
+	routesFrom(t, r, receivedPeer{address: peer, owner: 1}).Await(key, r.now(),
+		&hexRoute{ConnectionID: 41, Family: key.Fam, Ineligible: true, SourceOwner: 1})
 	status, _, err := r.handleCommand("request bgp adj-rib-in disable-validation", nil, "")
 	if !errors.Is(err, failure) || status != statusError {
 		t.Fatalf("incomplete command status=%q error=%v, want error %v", status, err, failure)
@@ -161,10 +161,11 @@ func TestDisableValidationRetriesOnlyUnacknowledgedChunks(t *testing.T) {
 		r.validationEnabled, r.validationGate = true, true
 		peer := netip.MustParseAddr("2001:db8::1")
 		prefix := netip.MustParsePrefix("2001:db8:1234:5678::/64")
+		waiting := routesFrom(t, r, receivedPeer{address: peer, owner: 1})
 		for index := range routes {
 			key := compactRouteKey{Fam: family.IPv6Unicast, Prefix: prefix, PathID: uint32(index)}
-			r.pending[pendingKey(receivedPeer{address: peer, owner: 1}, key)] = &pendingRoute{peerAddr: receivedPeer{address: peer, owner: 1}, family: key.Fam,
-				routeKey: key, route: &RawRoute{ConnectionID: 41, Family: key.Fam, PathID: key.PathID, HasPathID: true, Ineligible: true, SourceOwner: 1}}
+			waiting.Await(key, r.now(),
+				&hexRoute{ConnectionID: 41, Family: key.Fam, PathID: key.PathID, HasPathID: true, Ineligible: true, SourceOwner: 1})
 		}
 		pluginEnd, engineEnd := net.Pipe()
 		plugin := sdk.NewWithConn("validation-retry-test", pluginEnd)
@@ -282,7 +283,7 @@ func TestDisableValidationRetriesOnlyUnacknowledgedChunks(t *testing.T) {
 		}
 		r.mu.RLock()
 		owed := len(r.validationChanges)
-		installed := r.ribIn[receivedPeer{address: peer, owner: 1}].Len()
+		installed := waiting.Len()
 		r.mu.RUnlock()
 		if owed != 0 || installed != routes {
 			t.Fatalf("completed retry owes=%d installed=%d/%d", owed, installed, routes)

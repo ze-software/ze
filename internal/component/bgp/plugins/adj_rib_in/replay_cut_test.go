@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -26,13 +25,12 @@ func replayCutFixture(t *testing.T, msgID uint64) (*AdjRIBInManager, *[]rpc.Stor
 	t.Helper()
 	r := newTestManager(t)
 
-	m := seqmap.New[compactRouteKey, *RawRoute]()
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
+	m := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "180a0000",
 		MsgID: msgID,
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
 
 	// newTestManager's SDK plugin has closed connections, so the real relay call
 	// fails; the stub is what lets the test observe what the replay selected.

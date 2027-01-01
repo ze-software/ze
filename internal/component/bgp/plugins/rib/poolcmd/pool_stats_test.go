@@ -35,8 +35,8 @@ func TestHandlePoolStats(t *testing.T) {
 
 	// Aggregate totals are always present, even with zero pools.
 	for _, key := range []string{
-		"total-live-slots", "total-dead-slots",
-		"total-live-bytes", "total-dead-bytes",
+		"total-live-slots", "total-waiting-slots", "total-free-slots",
+		"total-live-bytes", "total-waiting-bytes", "total-free-bytes",
 		"total-intern", "total-hits",
 	} {
 		_, present := data[key]
@@ -46,6 +46,11 @@ func TestHandlePoolStats(t *testing.T) {
 	// Each row names its pool and reports a formatted dedup rate.
 	for _, row := range rows {
 		assert.Contains(t, row, "name")
+		for _, key := range []string{
+			"live-slots", "waiting-slots", "free-slots", "live-bytes", "waiting-bytes", "free-bytes", "intern", "hits",
+		} {
+			assert.Contains(t, row, key)
+		}
 		rate, ok := row["dedup-rate"].(string)
 		require.True(t, ok, "dedup-rate must be a formatted string")
 		assert.Contains(t, rate, "%")
@@ -55,7 +60,7 @@ func TestHandlePoolStats(t *testing.T) {
 // TestPoolStatsNamesEveryPool verifies every pool row carries the name
 // declared beside the pool, one row per pool, and none reads "unknown".
 //
-// VALIDATES: pool-stats names its 14th pool (rib-out) instead of "unknown".
+// VALIDATES: pool-stats names its last pool (rib-out) instead of "unknown".
 // PREVENTS: a pool added to the pool package and reported without a name.
 func TestPoolStatsNamesEveryPool(t *testing.T) {
 	resp, err := handlePoolStats(&plugindispatch.CommandContext{}, commandtest.Args())
@@ -68,7 +73,7 @@ func TestPoolStatsNamesEveryPool(t *testing.T) {
 	named := pool.AllNamedPools()
 	require.Len(t, rows, len(named))
 	for i, row := range rows {
-		assert.Equal(t, named[i].Name, row["name"])
+		assert.Equal(t, named[i].Name(), row["name"])
 		assert.NotEqual(t, "unknown", row["name"])
 	}
 	assert.Equal(t, "rib-out", rows[len(rows)-1]["name"])

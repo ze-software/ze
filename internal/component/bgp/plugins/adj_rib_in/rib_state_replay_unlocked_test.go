@@ -9,7 +9,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -39,12 +38,11 @@ func TestPeerUpReplayDoesNotHoldMutationOwner(t *testing.T) {
 			// applyDecision answers nothing with validation off, and the reject below
 			// is what proves the mutation ran rather than returned early.
 			r.validationEnabled = true
-			routes := seqmap.New[compactRouteKey, *RawRoute]()
 			key := routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0)
-			routes.Put(key, 1, &RawRoute{
+			routes := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr(source)})
+			routes.Put(key, 1, &hexRoute{
 				Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000",
 			})
-			r.ribIn[receivedPeer{address: netip.MustParseAddr(source)}] = routes
 
 			relaying := make(chan struct{})
 			release := make(chan struct{})

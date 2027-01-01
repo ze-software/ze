@@ -10,6 +10,7 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -90,9 +91,12 @@ func TestASPARetainedPathReplayRecovery(t *testing.T) {
 		"192.0.2.99", "192.0.2.1", "ipv4/unicast", "203.0.113.0/24", "0", "1", "41")
 	require.Equal(t, []rpc.StoredRoute{{
 		SourcePeer: "192.0.2.1", SourceOwner: 1, SourceConnectionID: 41, Family: "ipv4/unicast", MsgID: 40,
-		Attr: body[4:18], NextHop: []byte{0x0a, 0x00, 0x00, 0x01},
+		Attr: body[4:11], NextHop: []byte{0x0a, 0x00, 0x00, 0x01},
 		NLRI: []byte{0x18, 0xcb, 0x00, 0x71}, NLRIFraming: rpc.NLRIFramingPrefixOnly,
 	}}, retained, "targeted reconciliation retains original bytes for the reactor gate")
+	received := make([]byte, len(retained[0].Attr)+attribute.NextHopAttributeOctets)
+	attribute.WriteWithNextHop(received, 0, retained[0].Attr, [4]byte(retained[0].NextHop))
+	require.Equal(t, body[4:18], received, "the retained attributes and next hop give every received octet back")
 
 	retainedDecision(t, r, "a", 0, 40)
 	lastIndex, ok := firstReplay["last-index"].(uint64)
@@ -158,7 +162,10 @@ func TestASPARetainedEarlyReplacementSurvivesTimeout(t *testing.T) {
 	routes, _ = retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Equal(t, []rpc.StoredRoute{{
 		SourcePeer: "192.0.2.1", SourceOwner: 1, SourceConnectionID: 41, Family: "ipv4/unicast", MsgID: 51,
-		Attr: body[4:18], NextHop: []byte{0x0a, 0x00, 0x00, 0x02},
+		Attr: body[4:11], NextHop: []byte{0x0a, 0x00, 0x00, 0x02},
 		NLRI: []byte{0x18, 0xcb, 0x00, 0x71}, NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true,
 	}}, routes, "recovery must use the replacement's bytes, never the expired predecessor")
+	received := make([]byte, len(routes[0].Attr)+attribute.NextHopAttributeOctets)
+	attribute.WriteWithNextHop(received, 0, routes[0].Attr, [4]byte(routes[0].NextHop))
+	require.Equal(t, body[4:18], received, "the recovered attributes and next hop give every received octet back")
 }

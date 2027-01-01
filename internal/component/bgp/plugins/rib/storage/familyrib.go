@@ -7,7 +7,7 @@ import (
 	"errors"
 	"net/netip"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
+	"github.com/ze-software/ze/internal/component/bgp/attrtable"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
@@ -15,9 +15,8 @@ import (
 	"github.com/ze-software/ze/internal/core/rib/store"
 )
 
-// FamilyRIB stores routes with per-attribute-type deduplication. Each route
-// has its own RouteEntry with handles to individual attribute pools; routes
-// sharing common attributes share pool entries.
+// FamilyRIB stores routes, each with a RouteEntry of its own. Routes with equal
+// attributes or an equal AS path share them through the attribute tables.
 //
 // FamilyRIB picks its internal backend at construction from the (CIDR,
 // ADD-PATH) pair:
@@ -181,9 +180,39 @@ var errNLRINamesNoRoute = errors.New("the NLRI names no route of its address fam
 // the new entry.
 //
 // An error says that the announced route is not stored: its NLRI names no
-// route, its attributes do not parse, or a value of it could not be stored. The
-// path it would have replaced is then still there, as it was.
+// route, its attributes do not parse, or the tables had no room for it
+// (RefusedForRoom). In the last case the path it was to replace is removed too.
+// In the others that path is still there, as it was.
 func (r *FamilyRIB) InsertAt(attrBytes, nlriBytes []byte, changedAt RouteTime) error {
+	return r.removeReplacedByRefused(nlriBytes, r.insertAt(attrBytes, nlriBytes, changedAt))
+}
+
+// RefusedForRoom reports whether err says that the attribute tables refused a
+// route that is valid: one of them is full, or a value is longer than it takes.
+// A route refused for that reason still replaces the older one.
+func RefusedForRoom(err error) bool {
+	if errors.Is(err, attrtable.ErrFull) {
+		return true
+	}
+	return errors.Is(err, attrtable.ErrTooLong)
+}
+
+// removeReplacedByRefused removes the path that a route refused for room was to
+// replace, under the hold of the lock in which it was refused, so no reader sees
+// a route that its neighbor no longer announces. It answers with err.
+//
+// RFC 4271 Section 9: "if the NLRI of the new route is identical to the one the
+// route currently has stored in the Adj-RIB-In, then the new route SHALL replace
+// the older route in the Adj-RIB-In, thus implicitly withdrawing the older route
+// from service."
+func (r *FamilyRIB) removeReplacedByRefused(nlriBytes []byte, err error) error {
+	if RefusedForRoom(err) {
+		r.Remove(nlriBytes)
+	}
+	return err
+}
+
+func (r *FamilyRIB) insertAt(attrBytes, nlriBytes []byte, changedAt RouteTime) error {
 	fp := attrFingerprint(attrBytes)
 	attrLen := uint32(len(attrBytes))
 
@@ -289,6 +318,10 @@ func (r *FamilyRIB) InsertAt(attrBytes, nlriBytes []byte, changedAt RouteTime) e
 //
 // An error says what it says for InsertAt, and the caller still owns entry.
 func (r *FamilyRIB) InsertEntry(nlriBytes []byte, entry RouteEntry, fp uint64, attrLen uint32) error {
+	return r.removeReplacedByRefused(nlriBytes, r.insertEntry(nlriBytes, entry, fp, attrLen))
+}
+
+func (r *FamilyRIB) insertEntry(nlriBytes []byte, entry RouteEntry, fp uint64, attrLen uint32) error {
 	if !r.cidr {
 		pathID, key, route, ok := r.opaqueRouteKey(nlriBytes, false)
 		if !ok {
@@ -1030,10 +1063,10 @@ func (r *FamilyRIB) StaleCount() int {
 // Attribute Flags octet is set to 1 by some previous AS, it MUST NOT be set back
 // to 0 by the current AS." A flag-only replacement must not retain old metadata.
 func entriesEqual(a, b RouteEntry) bool {
-	if a.Bundle != b.Bundle {
+	if a.list != b.list {
 		return false
 	}
-	if a.ASPath != b.ASPath {
+	if a.path != b.path {
 		return false
 	}
 	return a.partial == b.partial
@@ -1105,93 +1138,40 @@ func (r *FamilyRIB) insertMultiNoOp(pfx netip.Prefix, pathID uint32, fp uint64, 
 // Attribute Flags octet is set to 1 by some previous AS, it MUST NOT be set back
 // to 0 by the current AS."
 func (e *RouteEntry) ToWireBytes() ([]byte, error) {
-	var result []byte
-	b := e.GetBundle()
-
-	otherByType := make(map[uint8][]byte)
-	if b.HasOtherAttrs() {
-		data, err := pool.OtherAttrs.Get(b.OtherAttrs)
+	var otherByType map[uint8][]byte
+	if a := e.Attributes(); a.HasOtherAttrs() {
+		data, err := a.OtherAttrs()
 		if err != nil {
 			return nil, err
 		}
 		otherByType = parseOtherAttrs(data)
 	}
-
-	writeAttr := func(code attribute.AttributeCode, flags byte, p *attrpool.Pool, h attrpool.Handle) error {
-		if h.IsValid() {
-			data, err := p.Get(h)
-			if err != nil {
-				return err
-			}
-			result = appendAttrWire(result, code, flags, data)
-		} else if wire, ok := otherByType[byte(code)]; ok {
-			result = append(result, wire...)
-			delete(otherByType, byte(code))
-		}
-		return nil
-	}
-
-	if err := writeAttr(attribute.AttrOrigin, 0x40, pool.Origin, b.Origin); err != nil {
-		return nil, err
-	}
-	if err := writeAttr(attribute.AttrASPath, 0x40, pool.ASPath, e.ASPath); err != nil {
-		return nil, err
-	}
-	if err := writeAttr(attribute.AttrNextHop, 0x40, pool.NextHop, b.NextHop); err != nil {
-		return nil, err
-	}
-	if err := writeAttr(attribute.AttrMED, 0x80, pool.MED, b.MED); err != nil {
-		return nil, err
-	}
-	if err := writeAttr(attribute.AttrLocalPref, 0x40, pool.LocalPref, b.LocalPref); err != nil {
-		return nil, err
-	}
-	if err := writeAttr(attribute.AttrAtomicAggregate, 0x40, pool.AtomicAggregate, b.AtomicAggregate); err != nil {
-		return nil, err
-	}
-	if err := writeAttr(attribute.AttrAggregator, e.AggregatorFlags(), pool.Aggregator, b.Aggregator); err != nil {
-		return nil, err
-	}
-	if err := writeAttr(attribute.AttrCommunity, e.CommunityFlags(), pool.Communities, b.Communities); err != nil {
-		return nil, err
-	}
-	if err := writeAttr(attribute.AttrOriginatorID, 0x80, pool.OriginatorID, b.OriginatorID); err != nil {
-		return nil, err
-	}
-	if err := writeAttr(attribute.AttrClusterList, 0x80, pool.ClusterList, b.ClusterList); err != nil {
-		return nil, err
-	}
-	// RFC 8955 Section 7: "All Traffic Filtering Actions are specified as
-	// transitive BGP Extended Communities." Retained replay must not lose
-	// those actions merely because they have their own pooled field.
-	if err := writeAttr(attribute.AttrExtCommunity, e.ExtCommunityFlags(), pool.ExtCommunities, b.ExtCommunities); err != nil {
-		return nil, err
-	}
-
-	var codes []uint8
+	codes := make([]uint8, 0, len(otherByType))
 	for code := range otherByType {
 		codes = append(codes, code)
 	}
 	sortBytes(codes)
-	// RFC 8092 Section 3: "The BGP Large Communities attribute is an optional
-	// transitive path attribute of variable length." It has its own pooled
-	// field, so it is written in its type-code place among the others.
-	large := b.hasLargeCommunities()
-	for _, code := range codes {
-		if large && code > byte(attribute.AttrLargeCommunity) {
-			if err := writeAttr(attribute.AttrLargeCommunity, e.LargeCommunityFlags(), pool.LargeCommunities, b.LargeCommunities); err != nil {
-				return nil, err
-			}
-			large = false
+
+	var result []byte
+	// RFC 8955 Section 7: "All Traffic Filtering Actions are specified as
+	// transitive BGP Extended Communities." They have a field of their own, as
+	// LARGE_COMMUNITIES has, and EachAttribute visits every such field.
+	err := e.EachAttribute(func(code attribute.AttributeCode, flags byte, value []byte) {
+		for len(codes) > 0 && codes[0] < byte(code) {
+			result = append(result, otherByType[codes[0]]...)
+			codes = codes[1:]
 		}
+		result = appendAttrWire(result, code, flags, value)
+		if len(codes) > 0 && codes[0] == byte(code) {
+			codes = codes[1:] // the route was given a number in place of one that had a wrong size
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, code := range codes {
 		result = append(result, otherByType[code]...)
 	}
-	if large {
-		if err := writeAttr(attribute.AttrLargeCommunity, e.LargeCommunityFlags(), pool.LargeCommunities, b.LargeCommunities); err != nil {
-			return nil, err
-		}
-	}
-
 	return result, nil
 }
 

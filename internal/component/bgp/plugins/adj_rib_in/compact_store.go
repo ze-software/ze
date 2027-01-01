@@ -12,6 +12,7 @@
 package adj_rib_in
 
 import (
+	"bytes"
 	"fmt"
 
 	"github.com/ze-software/ze/internal/component/bgp/attrtable"
@@ -53,7 +54,8 @@ func newReceivedStore(shared *sharedOctets, place nextHopPlace) *receivedStore {
 }
 
 // table returns the table of peer, nil when it has none. lookup, walkAfter,
-// length and importFiltered answer on a nil table as on an empty one.
+// length, importFiltered and holdsConnection answer on a nil table as on an empty
+// one.
 func (s *receivedStore) table(peer receivedPeer) *receivedTable { return s.tables[peer] }
 
 // open returns the table of peer, creating it.
@@ -100,6 +102,10 @@ type receivedTable struct {
 	logs     [recordClasses]recordLog
 	updates  updateLog
 	filtered int
+	// named says that a route was installed here once. The status answer names
+	// such a peer also while it holds no route, and does not name one whose routes
+	// all wait for validation. AdjRIBInManager.installLocked sets it.
+	named bool
 	// moved counts the route records merging rewrote: with what the index rehashed,
 	// operations cost beyond the routes they named.
 	moved uint64
@@ -137,7 +143,7 @@ func (t *receivedTable) receive(update *receivedUpdate) (receivedRef, error) {
 	if len(store.attributeScratch) < len(update.attributes) {
 		store.attributeScratch = make([]byte, max(len(update.attributes), 4096))
 	}
-	n := splitBaseAttributes(store.attributeScratch, update.attributes, store.place)
+	n, leftOut := splitBaseAttributes(store.attributeScratch, update.attributes, store.place)
 	attributes, err := storeOctets(store.shared.attributes, store.attributeScratch[:n])
 	if err != nil {
 		return 0, fmt.Errorf("adj-rib-in: store received path attributes: %w", err)
@@ -153,6 +159,9 @@ func (t *receivedTable) receive(update *receivedUpdate) (receivedRef, error) {
 	}
 	if update.importFiltered {
 		flags |= updateImportFiltered
+	}
+	if leftOut != nil && bytes.Equal(leftOut, update.nextHop) {
+		flags |= updateNextHopLeftOut
 	}
 	ref, err := t.updates.add(attributes, nextHop, update.messageID, flags, updateOrigin{
 		owner:        update.owner,
@@ -180,6 +189,16 @@ func (t *receivedTable) release(ref receivedRef) {
 	}
 	releaseOctets(t.store.shared.attributes, attributes)
 	releaseOctets(t.store.shared.nextHops, nextHop)
+}
+
+// holdsConnection reports whether the table holds an UPDATE of connection: one
+// that a stored route, a route waiting for validation or the caller refers to. It
+// reads one count and no route, however many routes the table holds.
+func (t *receivedTable) holdsConnection(connection uint64) bool {
+	if t == nil {
+		return false
+	}
+	return t.updates.connections[connection] != 0
 }
 
 // routeVerdict is what validation and graceful restart decided about a route.
@@ -397,6 +416,7 @@ type updateFacts struct {
 	filterStep     string
 	hasPathID      bool
 	importFiltered bool
+	nextHopLeftOut bool // updateNextHopLeftOut
 }
 
 // updateFacts returns the facts of an UPDATE the caller holds.
@@ -412,6 +432,7 @@ func (t *receivedTable) updateFacts(ref receivedRef) updateFacts {
 		filterStep:     origin.filterStep,
 		hasPathID:      record.flags&updateHasPathID != 0,
 		importFiltered: record.flags&updateImportFiltered != 0,
+		nextHopLeftOut: record.flags&updateNextHopLeftOut != 0,
 	}
 }
 

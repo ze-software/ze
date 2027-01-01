@@ -186,6 +186,7 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `peer` | Per-peer breakdown | `ze_rib_routes_in{peer="10.0.0.1",network_instance="default"}` |
 | `network_instance` | Per-network-instance (VRF) breakdown (`default` for the default instance, or the VRF name) | `ze_rib_routes_in_total{network_instance="red"}` |
 | `family` | Per-address-family breakdown | `ze_rib_route_inserts_total{family="ipv4/unicast",network_instance="default"}` |
+| `pool` | Per-attribute-pool breakdown, under the name `show metrics pool` prints | `ze_attr_pool_slots_used{pool="as-path"}` |
 | `operation` | Error categorization | `ze_fibkernel_errors_total{operation="add"}` |
 | `result` | Outcome categorization | `ze_rpki_validation_outcomes_total{result="valid",network_instance="default"}` |
 
@@ -225,6 +226,8 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_rib_l3vpn_apply_errors_total` | Counter | | bgp-rib: synchronous `ze-plugin:mpls-fib-apply` errors while installing, replaying, or removing L3VPN VRF labels |
 | `ze_adjribin_routes_filtered` | GaugeVec | peer, network_instance | bgp-adj-rib-in: import-filtered pre-policy routes retained per peer (RFC 7947 Section 2.1) <!-- source: internal/component/bgp/plugins/adj_rib_in/metrics.go -- SetMetricsRegistry, setFilteredRoutesMetricInInstance --> |
 | `ze_adjribin_nlri_key_errors_total` | CounterVec | peer, family, operation, network_instance | bgp-adj-rib-in: complex NLRI announcements (`install`) or withdrawals (`remove`) whose route key failed. Warnings are rate-limited per peer, family, and operation under `doctor-bgp-adj-rib-in-nlri-key-failed` <!-- source: internal/component/bgp/plugins/adj_rib_in/metrics.go -- SetMetricsRegistry, incNLRIKeyErrorMetricInInstance --> |
+| `ze_bgp_peer_state` | subject | bgp_peer, network_instance, about="adj-rib-in", state | bgp-adj-rib-in: `present` while the plugin runs, so the count below can be trusted, and `unreadable` when it died. `bgp_peer` is the name of the peer in the configuration, or of the group for a group of dynamic peers. The target is not `peer`, because the reactor still has a metric of its own named `ze_peer_state` <!-- source: internal/component/bgp/plugins/adj_rib_in/refused_route_metric.go -- receivedRoutesSubject, metricPeers --> |
+| `ze_bgp_peer_routes_total` | subject | bgp_peer, network_instance, about="adj-rib-in", direction="in", result="refused" | bgp-adj-rib-in: received routes that the store refused, each of them, also where the log line and `doctor-bgp-adj-rib-in-store-full` are limited to one a minute. At 0 from the configuration on <!-- source: internal/component/bgp/plugins/adj_rib_in/refused_route_metric.go -- countRefusedRouteLocked --> |
 | `ze_bmp_route_inject_errors_total` | CounterVec | peer | bgp-bmp: BMP receiver Route Monitoring UPDATEs that failed injection into the BGP RIB. Warnings are rate-limited per peer key under `doctor-bmp-rib-sync-failed` <!-- source: internal/component/bgp/plugins/bmp/metrics.go -- SetMetricsRegistry, incRouteInjectErrorMetric --> |
 | `ze_bmp_message_drops_total` | CounterVec | collector, message, reason | bgp-bmp: BMP sender messages dropped because collector delivery failed (`disconnected`, `queue-overflow`, or `write-error`). Warnings are rate-limited per collector and message kind under `doctor-bmp-sender-delivery-failed`; a `disconnected` drop (the collector is not connected yet) is counted with no warning <!-- source: internal/component/bgp/plugins/bmp/metrics.go -- SetMetricsRegistry, incMessageDropMetric --> <!-- source: internal/component/bgp/plugins/bmp/error_report.go -- countSenderDrop --> |
 | `ze_attr_pool_intern_total` | GaugeVec | pool | bgp-rib |
@@ -560,7 +563,10 @@ for a named network instance). When a named instance's `bgp` block is removed,
 the BGP reactor and `bgp-rib` delete its gauge label cells so removed VRFs
 leave no stale gauges behind. Shared process-wide cache gauges
 (`ze_attr_pool_*`, `ze_rpki_vrps_cached`, `ze_rpki_sessions_active`) omit
-`network_instance`.
+`network_instance`. Each `ze_attr_pool_*` gauge has one series per pool of
+`pool.AllNamedPools`, `labels` and `rib-out` included.
+<!-- source: internal/component/bgp/plugins/rib/rib.go -- updatePoolMetrics -->
+<!-- test: internal/component/bgp/plugins/rib/pool_metrics_test.go -- TestEveryRIBPoolHasGauges -->
 <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics, deleteInstanceSeries -->
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- SetMetricsRegistry, updateInstanceMetrics -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/metrics.go -- SetMetricsRegistry -->

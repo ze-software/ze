@@ -25,7 +25,7 @@ func TestRFC8212SourcePolicyAdjRIBInAbortBeforeApply(t *testing.T) {
 	r := f.r
 	require.NoError(t, runSourcePolicy(t, r, rpc.SourcePolicyPrepare, "tx1", f.source, 5, 0))
 	require.NoError(t, runSourcePolicy(t, r, rpc.SourcePolicyAbort, "tx1", f.source, 5, 0))
-	r.ribIn[receivedPeer{address: f.source, owner: 1}].Range(func(_ compactRouteKey, _ uint64, route *RawRoute) bool {
+	f.routes(t).Range(func(_ compactRouteKey, _ uint64, route *hexRoute) bool {
 		require.Equal(t, uint64(5), route.SourcePolicyEpoch, "an abort before apply restamped a route")
 		return true
 	})

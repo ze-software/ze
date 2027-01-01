@@ -662,8 +662,8 @@ func requireFirstBestPathAttrs(t *testing.T, r *RIBManager) map[string]any {
 // RFC 5549 extended next-hop.
 //
 // VALIDATES: enrichRouteMapFromEntry recovers an IPv6 next-hop from the stored
-// MP_REACH_NLRI when Bundle.NextHop is empty, so the operator sees the next-hop.
-// PREVENTS: rendering only Bundle.NextHop (interned from the IPv4-only NEXT_HOP
+// MP_REACH_NLRI when the stored NEXT_HOP is empty, so the operator sees the next-hop.
+// PREVENTS: rendering only the stored NEXT_HOP (interned from the IPv4-only NEXT_HOP
 // type 3 by storage/attrparse.go), which silently omitted the next-hop key from
 // every route whose next-hop arrived in MP_REACH.
 // RFC 5549: IPv4 NLRI with an IPv6 next-hop. RFC 8950: encoding.
@@ -705,7 +705,7 @@ func TestBestShowRendersNativeIPv6NextHop(t *testing.T) {
 // TestBestShowRendersLegacyNextHop pins the primary branch the MP_REACH fallback
 // sits behind: an IPv4 next-hop still comes from the interned NEXT_HOP attribute.
 //
-// VALIDATES: enrichRouteMapFromEntry prefers Bundle.NextHop when it is present.
+// VALIDATES: enrichRouteMapFromEntry prefers the stored NEXT_HOP when it is present.
 // PREVENTS: the fallback shadowing or replacing the type-3 rendering path.
 func TestBestShowRendersLegacyNextHop(t *testing.T) {
 	r := newTestRIBManager(t)

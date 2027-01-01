@@ -287,7 +287,7 @@ func (r *RIBManager) applyInjectedUpdate(peerRIB *storage.PeerRIB, wu *wireu.Wir
 	if nlriErr == nil && len(nlriData) > 0 && nlrisplit.Supported(ipv4Family) {
 		prefixes, _ := nlrisplit.Split(ipv4Family, nlriData, false)
 		for _, wirePrefix := range prefixes {
-			peerRIB.InsertAt(ipv4Family, attrBytes, wirePrefix, changedAt) //nolint:errcheck // a refused route leaves the stored one
+			r.refusedForRoom(peerRIB, ipv4Family, peerRIB.InsertAt(ipv4Family, attrBytes, wirePrefix, changedAt))
 		}
 	}
 
@@ -299,7 +299,7 @@ func (r *RIBManager) applyInjectedUpdate(peerRIB *storage.PeerRIB, wu *wireu.Wir
 			if len(nlriBytes) > 0 {
 				prefixes, _ := nlrisplit.Split(fam, nlriBytes, false)
 				for _, wirePrefix := range prefixes {
-					peerRIB.InsertAt(fam, attrBytes, wirePrefix, changedAt) //nolint:errcheck // a refused route leaves the stored one
+					r.refusedForRoom(peerRIB, fam, peerRIB.InsertAt(fam, attrBytes, wirePrefix, changedAt))
 				}
 			}
 		}
@@ -516,6 +516,7 @@ func (r *RIBManager) withdrawAllForPeer(protocol, peerKey string) {
 		return
 	}
 	if peerRIB := protoPeers[peerKey]; peerRIB != nil {
+		r.refusedInjected.clearPeer(peerKey)
 		peerRIB.Release()
 		delete(protoPeers, peerKey)
 		if protoID == bgpProtocolID {
@@ -544,6 +545,7 @@ func (r *RIBManager) withdrawAllForRouter(protocol, routerPrefix string) {
 	prefix := routerPrefix + ":"
 	for key, peerRIB := range protoPeers {
 		if len(key) > len(prefix) && key[:len(prefix)] == prefix {
+			r.refusedInjected.clearPeer(key)
 			peerRIB.Release()
 			delete(protoPeers, key)
 			if protoID == bgpProtocolID {

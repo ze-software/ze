@@ -1,22 +1,13 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — RIB storage internals
 // Related: pathset.go -- per-prefix path-id bookkeeping used under ADD-PATH
+// Related: bundle.go -- the attribute list that routes share
 
 package storage
 
 import (
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
+	"github.com/ze-software/ze/internal/component/bgp/attrtable"
 )
 
-// RouteEntry stores per-attribute handles for a single route.
-// Each attribute type has its own pool, enabling fine-grained deduplication.
-// Routes with identical ORIGIN but different MED share the ORIGIN pool entry.
-//
-// Use InvalidHandle for attributes not present in the route.
-// Use Release() to decrement refcounts when removing from RIB.
-//
-// Received Partial facts for the four dedicated optional-transitive pools are
-// retained separately from their shared values. OtherAttrs keeps full headers.
 // StaleLevelFresh is the default stale level: route is not stale.
 // Plugins define their own non-zero levels and pass them via RIB commands.
 // The RIB is level-agnostic: it stores, compares, and filters by level
@@ -49,7 +40,7 @@ func AdvertisedStaleLevel(retention uint8, receivedLLGRStale bool) uint8 {
 	return retention
 }
 
-// Each bit names one value-only pool whose received Partial fact is per route.
+// Each bit names one table of values whose received Partial fact is per route.
 const (
 	partialAggregator uint8 = 1 << iota
 	partialCommunity
@@ -57,9 +48,21 @@ const (
 	partialLargeCommunity
 )
 
+// pathLengthInTable in RouteEntry.pathLength says that the path is longer than
+// the field can tell, so that the table of paths is asked.
+const pathLengthInTable = 255
+
+// RouteEntry is one stored route: its AS path, one reference to the list of its
+// other attributes, and what is known of this route alone. The zero value is a
+// route with no attribute. Its owner MUST call Release once the route left the
+// RIB.
+//
+// Received Partial facts of the four optional transitive attributes with a table
+// of their own are kept here, apart from their shared values. OtherAttrs keeps
+// full headers.
 type RouteEntry struct {
 	// StaleLevel tracks route freshness. 0 = fresh (not stale).
-	// Per-route metadata, not pooled -- each route has independent stale state.
+	// Per-route metadata, not shared -- each route has independent stale state.
 	// RFC 4724: GR-stale routes (level 1) compete normally in best-path.
 	// RFC 9494: LLGR-stale routes (level 2+) are least preferred.
 	StaleLevel uint8
@@ -78,13 +81,16 @@ type RouteEntry struct {
 	// Zero means no retained received Partial, not a rule for new attachment.
 	// It occupies padding before MsgID on the current 64-bit layout.
 	partial uint8
+	// pathLength is the length of the AS path as best path counts it, up to 254,
+	// or pathLengthInTable. It means nothing in a route without an AS path.
+	pathLength uint8
 	// ChangedAt is the route clock reading of the message that last changed
 	// this route's stored attributes: its first insert, or an announcement
 	// whose attributes differ. An equal re-announcement keeps it, because every
 	// equal branch of the insert paths writes the stored entry back. Zero is
 	// RouteTimeUnrecorded: the route was stored without a reading and has no
 	// age. Best-path selection MUST NOT read it: an age is information about a
-	// route, never a reason to prefer it. With the three bytes above it fills
+	// route, never a reason to prefer it. With the four bytes above it fills
 	// the padding before MsgID, so the record stays 64 bytes on a 64-bit
 	// layout (TestRouteEntrySize).
 	ChangedAt RouteTime
@@ -107,29 +113,26 @@ type RouteEntry struct {
 	// NoteAttachedCommunity changes it with an attribute set changed in place.
 	AttrFingerprint uint64
 	AttrLen         uint32
-	// Bundle references a shared Bundle in BundlePool containing the 12
-	// non-AS_PATH attribute handles (Origin, NextHop, LocalPref, MED, etc.).
-	// 97% of routes share identical non-AS_PATH attributes.
-	Bundle attrpool.Handle
-	// ASPath is kept separate because best-path needs AS_PATH length/first-AS
-	// on every candidate extraction, and AS_PATH diversity is much higher than
-	// the other attributes (only 87% sharing vs 97%).
-	ASPath attrpool.Handle
+	// list names the attributes other than the AS path, which routes share. It
+	// names none in a route that was released.
+	list attrtable.ListRef[attributeList]
+	// path is apart from the list, because far fewer routes share a path than the
+	// rest: with the path in it, nearly each of them would have a list of its own.
+	path attrtable.PathRef
+	// firstAS is the AS of the neighbor in the path, 0 when the path names none.
+	// Best path asks for it and for pathLength for every candidate, so neither is
+	// read from the table.
+	firstAS uint32
 	// source owns the original Session's lease independently of attribute
 	// sharing. Nil leaves SourceReceipt as metadata, never authorization.
 	source *SourceReference
 }
 
-// NewRouteEntry creates a RouteEntry with all handles set to InvalidHandle.
-func NewRouteEntry() RouteEntry {
-	return RouteEntry{
-		Bundle: attrpool.InvalidHandle,
-		ASPath: attrpool.InvalidHandle,
-	}
-}
+// NewRouteEntry creates a RouteEntry with no attribute.
+func NewRouteEntry() RouteEntry { return RouteEntry{} }
 
 // receivedMatches separates a duplicate announcement from one with a new
-// admission identity, even when its pooled attributes are identical.
+// admission identity, even when its stored attributes are identical.
 func (e RouteEntry) receivedMatches(messageID, policyEpoch, sourceReceipt uint64) bool {
 	if e.StaleLevel != StaleLevelFresh {
 		return false
@@ -144,19 +147,7 @@ func (e RouteEntry) receivedMatches(messageID, policyEpoch, sourceReceipt uint64
 }
 
 // HasASPath returns true if AS_PATH attribute is present.
-func (e *RouteEntry) HasASPath() bool { return e.ASPath.IsValid() }
-
-// hasBundle returns true if Bundle handle is present.
-func (e *RouteEntry) hasBundle() bool { return e.Bundle.IsValid() }
-
-// GetBundle returns the Bundle from BundlePool. Returns an empty Bundle
-// if the handle is invalid.
-func (e *RouteEntry) GetBundle() Bundle {
-	if !e.Bundle.IsValid() {
-		return NewBundle()
-	}
-	return Bundles.Get(e.Bundle)
-}
+func (e *RouteEntry) HasASPath() bool { return !e.path.IsNone() }
 
 // AggregatorFlags returns the dedicated AGGREGATOR's standard Optional/Transitive
 // bits and its retained received Partial fact. The receiver MUST be non-nil.
@@ -189,7 +180,7 @@ func (e *RouteEntry) LargeCommunityFlags() byte {
 	return e.pooledTransitiveFlags(partialLargeCommunity)
 }
 
-// pooledTransitiveFlags restores one dedicated pool's received Partial fact.
+// pooledTransitiveFlags restores one value table's received Partial fact.
 // RFC 4271 Section 5: "If a path with a recognized, transitive optional attribute
 // is accepted and passed along to other BGP peers and the Partial bit in the
 // Attribute Flags octet is set to 1 by some previous AS, it MUST NOT be set back
@@ -203,35 +194,47 @@ func (e *RouteEntry) pooledTransitiveFlags(mask uint8) byte {
 	return flags
 }
 
-// Release decrements refcount for Bundle (cascade-releases inner handles)
-// and ASPath. Safe to call multiple times.
+// Release gives back what the route holds: its source, its attribute list and
+// its AS path. Safe to call multiple times.
 // An owner returned by parsing, Clone or retained lookup MUST call Release
 // after its final use; AddRef MUST acquire a reference for each new owner.
 func (e *RouteEntry) Release() {
 	e.source.Release()
 	e.source = nil
-	if e.Bundle.IsValid() {
-		Bundles.Release(e.Bundle)
-		e.Bundle = attrpool.InvalidHandle
+	e.releaseList()
+	if !e.path.IsNone() {
+		paths.Release(e.path) //nolint:errcheck // the table logs a wrong reference itself
+		e.path = attrtable.PathRef{}
 	}
-	if e.ASPath.IsValid() {
-		_ = pool.ASPath.Release(e.ASPath)
-		e.ASPath = attrpool.InvalidHandle
-	}
+	e.firstAS = 0
+	e.pathLength = 0
 	e.partial = 0
 }
 
-// AddRef increments refcount for Bundle and ASPath handles.
-// Use when sharing a RouteEntry between multiple owners.
-// The new owner MUST call Release after its final use.
-func (e *RouteEntry) AddRef() error {
-	if e.Bundle.IsValid() {
-		Bundles.AddRef(e.Bundle)
+// releaseList gives back the reference to the attribute list, when there is one.
+func (e *RouteEntry) releaseList() {
+	if e.list.IsNone() {
+		return
 	}
-	if e.ASPath.IsValid() {
-		if err := pool.ASPath.AddRef(e.ASPath); err != nil {
-			if e.Bundle.IsValid() {
-				Bundles.Release(e.Bundle)
+	lists.Release(e.list) //nolint:errcheck // the table logs a wrong reference itself
+	e.list = attrtable.ListRef[attributeList]{}
+}
+
+// AddRef takes one more reference to the attribute list, the AS path and the
+// source, for another owner of the route. The new owner MUST call Release after
+// its final use. On an error it took none, and there is no new owner: a value has
+// the most references it can count (attrtable.ErrReferences, which is an
+// attrtable.ErrFull), or the route was released.
+func (e *RouteEntry) AddRef() error {
+	if !e.list.IsNone() {
+		if err := lists.Retain(e.list); err != nil {
+			return err
+		}
+	}
+	if !e.path.IsNone() {
+		if err := paths.Retain(e.path); err != nil {
+			if !e.list.IsNone() {
+				lists.Release(e.list) //nolint:errcheck // taken just above
 			}
 			return err
 		}
@@ -240,10 +243,10 @@ func (e *RouteEntry) AddRef() error {
 	return nil
 }
 
-// Clone creates a copy of the RouteEntry with AddRef called on both handles.
+// Clone creates a copy of the RouteEntry with references of its own.
 // Caller MUST call Release() on the clone when done.
-// Returns nil if AddRef fails (e.g., pool shutdown).
-// The received Partial facts MUST follow this copy independently of pool sharing
+// Returns nil if AddRef fails.
+// The received Partial facts MUST follow this copy independently of value sharing
 // to preserve RFC 4271 Section 5's rule: "If a path with a recognized, transitive
 // optional attribute is accepted and passed along to other BGP peers and the
 // Partial bit in the Attribute Flags octet is set to 1 by some previous AS, it
@@ -251,22 +254,9 @@ func (e *RouteEntry) AddRef() error {
 // ChangedAt follows the copy too: a clone is the same route, so it has the
 // same age.
 func (e *RouteEntry) Clone() *RouteEntry {
-	clone := &RouteEntry{
-		StaleLevel:        e.StaleLevel,
-		ReceivedLLGRStale: e.ReceivedLLGRStale,
-		partial:           e.partial,
-		ChangedAt:         e.ChangedAt,
-		MsgID:             e.MsgID,
-		SourcePolicyEpoch: e.SourcePolicyEpoch,
-		SourceReceipt:     e.SourceReceipt,
-		AttrFingerprint:   e.AttrFingerprint,
-		AttrLen:           e.AttrLen,
-		Bundle:            e.Bundle,
-		ASPath:            e.ASPath,
-		source:            e.source,
-	}
+	clone := *e
 	if err := clone.AddRef(); err != nil {
 		return nil
 	}
-	return clone
+	return &clone
 }

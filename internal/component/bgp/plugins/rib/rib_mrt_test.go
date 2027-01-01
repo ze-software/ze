@@ -6,18 +6,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 )
-
-func mustInternMRT(t *testing.T, p *attrpool.Pool, data []byte) attrpool.Handle {
-	t.Helper()
-	h, err := p.Intern(data)
-	require.NoError(t, err)
-	return h
-}
 
 // storedMRTRoute stores a route that carries attrs, each a whole path attribute,
 // in the order given. The caller MUST release it.
@@ -33,16 +24,11 @@ func TestReconstructWireAttrs_RoundTrip(t *testing.T) {
 	aspathVal := []byte{0x02, 0x01, 0x00, 0x00, 0xFD, 0xE9}
 	localPrefVal := []byte{0x00, 0x00, 0x00, 0x64}
 
-	b := storage.NewBundle()
-	b.Origin = mustInternMRT(t, pool.Origin, originVal)
-	b.LocalPref = mustInternMRT(t, pool.LocalPref, localPrefVal)
-	bundleH := storage.Bundles.Intern(b)
-	aspathH := mustInternMRT(t, pool.ASPath, aspathVal)
-
-	entry := storage.RouteEntry{
-		Bundle: bundleH,
-		ASPath: aspathH,
-	}
+	entry := storedMRTRoute(t,
+		append([]byte{0x40, 1, 1}, originVal...),
+		append([]byte{0x40, 2, 6}, aspathVal...),
+		append([]byte{0x40, 5, 4}, localPrefVal...),
+	)
 	defer entry.Release()
 
 	wire := reconstructWireAttrs(entry, nil)

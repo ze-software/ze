@@ -375,12 +375,12 @@ func TestPendingDesiredAttachCountsAndReleases(t *testing.T) {
 
 	t.Run("released", func(t *testing.T) {
 		r, pk := pendingLLGRRIB(t)
-		baseline := pool.RibOut.Metrics().LiveSlots
+		baseline := pool.RibOut.Figures().Live
 		// No other entry of this process interns this input, so its slot is
 		// the row's own.
 		before := []byte{0x40, 3, 4, 203, 0, 113, 77}
 		replacePendingLLGRInput(t, r, pk, before)
-		require.Equal(t, baseline+1, pool.RibOut.Metrics().LiveSlots)
+		require.Equal(t, baseline+1, pool.RibOut.Figures().Live)
 
 		r.peerMu.Lock()
 		defer r.peerMu.Unlock()
@@ -391,10 +391,10 @@ func TestPendingDesiredAttachCountsAndReleases(t *testing.T) {
 		}
 		snapshot := row.clone()
 		attached := row.attachCommunity(pendingLLGRCommunity)
-		both := pool.RibOut.Metrics().LiveSlots
+		both := pool.RibOut.Figures().Live
 		held, _ := snapshot.asRibOutEntry().prePolicyAttributes()
 		snapshot.release()
-		own := pool.RibOut.Metrics().LiveSlots
+		own := pool.RibOut.Figures().Live
 		again := row.attachCommunity(pendingLLGRCommunity)
 		r.removePendingDesiredLocked(pk)
 
@@ -410,7 +410,7 @@ func TestPendingDesiredAttachCountsAndReleases(t *testing.T) {
 		if own != baseline+1 {
 			t.Errorf("%d live slots after the snapshot ended, want %d", own, baseline+1)
 		}
-		if after := pool.RibOut.Metrics().LiveSlots; after != baseline {
+		if after := pool.RibOut.Figures().Live; after != baseline {
 			t.Errorf("%d live slots after the row ended, want %d", after, baseline)
 		}
 	})

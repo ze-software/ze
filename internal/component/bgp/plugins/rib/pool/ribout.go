@@ -1,15 +1,11 @@
-// Design: docs/architecture/pool-architecture.md — Adj-RIB-Out wire attribute pool
+// Design: docs/architecture/pool-architecture.md -- the table of sent attribute blocks
+// Related: sentblock.go -- how a block is stored and read
 
 package pool
 
-import (
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
-)
+import "github.com/ze-software/ze/internal/component/bgp/attrtable"
 
-// RibOut pools wire attribute bytes for Adj-RIB-Out deduplication.
-// The same UPDATE sent to N peers stores one pool copy and N handles.
-var RibOut *attrpool.Pool
-
-func init() {
-	RibOut = mustPool(16, 1<<18, shardsHot) // full wire attribute blobs, maximally diverse
-}
+// RibOut holds the attribute block of each sent UPDATE once, and the export
+// input it came from. The same UPDATE sent to N peers is one value with N
+// references.
+var RibOut = attrtable.NewValues[sentBlock](tables, "rib-out")

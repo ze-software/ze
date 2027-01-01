@@ -134,7 +134,7 @@ func TestRefreshReplaysPrePolicyAttributes(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			r := newTestRIBManager(t)
-			baseline := pool.RibOut.Metrics().LiveSlots
+			baseline := pool.RibOut.Figures().Live
 
 			sendPrePolicy(t, r, structured, 10, distinct)
 			entries := prePolicyEntries(t, r)
@@ -160,7 +160,7 @@ func TestRefreshReplaysPrePolicyAttributes(t *testing.T) {
 					t.Fatalf("the sent view lost its prepend: %v", route.ASPath)
 				}
 			}
-			if live := pool.RibOut.Metrics().LiveSlots; live != baseline+2 {
+			if live := pool.RibOut.Figures().Live; live != baseline+2 {
 				t.Fatalf("live slots %d, want baseline %d + sent + input", live, baseline)
 			}
 
@@ -175,7 +175,7 @@ func TestRefreshReplaysPrePolicyAttributes(t *testing.T) {
 					t.Fatalf("shared input % x (%v), want the sent block", got, ok)
 				}
 			}
-			if live := pool.RibOut.Metrics().LiveSlots; live != baseline+1 {
+			if live := pool.RibOut.Figures().Live; live != baseline+1 {
 				t.Fatalf("live slots %d after replacement, want baseline %d + sent", live, baseline)
 			}
 
@@ -191,7 +191,7 @@ func TestRefreshReplaysPrePolicyAttributes(t *testing.T) {
 			r.peerMu.Lock()
 			r.removeSentNLRIs(1, family.IPv4Unicast, prePolicyNLRI, false)
 			r.peerMu.Unlock()
-			if live := pool.RibOut.Metrics().LiveSlots; live != baseline {
+			if live := pool.RibOut.Figures().Live; live != baseline {
 				t.Fatalf("live slots %d after withdrawal, want baseline %d", live, baseline)
 			}
 		})
@@ -309,7 +309,7 @@ func TestRefreshPolicyDenialAndRestorationFeedback(t *testing.T) {
 			r := newTestRIBManager(t)
 			t.Cleanup(r.shutdownReceivedSources)
 			setReplayTxSupport(r, true)
-			baseline := pool.RibOut.Metrics().LiveSlots
+			baseline := pool.RibOut.Figures().Live
 
 			installTestReceivedRoute(t, r, sourceOwner, sourceConnID, losslessSrcID, sourceAddr, wireNLRI, prePolicyInputAttrs)
 			r.peerMu.Lock()
@@ -527,6 +527,8 @@ func TestRefreshPolicyDenialAndRestorationFeedback(t *testing.T) {
 			require.False(t, stillPending, "consumed pending desired entry must be removed")
 			require.Equal(t, receiptS2, restoredEntry.MsgID)
 			require.Equal(t, losslessSrcID, restoredEntry.SourceMessageID)
+			require.True(t, sentBlockHeld(t, restoredEntry.AttrHandle), "the restored entry must hold what was sent")
+			require.True(t, sentBlockHeld(t, restoredEntry.InputHandle), "the restored entry must hold its own pre-policy input")
 			displayedS2 := reconstructRoute(restoredEntry, family.IPv4Unicast, key)
 			require.Equal(t, []uint32{65000, 65000}, displayedS2.ASPath, "display must carry committed post-policy attrs")
 			preAttrs, ok := restoredEntry.prePolicyAttributes()
@@ -547,14 +549,14 @@ func TestRefreshPolicyDenialAndRestorationFeedback(t *testing.T) {
 
 			// Issuer teardown releases every held, pending, and staged pool ref back to baseline.
 			r.shutdownReceivedSources()
-			require.Equal(t, baseline, pool.RibOut.Metrics().LiveSlots, "teardown must return pool refs to exact baseline")
+			require.Equal(t, baseline, pool.RibOut.Figures().Live, "teardown must return pool refs to exact baseline")
 		})
 	}
 
 	t.Run("one-shot-denied-creates-no-pending-entry", func(t *testing.T) {
 		r := newTestRIBManager(t)
 		t.Cleanup(r.shutdownReceivedSources)
-		baseline := pool.RibOut.Metrics().LiveSlots
+		baseline := pool.RibOut.Figures().Live
 		r.peerMu.Lock()
 		r.peerUp[destOwner] = true
 		r.peerMeta[destOwner] = &peerMetadata{Address: destAddr, Session: destSession, refreshOwner: destOwner, refreshSession: destSession}
@@ -581,13 +583,13 @@ func TestRefreshPolicyDenialAndRestorationFeedback(t *testing.T) {
 		r.peerMu.Unlock()
 		require.False(t, inOut)
 		require.Zero(t, pendingCount, "consumed one-shot route must not create a pending desired entry")
-		require.Equal(t, baseline, pool.RibOut.Metrics().LiveSlots, "one-shot denial must release pool refs to baseline")
+		require.Equal(t, baseline, pool.RibOut.Figures().Live, "one-shot denial must release pool refs to baseline")
 	})
 
 	t.Run("lost-prepare-cancel-renew-churn-old-host-and-flush-failure", func(t *testing.T) {
 		r := newTestRIBManager(t)
 		t.Cleanup(r.shutdownReceivedSources)
-		baseline := pool.RibOut.Metrics().LiveSlots
+		baseline := pool.RibOut.Figures().Live
 		target := replayDestination{peer: destAddr, owner: destOwner, session: destSession}
 
 		// Legacy host (!SupportsReplayResult()) refuses extended controls before sending any RPC.
@@ -773,7 +775,7 @@ func TestRefreshPolicyDenialAndRestorationFeedback(t *testing.T) {
 		require.Equal(t, fmt.Sprintf("%d", receiptS3), retiredWrites[1].Meta[bgptypes.SentOwnerMessageMeta])
 
 		r.shutdownReceivedSources()
-		require.Equal(t, baseline, pool.RibOut.Metrics().LiveSlots, "all pool refs must return to baseline after teardown")
+		require.Equal(t, baseline, pool.RibOut.Figures().Live, "all pool refs must return to baseline after teardown")
 	})
 }
 
@@ -823,7 +825,7 @@ func BenchmarkRefreshInputStorage(b *testing.B) {
 			b.Run(mc.name+"/"+ic.name, func(b *testing.B) {
 				b.ReportAllocs()
 				r := newRIBManager(nil)
-				baseMetrics := pool.RibOut.Metrics()
+				baseMetrics := pool.RibOut.Figures()
 				var liveSlotsAfter, liveBytesAfter float64
 
 				b.ResetTimer()
@@ -841,17 +843,17 @@ func BenchmarkRefreshInputStorage(b *testing.B) {
 				}
 				b.StopTimer()
 
-				curMetrics := pool.RibOut.Metrics()
-				liveSlotsAfter = float64(curMetrics.LiveSlots - baseMetrics.LiveSlots)
-				liveBytesAfter = float64(curMetrics.LiveBytes - baseMetrics.LiveBytes)
+				curMetrics := pool.RibOut.Figures()
+				liveSlotsAfter = float64(curMetrics.Live - baseMetrics.Live)
+				liveBytesAfter = float64(curMetrics.LiveOctets - baseMetrics.LiveOctets)
 
 				r.shutdownReceivedSources()
-				postPurge := pool.RibOut.Metrics()
+				postPurge := pool.RibOut.Figures()
 
 				b.ReportMetric(float64(routeCount), "entries")
 				b.ReportMetric(liveSlotsAfter, "live-slots")
 				b.ReportMetric(liveBytesAfter, "live-bytes")
-				b.ReportMetric(float64(postPurge.LiveSlots-baseMetrics.LiveSlots), "post-purge-slots-delta")
+				b.ReportMetric(float64(postPurge.Live-baseMetrics.Live), "post-purge-slots-delta")
 			})
 		}
 	}

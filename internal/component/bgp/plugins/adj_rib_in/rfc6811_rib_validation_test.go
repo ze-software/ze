@@ -12,7 +12,6 @@ import (
 	bgp "github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -38,21 +37,22 @@ func TestPendingRouteStorage(t *testing.T) {
 
 	r.handleReceived(event)
 
-	// Route should be in pending, NOT in installed ribIn
+	// Route should be in pending, NOT installed
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	assert.Empty(t, r.ribIn, "route should not be in installed ribIn when validation enabled")
+	assert.Zero(t, installedCount(r), "route should not be installed when validation enabled")
 	require.Equal(t, 1, len(r.pending), "route should be in pending map")
 
 	key := pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0))
 	pr, ok := r.pending[key]
 	require.True(t, ok, "pending route should exist for key %s", key)
-	assert.Equal(t, family.IPv4Unicast, pr.route.Family)
-	assert.Equal(t, "40010100", pr.route.AttrHex)
-	assert.Equal(t, "0a000001", pr.route.NHopHex)
-	assert.Equal(t, "180a0000", pr.route.NLRIHex)
-	assert.Equal(t, ValidationPending, pr.state)
+	route := pendingHex(t, r, pr)
+	assert.Equal(t, family.IPv4Unicast, route.Family)
+	assert.Equal(t, "40010100", route.AttrHex)
+	assert.Equal(t, "0a000001", route.NHopHex)
+	assert.Equal(t, "180a0000", route.NLRIHex)
+	assert.Equal(t, ValidationNotValidated, pr.verdict.validationState, "a route that waits has no verdict yet")
 }
 
 // TestAcceptPendingRoute verifies accept-routes promotes pending to installed.
@@ -65,16 +65,9 @@ func TestAcceptPendingRoute(t *testing.T) {
 
 	// Add a pending route
 	r.mu.Lock()
-	key := pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0))
-	r.pending[key] = &pendingRoute{
-		peerAddr:   receivedPeer{address: netip.MustParseAddr("10.0.0.1")},
-		family:     family.IPv4Unicast,
-		prefix:     "10.0.0.0/24",
-		routeKey:   routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0),
-		route:      &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"},
-		receivedAt: time.Now(),
-		state:      ValidationPending,
-	}
+	routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Await(
+		routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), time.Now(),
+		&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"})
 	r.mu.Unlock()
 
 	status, _, err := r.handleCommand("request bgp adj-rib-in accept-routes", commandArgs("10.0.0.1 ipv4/unicast 10.0.0.0/24 0 1"), "")
@@ -87,13 +80,14 @@ func TestAcceptPendingRoute(t *testing.T) {
 	// Should be removed from pending
 	assert.Empty(t, r.pending, "pending map should be empty after accept")
 
-	// Should be in installed ribIn
-	require.Contains(t, r.ribIn, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
-	assert.Equal(t, 1, r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Len(), "route should be in installed ribIn")
+	// Should be installed
+	routes := storedFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	require.NotNil(t, routes)
+	assert.Equal(t, 1, routes.Len(), "route should be installed")
 
 	// Check validation state
-	var route *RawRoute
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Range(func(_ compactRouteKey, _ uint64, rt *RawRoute) bool {
+	var route *hexRoute
+	routes.Range(func(_ compactRouteKey, _ uint64, rt *hexRoute) bool {
 		route = rt
 		return true
 	})
@@ -111,16 +105,9 @@ func TestRejectPendingRoute(t *testing.T) {
 
 	// Add a pending route
 	r.mu.Lock()
-	key := pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0))
-	r.pending[key] = &pendingRoute{
-		peerAddr:   receivedPeer{address: netip.MustParseAddr("10.0.0.1")},
-		family:     family.IPv4Unicast,
-		prefix:     "10.0.0.0/24",
-		routeKey:   routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0),
-		route:      &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"},
-		receivedAt: time.Now(),
-		state:      ValidationPending,
-	}
+	routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Await(
+		routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), time.Now(),
+		&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"})
 	r.mu.Unlock()
 
 	status, _, err := r.handleCommand("request bgp adj-rib-in reject-routes", commandArgs("10.0.0.1 ipv4/unicast 10.0.0.0/24 0"), "")
@@ -132,8 +119,8 @@ func TestRejectPendingRoute(t *testing.T) {
 
 	// Should be removed from pending
 	assert.Empty(t, r.pending, "pending map should be empty after reject")
-	// Should NOT be in installed ribIn
-	assert.Empty(t, r.ribIn, "rejected route should not be in installed ribIn")
+	// Should NOT be installed
+	assert.Zero(t, installedCount(r), "rejected route should not be installed")
 }
 
 // TestAcceptPendingRouteOddPeerKey verifies that a peer key which is not an
@@ -151,15 +138,8 @@ func TestAcceptPendingRouteOddPeerKey(t *testing.T) {
 	routeKey := routeKeyFromStrings(family.IPv4Unicast, "203.0.113.0/24", 0)
 
 	r.mu.Lock()
-	r.pending[pendingKey(receivedPeer{address: validPeer}, routeKey)] = &pendingRoute{
-		peerAddr:   receivedPeer{address: validPeer},
-		family:     family.IPv4Unicast,
-		prefix:     "203.0.113.0/24",
-		routeKey:   routeKey,
-		route:      &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "18cb0071"},
-		receivedAt: time.Now(),
-		state:      ValidationPending,
-	}
+	routesFrom(t, r, receivedPeer{address: validPeer}).Await(routeKey, time.Now(),
+		&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "18cb0071"})
 	r.mu.Unlock()
 
 	status, _, err := r.handleCommand("request bgp adj-rib-in accept-routes", []string{peer, "ipv4/unicast", "203.0.113.0/24", "0", "1"}, "")
@@ -171,7 +151,7 @@ func TestAcceptPendingRouteOddPeerKey(t *testing.T) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	assert.Len(t, r.pending, 1, "rejected command must not mutate pending state")
-	assert.Empty(t, r.ribIn, "rejected command must not install routes")
+	assert.Zero(t, installedCount(r), "rejected command must not install routes")
 }
 
 // TestRejectPendingRouteOddPeerKey verifies that a peer key which is not an
@@ -189,15 +169,8 @@ func TestRejectPendingRouteOddPeerKey(t *testing.T) {
 	routeKey := routeKeyFromStrings(family.IPv4Unicast, "198.51.100.0/24", 0)
 
 	r.mu.Lock()
-	r.pending[pendingKey(receivedPeer{address: validPeer}, routeKey)] = &pendingRoute{
-		peerAddr:   receivedPeer{address: validPeer},
-		family:     family.IPv4Unicast,
-		prefix:     "198.51.100.0/24",
-		routeKey:   routeKey,
-		route:      &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "18c63364"},
-		receivedAt: time.Now(),
-		state:      ValidationPending,
-	}
+	routesFrom(t, r, receivedPeer{address: validPeer}).Await(routeKey, time.Now(),
+		&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "18c63364"})
 	r.mu.Unlock()
 
 	status, _, err := r.handleCommand("request bgp adj-rib-in reject-routes", []string{peer, "ipv4/unicast", "198.51.100.0/24", "0"}, "")
@@ -209,7 +182,7 @@ func TestRejectPendingRouteOddPeerKey(t *testing.T) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	assert.Len(t, r.pending, 1, "rejected command must not mutate pending state")
-	assert.Empty(t, r.ribIn, "rejected command must not install routes")
+	assert.Zero(t, installedCount(r), "rejected command must not install routes")
 }
 
 // TestPassthroughWithoutValidation verifies routes flow through unchanged without validation.
@@ -238,9 +211,10 @@ func TestPassthroughWithoutValidation(t *testing.T) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	// Route should be in installed ribIn directly
-	require.Contains(t, r.ribIn, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
-	assert.Equal(t, 1, r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Len())
+	// Route should be installed directly
+	routes := storedFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	require.NotNil(t, routes)
+	assert.Equal(t, 1, routes.Len())
 	// No pending routes
 	assert.Empty(t, r.pending)
 }
@@ -254,18 +228,11 @@ func TestPendingTimeout(t *testing.T) {
 	r.validationEnabled = true
 	r.validationTimeout = 100 * time.Millisecond // Short timeout for test
 
-	// Add a pending route with old receivedAt
+	// Add a pending route that has already expired
 	r.mu.Lock()
-	key := pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0))
-	r.pending[key] = &pendingRoute{
-		peerAddr:   receivedPeer{address: netip.MustParseAddr("10.0.0.1")},
-		family:     family.IPv4Unicast,
-		prefix:     "10.0.0.0/24",
-		routeKey:   routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0),
-		route:      &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"},
-		receivedAt: time.Now().Add(-200 * time.Millisecond), // Already expired
-		state:      ValidationPending,
-	}
+	routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Await(
+		routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), time.Now().Add(-200*time.Millisecond),
+		&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"})
 	r.mu.Unlock()
 
 	// Run the timeout scanner once
@@ -276,12 +243,13 @@ func TestPendingTimeout(t *testing.T) {
 
 	// Should be removed from pending
 	assert.Empty(t, r.pending, "expired pending route should be promoted")
-	// Should be in installed ribIn with NotValidated state
-	require.Contains(t, r.ribIn, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
-	assert.Equal(t, 1, r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Len())
+	// Should be installed with NotValidated state
+	routes := storedFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	require.NotNil(t, routes)
+	assert.Equal(t, 1, routes.Len())
 
-	var route *RawRoute
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Range(func(_ compactRouteKey, _ uint64, rt *RawRoute) bool {
+	var route *hexRoute
+	routes.Range(func(_ compactRouteKey, _ uint64, rt *hexRoute) bool {
 		route = rt
 		return true
 	})
@@ -298,15 +266,14 @@ func TestRevalidateInstalledRoute(t *testing.T) {
 	r.validationEnabled = true
 
 	// Pre-populate an installed route
-	m := seqmap.New[compactRouteKey, *RawRoute]()
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
+	m := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
 		Family:          family.IPv4Unicast,
 		AttrHex:         "40010100",
 		NHopHex:         "0a000001",
 		NLRIHex:         "180a0000",
 		ValidationState: ValidationValid,
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
 
 	status, data, err := r.handleCommand("request bgp adj-rib-in revalidate", commandArgs("ipv4/unicast 10.0.0.0/24"), "")
 	require.NoError(t, err)
@@ -348,12 +315,11 @@ func TestRejectRemovesInstalledRoute(t *testing.T) {
 	r.validationEnabled = true
 
 	// Pre-populate installed route (not pending)
-	m := seqmap.New[compactRouteKey, *RawRoute]()
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
+	m := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "180a0000",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
 
 	status, _, err := r.handleCommand("request bgp adj-rib-in reject-routes", commandArgs("10.0.0.1 ipv4/unicast 10.0.0.0/24 0"), "")
 	assert.Equal(t, statusDone, status)
@@ -361,7 +327,7 @@ func TestRejectRemovesInstalledRoute(t *testing.T) {
 
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	assert.Equal(t, 0, r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Len(), "a rejected route must leave the Adj-RIB-In")
+	assert.Equal(t, 0, m.Len(), "a rejected route must leave the Adj-RIB-In")
 	assert.Empty(t, r.earlyDecisions, "the RIB held the route, so the decision must be applied rather than buffered")
 }
 
@@ -392,13 +358,11 @@ func TestReValidationAppliesToInstalledRoutes(t *testing.T) {
 		t.Helper()
 		r := newTestManager(t)
 		r.validationEnabled = true
-		m := seqmap.New[compactRouteKey, *RawRoute]()
-		m.Put(rKey, 7, &RawRoute{
+		routesFrom(t, r, receivedPeer{address: peer}).Put(rKey, 7, &hexRoute{
 			Family: family.IPv4Unicast, AttrHex: "40010100",
 			NHopHex: "0a000001", NLRIHex: "180a0000",
 			ValidationState: ValidationNotFound,
 		})
-		r.ribIn[receivedPeer{address: peer}] = m
 		return r
 	}
 
@@ -416,14 +380,14 @@ func TestReValidationAppliesToInstalledRoutes(t *testing.T) {
 
 		r.mu.RLock()
 		defer r.mu.RUnlock()
-		route, ok := r.ribIn[receivedPeer{address: peer}].Get(rKey)
+		route, ok := routesFrom(t, r, receivedPeer{address: peer}).Get(rKey)
 		require.True(t, ok, "an accept must not remove the route")
 		assert.Equal(t, ValidationValid, route.ValidationState)
 
 		// The wire bytes did not change, so the route keeps its place in the replay order: a new
 		// sequence number would re-send it to every peer replaying from a cursor.
 		var seq uint64
-		r.ribIn[receivedPeer{address: peer}].Range(func(_ compactRouteKey, s uint64, _ *RawRoute) bool {
+		routesFrom(t, r, receivedPeer{address: peer}).Range(func(_ compactRouteKey, s uint64, _ *hexRoute) bool {
 			seq = s
 			return true
 		})
@@ -442,7 +406,7 @@ func TestReValidationAppliesToInstalledRoutes(t *testing.T) {
 
 		r.mu.RLock()
 		defer r.mu.RUnlock()
-		assert.Equal(t, 0, r.ribIn[receivedPeer{address: peer}].Len(), "a rejected route must leave the Adj-RIB-In")
+		assert.Equal(t, 0, routesFrom(t, r, receivedPeer{address: peer}).Len(), "a rejected route must leave the Adj-RIB-In")
 	})
 
 	// String path: the same decisions from an external plugin.
@@ -455,7 +419,7 @@ func TestReValidationAppliesToInstalledRoutes(t *testing.T) {
 
 		r.mu.RLock()
 		defer r.mu.RUnlock()
-		route, ok := r.ribIn[receivedPeer{address: peer}].Get(rKey)
+		route, ok := routesFrom(t, r, receivedPeer{address: peer}).Get(rKey)
 		require.True(t, ok)
 		assert.Equal(t, ValidationValid, route.ValidationState)
 	})
@@ -469,7 +433,7 @@ func TestReValidationAppliesToInstalledRoutes(t *testing.T) {
 
 		r.mu.RLock()
 		defer r.mu.RUnlock()
-		route, ok := r.ribIn[receivedPeer{address: peer}].Get(rKey)
+		route, ok := routesFrom(t, r, receivedPeer{address: peer}).Get(rKey)
 		require.True(t, ok)
 		assert.Equal(t, ValidationValid, route.ValidationState)
 		assert.Empty(t, r.earlyDecisions)
@@ -489,9 +453,9 @@ func TestReValidationAppliesToInstalledRoutes(t *testing.T) {
 
 		r.mu.RLock()
 		defer r.mu.RUnlock()
-		assert.Equal(t, 1, r.ribIn[receivedPeer{address: peer}].Len(), "the named prefix is not in the RIB: nothing else may change")
+		assert.Equal(t, 1, routesFrom(t, r, receivedPeer{address: peer}).Len(), "the named prefix is not in the RIB: nothing else may change")
 		other := routeKeyFromStrings(family.IPv4Unicast, "192.168.1.0/24", 0)
-		_, installed := r.ribIn[receivedPeer{address: peer}].Get(other)
+		_, installed := routesFrom(t, r, receivedPeer{address: peer}).Get(other)
 		assert.False(t, installed, "an accept must not install a route the peer never sent")
 		assert.Empty(t, r.earlyDecisions)
 	})
@@ -513,14 +477,10 @@ func TestEarlyDecisionAppliedOnArrival(t *testing.T) {
 
 	// Step 2: Route arrives with matching MsgID and goes through the pending path.
 	rKey := routeKeyFromStrings(family.IPv4Unicast, "192.168.1.0/24", 0)
-	route := &RawRoute{
+	pr := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Waiting(rKey, time.Time{}, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "18c0a801", MsgID: 42,
-	}
-	pr := &pendingRoute{
-		peerAddr: receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, family: family.IPv4Unicast,
-		prefix: "192.168.1.0/24", routeKey: rKey, route: route,
-	}
+	})
 	r.mu.Lock()
 	applied := r.applyEarlyDecision(pr.peerAddr, rKey, pr)
 	r.mu.Unlock()
@@ -529,12 +489,12 @@ func TestEarlyDecisionAppliedOnArrival(t *testing.T) {
 
 	r.mu.RLock()
 	_, edExists := r.earlyDecisions[pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, rKey)]
-	routes, ribExists := r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}]
+	routes := storedFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
 	r.mu.RUnlock()
 
 	assert.False(t, edExists, "early decision should be consumed")
-	require.True(t, ribExists, "route should be installed")
-	assert.Equal(t, 1, routes.Len())
+	require.NotNil(t, routes, "route should be installed")
+	assert.Equal(t, 1, routes.Len(), "route should be installed")
 }
 
 // TestEarlyRejectDropsRoute verifies early reject prevents route installation.
@@ -550,14 +510,10 @@ func TestEarlyRejectDropsRoute(t *testing.T) {
 	assert.Equal(t, statusDone, status)
 
 	rKey := routeKeyFromStrings(family.IPv4Unicast, "172.16.0.0/24", 0)
-	route := &RawRoute{
+	pr := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Waiting(rKey, time.Time{}, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "18ac1000", MsgID: 42,
-	}
-	pr := &pendingRoute{
-		peerAddr: receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, family: family.IPv4Unicast,
-		prefix: "172.16.0.0/24", routeKey: rKey, route: route,
-	}
+	})
 	r.mu.Lock()
 	applied := r.applyEarlyDecision(pr.peerAddr, rKey, pr)
 	r.mu.Unlock()
@@ -565,9 +521,9 @@ func TestEarlyRejectDropsRoute(t *testing.T) {
 	assert.True(t, applied, "early reject should have been applied")
 
 	r.mu.RLock()
-	_, ribExists := r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}]
+	installed := installedCount(r)
 	r.mu.RUnlock()
-	assert.False(t, ribExists, "rejected route should not be installed")
+	assert.Zero(t, installed, "rejected route should not be installed")
 }
 
 // TestMultiplePendingRoutes verifies independent resolution of multiple pending routes.
@@ -582,26 +538,11 @@ func TestMultiplePendingRoutes(t *testing.T) {
 
 	// Add two pending routes
 	r.mu.Lock()
-	key1 := pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0))
-	r.pending[key1] = &pendingRoute{
-		peerAddr:   receivedPeer{address: netip.MustParseAddr("10.0.0.1")},
-		family:     family.IPv4Unicast,
-		prefix:     "10.0.0.0/24",
-		routeKey:   routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0),
-		route:      &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"},
-		receivedAt: now,
-		state:      ValidationPending,
-	}
-	key2 := pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0))
-	r.pending[key2] = &pendingRoute{
-		peerAddr:   receivedPeer{address: netip.MustParseAddr("10.0.0.1")},
-		family:     family.IPv4Unicast,
-		prefix:     "10.0.1.0/24",
-		routeKey:   routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0),
-		route:      &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0001"},
-		receivedAt: now,
-		state:      ValidationPending,
-	}
+	waiting := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	waiting.Await(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), now,
+		&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"})
+	waiting.Await(routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0), now,
+		&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0001"})
 	r.mu.Unlock()
 
 	// Accept first route
@@ -621,17 +562,18 @@ func TestMultiplePendingRoutes(t *testing.T) {
 	assert.Empty(t, r.pending)
 
 	// Only accepted route should be installed
-	require.Contains(t, r.ribIn, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
-	assert.Equal(t, 1, r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Len())
+	routes := storedFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	require.NotNil(t, routes)
+	assert.Equal(t, 1, routes.Len())
 
-	rt, ok := r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Get(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0))
+	rt, ok := routes.Get(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0))
 	require.True(t, ok)
 	assert.Equal(t, ValidationValid, rt.ValidationState)
 }
 
 // TestValidationStateField verifies validation state is stored on route entry.
 //
-// VALIDATES: ValidationState field stored on RawRoute.
+// VALIDATES: the validation state is kept with the stored route.
 // PREVENTS: Validation state being lost after accept.
 func TestValidationStateField(t *testing.T) {
 	tests := []struct {
@@ -649,16 +591,9 @@ func TestValidationStateField(t *testing.T) {
 			r.validationEnabled = true
 
 			r.mu.Lock()
-			key := pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0))
-			r.pending[key] = &pendingRoute{
-				peerAddr:   receivedPeer{address: netip.MustParseAddr("10.0.0.1")},
-				family:     family.IPv4Unicast,
-				prefix:     "10.0.0.0/24",
-				routeKey:   routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0),
-				route:      &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"},
-				receivedAt: time.Now(),
-				state:      ValidationPending,
-			}
+			routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Await(
+				routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), time.Now(),
+				&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"})
 			r.mu.Unlock()
 
 			status, _, err := r.handleCommand("request bgp adj-rib-in accept-routes", commandArgs("10.0.0.1 ipv4/unicast 10.0.0.0/24 0 "+tt.stateArg), "")
@@ -668,7 +603,7 @@ func TestValidationStateField(t *testing.T) {
 			r.mu.RLock()
 			defer r.mu.RUnlock()
 
-			rt, ok := r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Get(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0))
+			rt, ok := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Get(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0))
 			require.True(t, ok)
 			assert.Equal(t, tt.want, rt.ValidationState)
 		})
@@ -684,16 +619,9 @@ func TestAcceptWithAddPathID(t *testing.T) {
 	r.validationEnabled = true
 
 	r.mu.Lock()
-	key := pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 42))
-	r.pending[key] = &pendingRoute{
-		peerAddr:   receivedPeer{address: netip.MustParseAddr("10.0.0.1")},
-		family:     family.IPv4Unicast,
-		prefix:     "10.0.0.0/24",
-		routeKey:   routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 42),
-		route:      &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"},
-		receivedAt: time.Now(),
-		state:      ValidationPending,
-	}
+	routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Await(
+		routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 42), time.Now(),
+		&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"})
 	r.mu.Unlock()
 
 	status, _, err := r.handleCommand("request bgp adj-rib-in accept-routes", commandArgs("10.0.0.1 ipv4/unicast 10.0.0.0/24 42 1"), "")
@@ -704,8 +632,9 @@ func TestAcceptWithAddPathID(t *testing.T) {
 	defer r.mu.RUnlock()
 	assert.Empty(t, r.pending)
 
-	require.Contains(t, r.ribIn, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
-	rt, ok := r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Get(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 42))
+	routes := storedFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	require.NotNil(t, routes)
+	rt, ok := routes.Get(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 42))
 	require.True(t, ok, "route should be installed with pathID=42")
 	assert.Equal(t, ValidationValid, rt.ValidationState)
 }
@@ -719,16 +648,9 @@ func TestRejectWithAddPathID(t *testing.T) {
 	r.validationEnabled = true
 
 	r.mu.Lock()
-	key := pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 7))
-	r.pending[key] = &pendingRoute{
-		peerAddr:   receivedPeer{address: netip.MustParseAddr("10.0.0.1")},
-		family:     family.IPv4Unicast,
-		prefix:     "10.0.0.0/24",
-		routeKey:   routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 7),
-		route:      &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"},
-		receivedAt: time.Now(),
-		state:      ValidationPending,
-	}
+	routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Await(
+		routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 7), time.Now(),
+		&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"})
 	r.mu.Unlock()
 
 	status, _, err := r.handleCommand("request bgp adj-rib-in reject-routes", commandArgs("10.0.0.1 ipv4/unicast 10.0.0.0/24 7"), "")
@@ -761,16 +683,9 @@ func TestPeerDownClearsPending(t *testing.T) {
 
 	// Add a pending route
 	r.mu.Lock()
-	key := pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0))
-	r.pending[key] = &pendingRoute{
-		peerAddr:   receivedPeer{address: netip.MustParseAddr("10.0.0.1")},
-		family:     family.IPv4Unicast,
-		prefix:     "10.0.0.0/24",
-		routeKey:   routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0),
-		route:      &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"},
-		receivedAt: time.Now(),
-		state:      ValidationPending,
-	}
+	routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Await(
+		routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), time.Now(),
+		&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"})
 	r.mu.Unlock()
 
 	// Peer goes down
@@ -829,28 +744,14 @@ func TestSweepExpiredMixed(t *testing.T) {
 	r.validationTimeout = 100 * time.Millisecond
 
 	r.mu.Lock()
+	waiting := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
 	// Expired route
-	key1 := pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0))
-	r.pending[key1] = &pendingRoute{
-		peerAddr:   receivedPeer{address: netip.MustParseAddr("10.0.0.1")},
-		family:     family.IPv4Unicast,
-		prefix:     "10.0.0.0/24",
-		routeKey:   routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0),
-		route:      &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"},
-		receivedAt: time.Now().Add(-200 * time.Millisecond),
-		state:      ValidationPending,
-	}
-	// Not-yet-expired route
+	waiting.Await(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), time.Now().Add(-200*time.Millisecond),
+		&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"})
+	// Not-yet-expired route, received far in the future
 	key2 := pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0))
-	r.pending[key2] = &pendingRoute{
-		peerAddr:   receivedPeer{address: netip.MustParseAddr("10.0.0.1")},
-		family:     family.IPv4Unicast,
-		prefix:     "10.0.1.0/24",
-		routeKey:   routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0),
-		route:      &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0001"},
-		receivedAt: time.Now().Add(10 * time.Second), // Far in the future
-		state:      ValidationPending,
-	}
+	waiting.Await(key2.Route, time.Now().Add(10*time.Second),
+		&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0001"})
 	r.mu.Unlock()
 
 	r.sweepExpiredPending()
@@ -864,8 +765,9 @@ func TestSweepExpiredMixed(t *testing.T) {
 	assert.True(t, stillPending, "non-expired route key should still be in pending")
 
 	// Expired route should be in installed
-	require.Contains(t, r.ribIn, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
-	assert.Equal(t, 1, r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}].Len(), "only expired route should be installed")
+	routes := storedFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	require.NotNil(t, routes)
+	assert.Equal(t, 1, routes.Len(), "only expired route should be installed")
 }
 
 // TestClearPeerPendingPreservesOthers verifies clearing one peer's pending routes
@@ -879,21 +781,13 @@ func TestClearPeerPendingPreservesOthers(t *testing.T) {
 
 	r.mu.Lock()
 	// Pending route for peer 1
-	key1 := pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0))
-	r.pending[key1] = &pendingRoute{
-		peerAddr: receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, family: family.IPv4Unicast, prefix: "10.0.0.0/24",
-		routeKey: routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0),
-		route:    &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"},
-		state:    ValidationPending,
-	}
+	routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Await(
+		routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), time.Time{},
+		&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"})
 	// Pending route for peer 2
 	key2 := pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.2")}, routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0))
-	r.pending[key2] = &pendingRoute{
-		peerAddr: receivedPeer{address: netip.MustParseAddr("10.0.0.2")}, family: family.IPv4Unicast, prefix: "10.0.1.0/24",
-		routeKey: routeKeyFromStrings(family.IPv4Unicast, "10.0.1.0/24", 0),
-		route:    &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000002", NLRIHex: "180a0001"},
-		state:    ValidationPending,
-	}
+	routesFrom(t, r, key2.Peer).Await(key2.Route, time.Time{},
+		&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000002", NLRIHex: "180a0001"})
 	r.mu.Unlock()
 
 	// Peer 1 goes down
@@ -923,16 +817,9 @@ func TestWithdrawalRemovesPending(t *testing.T) {
 
 	// Add a pending route
 	r.mu.Lock()
-	key := pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0))
-	r.pending[key] = &pendingRoute{
-		peerAddr:   receivedPeer{address: netip.MustParseAddr("10.0.0.1")},
-		family:     family.IPv4Unicast,
-		prefix:     "10.0.0.0/24",
-		routeKey:   routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0),
-		route:      &RawRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"},
-		receivedAt: time.Now(),
-		state:      ValidationPending,
-	}
+	routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")}).Await(
+		routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), time.Now(),
+		&hexRoute{Family: family.IPv4Unicast, AttrHex: "40010100", NHopHex: "0a000001", NLRIHex: "180a0000"})
 	r.mu.Unlock()
 
 	// Receive withdrawal

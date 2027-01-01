@@ -6,7 +6,7 @@ Primary design document for the BGP engine subsystem (`internal/component/bgp`),
 
 ## Subsystem Scope and Boundaries
 
-`internal/component/bgp` owns the BGP protocol engine: TCP transport, RFC 4271 Finite State Machine, peer session lifecycle, lazy zero-copy UPDATE parsing and forwarding, policy filter chain evaluation, sharded attribute deduplication pools, YANG configuration and CLI tools, and event dispatch to plugins.
+`internal/component/bgp` owns the BGP protocol engine: TCP transport, RFC 4271 Finite State Machine, peer session lifecycle, lazy zero-copy UPDATE parsing and forwarding, policy filter chain evaluation, the attribute tables that the route stores use, YANG configuration and CLI tools, and event dispatch to plugins.
 
 - **No policy or RIB state in the engine:** Adj-RIB-In, Loc-RIB, best-path selection, route server, route reflector, Graceful Restart state, RPKI, and BMP live in removable plugins under `internal/component/bgp/plugins/`.
 - **Compile-out feature gate:** `internal/component/bgp` compiles under build tag `ze_bgp` through the generated `internal/component/plugin/all/all_ze_bgp.go`. Always-on code never imports it.
@@ -32,13 +32,14 @@ Forwarding compares the source and destination `EncodingContext` values via thei
 <!-- source: internal/component/bgp/wireu/wire_update.go -- WireUpdate, NewWireUpdate, NewOwnedWireUpdate -->
 <!-- source: internal/component/bgp/message/update_build.go -- UpdateBuilder, NewUpdateBuilder, GetUpdateBuilder -->
 
-### Attribute Deduplication Pools (`attrpool`)
+### Attribute Tables (`attrtable`)
 
-`internal/component/bgp/attrpool` provides sharded, double-buffered, reference-counted byte pools (`Pool`, 32-bit `Handle`, and incremental compaction `Scheduler`) consumed by RIB plugins to deduplicate repeated BGP attributes and NLRIs without stop-the-world pauses. See [../pool-architecture.md](../pool-architecture.md).
+`internal/component/bgp/attrtable` stores each attribute value, AS path and attribute list once, with the number of its references. `bgp-rib` and `bgp-adj-rib-in` use it, and each plugin process has tables of its own. A released value waits until no reader can see it, and then its position takes another value. Nothing is compacted. See [../pool-architecture.md](../pool-architecture.md), "Design decisions", and [how the plugins use it](../plugin/rib-storage-design.md#how-the-attributes-of-a-route-are-stored).
 
-<!-- source: internal/component/bgp/attrpool/pool.go -- Pool, NewWithShards, Pool.Intern -->
-<!-- source: internal/component/bgp/attrpool/handle.go -- Handle, InvalidHandle, NewHandle -->
-<!-- source: internal/component/bgp/attrpool/scheduler.go -- Scheduler, SchedulerConfig -->
+<!-- source: internal/component/bgp/attrtable/group.go -- Group, NewGroup -->
+<!-- source: internal/component/bgp/attrtable/values.go -- Values, ValueRef -->
+<!-- source: internal/component/bgp/attrtable/paths.go -- Paths, PathRef -->
+<!-- source: internal/component/bgp/attrtable/lists.go -- Lists, ListRef -->
 
 ### Policy Filter Chain and Lazy Route View (`filterapi`, `policyview`, `policychain`, `reactor/loopdetect`)
 
@@ -57,7 +58,7 @@ Forwarding compares the source and destination `EncodingContext` values via thei
 
 Under Option B2 (`plan/records/ruling-vrf-single-process-protocols.md`), each built-in VRF-capable BGP plugin runs as **one VRF-aware process** serving `default` and all named network instances from `bgp` and `network/instance/*/bgp` sections:
 
-- **`bgp-rib`** (`ribPlugin`) holds one `RIBManager` per configured instance (bound to `locrib.Table(tableID)` and `routeinstall.NewForTable(tableID)`) over shared `attrpool` shards and one compaction scheduler, positioning `bgp-rib` for in-memory RFC 4364 L3VPN and EVPN Route-Target import/export.
+- **`bgp-rib`** (`ribPlugin`) holds one `RIBManager` per configured instance (bound to `locrib.Table(tableID)` and `routeinstall.NewForTable(tableID)`) over one shared set of attribute tables and one worker that frees what routes released, positioning `bgp-rib` for in-memory RFC 4364 L3VPN and EVPN Route-Target import/export.
 - **`bgp-rpki`** (`rPKIPlugin`) shares one `ROACache`, one `aSPACache`, and one default-instance RTR session group across all VRFs while isolating per-instance trackers, retention verdicts, delivered updates, and peer actions in `rpkiInstanceState`.
 - **`bgp-filter-irr`** (`irrPlugin`) shares one compiled `datasets` cache, one `storeReader`, and one `statestore` key (`meta/irr-interest/bgp-filter-irr`) across all VRFs while keeping per-instance policies, commit windows, members, re-admission state, and peer waits in `irrInstanceState`.
 - **`bgp-adj-rib-in`, `bgp-rs`, `bgp-rr`, `bgp-gr`, `bgp-role`, `bgp-filter-community`, `bgp-filter-path-asn`, `bgp-filter-family`, `bgp-rpki-decorator`, `bgp-aigp`, and capability plugins (`bgp-hostname`, `bgp-softver`, `bgp-llnh`, `bgp-route-refresh`)** each isolate state by instance inside one process. Default-only plugins (`bmp`, `ls-export`, `epe`, `healthcheck`, `watchdog`) and non-unicast families remain default-instance-only and are refused by name inside a VRF.

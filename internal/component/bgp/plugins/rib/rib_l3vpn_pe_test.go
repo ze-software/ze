@@ -1,4 +1,4 @@
-// Design: docs/architecture/plugin/rib-storage-design.md -- L3VPN PE import/export, zero-copy attrpool reuse, and non-BGP VRF parity
+// Design: docs/architecture/plugin/rib-storage-design.md -- L3VPN PE import/export, shared attributes, and non-BGP VRF parity
 // RFC: standards/rfc/short/rfc4364.md -- Sections 4.3.1, 4.3.2, 4.3.6
 // RFC: standards/rfc/short/rfc4659.md -- Section 3.2.1.2 IPv4-mapped next-hop unmapping
 

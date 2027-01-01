@@ -3,6 +3,7 @@
 package adj_rib_in
 
 import (
+	"bytes"
 	"net/netip"
 	"strconv"
 
@@ -110,31 +111,31 @@ func (r *AdjRIBInManager) replayPathCommand(args []string) (string, any, error) 
 		Withdraw: true,
 	}
 	r.mu.RLock()
-	var stored *RawRoute
-	if pending := r.pending[pendingKey(original, key)]; pending != nil {
-		stored = pending.route
-	} else if routes := r.ribIn[original]; routes != nil {
-		stored, _ = routes.Get(key)
+	stored, held := r.heldRouteLocked(original, key)
+	if held {
+		held = stored.connectionID == connection
 	}
-	if stored != nil {
-		if stored.ConnectionID != connection {
-			stored = nil
+	if held {
+		// The answer is read after the lock is released, so it owns its bytes. One
+		// that cannot be read carries none, and the relay refuses it by name.
+		route.NLRI = nil
+		attributes, nextHop, readErr := stored.octets()
+		if readErr != nil {
+			r.reportUnreadableLocked(args[1], &stored.routeFacts, "not replayed", readErr)
+		} else {
+			route.Attr, route.NextHop, route.NLRI = bytes.Clone(attributes), bytes.Clone(nextHop), stored.appendNLRI(nil)
 		}
-	}
-	if stored != nil {
-		route.Attr, route.NextHop, route.NLRI = r.storedRouteWire(args[1], stored)
-		route.NLRIFraming = stored.NLRIFraming
-		route.MsgID = stored.MsgID
-		route.SourceOwner = stored.SourceOwner
-		route.SourceReceipt = stored.SourceReceipt
-		route.SourceConnectionID = stored.ConnectionID
-		route.SourcePolicyEpoch = stored.SourcePolicyEpoch
+		route.MsgID = stored.messageID
+		route.SourceOwner = stored.owner
+		route.SourceReceipt = stored.receipt
+		route.SourceConnectionID = stored.connectionID
+		route.SourcePolicyEpoch = stored.policyEpoch
 		route.Withdraw = false
-	}
-	if stored != nil && (stored.ImportFiltered || r.sourcePolicyDeniedLocked(stored.SourceOwner, stored.SourcePolicyEpoch)) {
-		// RFC 7947 Section 2.1 / RFC 8212 Section 3: a policy-denied path is answered as withdrawn.
-		route = rpc.StoredRoute{SourcePeer: route.SourcePeer, SourceNetworkInstance: r.networkInstance, SourceOwner: route.SourceOwner, SourceReceipt: route.SourceReceipt, SourceConnectionID: route.SourceConnectionID, Family: route.Family, PathID: route.PathID,
-			NLRI: route.NLRI, NLRIFraming: route.NLRIFraming, Withdraw: true}
+		if stored.importFiltered || r.sourcePolicyDeniedLocked(stored.owner, stored.policyEpoch) {
+			// RFC 7947 Section 2.1 / RFC 8212 Section 3: a policy-denied path is answered as withdrawn.
+			route = rpc.StoredRoute{SourcePeer: route.SourcePeer, SourceNetworkInstance: r.networkInstance, SourceOwner: route.SourceOwner, SourceReceipt: route.SourceReceipt, SourceConnectionID: route.SourceConnectionID, Family: route.Family, PathID: route.PathID,
+				NLRI: route.NLRI, NLRIFraming: route.NLRIFraming, Withdraw: true}
+		}
 	}
 	r.mu.RUnlock()
 	return statusDone, ribevents.ReplayPage{NetworkInstance: r.networkInstance, Routes: []rpc.StoredRoute{route}}, nil

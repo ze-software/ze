@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/family"
 )
@@ -52,7 +51,7 @@ func TestRFC9494_FreshRoutesDoNotGetLLGRStale(t *testing.T) {
 	entry, found := r.bgpPeers[1].Lookup(family.IPv4Unicast, []byte{24, 10, 0, 0})
 	require.True(t, found, "the fresh route is still present")
 	assert.Equal(t, storage.StaleLevelFresh, entry.StaleLevel, "fresh route keeps its level")
-	assert.False(t, entry.GetBundle().HasCommunities(), "no community attached to a fresh route")
+	assert.False(t, entry.Attributes().HasCommunities(), "no community attached to a fresh route")
 }
 
 // TestRFC9494_StaleRouteWithoutNoLLGRRetained verifies the NO_LLGR purge is selective.
@@ -122,7 +121,7 @@ func TestRFC9494_LLGRStalePreservedOnFurtherAdvertisement(t *testing.T) {
 
 	entry, found := peerRIB.Lookup(family.IPv4Unicast, []byte{24, 10, 0, 0})
 	require.True(t, found)
-	commData, err := pool.Communities.Get(entry.GetBundle().Communities)
+	commData, err := entry.Attributes().Communities()
 	require.NoError(t, err)
 	assert.True(t, containsCommunity(commData, llgrStaleCommunity), "LLGR_STALE is still present")
 	assert.True(t, containsCommunity(commData, noExportCommunity), "NO_EXPORT was added alongside it")

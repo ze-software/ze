@@ -1,5 +1,5 @@
 // RFC: standards/rfc/short/rfc9252.md -- Section 7, best-path ineligibility of a path without a valid SRv6 SID
-// Related: rib_bestchange.go -- isSRv6Ineligible and srv6SIDValidForFamily, the producers under test
+// Related: rib_bestchange.go -- isSRv6Ineligible, attributesSRv6Ineligible and srv6SIDValidForFamily, the producers under test
 // Related: rib_commands.go -- candidateAdmitted, the gate that calls them
 
 package rib
@@ -138,7 +138,7 @@ func TestIsSRv6IneligibleAllocatesNothing(t *testing.T) {
 }
 
 // TestIsSRv6IneligibleUnreadableOtherAttrsFailsClosed pins that a path whose
-// OtherAttrs handle no longer resolves is excluded, and that the failure is
+// OtherAttrs can no longer be read is excluded, and that the failure is
 // logged once, not once per candidate per run.
 func TestIsSRv6IneligibleUnreadableOtherAttrsFailsClosed(t *testing.T) {
 	var logs bytes.Buffer
@@ -147,24 +147,28 @@ func TestIsSRv6IneligibleUnreadableOtherAttrsFailsClosed(t *testing.T) {
 	defer SetLogger(prev)
 	srv6UnreadableLogged.Store(false)
 
-	entry := makeRouteEntryWithOtherAttrs(buildOtherAttrsWithPrefixSID(append(buildValidSRv6PrefixSID(), 0x7f, 0, 1, 0xa5)))
-	defer entry.Release()
-	h := entry.GetBundle().OtherAttrs
-	for range 64 {
-		if pool.OtherAttrs.Release(h) != nil {
-			break
-		}
+	// A value of more than 4096 octets has memory of its own, so nothing is left to read once it is freed.
+	prefixSID := append(buildValidSRv6PrefixSID(), 0x7f, 0x13, 0x88)
+	prefixSID = append(prefixSID, make([]byte, 5000)...)
+	entry := makeRouteEntryWithOtherAttrs(buildOtherAttrsWithPrefixSID(prefixSID))
+	if isSRv6Ineligible(ipv4VPN, entry) {
+		t.Fatal("fixture: the path is excluded while its attributes can be read")
 	}
-	if _, err := pool.OtherAttrs.Get(h); err == nil {
-		t.Fatal("fixture: the OtherAttrs handle still resolves")
+	freed := entry // Release empties the entry that it is called on
+	entry.Release()
+	if waiting := pool.DrainForTest(); waiting != 0 {
+		t.Fatalf("fixture: %d released values are not freed", waiting)
+	}
+	if _, err := freed.Attributes().OtherAttrs(); err == nil {
+		t.Fatal("fixture: the OtherAttrs can still be read")
 	}
 
 	for i := range 2 {
-		if !isSRv6Ineligible(ipv4VPN, entry) {
+		if !isSRv6Ineligible(ipv4VPN, freed) {
 			t.Errorf("call %d: unreadable path admitted, want excluded", i)
 		}
 	}
-	if n := strings.Count(logs.String(), "cannot be read"); n != 1 {
+	if n := strings.Count(logs.String(), "cannot be read to judge"); n != 1 {
 		t.Errorf("%d log lines, want 1:\n%s", n, logs.String())
 	}
 }

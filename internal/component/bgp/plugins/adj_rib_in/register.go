@@ -66,11 +66,12 @@ func init() {
 	command.RegisterInternalOnlyCommand(cmdAdjRIBInQueryStatus, "show rib bgp | adj-rib-in | status")
 
 	reg := registry.Registration{
-		Name:                    adjRIBInPluginName,
-		Description:             "Adj-RIB-In storage (raw hex replay)",
-		YANG:                    yang.ZeBGPAdjRibInConf,
-		ConfigRoots:             []string{prePolicyConfigRoot, instancePrePolicyConfigRoot},
-		ConfigReads:             []string{policy.RootName, instanceRootBGP},
+		Name:        adjRIBInPluginName,
+		Description: "Adj-RIB-In storage (replay of received routes)",
+		YANG:        yang.ZeBGPAdjRibInConf,
+		ConfigRoots: []string{prePolicyConfigRoot, instancePrePolicyConfigRoot},
+		// Each `bgp` block names the peers that the metrics have (metricPeers).
+		ConfigReads:             []string{policy.RootName, protocolNameBGP, instanceRootBGP},
 		InProcessConfigVerifier: verifyPrePolicyConfig,
 		RFCs:                    []string{"4271"},
 		RunEngine:               runAdjRIBInPlugin,

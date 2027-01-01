@@ -4,32 +4,33 @@
 > separate contracts, each with different copy semantics. This doc gives them
 > one shared vocabulary and one shared debug-only enforcement so a violation
 > crashes loudly in debug instead of silently returning recycled bytes.
-> See `docs/architecture/pool-architecture.md` for the attrpool internals and
-> `ai/rules/performance.md` / `ai/rules/performance.md` for the
+> See `docs/architecture/pool-architecture.md`, "Design decisions", for the design of
+> the attribute tables and `ai/rules/performance.md` for the
 > zero-copy discipline these contracts implement.
 
 ## TL;DR
 
 - On the hot path Ze **borrows** bytes (zero-copy slices) rather than copying them.
 - A borrow is valid only until a named **boundary** (a handler return, a dispatch
-  completion, a handle release). Reading past the boundary reads recycled memory.
+  completion, the end of a mark, a release). Reading past the boundary reads recycled memory.
 - To use bytes past the boundary a consumer must **retain** them (take a
   reference) or **own** a copy — always *before* the boundary.
 - The four contracts differ only in *when* they copy (eager / never / lazy /
   none). That difference is load-bearing and the types stay separate.
 - What they share is the **enforcement**: at every recycle/release point, debug
-  builds `memguard.Poison` the bytes (or, for attrpool, refuse to reuse the
-  slot) so a borrow that outlives its boundary reads an obviously-invalid
+  builds `memguard.Poison` the bytes (and the attribute tables do not use a freed
+  position again) so a borrow that outlives its boundary reads an obviously-invalid
   pattern. Release builds keep the exact zero-copy borrow with zero added cost.
 
 ## Vocabulary
 
 | Term | Meaning |
 |------|---------|
-| **Boundary** | The point past which borrowed bytes may be recycled: a callback/handler return, the completion of a synchronous dispatch, or a handle's final `Release`. A borrow is only valid *before* its boundary. |
+| **Boundary** | The point past which borrowed bytes may be recycled: a callback/handler return, the completion of a synchronous dispatch, the end of a mark, or the release of a reference. A borrow is only valid *before* its boundary. |
 | **Borrow** | A zero-copy slice into memory owned by another layer, valid only until a named boundary. Reading a borrow after its boundary is a use-after-free. |
-| **Retain** | To extend a borrow past its boundary by taking a counted reference (`AddRef`) so the owner keeps the bytes alive. Must happen before the boundary. |
-| **Own** | To hold memory whose lifetime you control — a `Snapshot` copy, a lazily-materialized `AddRef` buffer, or a live refcounted `Handle`. Safe to read until you release or drop it. |
+| **Mark** | To say that a read of the attribute tables has begun (`Group.Mark`). Until the mark ends, no value that the reader can reach is freed. |
+| **Retain** | To extend a borrow past its boundary by taking a counted reference (`AddRef`, `Retain`) so the owner keeps the bytes alive. Must happen before the boundary. |
+| **Own** | To hold memory whose lifetime you control: a `Snapshot` copy, a lazily-materialized `AddRef` buffer, or a counted reference. Safe to read until you release or drop it. |
 
 Poison is applied **at the boundary** (recycle / release), so any borrow that
 survives it reads the poison pattern. `memguard` is the one primitive that
@@ -45,7 +46,7 @@ exclusive; unifying them would force one layer to pay another's cost.
 | Contract | Copy semantics | Boundary | Retain / Own mechanism | Debug enforcement |
 |----------|----------------|----------|------------------------|-------------------|
 | **A. WireUpdate** | **Eager** copy on retain | fire-and-forget event delivery | `Snapshot()` deep-copies the payload (Own) | receive buffer poisoned at recycle |
-| **B. attrpool Handle** | **Never** copies (dedup sharing is the point) | handle `Release` (refcount → 0) | `AddRef`/`Intern` refcount (Retain); `Get` returns a Borrow valid while the Handle is live | slot not reused + dead bytes poisoned |
+| **B. Attribute tables** | **Never** copies (routes share each value) | the end of the mark, the release of the reference, or the unlock of the store | `Store`/`Retain` count a reference (Retain); `Value` returns a Borrow | freed position not used again + freed octets poisoned |
 | **C. ribForwardHandle** | **Lazy** copy on first retain | producing handler return | first `AddRef` materializes an owned copy via `sync.Once` (Own) | owned copy poisoned on final `Release` |
 | **D. redistevents batch** | **None** (borrow-only) | synchronous `Emit` return | none — the batch MUST NOT be retained past dispatch | entries poisoned (struct sentinel) at `ReleaseBatch` |
 
@@ -218,18 +219,52 @@ an aborted receipt and its variant remain retained.
 <!-- source: internal/component/bgp/reactor/receive_publication_follow_panic_test.go -- successful primary survives continuation failure -->
 <!-- source: internal/component/bgp/reactor/recent_cache_abort_lifecycle_test.go -- late lifecycle preserves retained aborted bytes -->
 
-### B. attrpool Handle — never copies
-Attribute bytes are interned once and shared (refcounted) across thousands of
-routes; copying on retain would destroy the dedup memory win. `Get` returns a
-Borrow valid while the Handle is live. The 32-bit Handle is fully packed
-(1 bufferBit + 5 poolIdx + 26 slot), leaving no bit for an always-on generation
-tag, so ABA (a stale handle to a reused slot) cannot be detected by the handle
-alone. Enforcement: debug builds do **not** reuse freed slots, so a released
-slot stays dead and a stale handle trips the existing `ErrSlotDead`; the dead
-slot's bytes are poisoned too.
-<!-- source: internal/component/bgp/attrpool/handle.go -- Handle packed 1+5+26 bits, no spare generation bit -->
-<!-- source: internal/component/bgp/attrpool/pool.go -- intern slotReuseEnabled gate + release dead-slot poison -->
-<!-- source: internal/component/bgp/attrpool/validate_release.go -- slotReuseEnabled + dead-slot rejection -->
+### B. Attribute tables
+The tables of `internal/component/bgp/attrtable` store each attribute value once, and
+the routes share it. A reference is a number of 32 bits. It keeps nothing alive by
+itself: its holder gives it back exactly once. `Values.Value` borrows the stored octets
+in place, and takes no lock.
+
+**A borrow is good while one of these three lasts:**
+
+| What | Use it for | Its rule |
+|------|------------|----------|
+| A mark (`Group.Mark`) | One candidate, one row or one batch | It begins before the reference is read out of the route. It ends before anything that can wait: a write, a channel, an RPC, or the distance to a next hop |
+| A reference of the reader's own (`Retain`) | A read that can wait, or a route kept for later | The reader gives it back after its last look |
+| The lock of the store that the route is in | A walk inside the store | The route cannot leave the store while the lock is held |
+
+A reference taken from a route under one mark says nothing under the next: the value can be freed
+between the two. `Paths.Append` and `Lists.List` answer with a copy. The octets of
+an AS path are then the caller's. The references in a copied list are borrowed, and are good
+only as long as the list is.
+
+**A released value is freed later, and never under a reader.** A value that loses its last
+reference goes into a queue with the number of the current epoch. Each mark counts in an
+epoch too. A value is freed only when the epoch has moved twice since its release, and the epoch
+does not move while a mark of the one before is open. A value that gets a reference
+again while it waits is not freed. Nothing moves a stored value, so a borrow never
+outlives a move.
+
+One mark that stays open therefore keeps every later release in the queue, and memory
+grows. `bgp-rib` and `bgp-adj-rib-in` each run one worker that shortens the queues. After 30 seconds
+it reports the kind of read that holds them. `bgp-rib` shows that as
+`doctor-bgp-rib-long-read`.
+
+**A wrong reference.** A release build cannot always tell that a reference is used after its
+release, because its position can hold another value by then. A release of something that has no
+reference changes nothing, answers `ErrNotHeld`, and is logged once for each table. A debug
+build does not use a freed position again and overwrites what was there, so
+a late reader meets the poison and never another value.
+<!-- source: internal/component/bgp/attrtable/mark.go -- Group.Mark, Mark.End, epochsToWait -->
+<!-- source: internal/component/bgp/attrtable/section.go -- drop, turns, reportWrong, ErrNotHeld -->
+<!-- source: internal/component/bgp/attrtable/values.go -- Values.Value, Values.Retain, Values.Release, retire -->
+<!-- source: internal/component/bgp/attrtable/lists.go -- Lists.List -->
+<!-- source: internal/component/bgp/attrtable/paths.go -- Paths.Append -->
+<!-- source: internal/component/bgp/attrtable/slab.go -- positionsReused -->
+<!-- source: internal/component/bgp/attrtable/worker.go -- Worker, longReadAfter -->
+<!-- test: internal/component/bgp/attrtable/delayed_test.go TestReleasedValueWaitsForEveryReader, TestReleasedValueIsTakenBack, TestWrongReleaseChangesNothing -->
+<!-- test: internal/component/bgp/attrtable/debug_test.go TestFreedPositionIsScrambled -->
+<!-- test: internal/component/bgp/plugins/rib/attribute_tables_test.go TestElectionAsksForNoDistanceUnderAMark, TestReadersUnderAttributeReuse -->
 
 ### C. ribForwardHandle — lazy copy
 One UPDATE's wire bytes are offered to zero-or-more RIB `Change` subscribers.
@@ -269,22 +304,18 @@ nil and GC-safe) instead of `memguard.Poison`. It still gates on
   constant: `true` under `//go:build debug`, `false` otherwise. Every poison
   call site is wrapped in `if memguard.Enabled { ... }`, so release builds
   dead-code-eliminate the guard, the poison, and any slice expression built as
-  its argument. The attrpool Handle ABI stays 32 bits; `Get` gains no
-  comparison; no allocation is added on any release path.
+  its argument. No allocation is added on any release path.
 - **Silent → loud.** Each contract's previously-silent failure (recycled bytes,
   another route's bytes, freed bytes, zeroed-but-plausible entries) becomes a
-  poison read or an `ErrSlotDead` in debug, caught by a debug-tagged test.
+  poison read in debug, caught by a debug-tagged test.
 - **What debug does not do.** These are test/chaos-time detectors, not
-  production guards. Production ABA enforcement for attrpool would need a 64-bit
-  Handle with a generation field; that widening is deliberately deferred on a
-  memory-cost basis (millions of route entries).
-- **Debug memory ceiling.** Because debug never reuses attrpool slots, the slot
-  table (`shard.slots`) is append-only and never shrinks — compaction reclaims
-  buffer *bytes*, not slot *entries*. A long debug soak that interns enough
-  *distinct* attributes will hit `ErrPoolFull` at `MaxSlotsPerShard`
-  (4,194,304 per shard) even under steady-state churn where release would
-  otherwise keep the table small, and it does not recover. This is a debug-only
-  ceiling; release builds reuse slots and never hit it. Size high-churn debug
+  production guards. In a release build, the mark, the reference or the lock of the
+  reader is the whole protection of a value in an attribute table.
+- **Debug memory ceiling.** A debug build never uses a freed position of an attribute
+  table again, so its tables only grow. A long debug soak that stores enough
+  different values fills a section (8,388,608 values of one size class), and the
+  table then refuses routes with `ErrFull` and does not recover. A release build
+  uses freed positions again. Size high-churn debug
   soaks accordingly (or run them against a release build).
 
 Run the enforcement with `CGO_ENABLED=0 go test -tags debug ./...`.

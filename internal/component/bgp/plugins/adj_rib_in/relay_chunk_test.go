@@ -23,7 +23,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -211,15 +210,14 @@ func TestReplayLastIndexSurvivesMultiChunkRelay(t *testing.T) {
 	// Large enough that the base64 form of the whole replay exceeds one frame.
 	attrHex := strings.Repeat("ab", 65535)
 	const routeCount = 200
-	m := seqmap.New[compactRouteKey, *RawRoute]()
+	m := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
 	for i := range routeCount {
 		prefix := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(i / 256), byte(i % 256), 0}), 24)
-		m.Put(routeKeyFromStrings(family.IPv4Unicast, prefix.String(), 0), uint64(i+1), &RawRoute{
+		m.Put(routeKeyFromStrings(family.IPv4Unicast, prefix.String(), 0), uint64(i+1), &hexRoute{
 			Family: family.IPv4Unicast, AttrHex: attrHex,
 			NHopHex: "0a000001", NLRIHex: "180a0000",
 		})
 	}
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
 
 	var chunkSizes []int
 	r.routeRelayer = func(_ string, routes []rpc.StoredRoute) error {
@@ -255,12 +253,11 @@ func TestReplayLastIndexSurvivesMultiChunkRelay(t *testing.T) {
 func TestReplayCommandReportsRelayFailure(t *testing.T) {
 	r := newTestManager(t)
 
-	m := seqmap.New[compactRouteKey, *RawRoute]()
-	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &RawRoute{
+	m := routesFrom(t, r, receivedPeer{address: netip.MustParseAddr("10.0.0.1")})
+	m.Put(routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0), 1, &hexRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
 		NHopHex: "0a000001", NLRIHex: "180a0000",
 	})
-	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
 
 	relayErr := errors.New("engine refused the frame")
 	r.routeRelayer = func(_ string, _ []rpc.StoredRoute) error { return relayErr }

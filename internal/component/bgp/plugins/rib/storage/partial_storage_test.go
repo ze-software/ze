@@ -35,6 +35,7 @@ func TestKnownTransitivePartialSurvivesStorage(t *testing.T) {
 			complete, err := ParseAttributes(tc.wire)
 			require.NoError(t, err)
 			defer complete.Release()
+			held := complete.AttributeReferences()
 
 			partial := bytes.Clone(tc.wire)
 			partial[0] = 0xe0
@@ -46,6 +47,9 @@ func TestKnownTransitivePartialSurvivesStorage(t *testing.T) {
 			original.Release()
 			require.NotNil(t, clone)
 			defer clone.Release()
+			// Both routes share one attribute list, which the complete one holds, so
+			// reading the clone says nothing of a reference of its own.
+			require.Equal(t, held+1, clone.AttributeReferences(), "the clone must hold a reference of its own")
 
 			partialStorageExpect(t, &complete, tc.wire)
 			partialStorageExpect(t, clone, partial)

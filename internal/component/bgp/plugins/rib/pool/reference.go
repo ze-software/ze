@@ -1,48 +1,68 @@
-// Design: docs/architecture/pool-architecture.md -- references to stored values, and marked reads
+// Design: docs/architecture/pool-architecture.md -- the attribute tables of the process, and marked reads
+// Related: attributes.go -- the tables of the attributes
 // Related: labels.go -- references to label stacks
-// Related: ribout.go -- references to sent attribute blocks
+// Related: sentblock.go -- references to sent attribute blocks
 
 package pool
 
 import (
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
+	"cmp"
+	"slices"
+
 	"github.com/ze-software/ze/internal/component/bgp/attrtable"
 )
 
-// readers counts the marked reads of this plugin process, and will hold the
-// attribute tables. Over attrpool a mark protects nothing yet: attrpool never
-// writes again over octets it handed out. The marks stand where the tables need
-// them, so that the readers do not change again.
-var readers = attrtable.NewGroup()
+// tables holds every attribute table of this plugin process. All network
+// instances share them.
+var tables = attrtable.NewGroup()
 
 // Mark begins a marked read of stored attributes, labels or sent blocks. The
 // caller MUST take it before the route it reads, MUST defer End on the result,
 // and MUST end it before anything that can wait (attrtable.Mark).
 func Mark(kind attrtable.ReaderKind) attrtable.Mark {
-	return readers.Mark(kind)
+	return tables.Mark(kind)
 }
 
-// Ref names one stored value. K only names the kind of value, so the compiler
-// refuses a reference to another kind. The zero value names none. Two
-// references are equal when they name one value, for as long as it is held.
-type Ref[K any] struct {
-	// bits is the complement of the handle, so that zero is InvalidHandle.
-	bits uint32
+// AllNamedPools lists every table of the process, by name. `show metrics pool`
+// and the ze_attr_pool_* gauges read it. It is the group itself, so a table
+// cannot be made and be missing here. The package storage makes two of them: a
+// program that shows the list links it.
+func AllNamedPools() []attrtable.Table {
+	all := tables.Tables()
+	slices.SortFunc(all, func(a, b attrtable.Table) int { return cmp.Compare(a.Name(), b.Name()) })
+	return all
 }
 
-func refOf[K any](h attrpool.Handle) Ref[K] { return Ref[K]{bits: ^uint32(h)} }
+// StartWorker starts the one worker that frees what waits in the tables. The
+// caller MUST stop it after the last release (attrtable.Group.StartWorker).
+func StartWorker(conf attrtable.WorkerConfig) (*attrtable.Worker, error) {
+	return tables.StartWorker(conf)
+}
 
-func (r Ref[K]) handle() attrpool.Handle { return attrpool.Handle(^r.bits) }
+// MakePaths makes the table of AS paths. judge answers for a path that is no
+// single AS_SEQUENCE (attrtable.NewPaths). Only the package storage calls it,
+// once, because the rule for such a path is there.
+func MakePaths(judge func(path []byte) attrtable.PathFacts) *attrtable.Paths {
+	return attrtable.NewPaths(tables, "as-path", judge)
+}
 
-// IsNone reports whether the reference names no value.
-func (r Ref[K]) IsNone() bool { return r.bits == 0 }
+// MakeLists makes the table of attribute lists, and giveBack is what
+// attrtable.NewLists asks for. Only the package storage calls it, once, because
+// the list is its own.
+func MakeLists[L comparable](giveBack func(L)) *attrtable.Lists[L] {
+	return attrtable.NewLists(tables, "attribute-list", giveBack)
+}
 
-// releaseRef gives one reference back. One that names none has nothing to give
-// back. The pool refuses a wrong one and changes nothing, which no caller can
-// repair, so there is no answer.
-func releaseRef[K any](p *attrpool.Pool, r Ref[K]) {
-	if r.IsNone() {
+// DrainForTest frees everything that waits, and answers how many entries are
+// left because a reader can still see them.
+func DrainForTest() int { return tables.DrainForTest() }
+
+// release gives one reference back. One that names none has nothing to give
+// back. The table refuses a wrong one, changes nothing and logs it, and no
+// caller can repair that, so there is no answer.
+func release[K any](table *attrtable.Values[K], ref attrtable.ValueRef[K]) {
+	if ref.IsNone() {
 		return
 	}
-	_ = p.Release(r.handle())
+	table.Release(ref) //nolint:errcheck // the table logs a wrong reference itself
 }

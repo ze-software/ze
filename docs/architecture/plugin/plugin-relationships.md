@@ -596,7 +596,7 @@ plugin's registration changes.
 | bgp-epe, bgp-ls-export | Yes (`bgp epe`, `bgp ls-export`) | own handlers |
 | bgp-gr, bgp-hostname, bgp-llnh, bgp-softver | Yes (`bgp`) | applies nothing: their config is a capability declaration, and a change to it is refused by `DeclareCapabilitiesFrom` |
 | bgp-route-refresh | Yes (`bgp`) | applies nothing: reads no leaf; the engine advertises route-refresh |
-| bgp-adj-rib-in | Yes (`bgp/pre-policy-rib`, `network/instance/*/bgp/pre-policy-rib`; reads `policy`, `network/instance/*/bgp`) | transaction helper; drops the receive store of a removed instance at commit (`OnConfigCommitted`) |
+| bgp-adj-rib-in | Yes (`bgp/pre-policy-rib`, `network/instance/*/bgp/pre-policy-rib`; reads `policy`, `bgp`, `network/instance/*/bgp`) | transaction helper; drops the receive store of a removed instance at commit (`OnConfigCommitted`); takes the metrics of removed peers away when the reload has ended (`OnConfigComplete`) |
 | bgp-aigp, bgp-capa, bgp-rr, bgp-rpki-decorator | No | no `WantsConfig`, no `ConfigReads` |
 | iface-dhcp | No | no config root, no `WantsConfig`: the `interface` plugin creates its DHCP clients through the factory iface-dhcp registers (`iface.SetDHCPClientFactory`) |
 | All NLRI plugins | No | Pure codec, no config involvement |

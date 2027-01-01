@@ -239,12 +239,12 @@ func TestReplayRetiredSessionCauseSettlesAsNonDelivery(t *testing.T) {
 			return decoded, decErr
 		}
 
-		setupPendingAndStage := func(t *testing.T) (*RIBManager, *pendingDesiredEntry, int32) {
+		setupPendingAndStage := func(t *testing.T) (*RIBManager, *pendingDesiredEntry, int) {
 			t.Helper()
 			r := newTestRIBManager(t)
 			t.Cleanup(r.shutdownReceivedSources)
 			setReplayTxSupport(r, true)
-			baseline := pool.RibOut.Metrics().LiveSlots
+			baseline := pool.RibOut.Figures().Live
 
 			r.peerMu.Lock()
 			r.peerUp[destOwner] = true
@@ -429,7 +429,7 @@ func TestReplayRetiredSessionCauseSettlesAsNonDelivery(t *testing.T) {
 						require.ErrorIs(t, heldErr, rpc.ErrTargetSessionRetired)
 						r.settleReplaySessionRetired(destOwner, destSession, heldErr)
 						require.Zero(t, statusProbes)
-						require.Equal(t, baseline, pool.RibOut.Metrics().LiveSlots, "pool refs must return to baseline")
+						require.Equal(t, baseline, pool.RibOut.Figures().Live, "pool refs must return to baseline")
 						return
 					}
 
@@ -451,7 +451,7 @@ func TestReplayRetiredSessionCauseSettlesAsNonDelivery(t *testing.T) {
 					_, hasS2 := r.ribOut.Get(destOwner, family.IPv4Unicast, key)
 					r.peerMu.RUnlock()
 					require.False(t, hasS2, "no S2 or receipt may be installed on retired-session refusal")
-					require.Equal(t, baseline, pool.RibOut.Metrics().LiveSlots, "pool references must return to exact baseline")
+					require.Equal(t, baseline, pool.RibOut.Figures().Live, "pool references must return to exact baseline")
 
 					// Successor session starts with completely empty state.
 					r.peerMu.RLock()

@@ -1,13 +1,13 @@
 package storage
 
 import (
+	"encoding/binary"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
-	pool "github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 )
 
 // Test attribute wire bytes (flags + type + length + value).
@@ -45,39 +45,37 @@ var (
 
 // TestParseAttributes_Origin verifies ORIGIN attribute parsing.
 //
-// VALIDATES: ORIGIN attribute parsed and interned in Origin pool.
-// PREVENTS: ORIGIN being stored in wrong pool or blob.
+// VALIDATES: ORIGIN is a number in the attribute list, and nothing else is there.
+// PREVENTS: ORIGIN being stored in the wrong field, or as octets in a table.
 func TestParseAttributes_Origin(t *testing.T) {
 	entry, err := ParseAttributes(wireOriginIGP)
 	require.NoError(t, err)
 	defer entry.Release()
 
-	b := entry.GetBundle()
-	assert.True(t, b.HasOrigin(), "ORIGIN should be present")
-	assert.Equal(t, uint8(2), b.Origin.PoolIdx(), "should use Origin pool (idx=2)")
-
-	data, err := pool.Origin.Get(b.Origin)
-	require.NoError(t, err)
-	assert.Equal(t, []byte{0x00}, data, "ORIGIN value should be IGP (0)")
+	origin, ok := entry.Attributes().Origin()
+	assert.True(t, ok, "ORIGIN should be present")
+	assert.Equal(t, attribute.OriginIGP, origin, "ORIGIN value should be IGP (0)")
+	assert.Equal(t, attributeList{present: carriesOrigin}, listOf(t, &entry), "ORIGIN should be all the list holds")
 }
 
 // TestParseAttributes_ASPath verifies AS_PATH attribute parsing.
 //
-// VALIDATES: AS_PATH attribute parsed and interned in ASPath pool.
-// PREVENTS: AS_PATH being stored in wrong pool.
+// VALIDATES: AS_PATH is stored apart from the attribute list, as received.
+// PREVENTS: AS_PATH being stored in the list, so that few routes share one.
 func TestParseAttributes_ASPath(t *testing.T) {
 	entry, err := ParseAttributes(wireASPath65001)
 	require.NoError(t, err)
 	defer entry.Release()
 
 	assert.True(t, entry.HasASPath(), "AS_PATH should be present")
-	assert.Equal(t, uint8(3), entry.ASPath.PoolIdx(), "should use ASPath pool (idx=3)")
+	assert.Equal(t, wireASPath65001[3:], asPathOf(t, &entry), "AS_PATH should be in the table of paths")
+	assert.Equal(t, attributeList{}, listOf(t, &entry), "the list should hold no part of the AS_PATH")
 }
 
 // TestParseAttributes_AllTypes verifies all known attribute types are parsed.
 //
-// VALIDATES: Each attribute type goes to its dedicated pool.
-// PREVENTS: Attributes being misrouted to wrong pools.
+// VALIDATES: Each attribute type goes to its own field or table.
+// PREVENTS: Attributes being misrouted to the wrong one.
 func TestParseAttributes_AllTypes(t *testing.T) {
 	raw := concat(
 		wireOriginIGP,
@@ -92,64 +90,72 @@ func TestParseAttributes_AllTypes(t *testing.T) {
 	require.NoError(t, err)
 	defer entry.Release()
 
-	b := entry.GetBundle()
-	assert.True(t, b.HasOrigin(), "ORIGIN should be present")
+	b := entry.Attributes()
+	origin, hasOrigin := b.Origin()
+	med, hasMED := b.MED()
+	localPref, hasLocalPref := b.LocalPref()
+	assert.True(t, hasOrigin, "ORIGIN should be present")
 	assert.True(t, entry.HasASPath(), "AS_PATH should be present")
 	assert.True(t, b.HasNextHop(), "NEXT_HOP should be present")
-	assert.True(t, b.HasMED(), "MED should be present")
-	assert.True(t, b.HasLocalPref(), "LOCAL_PREF should be present")
+	assert.True(t, hasMED, "MED should be present")
+	assert.True(t, hasLocalPref, "LOCAL_PREF should be present")
 	assert.True(t, b.HasCommunities(), "COMMUNITIES should be present")
 
-	assert.Equal(t, uint8(2), b.Origin.PoolIdx(), "Origin pool idx")
-	assert.Equal(t, uint8(3), entry.ASPath.PoolIdx(), "ASPath pool idx")
-	assert.Equal(t, uint8(6), b.NextHop.PoolIdx(), "NextHop pool idx")
-	assert.Equal(t, uint8(5), b.MED.PoolIdx(), "MED pool idx")
-	assert.Equal(t, uint8(4), b.LocalPref.PoolIdx(), "LocalPref pool idx")
-	assert.Equal(t, uint8(7), b.Communities.PoolIdx(), "Communities pool idx")
+	assert.Equal(t, attribute.OriginIGP, origin, "Origin value")
+	assert.Equal(t, wireASPath65001[3:], asPathOf(t, &entry), "AS_PATH value")
+	assert.Equal(t, wireNextHop[3:], valueOf(t, b.NextHop), "NEXT_HOP value")
+	assert.Equal(t, uint32(100), med, "MED value")
+	assert.Equal(t, uint32(100), localPref, "LOCAL_PREF value")
+	assert.Equal(t, wireCommunity[3:], valueOf(t, b.Communities), "COMMUNITIES value")
+	assert.False(t, b.HasOtherAttrs(), "none of them should be in OtherAttrs")
 }
 
 // TestParseAttributes_Optional verifies missing optional attributes.
 //
-// VALIDATES: Missing attributes have InvalidHandle, not zero handle.
-// PREVENTS: Spurious pool lookups for absent attributes.
+// VALIDATES: A missing attribute has no reference and no presence bit.
+// PREVENTS: Spurious lookups for absent attributes.
 func TestParseAttributes_Optional(t *testing.T) {
 	entry, err := ParseAttributes(wireOriginIGP)
 	require.NoError(t, err)
 	defer entry.Release()
 
-	b := entry.GetBundle()
-	assert.True(t, b.HasOrigin(), "ORIGIN should be present")
+	b := entry.Attributes()
+	_, hasOrigin := b.Origin()
+	_, hasMED := b.MED()
+	_, hasLocalPref := b.LocalPref()
+	assert.True(t, hasOrigin, "ORIGIN should be present")
 	assert.False(t, entry.HasASPath(), "AS_PATH should be absent")
 	assert.False(t, b.HasNextHop(), "NEXT_HOP should be absent")
-	assert.False(t, b.HasMED(), "MED should be absent")
-	assert.False(t, b.HasLocalPref(), "LOCAL_PREF should be absent")
+	assert.False(t, hasMED, "MED should be absent")
+	assert.False(t, hasLocalPref, "LOCAL_PREF should be absent")
 	assert.False(t, b.HasCommunities(), "COMMUNITIES should be absent")
 
-	assert.Equal(t, attrpool.InvalidHandle, entry.ASPath)
-	assert.Equal(t, attrpool.InvalidHandle, b.MED)
+	assert.True(t, entry.ASPathRef().IsNone())
+	assert.Equal(t, carriesOrigin, b.stored.present)
 }
 
 // TestParseAttributes_Unknown verifies unknown attributes go to OtherAttrs.
 //
-// VALIDATES: Unknown attribute types stored in OtherAttrs pool as blob.
+// VALIDATES: Unknown attribute types are stored in the OtherAttrs table as one value.
 // PREVENTS: Unknown attributes being silently dropped.
 func TestParseAttributes_Unknown(t *testing.T) {
 	entry, err := ParseAttributes(wireUnknown)
 	require.NoError(t, err)
 	defer entry.Release()
 
-	b := entry.GetBundle()
+	b := entry.Attributes()
 	assert.True(t, b.HasOtherAttrs(), "OtherAttrs should be present")
-	assert.Equal(t, uint8(14), b.OtherAttrs.PoolIdx(), "should use OtherAttrs pool (idx=14)")
+	assert.Equal(t, []byte{0x63, 0xC0, 0x00, 0x02, 0xAB, 0xCD}, valueOf(t, b.OtherAttrs), "should be in the OtherAttrs table")
 
-	assert.False(t, b.HasOrigin())
+	_, hasOrigin := b.Origin()
+	assert.False(t, hasOrigin)
 	assert.False(t, entry.HasASPath())
 }
 
 // TestParseAttributes_MixedKnownUnknown verifies mixed attribute handling.
 //
-// VALIDATES: Known attrs go to typed pools, unknown to OtherAttrs.
-// PREVENTS: Unknown attrs polluting typed pools.
+// VALIDATES: Known attributes go to their own fields, unknown ones to OtherAttrs.
+// PREVENTS: Unknown attributes polluting the fields of others.
 func TestParseAttributes_MixedKnownUnknown(t *testing.T) {
 	raw := concat(wireOriginIGP, wireUnknown, wireLocalPref100)
 
@@ -157,28 +163,31 @@ func TestParseAttributes_MixedKnownUnknown(t *testing.T) {
 	require.NoError(t, err)
 	defer entry.Release()
 
-	assert.True(t, entry.GetBundle().HasOrigin(), "ORIGIN should be present")
-	assert.True(t, entry.GetBundle().HasLocalPref(), "LOCAL_PREF should be present")
-	assert.True(t, entry.GetBundle().HasOtherAttrs(), "OtherAttrs should be present")
+	_, hasOrigin := entry.Attributes().Origin()
+	_, hasLocalPref := entry.Attributes().LocalPref()
+	assert.True(t, hasOrigin, "ORIGIN should be present")
+	assert.True(t, hasLocalPref, "LOCAL_PREF should be present")
+	assert.True(t, entry.Attributes().HasOtherAttrs(), "OtherAttrs should be present")
 }
 
 // TestParseAttributes_Empty verifies empty input handling.
 //
-// VALIDATES: Empty input returns valid entry with all InvalidHandle.
+// VALIDATES: Empty input returns a valid entry that names no attribute.
 // PREVENTS: Panic or error on empty attribute bytes.
 func TestParseAttributes_Empty(t *testing.T) {
 	entry, err := ParseAttributes([]byte{})
 	require.NoError(t, err)
 	defer entry.Release()
 
-	assert.False(t, entry.GetBundle().HasOrigin())
+	_, hasOrigin := entry.Attributes().Origin()
+	assert.False(t, hasOrigin)
 	assert.False(t, entry.HasASPath())
-	assert.False(t, entry.GetBundle().HasOtherAttrs())
+	assert.False(t, entry.Attributes().HasOtherAttrs())
 }
 
-// TestParseAttributes_Deduplication verifies same attrs return same handles.
+// TestParseAttributes_Deduplication verifies same attrs share one stored list.
 //
-// VALIDATES: Parsing same raw bytes twice returns same pool slots.
+// VALIDATES: Parsing same raw bytes twice returns the same reference.
 // PREVENTS: Duplicate storage of identical attributes.
 func TestParseAttributes_Deduplication(t *testing.T) {
 	entry1, err := ParseAttributes(wireOriginIGP)
@@ -189,8 +198,7 @@ func TestParseAttributes_Deduplication(t *testing.T) {
 	require.NoError(t, err)
 	defer entry2.Release()
 
-	assert.Equal(t, entry1.GetBundle().Origin.Slot(), entry2.GetBundle().Origin.Slot(),
-		"same ORIGIN should share pool slot")
+	assert.Equal(t, entry1.list, entry2.list, "same ORIGIN should share one attribute list")
 }
 
 // TestParseAttributes_ExtendedLength verifies extended length attribute parsing.
@@ -214,9 +222,9 @@ func TestParseAttributes_ExtendedLength(t *testing.T) {
 	require.NoError(t, err)
 	defer entry.Release()
 
-	assert.True(t, entry.GetBundle().HasCommunities(), "COMMUNITIES should be present")
+	assert.True(t, entry.Attributes().HasCommunities(), "COMMUNITIES should be present")
 
-	data, err := pool.Communities.Get(entry.GetBundle().Communities)
+	data, err := entry.Attributes().Communities()
 	require.NoError(t, err)
 	assert.Len(t, data, 256, "should have 256 bytes of community data")
 }
@@ -234,11 +242,11 @@ func TestParseAttributes_PreservesFlags(t *testing.T) {
 	require.NoError(t, err)
 	defer entry.Release()
 
-	assert.True(t, entry.GetBundle().HasOtherAttrs())
+	assert.True(t, entry.Attributes().HasOtherAttrs())
 
 	// OtherAttrs uses storage format: [type][flags][length_16bit][value].
 	// This allows sorting by type code during reconstruction.
-	data, err := pool.OtherAttrs.Get(entry.GetBundle().OtherAttrs)
+	data, err := entry.Attributes().OtherAttrs()
 	require.NoError(t, err)
 
 	// Expected: type=0x63, flags=0xE0, length=0x0002, value=0xAB 0xCD.
@@ -266,11 +274,11 @@ func TestParseAttributes_ExtendedLengthInOther(t *testing.T) {
 	require.NoError(t, err)
 	defer entry.Release()
 
-	assert.True(t, entry.GetBundle().HasOtherAttrs())
+	assert.True(t, entry.Attributes().HasOtherAttrs())
 
 	// OtherAttrs uses storage format: [type][flags][length_16bit][value].
 	// For 256-byte value: type=0x63, flags=0xD0, length=0x0100, value=256 bytes.
-	data, err := pool.OtherAttrs.Get(entry.GetBundle().OtherAttrs)
+	data, err := entry.Attributes().OtherAttrs()
 	require.NoError(t, err)
 
 	// Header: 4 bytes (type + flags + length_16bit) + 256 bytes value = 260 bytes.
@@ -320,10 +328,12 @@ func TestParseAttributes_BoundaryOrigin(t *testing.T) {
 			require.NoError(t, err)
 			defer entry.Release()
 
-			assert.True(t, entry.GetBundle().HasOrigin())
-			data, err := pool.Origin.Get(entry.GetBundle().Origin)
+			origin, ok := entry.Attributes().Origin()
+			assert.True(t, ok)
+			assert.Equal(t, tt.value, byte(origin))
+			again, err := entry.ToWireBytes()
 			require.NoError(t, err)
-			assert.Equal(t, []byte{tt.value}, data)
+			assert.Equal(t, wire, again)
 		})
 	}
 }
@@ -350,10 +360,12 @@ func TestParseAttributes_BoundaryLocalPref(t *testing.T) {
 			require.NoError(t, err)
 			defer entry.Release()
 
-			assert.True(t, entry.GetBundle().HasLocalPref())
-			data, err := pool.LocalPref.Get(entry.GetBundle().LocalPref)
+			localPref, ok := entry.Attributes().LocalPref()
+			assert.True(t, ok)
+			assert.Equal(t, tt.value, binary.BigEndian.AppendUint32(nil, localPref))
+			again, err := entry.ToWireBytes()
 			require.NoError(t, err)
-			assert.Equal(t, tt.value, data)
+			assert.Equal(t, wire, again)
 		})
 	}
 }
@@ -380,10 +392,12 @@ func TestParseAttributes_BoundaryMED(t *testing.T) {
 			require.NoError(t, err)
 			defer entry.Release()
 
-			assert.True(t, entry.GetBundle().HasMED())
-			data, err := pool.MED.Get(entry.GetBundle().MED)
+			med, ok := entry.Attributes().MED()
+			assert.True(t, ok)
+			assert.Equal(t, tt.value, binary.BigEndian.AppendUint32(nil, med))
+			again, err := entry.ToWireBytes()
 			require.NoError(t, err)
-			assert.Equal(t, tt.value, data)
+			assert.Equal(t, wire, again)
 		})
 	}
 }

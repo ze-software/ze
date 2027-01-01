@@ -579,7 +579,7 @@ func scaleIRRRouteFields(peerName, prefix string) json.RawMessage {
 // VALIDATES: AC-54 of spec-vrf-4e-2-bgp-vrf-engine and
 // plan/records/ruling-vrf-single-process-protocols.md — 50 named VRFs with BGP
 // peers stay flat in plugin/process count, share one multi-VRF reactor, share
-// one bgp-rib process and attrpool, share one bgp-rpki process with one RTR
+// one bgp-rib process and its attribute tables, share one bgp-rpki process with one RTR
 // session / ROACache / aSPACache, and share one bgp-filter-irr process with one
 // compiled dataset cache, one interest key, and O(1) coordinator goroutines.
 // PREVENTS: Per-VRF process multiplication, per-VRF RPKI/IRR cache duplication,
@@ -682,7 +682,17 @@ func TestBGP50VRFScaleFootprint(t *testing.T) {
 
 		h := startScalePlugin(t, "bgp-rib", sections, nil)
 
-		dedupBefore := pool.ASPath.Metrics().InternHits
+		// The paths that the one process found in its AS path table already.
+		pathHits := func() uint64 {
+			for _, table := range pool.AllNamedPools() {
+				if table.Name() == "as-path" {
+					return table.Figures().Hits
+				}
+			}
+			t.Fatal("bgp-rib has no table of AS paths")
+			return 0
+		}
+		dedupBefore := pathHits()
 		encodedBody := base64.StdEncoding.EncodeToString(scaleIPv4UpdateBody())
 
 		ctx, cancel := context.WithTimeout(t.Context(), scaleRPCTimeout)
@@ -713,9 +723,8 @@ func TestBGP50VRFScaleFootprint(t *testing.T) {
 			assert.Equal(t, rpc.StatusError, refused.Status, "unconfigured table 1555 must be refused")
 		}
 
-		dedupAfter := pool.ASPath.Metrics().InternHits
-		assert.GreaterOrEqual(t, dedupAfter-dedupBefore, int64(scaleVRFCount-1),
-			"all 50 VRFs inside one bgp-rib process must deduplicate identical AS_PATH through one shared attrpool")
+		assert.GreaterOrEqual(t, pathHits()-dedupBefore, uint64(scaleVRFCount-1),
+			"all 50 VRFs inside one bgp-rib process must share each AS_PATH through one table")
 
 		for _, idx := range []int{1, scaleVRFCount} {
 			vrf := scaleVRFName(idx)

@@ -106,6 +106,9 @@ func TestLLGRSentLifecycleOwnership(t *testing.T) {
 					if !bytes.Equal(wire, wantAttrs) {
 						t.Fatal("decoration changed unrelated wire attributes")
 					}
+					if !sentBlockHeld(t, original) {
+						t.Fatal("mutation released another destination's shared attributes")
+					}
 					unchanged, err := pool.SentBlock(original)
 					if err != nil || !bytes.Equal(unchanged, attrs) {
 						t.Fatal("mutation damaged shared attributes")
@@ -180,12 +183,15 @@ func TestLLGRSentLifecycleOwnership(t *testing.T) {
 					t.Fatal("purge removed another path's refreshed ownership")
 				}
 				if operation != "no-llgr" {
-					if _, err := pool.SentBlock(removedHandle); err == nil {
+					if sentBlockHeld(t, removedHandle) {
 						t.Fatal("purged decorated attribute reference leaked")
 					}
 				}
 				if r.ribOut.FamilyLen(202, tc.fam) != 1 {
 					t.Fatal("purge removed another source's advertisement")
+				}
+				if !sentBlockHeld(t, original) {
+					t.Fatal("purge took the reference of another destination")
 				}
 				if wire, err := pool.SentBlock(original); err != nil || !bytes.Equal(wire, attrs) {
 					t.Fatal("purge released another destination's shared attributes")

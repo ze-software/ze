@@ -4,7 +4,6 @@ package adj_rib_in
 
 import (
 	"encoding/binary"
-	"encoding/hex"
 
 	"github.com/ze-software/ze/internal/component/bgp/retention"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
@@ -48,37 +47,38 @@ func (r *AdjRIBInManager) handleRetainedValidationEvent(delivered string) (bool,
 // Caller MUST hold mu and finish with unlockValidation through publication.
 func (r *AdjRIBInManager) retireValidationConnectionLocked(source receivedPeer, connection uint64, keep map[family.Family]bool) {
 	var removed []compactRouteKey
-	if routes := r.ribIn[source]; routes != nil {
-		routes.Range(func(key compactRouteKey, _ uint64, route *RawRoute) bool {
-			if route.ConnectionID != connection {
-				return true
-			}
-			if keep[key.Fam] {
-				route.retainedForValidation = true
-				return true
-			}
-			if route.retainedForValidation {
-				return true
-			}
-			removed = append(removed, key)
+	r.store.table(source).walkAfter(0, func(route storedRoute) bool {
+		facts := route.facts()
+		if facts.connectionID != connection {
 			return true
-		})
-	}
+		}
+		if keep[facts.family] {
+			verdict := facts.routeVerdict
+			verdict.retained = true
+			r.setVerdictLocked(source, route, verdict)
+			return true
+		}
+		if facts.retained {
+			return true
+		}
+		removed = append(removed, route.key())
+		return true
+	})
 	for _, key := range removed {
 		r.removeInstalled(source, key)
 	}
-	for key, route := range r.pending {
+	for key, pending := range r.pending {
 		if key.Peer != source {
 			continue
 		}
-		if route.route.ConnectionID != connection {
+		if r.pendingFactsLocked(pending).connectionID != connection {
 			continue
 		}
 		if keep[key.Route.Fam] {
-			route.route.retainedForValidation = true
+			pending.verdict.retained = true
 			continue
 		}
-		if route.route.retainedForValidation {
+		if pending.verdict.retained {
 			continue
 		}
 		r.removePending(source, key.Route)
@@ -111,10 +111,8 @@ func (r *AdjRIBInManager) pruneValidationMetadataLocked(source receivedPeer) {
 	if _, live := r.sourceLive[source.owner]; live {
 		return
 	}
-	if routes := r.ribIn[source]; routes != nil {
-		if routes.Len() != 0 {
-			return
-		}
+	if r.store.table(source).length() != 0 {
+		return
 	}
 	for key := range r.pending {
 		if key.Peer == source {
@@ -125,61 +123,81 @@ func (r *AdjRIBInManager) pruneValidationMetadataLocked(source receivedPeer) {
 }
 
 // rawNoLLGR reads original authoritative bytes, not the later LLGR_STALE
-// decoration. An invalid hex carrier refuses cleanup before any mutation.
-func rawNoLLGR(route *RawRoute) (bool, error) {
-	raw, err := hex.DecodeString(route.AttrHex)
-	if err != nil {
-		return false, err
-	}
-	iterator := attribute.NewAttrIterator(raw)
+// decoration. attributes is the stored attribute section of one route.
+func rawNoLLGR(attributes []byte) bool {
+	iterator := attribute.NewAttrIterator(attributes)
 	for code, _, value, ok := iterator.Next(); ok; code, _, value, ok = iterator.Next() {
 		if code != attribute.AttrCommunity {
 			continue
 		}
 		for off := 0; off+4 <= len(value); off += 4 {
 			if attribute.Community(binary.BigEndian.Uint32(value[off:])) == attribute.CommunityNoLLGR {
-				return true, nil
+				return true
 			}
 		}
 	}
-	return false, nil
+	return false
 }
 
 // cleanupValidationConnectionLocked closes admission before the final source
 // purge. It removes only actual old physical entries; successor and sibling
-// values cannot be selected by address. Caller MUST hold mu and publish after.
+// values cannot be selected by address. Stored attributes that cannot be read
+// refuse the cleanup before any mutation. Caller MUST hold mu and publish after.
 func (r *AdjRIBInManager) cleanupValidationConnectionLocked(source receivedPeer, cleanup retention.Cleanup) error {
+	table := r.store.table(source)
 	selected := make(map[compactRouteKey]struct{})
+	// matches reports whether the cleanup names the route that facts and
+	// attributes describe. attributes is asked only when its answer depends on it.
+	matches := func(facts *routeFacts, attributes func() ([]byte, error)) (bool, error) {
+		if facts.connectionID != cleanup.Connection() {
+			return false, nil
+		}
+		if !cleanup.MatchesFamily(facts.family) {
+			return false, nil
+		}
+		if !cleanup.NoLLGROnly() {
+			return true, nil
+		}
+		raw, err := attributes()
+		if err != nil {
+			return false, err
+		}
+		return rawNoLLGR(raw), nil
+	}
 	var failure error
-	visit := func(key compactRouteKey, route *RawRoute) {
-		if route.ConnectionID != cleanup.Connection() {
-			return
+	table.walkAfter(0, func(route storedRoute) bool {
+		facts := route.facts()
+		named, err := matches(&facts, func() ([]byte, error) {
+			attributes, _, err := route.octets()
+			return attributes, err
+		})
+		if err != nil {
+			failure = err
+			return false
 		}
-		if !cleanup.MatchesFamily(key.Fam) {
-			return
+		if named {
+			selected[route.key()] = struct{}{}
 		}
-		if cleanup.NoLLGROnly() {
-			present, err := rawNoLLGR(route)
-			if err != nil {
-				failure = err
-				return
-			}
-			if !present {
-				return
-			}
-		}
-		selected[key] = struct{}{}
-	}
-	if routes := r.ribIn[source]; routes != nil {
-		routes.Range(func(key compactRouteKey, _ uint64, route *RawRoute) bool { visit(key, route); return failure == nil })
-	}
-	for key, route := range r.pending {
-		if key.Peer == source {
-			visit(key.Route, route.route)
-		}
-	}
+		return true
+	})
 	if failure != nil {
 		return failure
+	}
+	for key, pending := range r.pending {
+		if key.Peer != source {
+			continue
+		}
+		facts := r.pendingFactsLocked(pending)
+		named, err := matches(&facts, func() ([]byte, error) {
+			attributes, _, err := table.updateOctets(pending.update)
+			return attributes, err
+		})
+		if err != nil {
+			return err
+		}
+		if named {
+			selected[key.Route] = struct{}{}
+		}
 	}
 	for key := range selected {
 		r.removeInstalled(source, key)

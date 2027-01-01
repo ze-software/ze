@@ -347,8 +347,8 @@ network {
   into canonical `import` and `export` lists on load, `ze config fmt`, and
   commit so later single-direction edits preserve the other direction.
 - **CE BGP versus non-BGP customer VRFs:** An instance with a `bgp` block
-  exchanges customer routes with CE peers. It shares `attrpool.Handle` values
-  zero-copy across `default` VPN tables. By default, Ze strips all CE Route
+  exchanges customer routes with CE peers. Its routes share their
+  stored attributes with the VPN routes of `default`. By default, Ze strips all CE Route
   Targets before it attaches `export` Route Targets (RFC 4364 Section 4.3.1).
   List permitted targets under `allow-ce` to keep matching CE Route Targets and
   drop unauthorized routes. Customer instances without `bgp` export connected,

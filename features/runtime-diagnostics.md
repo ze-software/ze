@@ -14,7 +14,7 @@
 | Docs | docs/guide/command-reference.md |
 | Doc review | 2026-12-31: The L2TP, traffic and pool YANG modules register the commands listed here, and the command reference has `show system subsystem list` in place of `subsystem-list`. |
 | Defect review | 2026-10-07: no journal row or immediate spec names these packages |
-| Extra criteria | supported: show l2tp observer, cqm, echo and reliable answer on a live session = test/l2tp/l2tp-runtime-diagnostics.ci; supported: show traffic control answers on a live qdisc = test/traffic/traffic-control-show.ci; supported: show metrics pool answers on a live daemon = test/plugin/metrics-pool-show.ci |
+| Extra criteria | supported: show l2tp observer, cqm, echo and reliable answer on a live session = test/l2tp/l2tp-runtime-diagnostics.ci; supported: show traffic control answers on a live qdisc = test/traffic/traffic-control-show.ci; supported: show metrics pool answers on a live daemon = test/plugin/bgp-pool-stats.ci |
 
 ## Description
 

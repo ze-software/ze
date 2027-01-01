@@ -508,7 +508,9 @@ func validateReplayResultBinding(res *rpc.ReplayResult, target replayDestination
 
 // stageFromTransition builds a RIB-owned replayInFlightStage from a prepared
 // offer/renew reply, cloning Candidate bytes out of the response and taking an
-// owned pool reference on any distinct pre-policy input handle.
+// owned pool reference on any distinct pre-policy input handle. A stage whose
+// reference is refused has no recorded input: a restore of it is canceled before
+// its commit (stageSourceStillDesiredLocked), and a denial keeps nothing to offer.
 func stageFromTransition(req *replayTransitionRequest, txID uint64, res *rpc.ReplayResult) *replayInFlightStage {
 	stage := &replayInFlightStage{
 		txID:               txID,
@@ -553,18 +555,12 @@ func stageFromTransition(req *replayTransitionRequest, txID uint64, res *rpc.Rep
 		stage.inputMeta = e.InputMeta
 		switch e.InputKind {
 		case ribOutInputDistinct:
-			if !e.InputHandle.IsNone() {
-				stage.inputKind = ribOutInputDistinct
-				stage.inputHandle = e.InputHandle
-				_ = pool.RetainSent(stage.inputHandle)
-			}
+			stage.inputKind, stage.inputHandle = holdInput(e.InputHandle)
 		case ribOutInputSharesSent:
 			if e.AttrHandle.IsNone() {
 				stage.inputKind = ribOutInputEmpty
 			} else {
-				stage.inputKind = ribOutInputDistinct
-				stage.inputHandle = e.AttrHandle
-				_ = pool.RetainSent(stage.inputHandle)
+				stage.inputKind, stage.inputHandle = holdInput(e.AttrHandle)
 			}
 		case ribOutInputEmpty:
 			stage.inputKind = ribOutInputEmpty
@@ -595,9 +591,8 @@ func stageFromTransition(req *replayTransitionRequest, txID uint64, res *rpc.Rep
 		stage.inputASN4 = p.inputASN4
 		stage.inputMPNextHop = p.inputMPNextHop
 		stage.inputMeta = p.inputMeta
-		if p.inputKind == ribOutInputDistinct && !p.inputHandle.IsNone() {
-			stage.inputHandle = p.inputHandle
-			_ = pool.RetainSent(stage.inputHandle)
+		if p.inputKind == ribOutInputDistinct {
+			stage.inputKind, stage.inputHandle = holdInput(p.inputHandle)
 		}
 	}
 	return stage
@@ -1150,10 +1145,7 @@ func (r *RIBManager) applyCommittedStage(stage *replayInFlightStage, res *rpc.Re
 	// W -> S2 restoration: extract and store post-policy attributes from the
 	// RIB-staged effective wire UPDATE BEFORE taking peerMu.
 	postAttrs, nextHop := parseCandidateAttrsAndNextHop(stage.candidate)
-	var sentRef pool.SentRef
-	if len(postAttrs) > 0 {
-		sentRef, _ = pool.StoreSent(postAttrs)
-	}
+	sentRef, sentStored := r.storeSentBlock(stage.peer.String(), postAttrs)
 	defer pool.ReleaseSent(sentRef)
 
 	r.peerMu.Lock()
@@ -1225,6 +1217,9 @@ func (r *RIBManager) applyCommittedStage(stage *replayInFlightStage, res *rpc.Re
 		InputHandle:        stage.inputHandle,
 		InputMPNextHop:     stage.inputMPNextHop,
 		InputMeta:          stage.inputMeta,
+	}
+	if !sentStored {
+		restored.forgetBlocks()
 	}
 	restored.addRefs()
 	if prev, hadPrev := r.ribOut.Set(stage.destinationOwner, stage.family, stage.key, restored); hadPrev {
@@ -1308,9 +1303,12 @@ func (r *RIBManager) applyCommittedDenialLocked(stage *replayInFlightStage, res 
 		denialReceipt:      res.DenialReceipt,
 		denialCut:          res.Cut,
 	}
-	if stage.inputKind == ribOutInputDistinct && !stage.inputHandle.IsNone() {
-		pending.inputHandle = stage.inputHandle
-		_ = pool.RetainSent(pending.inputHandle)
+	if stage.inputKind == ribOutInputDistinct {
+		pending.inputKind, pending.inputHandle = holdInput(stage.inputHandle)
+		if pending.inputKind == ribOutInputUnrecorded {
+			r.removePendingDesiredLocked(pk)
+			return
+		}
 	}
 	r.storePendingDesiredLocked(pending)
 }

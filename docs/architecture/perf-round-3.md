@@ -85,8 +85,8 @@ with no intermediate strings.
 
 For the pool-backed path (`enrichRouteMapFromEntry`, Adj-RIB-In), a fourth
 wrapper (`communityByteList`) operates on raw bytes. It copies the bytes at
-enrichment time because `attrpool.Pool.Get` returns a reference into
-shard-internal storage, and pool compaction can run concurrently before
+enrichment time because the attribute table lends its own octets, and they can
+be freed and used again once the read is over, before
 `json.Marshal` executes. One byte-slice copy replacing N string allocations
 is still a large win.
 

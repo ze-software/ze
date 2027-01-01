@@ -21,7 +21,8 @@ type nextHopPlace func(block []byte) int
 // splitBaseAttributes copies into dst the attributes of one UPDATE that are the
 // same for every route it carries, in wire order, and returns the octets
 // written. Two UPDATEs that differ only in what it leaves out share one stored
-// value.
+// value. leftOut is the address in the NEXT_HOP it left out, borrowed from
+// attributes, and nil when it left none out.
 //
 // It always leaves out MP_REACH_NLRI and MP_UNREACH_NLRI: the store keeps each
 // route's own next hop and NLRI, and the other prefixes belong to other routes.
@@ -34,15 +35,15 @@ type nextHopPlace func(block []byte) int
 // frame, the rest is kept once, verbatim: nothing after it can be told apart,
 // so NEXT_HOP stays too. dst MUST hold len(attributes) octets and MUST NOT
 // overlap attributes.
-func splitBaseAttributes(dst, attributes []byte, place nextHopPlace) int {
+func splitBaseAttributes(dst, attributes []byte, place nextHopPlace) (octets int, leftOut []byte) {
 	without := copyBaseAttributes(dst, attributes, false)
 	if without.nextHops == 0 {
-		return without.octets
+		return without.octets, nil
 	}
 	if without.restores(dst, place) {
-		return without.octets
+		return without.octets, without.nextHop[len(without.nextHop)-4:]
 	}
-	return copyBaseAttributes(dst, attributes, true).octets
+	return copyBaseAttributes(dst, attributes, true).octets, nil
 }
 
 // baseCopy is what copyBaseAttributes wrote and the NEXT_HOP it met.
@@ -90,10 +91,6 @@ func copyBaseAttributes(dst, attributes []byte, keepNextHop bool) baseCopy {
 	}
 }
 
-// relayNextHopOctets is the size of the NEXT_HOP the relay writes: flags,
-// code, one length octet and an IPv4 address (RFC 4271 Section 4.3).
-const relayNextHopOctets = 7
-
 // restores reports whether putting NEXT_HOP back into dst, which the copy left
 // without it, gives the received octets.
 func (c *baseCopy) restores(dst []byte, place nextHopPlace) bool {
@@ -103,7 +100,7 @@ func (c *baseCopy) restores(dst []byte, place nextHopPlace) bool {
 	if c.nextHops != 1 {
 		return false
 	}
-	if len(c.nextHop) != relayNextHopOctets {
+	if len(c.nextHop) != attribute.NextHopAttributeOctets {
 		return false
 	}
 	if c.nextHop[0] != byte(attribute.FlagTransitive) {

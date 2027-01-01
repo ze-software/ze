@@ -86,25 +86,3 @@ func (r *AdjRIBInManager) adjustFilteredCountLocked(addr netip.Addr, delta int) 
 	}
 	setFilteredRoutesMetricInInstance(r.networkInstance, addr, next)
 }
-
-// putInstalledRouteLocked inserts or replaces an installed Adj-RIB-In entry
-// and maintains the per-peer import-filtered gauge. Caller MUST hold r.mu.
-func (r *AdjRIBInManager) putInstalledRouteLocked(peerAddr receivedPeer, rk compactRouteKey, route *RawRoute) {
-	routes := r.ribIn[peerAddr]
-	if routes == nil {
-		routes = newSeqMap()
-		r.ribIn[peerAddr] = routes
-	}
-	delta := 0
-	if old, existed := routes.Get(rk); existed && old.ImportFiltered {
-		delta--
-	}
-	if route.ImportFiltered {
-		delta++
-	}
-	r.seqCounter++
-	routes.Put(rk, r.seqCounter, route)
-	if delta != 0 {
-		r.adjustFilteredCountLocked(peerAddr.address, delta)
-	}
-}

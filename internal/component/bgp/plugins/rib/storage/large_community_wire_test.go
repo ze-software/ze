@@ -35,7 +35,7 @@ func TestToWireBytesKeepsLargeCommunities(t *testing.T) {
 	entry, err := ParseAttributes(raw)
 	require.NoError(t, err)
 	defer entry.Release()
-	require.True(t, entry.GetBundle().hasLargeCommunities(), "code 32 is interned into its own pooled field")
+	require.True(t, entry.Attributes().HasLargeCommunities(), "code 32 is stored in a table of its own")
 
 	wire, err := entry.ToWireBytes()
 	require.NoError(t, err)

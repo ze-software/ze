@@ -39,6 +39,9 @@ const (
 	updateImportFiltered uint8 = 1 << iota
 	updateHasPathID
 	updateUnversioned // The message ID is zero, and message is unused.
+	// The source sent a NEXT_HOP with the routes' own next hop, and the stored
+	// attributes lack it. An UPDATE whose routes came in MP_REACH_NLRI has it unset.
+	updateNextHopLeftOut
 )
 
 // updateOrigin is what identifies where an UPDATE came from and which import
@@ -97,6 +100,10 @@ type updateLog struct {
 	vacant  []uint32
 	partial []uint32 // chunks offered for reuse, some already dropped
 	current uint32   // chunk taking new records, plus one; zero for none
+	// connections counts the live records of each connection, with no entry for
+	// none. Every received UPDATE asks whether an older connection still has one,
+	// and the origins of the chunks answer no only after all of them were read.
+	connections map[uint64]int
 }
 
 // at returns the chunk and the record ref names. A caller MUST hold a reference
@@ -140,6 +147,10 @@ func (l *updateLog) add(attributes attributesRef, nextHop nextHopRef, messageID 
 		chunk.records[slot] = record
 	}
 	chunk.live++
+	if l.connections == nil {
+		l.connections = make(map[uint64]int)
+	}
+	l.connections[origin.connectionID]++
 	return receivedRef(id*updateChunkSlots + uint32(slot) + 1), nil //nolint:gosec // slot is below updateChunkSlots
 }
 
@@ -240,7 +251,8 @@ func (c *updateChunk) useNextHop(ref nextHopRef) uint8 {
 	return uint8(free) //nolint:gosec // fewer live next hops than live records, and a slot is free
 }
 
-// setOrigin moves a record with one reference to another origin.
+// setOrigin moves a record with one reference to another origin. The caller MUST
+// keep the connection, whose records updateLog.connections counts.
 func (c *updateChunk) setOrigin(record *updateRecord, origin updateOrigin) {
 	c.origins[record.origin].records--
 	record.origin = c.useOrigin(origin)
@@ -270,6 +282,11 @@ func (l *updateLog) release(ref receivedRef) (attributes attributesRef, nextHop 
 		return attributesRef{}, nextHopRef{}, false
 	}
 	attributes, nextHop = record.attributes, chunk.nextHops[record.nextHop].ref
+	connection := chunk.origins[record.origin].connectionID
+	l.connections[connection]--
+	if l.connections[connection] == 0 {
+		delete(l.connections, connection)
+	}
 	chunk.origins[record.origin].records--
 	chunk.nextHops[record.nextHop].records--
 	slot := uint32(ref) - 1

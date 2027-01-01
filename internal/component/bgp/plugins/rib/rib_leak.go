@@ -373,31 +373,32 @@ func (target *RIBManager) applyLeakToTarget(rule *configredist.InstanceImportRul
 		snap.release()
 		return
 	}
-	if !snap.present {
+	withdraw := func() {
 		target.peerMu.Lock()
 		removed := target.vrfLeaks.deleteForKeyLocked(snap.sourceTable, snap.fam, snap.pfx, snap.seq)
 		target.peerMu.Unlock()
 		if removed {
 			target.reselectLeakedPrefix(snap.fam, snap.pfx)
 		}
+	}
+	if !snap.present {
+		withdraw()
 		return
 	}
 
 	sets, accept := rule.Accept(ribPolicyRouteFromLeak(&snap))
 	if !accept {
 		snap.release()
-		target.peerMu.Lock()
-		removed := target.vrfLeaks.deleteForKeyLocked(snap.sourceTable, snap.fam, snap.pfx, snap.seq)
-		target.peerMu.Unlock()
-		if removed {
-			target.reselectLeakedPrefix(snap.fam, snap.pfx)
-		}
+		withdraw()
 		return
 	}
 
 	if sets.HasMetric {
 		if err := overrideEntryMED(&snap.entry, sets.Metric); err != nil {
+			// The older leak has attributes that the source no longer has.
 			snap.release()
+			withdraw()
+			reportDerivedRefused(target.issues, target.metricInstance(), derivedLeak, snap.fam, snap.pfx.String(), err)
 			return
 		}
 	}

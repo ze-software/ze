@@ -82,7 +82,8 @@ func TestPendingValidationPresenceKeepsOriginalConnection(t *testing.T) {
 	peer := netip.MustParseAddr("192.0.2.188")
 	prefix := netip.MustParsePrefix("10.77.0.0/24")
 	key := compactRouteKey{Fam: family.IPv4Unicast, Prefix: prefix}
-	r.pending[pendingKey(receivedPeer{address: peer, owner: 1701}, key)] = &pendingRoute{route: &RawRoute{Family: family.IPv4Unicast, SourceOwner: 1701, ConnectionID: 41, MsgID: 71}}
+	routesFrom(t, r, receivedPeer{address: peer, owner: 1701}).Await(key, r.now(),
+		&hexRoute{Family: family.IPv4Unicast, SourceOwner: 1701, ConnectionID: 41, MsgID: 71})
 	query := ribevents.ValidationRoute{Peer: peer, PeerOwner: 1701, ConnectionID: 41, Family: family.IPv4Unicast, Prefix: prefix}
 	require.True(t, r.routePresent(query))
 	require.False(t, r.routeEligible(query, 71))

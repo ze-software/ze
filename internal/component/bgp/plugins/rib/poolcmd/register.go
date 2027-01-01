@@ -13,6 +13,7 @@ func init() {
 	)
 	command.RegisterShape([]string{"show metrics pool"}, command.ShapeTab)
 	command.RegisterColumns([]string{"show metrics pool"}, command.ColumnOrder{
-		"name", "live-slots", "dead-slots", "live-bytes", "dead-bytes", "intern", "hits", "dedup-rate",
+		"name", "live-slots", "waiting-slots", "free-slots",
+		"live-bytes", "waiting-bytes", "free-bytes", "intern", "hits", "dedup-rate",
 	})
 }

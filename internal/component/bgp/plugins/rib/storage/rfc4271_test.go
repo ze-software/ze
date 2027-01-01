@@ -164,8 +164,10 @@ func TestRFC4271OverlappingRoutesBothInstalled(t *testing.T) {
 	require.True(t, ok, "10.0.0.0/8 present")
 	moreEntry, ok := rib.lookupEntry(more)
 	require.True(t, ok, "10.0.0.0/24 present")
-	assert.True(t, lessEntry.GetBundle().HasLocalPref(), "covering route keeps its own attributes")
-	assert.True(t, moreEntry.GetBundle().HasMED(), "more specific keeps its own attributes")
+	_, lessHasLocalPref := lessEntry.Attributes().LocalPref()
+	_, moreHasMED := moreEntry.Attributes().MED()
+	assert.True(t, lessHasLocalPref, "covering route keeps its own attributes")
+	assert.True(t, moreHasMED, "more specific keeps its own attributes")
 }
 
 // TestRFC4271SamePrefixReplacesRatherThanAccumulates verifies the two-routes outcome is
@@ -192,8 +194,10 @@ func TestRFC4271SamePrefixReplacesRatherThanAccumulates(t *testing.T) {
 
 	entry, ok := rib.lookupEntry(nlriBytes)
 	require.True(t, ok)
-	assert.True(t, entry.GetBundle().HasMED(), "the newer route's attributes are in place")
-	assert.False(t, entry.GetBundle().HasLocalPref(), "the older route's attributes are gone")
+	_, hasMED := entry.Attributes().MED()
+	_, hasLocalPref := entry.Attributes().LocalPref()
+	assert.True(t, hasMED, "the newer route's attributes are in place")
+	assert.False(t, hasLocalPref, "the older route's attributes are gone")
 }
 
 // TestRFC4271WithdrawRemovesFromAdjRIBIn verifies a withdrawal removes the route.

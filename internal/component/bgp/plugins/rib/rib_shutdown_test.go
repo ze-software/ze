@@ -797,7 +797,14 @@ func TestRIBCandidateSnapshotSurvivesRouteMutation(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("election did not reach its candidate snapshot")
 			}
+			// No other route has this next hop, so only the store and the election
+			// can hold its attributes.
+			stored, found := routes.Lookup(family.IPv4Unicast, prefix)
+			if !found {
+				t.Fatal("the candidate is not stored")
+			}
 			routes.Remove(family.IPv4Unicast, prefix)
+			requireStillHeld(t, &stored, "the election")
 			if replace {
 				routes.Insert(family.IPv4Unicast,
 					aigpSelectionAttrs([4]byte{192, 0, 2, 245}, nil, 200, 2), prefix)

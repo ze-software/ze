@@ -339,13 +339,14 @@ When a caller appends `family <afi/safi>` to a route-page form —
 the store validates `<afi/safi>` through `family.LookupFamily`, filters to that
 family before budgeting, and walks every live entry across all other sources
 without `Since(previousSequence)` or the sequence walk's per-source early stop
-(a route stored at a lower sequence can carry a higher `RawRoute.MsgID` and
+(a route stored at a lower sequence can carry a higher receive message ID and
 still be owed on a later page). A bounded max-heap (`replayTupleHeap`) keeps the
-lowest `(RawRoute.MsgID, store sequence)` tuples strictly greater than the
+lowest `(receive message ID, store sequence)` tuples strictly greater than the
 cursor that fit `ReplayPageBudget`, allowing a single oversized route to
 advance. If any eligible route of the requested family lacks a receive message
-ID (`RawRoute.MsgID == 0`), the scoped walk fails closed and names the source
-peer.
+ID (its UPDATE record has the flag `updateUnversioned`), the scoped walk fails closed
+and names the source peer.
+<!-- source: internal/component/bgp/plugins/adj_rib_in/compact_updates.go -- updateUnversioned -->
 
 Every family-scoped `ReplayPage` echoes its canonical `Family` (including on an
 empty final page), carries the last emitted `<msg-id>:<store-sequence>` tuple
@@ -368,7 +369,7 @@ caller runs out first, they end with a `ReplayUndecidedError` that names the sou
 transaction that decides the change. It names the source in its answer, and the caller
 owes the client another read after the transaction.
 <!-- source: internal/core/bgp/ribevents/replay.go -- ReplayPage.Undecided, readDecidedPage, ReplayUndecidedError, RelayReplayInTransaction -->
-<!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- walkReplayRoutes -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- walkReplayRoutesLocked -->
 <!-- test: internal/core/bgp/ribevents/replay_decided_test.go TestReplayWaitsForTheDecisionAboutASource, TestReplayInTransactionDoesNotWait -->
 <!-- test: internal/component/bgp/plugins/adj_rib_in/replay_undecided_test.go TestReplayPageNamesTheUndecidedSource -->
 

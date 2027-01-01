@@ -14,9 +14,12 @@ import (
 	"github.com/ze-software/ze/internal/core/memguard"
 )
 
-// ValueOctetsMax is the longest value a table takes: the longest path attribute
-// that RFC 4271 Section 4.3 can frame.
-const ValueOctetsMax = 65535
+// ValueOctetsMax is the longest value a table takes. It is more than any UPDATE
+// can hold, so that no peer can make a table refuse one. The longest value is the
+// attributes that bgp-rib keeps as one: with four octets of header for each of
+// them, where the shortest attribute on the wire has three in all, a section of
+// 65,535 octets grows by a third at most.
+const ValueOctetsMax = 65535 + 65535/3
 
 // cellOctets is the size of a cell in each size class. A value goes into the
 // smallest one that fits it. A value that fits none is in class cellWhole, with
@@ -53,7 +56,7 @@ func cellClassOf(octets int) int {
 type cellChunk struct {
 	octets []byte
 	whole  [][]byte // class cellWhole, where octets is nil
-	sizes  []uint16
+	sizes  []uint16 // not used in class cellWhole, where a value has its own length
 	counts []uint32
 }
 
@@ -135,7 +138,7 @@ func (v *cells) item(i, cell uint32) item {
 		return item{}
 	}
 	if chunk.whole != nil {
-		width = int(chunk.sizes[slot])
+		width = len(chunk.whole[slot])
 	}
 	return item{count: &chunk.counts[slot], octets: width}
 }
@@ -170,8 +173,8 @@ func (v *cells) intern(value []byte) (i, cell uint32, err error) {
 		chunk.whole[slot] = bytes.Clone(value)
 	} else {
 		copy(chunk.octets[slot*cellOctets[class]:], value)
+		chunk.sizes[slot] = uint16(len(value)) //nolint:gosec // at most the size of a cell
 	}
-	chunk.sizes[slot] = uint16(len(value))             //nolint:gosec // at most ValueOctetsMax
 	cell = uint32(class)<<v.positionBits | at          //nolint:gosec // below cellClasses
 	if err := v.hold(s, v.item(i, cell)); err != nil { // a new cell has no reference
 		panic("BUG: attrtable: a new cell refused its first reference")

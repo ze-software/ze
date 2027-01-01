@@ -1,14 +1,14 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — RPKI validation gate
 // RFC: standards/rfc/short/rfc6811.md -- BGP prefix origin validation states
-// Overview: rib.go — core types, event handlers, and raw hex storage
+// Overview: rib.go — core types and event handlers
 // Related: rib_commands.go — command handlers including validation commands
+// Related: received_routes.go — how a pending route is installed or dropped
 package adj_rib_in
 
 import (
 	"fmt"
 	"time"
 
-	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -35,15 +35,15 @@ const (
 	decisionDropped                            // Dropped: unversioned (MsgID == 0) with no pending or installed route stored.
 )
 
-// pendingRoute stores a route awaiting validation.
+// pendingRoute stores a route awaiting validation. Its attributes, next hop and
+// provenance stand in the peer's table, under the one reference it holds.
 type pendingRoute struct {
 	peerAddr   receivedPeer
-	family     family.Family
-	prefix     string
-	routeKey   compactRouteKey // Key for insertion into installed seqmap
-	route      *RawRoute       // The raw route data
+	routeKey   compactRouteKey // The key it is installed under.
+	update     receivedRef     // Held until the route is installed or dropped.
+	nlri       []byte          // The route's own NLRI, without its Path Identifier.
+	verdict    routeVerdict    // What it is installed with.
 	receivedAt time.Time
-	state      uint8
 }
 
 // pendingKey builds a lookup key for the pending routes map.
@@ -51,12 +51,19 @@ func pendingKey(peerAddr receivedPeer, routeKey compactRouteKey) compactPendingK
 	return compactPendingKey{Peer: peerAddr, Route: routeKey}
 }
 
-// promoteToInstalled moves a pending route to the installed ribIn map.
-// Caller must hold r.mu write lock.
+// promoteToInstalled installs a pending route and gives back the reference it
+// held. The caller MUST have taken pr out of r.pending, or never put it there,
+// and MUST NOT use it afterwards. Caller must hold r.mu write lock.
 func (r *AdjRIBInManager) promoteToInstalled(pr *pendingRoute, validationState uint8) {
-	pr.route.ValidationState = validationState
-
-	r.putInstalledRouteLocked(pr.peerAddr, pr.routeKey, pr.route)
+	pr.verdict.validationState = validationState
+	table := r.store.table(pr.peerAddr)
+	facts := table.updateFacts(pr.update)
+	err := r.installLocked(pr.peerAddr, pr.routeKey, pr.nlri, pr.update, pr.verdict)
+	table.release(pr.update)
+	if err != nil {
+		r.refuseRouteLocked(pr.peerAddr, pr.routeKey, facts.connectionID, facts.messageID, err)
+		return
+	}
 	r.noteValidationChange(pr.peerAddr, pr.routeKey)
 }
 
@@ -68,41 +75,42 @@ func (r *AdjRIBInManager) promoteToInstalled(pr *pendingRoute, validationState u
 // ineligible.
 // Caller MUST hold mu and finish with unlockValidation.
 func (r *AdjRIBInManager) applyToInstalled(peerAddr receivedPeer, routeKey compactRouteKey, d *rpc.ValidationDecision) bool {
-	routes := r.ribIn[peerAddr]
-	if routes == nil {
-		return false
-	}
-	route, ok := routes.Get(routeKey)
+	route, ok := r.store.table(peerAddr).lookup(routeKey)
 	if !ok {
 		return false
 	}
-	if d.ConnectionID != route.ConnectionID {
-		if d.ConnectionID < route.ConnectionID {
+	facts := route.facts()
+	verdict := facts.routeVerdict
+	if d.ConnectionID != facts.connectionID {
+		if d.ConnectionID < facts.connectionID {
 			return true
 		}
 		if d.MsgID == 0 {
 			return false
 		}
-		route.Ineligible = true
+		verdict.ineligible = true
+		r.setVerdictLocked(peerAddr, route, verdict)
 		r.noteValidationChange(peerAddr, routeKey)
 		return false
 	}
 	if d.MsgID != 0 {
-		if d.MsgID != route.MsgID {
-			if d.MsgID < route.MsgID {
+		if d.MsgID != facts.messageID {
+			if d.MsgID < facts.messageID {
 				return true
 			}
-			route.Ineligible = true
+			verdict.ineligible = true
+			r.setVerdictLocked(peerAddr, route, verdict)
 			r.noteValidationChange(peerAddr, routeKey)
 			return false
 		}
 	}
-	if route.ImportFiltered {
+	verdict.validationState = d.ValState
+	verdict.ineligible = d.Ineligible
+	if facts.importFiltered {
 		// RFC 7947 Section 2.1: an import-filtered route stays retained in the
 		// Adj-RIB-In and cannot be deleted or promoted to eligible by a
 		// subsequent origin-validation decision.
-		route.ValidationState = d.ValState
-		route.Ineligible = d.Ineligible
+		r.setVerdictLocked(peerAddr, route, verdict)
 		r.noteValidationChange(peerAddr, routeKey)
 		return true
 	}
@@ -110,15 +118,12 @@ func (r *AdjRIBInManager) applyToInstalled(peerAddr receivedPeer, routeKey compa
 		r.removeInstalled(peerAddr, routeKey)
 		return true
 	}
-	wasIneligible := route.Ineligible
-	route.ValidationState = d.ValState
 	// draft-ietf-sidrops-aspa-verification-28 Section 5.7: an Invalid
 	// route "MUST be kept in the Adj-RIB-In for potential future re-evaluation".
-	route.Ineligible = d.Ineligible
-	if wasIneligible && d.Accept {
+	r.setVerdictLocked(peerAddr, route, verdict)
+	if facts.ineligible && d.Accept {
 		// Recovery must appear after an existing replay cursor.
-		r.seqCounter++
-		routes.Put(routeKey, r.seqCounter, route)
+		r.resequenceLocked(peerAddr, routeKey)
 	}
 	r.noteValidationChange(peerAddr, routeKey)
 	return true
@@ -147,25 +152,27 @@ func (r *AdjRIBInManager) applyDecision(peer receivedPeer, key compactRouteKey, 
 		}
 	}
 	if pr, ok := r.pending[pKey]; ok {
-		if d.ConnectionID != pr.route.ConnectionID {
-			if d.ConnectionID < pr.route.ConnectionID {
+		facts := r.pendingFactsLocked(pr)
+		if d.ConnectionID != facts.connectionID {
+			if d.ConnectionID < facts.connectionID {
 				return decisionIgnored
 			}
 			return r.bufferOrDropEarlyLocked(peer, key, d)
 		}
 		if d.MsgID != 0 {
-			if d.MsgID != pr.route.MsgID {
-				if d.MsgID < pr.route.MsgID {
+			if d.MsgID != facts.messageID {
+				if d.MsgID < facts.messageID {
 					return decisionIgnored
 				}
 				return r.bufferOrDropEarlyLocked(peer, key, d)
 			}
 		}
-		delete(r.pending, pKey)
 		if d.Accept || d.Ineligible {
-			pr.route.Ineligible = d.Ineligible
+			delete(r.pending, pKey)
+			pr.verdict.ineligible = d.Ineligible
 			r.promoteToInstalled(pr, d.ValState)
 		} else {
+			r.dropPendingLocked(pKey)
 			r.removeInstalled(peer, key)
 		}
 		return decisionApplied
@@ -205,15 +212,18 @@ func (r *AdjRIBInManager) sweepExpiredPending() {
 		if now.Sub(pr.receivedAt) <= timeout {
 			continue
 		}
-		if ed := r.earlyDecisions[key]; ed != nil && receivedBefore(pr.route.ConnectionID, pr.route.MsgID, ed.connectionID, ed.msgID) {
-			continue
+		if ed := r.earlyDecisions[key]; ed != nil {
+			facts := r.pendingFactsLocked(pr)
+			if receivedBefore(facts.connectionID, facts.messageID, ed.connectionID, ed.msgID) {
+				continue
+			}
 		}
 		logger().Warn("validation timeout, promoting route (fail-open)",
 			"code", codeDoctorBGPValidationTimeout, "fix", fixShowRPKI,
-			"peer", pr.peerAddr.address, "peer-owner", pr.peerAddr.owner, "family", pr.family, "prefix", pr.prefix)
+			"peer", pr.peerAddr.address, "peer-owner", pr.peerAddr.owner, "family", key.Route.Fam, "prefix", key.Route.routeName())
 		r.recordValidationTimeoutLocked(pr.peerAddr, now)
-		r.promoteToInstalled(pr, ValidationNotValidated)
 		delete(r.pending, key)
+		r.promoteToInstalled(pr, ValidationNotValidated)
 	}
 }
 
@@ -223,7 +233,7 @@ func (r *AdjRIBInManager) clearPeerPending(peerAddr receivedPeer) {
 	for key := range r.pending {
 		if key.Peer == peerAddr {
 			r.noteValidationChange(peerAddr, key.Route)
-			delete(r.pending, key)
+			r.dropPendingLocked(key)
 		}
 	}
 	for key := range r.earlyDecisions {
@@ -239,7 +249,7 @@ func (r *AdjRIBInManager) clearPeerPending(peerAddr receivedPeer) {
 func (r *AdjRIBInManager) removePending(peerAddr receivedPeer, routeKey compactRouteKey) {
 	r.noteValidationChange(peerAddr, routeKey)
 	key := pendingKey(peerAddr, routeKey)
-	delete(r.pending, key)
+	r.dropPendingLocked(key)
 	delete(r.earlyDecisions, key)
 }
 
@@ -286,25 +296,27 @@ const earlyDecisionTimeout = 1 * time.Minute
 // applyEarlyDecision checks for a buffered versioned decision matching pr's
 // exact connection and MsgID, and applies it to a newly-pending route.
 // storeEarlyDecision admits only non-zero MsgIDs, so matching compares MsgID
-// strictly by equality. Returns true if a decision was found and applied.
+// strictly by equality. Returns true if a decision was found and applied: pr is
+// then installed or dropped, and what it held is given back.
 // Caller must hold r.mu write lock.
 func (r *AdjRIBInManager) applyEarlyDecision(peerAddr receivedPeer, routeKey compactRouteKey, pr *pendingRoute) bool {
 	key := pendingKey(peerAddr, routeKey)
 	// This arrival supersedes any older pending route even when its decision
 	// is already buffered and it bypasses the pending timeout queue entirely.
-	delete(r.pending, key)
+	r.dropPendingLocked(key)
 	ed, ok := r.earlyDecisions[key]
 	if !ok {
 		return false
 	}
-	if ed.connectionID != pr.route.ConnectionID {
-		if ed.connectionID < pr.route.ConnectionID {
+	facts := r.pendingFactsLocked(pr)
+	if ed.connectionID != facts.connectionID {
+		if ed.connectionID < facts.connectionID {
 			delete(r.earlyDecisions, key)
 		}
 		return false
 	}
-	if ed.msgID != pr.route.MsgID {
-		if ed.msgID < pr.route.MsgID {
+	if ed.msgID != facts.messageID {
+		if ed.msgID < facts.messageID {
 			delete(r.earlyDecisions, key)
 		}
 		return false
@@ -314,10 +326,11 @@ func (r *AdjRIBInManager) applyEarlyDecision(peerAddr receivedPeer, routeKey com
 	case earlyAccept:
 		r.promoteToInstalled(pr, ed.state)
 	case earlyIneligible:
-		pr.route.Ineligible = true
+		pr.verdict.ineligible = true
 		r.promoteToInstalled(pr, ed.state)
 	case earlyReject:
 		logger().Debug("applied early reject", "peer", peerAddr.address, "peer-owner", peerAddr.owner)
+		r.store.table(peerAddr).release(pr.update)
 		r.removeInstalled(peerAddr, routeKey)
 	default:
 		panic("BUG: invalid early validation action")
@@ -353,6 +366,17 @@ func (r *AdjRIBInManager) storeEarlyDecision(peerAddr receivedPeer, routeKey com
 	return true
 }
 
+// installedBeforeLocked reports whether the installed route of key arrived
+// before the UPDATE that decision names. Caller MUST hold mu.
+func (r *AdjRIBInManager) installedBeforeLocked(key compactPendingKey, decision *earlyDecision) bool {
+	route, ok := r.store.table(key.Peer).lookup(key.Route)
+	if !ok {
+		return false
+	}
+	facts := route.facts()
+	return receivedBefore(facts.connectionID, facts.messageID, decision.connectionID, decision.msgID)
+}
+
 // sweepExpiredEarlyDecisions removes stale decisions without a predecessor.
 // A known replacement must keep blocking its predecessor until receive,
 // withdrawal, or session removal resolves it; expiration cannot revive it.
@@ -364,13 +388,14 @@ func (r *AdjRIBInManager) sweepExpiredEarlyDecisions() {
 	now := time.Now()
 	for key, ed := range r.earlyDecisions {
 		if now.Sub(ed.receivedAt) > earlyDecisionTimeout {
-			if pending := r.pending[key]; pending != nil && receivedBefore(pending.route.ConnectionID, pending.route.MsgID, ed.connectionID, ed.msgID) {
-				continue
-			}
-			if routes := r.ribIn[key.Peer]; routes != nil {
-				if route, ok := routes.Get(key.Route); ok && receivedBefore(route.ConnectionID, route.MsgID, ed.connectionID, ed.msgID) {
+			if pending := r.pending[key]; pending != nil {
+				facts := r.pendingFactsLocked(pending)
+				if receivedBefore(facts.connectionID, facts.messageID, ed.connectionID, ed.msgID) {
 					continue
 				}
+			}
+			if r.installedBeforeLocked(key, ed) {
+				continue
 			}
 			logger().Info("early validation decision expired without matching route",
 				"key", key, "action", ed.action, "age", now.Sub(ed.receivedAt))

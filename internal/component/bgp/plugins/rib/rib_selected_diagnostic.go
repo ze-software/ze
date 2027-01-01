@@ -25,7 +25,7 @@ func (d *selectedDispatch) doctorFailures() []rpc.DoctorCheckDiagnostic {
 			continue
 		}
 		findings = append(findings, rpc.DoctorCheckDiagnostic{Code: codeDoctorBGPSelectedOutput,
-			Severity: "error", Message: selectedDestinationFailure(selectedDestinationID{peer: destination.peer, session: destination.session}, destination.failure), Fix: fixShowBGPPeerRows})
+			Severity: doctorSeverityError, Message: selectedDestinationFailure(selectedDestinationID{peer: destination.peer, session: destination.session}, destination.failure), Fix: fixShowBGPPeerRows})
 	}
 	return findings
 }

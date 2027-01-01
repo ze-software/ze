@@ -105,13 +105,13 @@ func TestPendingAdmissionPublishesOriginalMembershipBothRails(t *testing.T) {
 					require.False(t, r.routeEligible(wrong, message))
 				}
 				r.mu.RLock()
-				stored := r.validationStoredRouteLocked(receivedPeerOf(peer, owner, connection), compactRouteKey{Fam: key.Family, Prefix: key.Prefix})
-				if stored == nil {
+				stored, held := r.heldRouteLocked(receivedPeerOf(peer, owner, connection), compactRouteKey{Fam: key.Family, Prefix: key.Prefix})
+				if !held {
 					r.mu.RUnlock()
 					t.Fatal("admission lost the actual stored route")
 				}
-				gotOwner, gotConnection := stored.SourceOwner, stored.ConnectionID
-				gotReceipt, gotEpoch, gotMessage := stored.SourceReceipt, stored.SourcePolicyEpoch, stored.MsgID
+				gotOwner, gotConnection := stored.owner, stored.connectionID
+				gotReceipt, gotEpoch, gotMessage := stored.receipt, stored.policyEpoch, stored.messageID
 				r.mu.RUnlock()
 				require.Equal(t, owner, gotOwner)
 				require.Equal(t, connection, gotConnection)

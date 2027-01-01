@@ -1,4 +1,4 @@
-// Design: docs/architecture/plugin/rib-storage-design.md — Adj-RIB-In raw hex storage
+// Design: docs/architecture/plugin/rib-storage-design.md — Adj-RIB-In received-route store
 // Related: rib.go — the structured ingest path that calls these
 // Related: compact_key.go — routeKeyFromNLRI, the key these store under
 // RFC: standards/rfc/short/rfc7911.md -- Section 3, the Path Identifier split from each NLRI
@@ -7,7 +7,6 @@
 package adj_rib_in
 
 import (
-	"encoding/hex"
 	"time"
 	"unicode/utf8"
 
@@ -42,23 +41,20 @@ type nlriKeyWarnKey struct {
 // address. Caller must hold r.mu.
 //
 // Each route stores its own NLRI bytes, label stack and RD included, with the
-// ADD-PATH identifier moved to PathID: the relay rebuilds the route as the source
+// ADD-PATH identifier moved to its key: the relay rebuilds the route as the source
 // sent it, and a withdrawal of one route leaves the others in place.
 //
-// nhopHex is the MP_REACH next-hop field as the source framed it. It used to be
-// an address STRING, which lost the link-local half of an RFC 2545 Section 3
-// pair before it ever reached storage.
-func (r *AdjRIBInManager) installComplexNLRIs(peerAddr receivedPeer, fam family.Family, data []byte, addPath bool, attrHex, nhopHex string, msgID, sourcePolicyEpoch, sourceOwner, connectionID, sourceReceipt uint64) {
-	r.installComplexNLRIsWithFilter(peerAddr, fam, data, addPath, attrHex, nhopHex, msgID, sourcePolicyEpoch, sourceOwner, connectionID, sourceReceipt, false, "")
-}
-
-func (r *AdjRIBInManager) installComplexNLRIsWithFilter(peerAddr receivedPeer, fam family.Family, data []byte, addPath bool, attrHex, nhopHex string, msgID, sourcePolicyEpoch, sourceOwner, connectionID, sourceReceipt uint64, importFiltered bool, filterStep string) {
-	if attrHex == "" {
+// update is what the routes share. Its next hop is the MP_REACH next-hop field as
+// the source framed it. It used to be an address STRING, which lost the link-local
+// half of an RFC 2545 Section 3 pair before it ever reached storage.
+func (r *AdjRIBInManager) installComplexNLRIs(peerAddr receivedPeer, fam family.Family, data []byte, update *receivedUpdate) {
+	if len(update.attributes) == 0 {
 		return
 	}
-	if nhopHex == "" {
+	if len(update.nextHop) == 0 {
 		return
 	}
+	addPath := update.hasPathID
 	split := nlrisplit.Get(fam)
 	if split == nil {
 		r.recordNLRIKeyFailureLocked(peerAddr, fam, nlriNoSplitterReason)
@@ -66,6 +62,8 @@ func (r *AdjRIBInManager) installComplexNLRIsWithFilter(peerAddr receivedPeer, f
 			"received routes not stored: the family has no registered NLRI splitter, so its routes cannot be told apart; register one in nlrisplit", nil)
 		return
 	}
+	arrived := r.beginArrivalLocked(peerAddr, fam, update)
+	defer r.endArrivalLocked(&arrived)
 	_, err := split(data, addPath, func(raw []byte) bool {
 		// RFC 7911 Section 3
 		pathID, payload, err := nlri.SplitPathID(raw, addPath)
@@ -77,25 +75,7 @@ func (r *AdjRIBInManager) installComplexNLRIsWithFilter(peerAddr receivedPeer, f
 			r.reportComplexNLRIKeyErrorLocked(peerAddr, fam, nlriKeyOpInstall, err)
 			return true
 		}
-		if !r.receiveCurrentLocked(peerAddr, rk, connectionID, msgID) {
-			return true
-		}
-		r.putInstalledRouteLocked(peerAddr, rk, &RawRoute{
-			Family:            fam,
-			AttrHex:           attrHex,
-			NHopHex:           nhopHex,
-			NLRIHex:           hex.EncodeToString(payload),
-			PathID:            pathID,
-			NLRIFraming:       rpc.NLRIFramingPrefixOnly,
-			HasPathID:         addPath,
-			ImportFiltered:    importFiltered,
-			FilterStep:        filterStep,
-			MsgID:             msgID,
-			SourcePolicyEpoch: sourcePolicyEpoch,
-			SourceOwner:       sourceOwner,
-			SourceReceipt:     sourceReceipt,
-			ConnectionID:      connectionID,
-		})
+		r.storeArrivedLocked(&arrived, rk, payload)
 		return true
 	})
 	if err != nil {

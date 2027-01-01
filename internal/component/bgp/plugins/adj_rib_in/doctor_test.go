@@ -80,6 +80,7 @@ func TestDoctorAdjRIBInCleanAndUnknownCheck(t *testing.T) {
 		codeDoctorBGPPeerUpReplayIncomplete,
 		codeDoctorBGPSessionReadyFailed,
 		codeDoctorBGPAdjRIBInNLRIKeyFailed,
+		codeDoctorBGPAdjRIBInStoreFull,
 	}, decls[0].Codes)
 
 	r := newTestManager(t)
@@ -119,7 +120,8 @@ func TestDoctorAdjRIBInNLRIKeyFailed(t *testing.T) {
 	// One family with no registered splitter (install + withdraw paths).
 	unregistered := family.Family{AFI: family.AFIIPv4, SAFI: 250}
 	r.mu.Lock()
-	r.installComplexNLRIs(receivedPeer{address: source}, unregistered, []byte{0x08, 0x0a}, false, "40010100", "0a000001", 1, 0, 0, 0, 0)
+	r.installComplexNLRIs(receivedPeer{address: source}, unregistered, []byte{0x08, 0x0a},
+		&receivedUpdate{attributes: []byte{0x40, 0x01, 0x01, 0x00}, nextHop: []byte{10, 0, 0, 1}, messageID: 1})
 	r.removeComplexNLRIs(receivedPeer{address: source}, unregistered, []byte{0x08, 0x0a}, false, 0, 2)
 	r.mu.Unlock()
 
@@ -221,14 +223,9 @@ func TestDoctorAdjRIBInValidationTimeout(t *testing.T) {
 	rk2 := routeKeyFromStrings(family.IPv4Unicast, "198.51.100.0/24", 0)
 
 	r.mu.Lock()
-	r.pending[pendingKey(source, rk1)] = &pendingRoute{
-		peerAddr: source, family: family.IPv4Unicast, prefix: "203.0.113.0/24",
-		routeKey: rk1, route: &RawRoute{Family: family.IPv4Unicast}, receivedAt: baseTime, state: ValidationPending,
-	}
-	r.pending[pendingKey(source, rk2)] = &pendingRoute{
-		peerAddr: source, family: family.IPv4Unicast, prefix: "198.51.100.0/24",
-		routeKey: rk2, route: &RawRoute{Family: family.IPv4Unicast}, receivedAt: baseTime, state: ValidationPending,
-	}
+	waiting := routesFrom(t, r, source)
+	waiting.Await(rk1, baseTime, &hexRoute{Family: family.IPv4Unicast})
+	waiting.Await(rk2, baseTime, &hexRoute{Family: family.IPv4Unicast})
 	r.mu.Unlock()
 
 	// Before timeout: nothing promoted, nothing reported.
@@ -269,10 +266,7 @@ func TestDoctorAdjRIBInValidationTimeout(t *testing.T) {
 	rk3 := routeKeyFromStrings(family.IPv4Unicast, "192.0.2.0/24", 0)
 	reopenAt := promotedAt.Add(validationTimeoutReportWindow + 2*time.Minute)
 	r.mu.Lock()
-	r.pending[pendingKey(source, rk3)] = &pendingRoute{
-		peerAddr: source, family: family.IPv4Unicast, prefix: "192.0.2.0/24",
-		routeKey: rk3, route: &RawRoute{Family: family.IPv4Unicast}, receivedAt: reopenAt.Add(-time.Minute), state: ValidationPending,
-	}
+	waiting.Await(rk3, reopenAt.Add(-time.Minute), &hexRoute{Family: family.IPv4Unicast})
 	setNow(reopenAt)
 	r.sweepExpiredPending()
 	r.mu.Unlock()

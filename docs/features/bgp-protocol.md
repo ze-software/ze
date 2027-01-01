@@ -102,7 +102,7 @@ Inside `bgp-rib`, one VRF-aware process allocates per-`(VRF, AF)` MPLS `OpPop`
 labels (`mplsfib.SourceL3VPN`). It installs them through
 `ze-plugin:mpls-fib-apply` before it originates VPN routes. Target VRF tables
 import only RT-matched routes (`vpnImportStore` keyed by `(rd, fam, pfx)`).
-Routes share `attrpool.Handle` values zero-copy and enforce RFC 4364 Section
+Routes share their stored attributes and enforce RFC 4364 Section
 4.3.1 CE RT stripping or `allow-ce` filtering. Co-located VRFs exchange routes
 with no MPLS labels under RFC 4364 Section 4.3.6. Non-BGP VRFs use `locrib`
 in-process or `redistevents` and `routeinstall` forked, and `bgp-rib` and

@@ -69,22 +69,22 @@
     "rid": "RFC9494-4.2-4",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestAttachCommunity",
-    "unit-sha": "32887e65857bd497",
+    "unit-sha": "f48703efa35b4184",
     "claim-sha": "00ba2524b6797965",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_commands_community.go::attachCommunityCommand",
-    "producer-sha": "3018df54ac240c87",
+    "producer-sha": "8b622a538b8b63fd",
     "break": "line 112: \"!r.attachCommunity(entry, commBytes)\" -\u003e \"false\""
   },
   {
     "rid": "RFC9494-4.2-4",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_FreshRoutesDoNotGetLLGRStale",
-    "unit-sha": "87cbb5fe41af4960",
+    "unit-sha": "5b6466d91a1695a3",
     "claim-sha": "a0f0fcd2df47cf7f",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_commands_community.go::attachCommunityCommand",
-    "producer-sha": "1b0b930a7d83a5e1",
-    "break": "line 110: \"entry.StaleLevel == storage.StaleLevelFresh\" -\u003e \"entry.StaleLevel == storage.StaleLevelFresh \u0026\u0026 false\""
+    "producer-sha": "8b622a538b8b63fd",
+    "break": "line 109: \"entry.StaleLevel == storage.StaleLevelFresh\" -\u003e \"entry.StaleLevel == storage.StaleLevelFresh \u0026\u0026 false\""
   }
 ]

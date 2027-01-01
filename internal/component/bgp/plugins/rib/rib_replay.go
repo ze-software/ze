@@ -147,7 +147,19 @@ func (r *RIBManager) collectGroupedRibOutRoutes(destinationOwner uint64) []repla
 // Caller must hold peerMu.
 func (r *RIBManager) collectPeerUpReplay(destinationOwner uint64, seenBefore bool) []replayGroup {
 	if seenBefore {
-		groups, _ := r.collectGroupedRibOutRoutesFiltered(destinationOwner, family.Family{}, true)
+		groups, leftOut := r.collectGroupedRibOutRoutesFiltered(destinationOwner, family.Family{}, true)
+		total := 0
+		for _, routes := range leftOut {
+			total += routes
+		}
+		if total > 0 {
+			// Nothing repeats this replay, so it ends and the End-of-RIB leaves:
+			// waiting would keep every later change from the peer as well.
+			address, _ := r.peerAddressLocked(destinationOwner)
+			logger().Warn("bgp-rib does not send again all the routes that the peer had in its last session, because it could not keep what it sent. A route that a command announced is missing at the peer until it is announced again",
+				"code", codeDoctorBGPSelectedOutput, "network-instance", r.networkInstance,
+				"peer", address, "routes", total, "fix", fixShowRIBStatus)
+		}
 		return groups
 	}
 	// Say it rather than decline silently (ai/rules/evidence.md): a
@@ -1058,11 +1070,14 @@ func extCommunitiesEqual(a, b []attribute.ExtendedCommunity) bool {
 // Adj-RIB-Out rows (LocalOrigin && !ConfigStatic && !Selected) of one captured
 // destination session and family, mapping NextHopSelf rows to route.NextHop =
 // "self" so FormatAnnounceCommand emits "nhop set self". Caller MUST hold peerMu.
-func (r *RIBManager) collectDirectRefeedRowsLocked(owner, session uint64, fam family.Family) []*Route {
+//
+// leftOut counts the rows whose sent attributes are not stored
+// (ribOutEntry.forgetBlocks): no announcement can be built from them.
+func (r *RIBManager) collectDirectRefeedRowsLocked(owner, session uint64, fam family.Family) (routes []*Route, leftOut int) {
 	familyRoutes := r.ribOut.FamilyView(owner, fam)
 	// refuse-by-default: guards refeedLocal -- a peer/family with no sent routes has no direct rows to rebuild
 	if familyRoutes.Empty() {
-		return nil
+		return nil, 0
 	}
 	type directCandidate struct {
 		key   ribOutKey
@@ -1083,6 +1098,10 @@ func (r *RIBManager) collectDirectRefeedRowsLocked(owner, session uint64, fam fa
 		if entry.DestinationSession != session {
 			return true
 		}
+		if entry.blocksRefused() {
+			leftOut++
+			return true
+		}
 		candidates = append(candidates, directCandidate{
 			key:   key,
 			entry: entry,
@@ -1092,7 +1111,7 @@ func (r *RIBManager) collectDirectRefeedRowsLocked(owner, session uint64, fam fa
 	})
 	// refuse-by-default: guards refeedLocal -- no matching direct rows in this family and session
 	if len(candidates) == 0 {
-		return nil
+		return nil, leftOut
 	}
 	slices.SortFunc(candidates, func(a, b directCandidate) int {
 		if c := cmp.Compare(a.label, b.label); c != 0 {
@@ -1103,7 +1122,7 @@ func (r *RIBManager) collectDirectRefeedRowsLocked(owner, session uint64, fam fa
 		}
 		return cmp.Compare(a.entry.MsgID, b.entry.MsgID)
 	})
-	routes := make([]*Route, 0, len(candidates))
+	routes = make([]*Route, 0, len(candidates))
 	// peerMu keeps every block the candidates name, from before this mark.
 	mark := pool.Mark(attrtable.ReadReplay)
 	defer mark.End()
@@ -1115,7 +1134,7 @@ func (r *RIBManager) collectDirectRefeedRowsLocked(owner, session uint64, fam fa
 		}
 		routes = append(routes, route)
 	}
-	return routes
+	return routes, leftOut
 }
 
 // refeedLocal rebuilds every direct locally originated Adj-RIB-Out row of req
@@ -1128,6 +1147,11 @@ func (r *RIBManager) collectDirectRefeedRowsLocked(owner, session uint64, fam fa
 // before the next hop changed, because a write it does not know yet can carry the
 // old one. The caller MUST wait for those events first
 // (Peer.runRefeedLocalIfAvailable in the reactor).
+//
+// A row whose sent attributes are not stored is passed over too. Nothing else
+// sends it, so the answer then has "left-out", their number, beside "rebuilt". It
+// is no error, because the pass of the caller would end there and leave the other
+// families with the old next hop.
 func (r *RIBManager) refeedLocal(ctx context.Context, req boundFamilyRequest, send replaySendFunc) (map[string]any, error) {
 	if !r.currentRefreshSession(req.peer, req.owner, req.session, true) {
 		return nil, opererr.New(
@@ -1137,17 +1161,21 @@ func (r *RIBManager) refeedLocal(ctx context.Context, req boundFamilyRequest, se
 		)
 	}
 	r.peerMu.RLock()
-	rows := r.collectDirectRefeedRowsLocked(req.owner, req.session, req.family)
+	rows, leftOut := r.collectDirectRefeedRowsLocked(req.owner, req.session, req.family)
 	r.peerMu.RUnlock()
 
+	result := map[string]any{
+		rowKeyPeer:     req.peer.String(),
+		kwBoundOwner:   req.owner,
+		kwBoundSession: req.session,
+		rowKeyFamily:   req.family.String(),
+		"rebuilt":      0,
+	}
+	if leftOut > 0 {
+		result["left-out"] = leftOut
+	}
 	if len(rows) == 0 {
-		return map[string]any{
-			rowKeyPeer:     req.peer.String(),
-			kwBoundOwner:   req.owner,
-			kwBoundSession: req.session,
-			rowKeyFamily:   req.family.String(),
-			"rebuilt":      0,
-		}, nil
+		return result, nil
 	}
 	if send == nil {
 		return nil, opererr.New(
@@ -1185,13 +1213,8 @@ func (r *RIBManager) refeedLocal(ctx context.Context, req boundFamilyRequest, se
 		}
 		rebuilt++
 	}
-	return map[string]any{
-		rowKeyPeer:     req.peer.String(),
-		kwBoundOwner:   req.owner,
-		kwBoundSession: req.session,
-		rowKeyFamily:   req.family.String(),
-		"rebuilt":      rebuilt,
-	}, nil
+	result["rebuilt"] = rebuilt
+	return result, nil
 }
 
 // refeedLocalRow sends one bound Expected non-replay update-route write for a

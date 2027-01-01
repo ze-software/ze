@@ -55,7 +55,7 @@ func TestUnversionedDecisionWithNoRouteIsDropped(t *testing.T) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	assert.Empty(t, r.earlyDecisions, "unversioned decisions must never buffer")
-	assert.Empty(t, r.ribIn)
+	assert.Empty(t, r.store.tables)
 }
 
 // TestUnversionedDecisionAfterWithdrawLeavesReannouncementPending reproduces
@@ -117,7 +117,7 @@ func TestUnversionedDecisionAfterWithdrawLeavesReannouncementPending(t *testing.
 			p.r.mu.RUnlock()
 
 			require.True(t, stillPending, "re-announced route must remain pending")
-			assert.Equal(t, ValidationNotValidated, pr.route.ValidationState,
+			assert.Equal(t, ValidationNotValidated, pr.verdict.validationState,
 				"re-announcement must carry no validation state from the old verdict")
 
 			// AC-1: an unversioned accept while the route IS pending installs it.
@@ -290,7 +290,7 @@ func TestVersionedDecisionAheadOfRouteStillBuffers(t *testing.T) {
 	defer p.r.mu.RUnlock()
 	assert.Empty(t, p.r.earlyDecisions)
 	assert.Empty(t, p.r.pending)
-	route, ok := p.r.ribIn[receivedPeer{address: p.address, owner: 1701}].Get(routeKeyFromStrings(family.IPv4Unicast, "10.77.0.0/24", 0))
+	route, ok := routesFrom(t, p.r, receivedPeer{address: p.address, owner: 1701}).Get(routeKeyFromStrings(family.IPv4Unicast, "10.77.0.0/24", 0))
 	require.True(t, ok)
 	assert.Equal(t, ValidationNotFound, route.ValidationState)
 	assert.Equal(t, uint64(72), route.MsgID)
@@ -325,22 +325,14 @@ func TestEarlyDecisionBufferHoldsNoUnversionedEntry(t *testing.T) {
 	assert.Equal(t, uint64(55), ed.msgID)
 
 	// A route with MsgID 0 (or any MsgID != 55) must not match buffered MsgID 55.
-	prZero := &pendingRoute{
-		peerAddr: peer, family: family.IPv4Unicast, prefix: "10.0.0.0/24",
-		routeKey: rKey, route: &RawRoute{Family: family.IPv4Unicast, MsgID: 0},
-		receivedAt: time.Now(), state: ValidationPending,
-	}
+	prZero := routesFrom(t, r, peer).Waiting(rKey, time.Now(), &hexRoute{Family: family.IPv4Unicast, MsgID: 0})
 	r.mu.Lock()
 	appliedZero := r.applyEarlyDecision(peer, rKey, prZero)
 	r.mu.Unlock()
 	assert.False(t, appliedZero, "MsgID 0 route must not match buffered MsgID 55")
 
 	// Matching MsgID 55 applies and consumes the buffered entry.
-	prMatch := &pendingRoute{
-		peerAddr: peer, family: family.IPv4Unicast, prefix: "10.0.0.0/24",
-		routeKey: rKey, route: &RawRoute{Family: family.IPv4Unicast, MsgID: 55},
-		receivedAt: time.Now(), state: ValidationPending,
-	}
+	prMatch := routesFrom(t, r, peer).Waiting(rKey, time.Now(), &hexRoute{Family: family.IPv4Unicast, MsgID: 55})
 	r.mu.Lock()
 	appliedMatch := r.applyEarlyDecision(peer, rKey, prMatch)
 	r.mu.Unlock()

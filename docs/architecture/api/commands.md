@@ -2813,18 +2813,31 @@ Levels: `disabled`, `debug`, `info`, `warn`, `err`. Changes take effect immediat
 ```
 show metrics values       # Dump Prometheus text format output
 show metrics list         # List metric names only (no values)
-show metrics pool         # Per-attribute pool occupancy and dedup rates
+show metrics pool         # Use of each table of BGP route attributes, and dedup rates
 ```
 
-Requires telemetry to be enabled in config (`telemetry { prometheus { ... } }`). Returns error if metrics registry is not available.
+`show metrics values` and `show metrics list` require telemetry to be enabled in config (`telemetry { prometheus { ... } }`). They return an error if the metrics registry is not available. `show metrics pool` does not need telemetry.
 
-`show metrics pool` returns 15 pools: 13 per-attribute pools (Origin, AS-Path, LocalPref, MED,
-NextHop, Communities, LargeCommunities, ExtCommunities, ClusterList, OriginatorID,
-AtomicAggregate, Aggregator, OtherAttrs), `labels` (MPLS label stacks) and `rib-out` (sent
-attribute blocks), with live/dead slots, bytes, intern count, dedup hit rate. `dead-bytes` counts
-every byte that no live value uses, and a compaction reclaims them once they are a quarter of a
-shard's buffer.
-<!-- source: internal/component/bgp/plugins/rib/pool/attributes.go -- AllNamedPools -->
+`show metrics pool` returns one row for each of the 11 tables in which `bgp-rib` stores route
+attributes: `aggregator`, `as-path`, `attribute-list`, `cluster-list`, `communities`,
+`ext-communities`, `labels` (MPLS label stacks), `large-communities`, `next-hop`, `other-attrs` and
+`rib-out` (sent attribute blocks). Each value is stored once, and routes share it. An attribute that
+is a number, such as MULTI_EXIT_DISC or LOCAL_PREF, has no table: it is in `attribute-list`.
+<!-- source: internal/component/bgp/plugins/rib/pool/reference.go -- AllNamedPools, MakePaths, MakeLists -->
+<!-- source: internal/component/bgp/plugins/rib/pool/attributes.go -- the tables of the attributes -->
+
+| Key | Meaning | When to act |
+|-----|---------|-------------|
+| `live-slots`, `live-bytes` | Values in use | They follow the number of different attributes, not the number of routes |
+| `waiting-slots`, `waiting-bytes` | Values that nothing uses any more, not freed yet, because a read can still see them. They are freed when later values are released | Some always wait: up to 256 in a quiet table, and up to 512 in `as-path`. Act when the number grows and does not come down. One read then lasts too long, and after 30 seconds `ze show doctor` reports `doctor-bgp-rib-long-read` |
+| `free-slots`, `free-bytes` | Room in memory that Ze holds already, for the next values | No action. It grows when many routes are withdrawn, and new routes use it first |
+| `intern`, `hits` | Values stored since the start, and those of them that were there already | None |
+| `dedup-rate` | `hits` as a share of `intern` | None |
+
+The answer also has `count` (the number of rows) and a `total-` key for each of the eight numbers.
+<!-- source: internal/component/bgp/plugins/rib/poolcmd/pool_stats.go -- handlePoolStats, formatDedup -->
+<!-- source: internal/component/bgp/attrtable/section.go -- Figures, queueRest -->
+<!-- source: internal/component/bgp/plugins/rib/compaction.go -- reportLongRead -->
 
 <!-- source: internal/component/cmd/metrics/yang/ -- ze-bgp-cmd-metrics-api.yang -->
 

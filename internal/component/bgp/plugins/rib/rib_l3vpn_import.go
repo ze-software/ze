@@ -868,16 +868,25 @@ func (ctrl *l3vpnPEController) syncCEOrigination(vrfName string, fam family.Fami
 		return
 	}
 
+	// The customer peers must not keep an older route whose attributes this one
+	// replaces, so a route that cannot be made is withdrawn.
+	refuse := func(err error) {
+		ctrl.syncCEOrigination(vrfName, fam, pfx, nil, false)
+		ctrl.reportDerivedRefused(derivedToCustomer, vrfName, fam, pfx.String(), err)
+	}
 	cloned := entry.Clone()
 	if cloned == nil {
+		refuse(errDerivedReference)
 		return
 	}
 	defer cloned.Release()
 	if err := stripAllRTOverride(cloned); err != nil {
+		refuse(err)
 		return
 	}
 	wireBytes, err := cloned.ToWireBytes()
 	if err != nil {
+		refuse(err)
 		return
 	}
 	strippedWire := stripNextHopAttrsWire(wireBytes)

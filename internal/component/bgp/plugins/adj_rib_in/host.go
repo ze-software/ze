@@ -14,13 +14,15 @@ import (
 	"sync"
 
 	bgp "github.com/ze-software/ze/internal/component/bgp"
+	"github.com/ze-software/ze/internal/component/bgp/attrtable"
 	"github.com/ze-software/ze/internal/component/bgp/retention"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
-	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -53,6 +55,10 @@ type adjRIBHost struct {
 	// own subscriber only replaces its gate.
 	gateMu sync.Mutex
 
+	// shared holds the attributes and next hops that the routes of every instance
+	// share, and locks itself. Nothing else crosses from one instance to another.
+	shared *sharedOctets
+
 	mu               sync.RWMutex
 	started          bool
 	issues           *issuequeue.Queue
@@ -61,15 +67,22 @@ type adjRIBHost struct {
 	instances        map[string]*AdjRIBInManager
 	// scanners stops and joins the timeout scanner of each instance.
 	scanners map[string]func()
+	// worker frees what the stores released in shared. start makes it, and
+	// releaseStores joins it after the last release, so the removal of one
+	// instance leaves it running.
+	worker *attrtable.Worker
 	// configured holds the named instances whose configuration has a `bgp`
 	// block, nil until the first configuration was read (setConfigured).
 	configured map[string]bool
+	// metricPeers are the peers of the configuration applied last.
+	metricPeers metricPeers
 }
 
 func newAdjRIBHost(p *sdk.Plugin) *adjRIBHost {
 	h := &adjRIBHost{
 		plugin:        p,
 		ingestTracked: p != nil && p.IsInternal(),
+		shared:        newSharedOctets(),
 		instances:     make(map[string]*AdjRIBInManager),
 	}
 	h.instances[""] = h.buildInstanceManagerLocked("")
@@ -82,11 +95,12 @@ func (h *adjRIBHost) buildInstanceManagerLocked(inst string) *AdjRIBInManager {
 		host:            h,
 		networkInstance: inst,
 		issues:          h.issues,
-		ribIn:           make(map[receivedPeer]*seqmap.Map[compactRouteKey, *RawRoute]),
-		peerUp:          make(map[netip.Addr]bool),
-		pending:         make(map[compactPendingKey]*pendingRoute),
-		earlyDecisions:  make(map[compactPendingKey]*earlyDecision),
-		ingestTracked:   h.ingestTracked,
+		// The place of NEXT_HOP is the rule the relay writer follows too.
+		store:          newReceivedStore(h.shared, attribute.NextHopInsertOffset),
+		peerUp:         make(map[netip.Addr]bool),
+		pending:        make(map[compactPendingKey]*pendingRoute),
+		earlyDecisions: make(map[compactPendingKey]*earlyDecision),
+		ingestTracked:  h.ingestTracked,
 	}
 	if h.plugin != nil {
 		r.emitValidation = r.emitValidationEvent
@@ -135,9 +149,47 @@ func (h *adjRIBHost) start(issues *issuequeue.Queue) {
 	}
 	h.started = true
 	h.issues = issues
+	h.startSharedWorkerLocked()
 	for _, r := range h.instances {
 		r.issues = issues
 		h.startInstanceScannerLocked(r)
+	}
+}
+
+// startSharedWorkerLocked starts the one worker of the shared tables. No read of
+// this plugin is marked: each one holds the lock of its store, so none can keep the
+// worker from freeing, and a report that one does is a defect of Ze.
+func (h *adjRIBHost) startSharedWorkerLocked() {
+	worker, err := h.shared.group.StartWorker(attrtable.WorkerConfig{
+		Clock: clock.RealClock{},
+		LongRead: func(long attrtable.LongRead) {
+			logger().Error("a read keeps Adj-RIB-In from freeing released attributes, and this plugin marks no read; this is a bgp-adj-rib-in defect, report it with this line",
+				"code", diagnostic.CodeDoctorInternalDefect, "waiting", long.Waiting)
+		},
+		LongReadEnded: func() {
+			logger().Info("Adj-RIB-In frees released attributes again")
+		},
+	})
+	if err != nil {
+		panic("BUG: bgp-adj-rib-in: attribute table worker: " + err.Error())
+	}
+	h.worker = worker
+}
+
+// releaseStores empties the store of every instance, then joins the worker of the
+// shared tables, which works on what those releases leave. It MUST run after
+// stopScanners and releaseValidationOwner: by then nothing changes a store any
+// more, and a lookup that is still registered finds no route.
+func (h *adjRIBHost) releaseStores() {
+	for _, r := range h.snapshotInstances() {
+		r.releaseStore()
+	}
+	h.mu.Lock()
+	worker := h.worker
+	h.worker = nil
+	h.mu.Unlock()
+	if worker != nil {
+		worker.Stop()
 	}
 }
 

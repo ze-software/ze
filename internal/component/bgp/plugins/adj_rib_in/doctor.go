@@ -141,6 +141,7 @@ func adjRIBInDoctorDeclarations() []rpc.DoctorCheckDecl {
 			codeDoctorBGPPeerUpReplayIncomplete,
 			codeDoctorBGPSessionReadyFailed,
 			codeDoctorBGPAdjRIBInNLRIKeyFailed,
+			codeDoctorBGPAdjRIBInStoreFull,
 		},
 	}}
 }
@@ -285,6 +286,7 @@ func (r *AdjRIBInManager) clearPeerDoctorStateLocked(peer receivedPeer) {
 	delete(r.nlriSplitFailures, peer)
 	delete(r.replayFailures, peer)
 	delete(r.sessionReadyOwed, peer)
+	delete(r.storeRefusals, peer)
 }
 
 // clearPeerUpDoctorStateLocked clears per-session replay and readiness records
@@ -297,6 +299,11 @@ func (r *AdjRIBInManager) clearPeerUpDoctorStateLocked(peer receivedPeer) {
 // clearOwnerDoctorStateLocked removes every doctor record owned by a removed
 // source owner so removed peers leak no state. Caller MUST hold r.mu.
 func (r *AdjRIBInManager) clearOwnerDoctorStateLocked(owner uint64) {
+	for k := range r.storeRefusals {
+		if k.owner == owner {
+			delete(r.storeRefusals, k)
+		}
+	}
 	for k := range r.nlriSplitFailures {
 		if k.owner == owner {
 			delete(r.nlriSplitFailures, k)
@@ -486,7 +493,7 @@ func (r *AdjRIBInManager) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 		})
 	}
 
-	return findings
+	return append(findings, r.storeRefusalFindings()...)
 }
 
 func (r *AdjRIBInManager) reportInternalDefect(subject, detail string, err error) {

@@ -7,7 +7,7 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -16,17 +16,17 @@ var errRIBStopped = opererr.New("BGP RIB has stopped",
 	"ze request restart")
 
 // startRIBWorkers starts this standalone manager's background workers,
-// including its own compaction scheduler and metrics loop. Used by unit tests
-// that drive a single RIBManager directly; the multi-VRF ribPlugin starts one
-// shared compaction scheduler and one shared metrics loop and calls
-// startInstanceWorkers on each RIBManager.
+// including the worker of the attribute tables and a metrics loop. Used by unit
+// tests that drive a single RIBManager directly; the multi-VRF ribPlugin starts
+// one of each for all its managers and calls startInstanceWorkers on each
+// RIBManager.
 func (r *RIBManager) startRIBWorkers(parent context.Context) error {
 	return r.startWorkers(parent, true)
 }
 
 // startInstanceWorkers starts only this RIBManager's per-instance workers
 // (AIGP/next-hop selection, aggregate reports, and aggregate retries), leaving
-// compaction and metrics to the enclosing ribPlugin's single shared workers.
+// the attribute tables and metrics to the one worker of each in ribPlugin.
 func (r *RIBManager) startInstanceWorkers(parent context.Context) error {
 	return r.startWorkers(parent, false)
 }
@@ -45,7 +45,12 @@ func (r *RIBManager) startWorkers(parent context.Context, withShared bool) error
 	r.backgroundCtx = ctx
 	r.backgroundCancel = cancel
 	if withShared {
-		r.backgroundWG.Go(func() { runCompaction(ctx, pool.AllPools()) })
+		// Another manager of the test process can have the worker, which then
+		// serves this one too: the tables are those of the process.
+		worker, err := startTableWorker(r.issues, clock.RealClock{})
+		if err == nil {
+			r.tableWorker = worker
+		}
 	}
 	r.backgroundWG.Go(func() { r.runAIGPSelection(ctx) })
 	r.backgroundWG.Go(func() { r.runAggregateReports(ctx) })
@@ -262,7 +267,13 @@ func (r *RIBManager) shutdownReceivedSourcesWith(withdrawLocRIB bool) {
 		clear(r.sourceApplied)
 		clear(r.retainedPeers)
 		clear(r.grState)
+		tableWorker := r.tableWorker
+		r.tableWorker = nil
 		r.peerMu.Unlock()
+		if tableWorker != nil {
+			// After the last release, because it works on what that leaves.
+			tableWorker.Stop()
+		}
 
 		r.advertise.mu.Lock()
 		clear(r.advertise.current)

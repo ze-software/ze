@@ -7,7 +7,7 @@
 // Detail: rib_commands.go — command handling and JSON responses
 // Detail: rib_attr_format.go — attribute formatting for show enrichment
 // Detail: bestpath.go — best-path selection algorithm (RFC 4271 §9.1.2)
-// Detail: compaction.go — pool compaction scheduler wiring
+// Detail: table_worker.go — the worker of the attribute tables, and the report of a long read
 // Detail: rib_pipeline.go — iterator pipeline for show commands (scope, filters, terminals)
 // Detail: rib_pipeline_best.go — best-path pipeline for rib show best commands
 // Detail: rib_bestchange.go — best-path change tracking and Bus publishing
@@ -36,7 +36,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
+	"github.com/ze-software/ze/internal/component/bgp/attrtable"
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/drainverdict"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
@@ -183,7 +183,8 @@ type ribMetrics struct {
 	selectedFailures              metrics.GaugeVec   // labels: network_instance
 	selectedBatches               metrics.CounterVec // labels: outcome, network_instance
 
-	// Attribute pool metrics (polled from shared pool.AllPools())
+	// Attribute pool metrics (polled from pool.AllNamedPools, whose names are the
+	// label values)
 	poolInternTotal metrics.GaugeVec // labels: pool -- monotonic, use rate()
 	poolDedupHits   metrics.GaugeVec // labels: pool -- monotonic, use rate()
 	poolSlotsUsed   metrics.GaugeVec // labels: pool
@@ -239,31 +240,6 @@ func SetMetricsRegistry(reg metrics.Registry) {
 
 // bestprevShardLabel formats a bestPrev shard index for the metric label.
 func bestprevShardLabel(idx int) string { return strconv.Itoa(idx) }
-
-// poolNameEntry maps a pool variable to its Prometheus label name.
-type poolNameEntry struct {
-	name string
-	pool interface{ Metrics() attrpool.Metrics }
-}
-
-// poolNames returns name/pool pairs for metrics labeling.
-func poolNames() []poolNameEntry {
-	return []poolNameEntry{
-		{"origin", pool.Origin},
-		{"as_path", pool.ASPath},
-		{"local_pref", pool.LocalPref},
-		{"med", pool.MED},
-		{"next_hop", pool.NextHop},
-		{"communities", pool.Communities},
-		{"large_communities", pool.LargeCommunities},
-		{"ext_communities", pool.ExtCommunities},
-		{"cluster_list", pool.ClusterList},
-		{"originator_id", pool.OriginatorID},
-		{"atomic_aggregate", pool.AtomicAggregate},
-		{"aggregator", pool.Aggregator},
-		{"other", pool.OtherAttrs},
-	}
-}
 
 // metricsUpdateInterval is how often RIB metrics gauges are refreshed.
 const metricsUpdateInterval = 10 * time.Second
@@ -458,7 +434,7 @@ type RIBManager struct {
 
 	// ribOut stores routes sent TO peers (Adj-RIB-Out), keyed per-family in a
 	// compact pointer-free CIDR store with an opaque fallback (ribout_store.go).
-	// Wire attribute bytes are deduplicated in pool.RibOut (idx 16).
+	// Equal wire attribute blocks are stored once, in the table pool.RibOut.
 	ribOut ribOutStore // original destination owner -> family -> sent path
 	// Per owner and family, record whether a nonzero advertised path ID was
 	// ever stored. Missing entries require the same walk as ADD-PATH.
@@ -570,6 +546,24 @@ type RIBManager struct {
 	// nlriSplitFailures records per-peer active received NLRI split failures
 	// until the peer resets or disconnects (doctor_runtime.go).
 	nlriSplitFailures nlriSplitTracker
+
+	// refusedRoutes counts the routes of each peer that the attribute tables had
+	// no room for, until the peer resets or disconnects (rib_refused_routes.go).
+	refusedRoutes refusedRoutes
+
+	// refusedInjected is refusedRoutes for the peers that another protocol reports,
+	// BMP for one. Their key names a router and a peer, and they have no session
+	// that Ze could reset. It ends with the routes of the peer.
+	refusedInjected refusedRoutes
+
+	// refusedSent counts, for each peer, the UPDATE messages sent to it whose
+	// attributes the tables had no room for (rib_sent_refused.go). It ends with
+	// the session, as refusedRoutes does.
+	refusedSent refusedRoutes
+
+	// tableWorker shortens the queues of the attribute tables for a manager that
+	// a test runs alone. In the plugin, ribPlugin has the one worker. Under peerMu.
+	tableWorker *attrtable.Worker
 
 	// gateState records active FlowSpec gate announcement and validation
 	// gate-query failures until a later attempt succeeds (doctor_runtime.go).
@@ -891,14 +885,14 @@ func (r *RIBManager) updateInstanceMetrics(m *ribMetrics) {
 	r.lastMetricsBestprev = currentBestprev
 }
 
-// updatePoolMetrics polls atomic counters for the process-wide shared attrpool
-// shard set once per metrics cycle across all network instances.
+// updatePoolMetrics reads the counts of the attribute tables, which all network
+// instances share, once per metrics cycle.
 func updatePoolMetrics(m *ribMetrics) {
-	for _, entry := range poolNames() {
-		pm := entry.pool.Metrics()
-		m.poolInternTotal.With(entry.name).Set(float64(pm.InternTotal))
-		m.poolDedupHits.With(entry.name).Set(float64(pm.InternHits))
-		m.poolSlotsUsed.With(entry.name).Set(float64(pm.LiveSlots))
+	for _, table := range pool.AllNamedPools() {
+		figures := table.Figures()
+		m.poolInternTotal.With(table.Name()).Set(float64(figures.Stored))
+		m.poolDedupHits.With(table.Name()).Set(float64(figures.Hits))
+		m.poolSlotsUsed.With(table.Name()).Set(float64(figures.Live))
 	}
 }
 
@@ -1064,7 +1058,7 @@ func runRIBPlugin(conn net.Conn) int {
 	p.SetEventFormat("full")
 	p.SetEnvelope(true)
 
-	// Start ONE shared compaction scheduler, ONE shared metrics loop, and
+	// Start ONE worker of the attribute tables, ONE shared metrics loop, and
 	// per-instance workers after 5-stage startup completes.
 	p.OnStarted(func(ctx context.Context) error {
 		if defaultMgr, ok := rp.ribForInstance(""); ok {
@@ -1086,6 +1080,7 @@ func runRIBPlugin(conn net.Conn) int {
 			return err
 		}
 		rp.startL3VPN(ctx)
+		rp.settleMetricPeers()
 		return nil
 	})
 
@@ -1325,22 +1320,20 @@ func (r *RIBManager) handleSent(event *Event) {
 	// carries the undrained egress attribute block U in undrained-attributes; ribOut
 	// stores U so replays always start from U while BMP/MRT keep the wire bytes.
 	rawHex := event.GetRawAttributesHex()
-	var sentRef pool.SentRef
+	var sentBlock []byte
 	undrainedBytes, undrainedErr := event.GetUndrainedAttributesBytes()
-	if undrainedErr == nil && len(undrainedBytes) > 0 {
-		sentRef, _ = pool.StoreSent(undrainedBytes)
+	if undrainedErr == nil {
+		sentBlock = undrainedBytes
 	}
-	if sentRef.IsNone() && rawHex != "" {
+	if len(sentBlock) == 0 && rawHex != "" {
 		if rawBytes, err := hex.DecodeString(rawHex); err == nil {
-			sentRef, _ = pool.StoreSent(rawBytes)
+			sentBlock = rawBytes
 		}
 	}
-	if sentRef.IsNone() {
-		nextHop := firstAddNextHop(event)
-		if packed := packEventAttrs(event, nextHop); len(packed) > 0 {
-			sentRef, _ = pool.StoreSent(packed)
-		}
+	if len(sentBlock) == 0 {
+		sentBlock = packEventAttrs(event, firstAddNextHop(event))
 	}
+	sentRef, sentStored := r.storeSentBlock(address.String(), sentBlock)
 	// Every entry stored below takes a reference of its own.
 	defer pool.ReleaseSent(sentRef)
 	// The export input beside the sent view, stored before peerMu too. An
@@ -1353,7 +1346,10 @@ func (r *RIBManager) handleSent(event *Event) {
 			"error", event.PrePolicyErr, "fix", r.sentInputFix(address.String()))
 	}
 	sentAttrsEmpty := rawHex == "" && len(undrainedBytes) == 0
-	input := r.newSentInput(address.String(), event.PrePolicy, sentAttrsEmpty, event.RouteMeta)
+	var input sentInput // None beside a sent view that is not stored (ribOutEntry.forgetBlocks).
+	if sentStored {
+		input = r.newSentInput(address.String(), event.PrePolicy, sentAttrsEmpty, event.RouteMeta)
+	}
 	defer input.release()
 
 	var sourcePeer string
@@ -1736,6 +1732,7 @@ func (r *RIBManager) handleReceivedPool(event *Event, peerAddr netip.Addr, sourc
 			r.failAdvertise(err)
 			return false
 		}
+		created.NameInMetrics(metricPeerName(event.GetPeerName(), event.GetPeerGroup()))
 		r.bgpPeers[peerOwner] = created
 	}
 	peerRIB := r.bgpPeers[peerOwner]
@@ -1788,11 +1785,13 @@ func (r *RIBManager) handleReceivedPool(event *Event, peerAddr netip.Addr, sourc
 		}
 	}
 	if !hadAnnounce {
+		// The parse only judges the attributes, so a full table is no answer to it.
 		entry, _, _, err := storage.ParseRouteEntry(attrBytes)
-		if err != nil {
-			applied = false
-		} else {
+		switch {
+		case err == nil:
 			entry.Release()
+		case !storage.RefusedForRoom(err):
+			applied = false
 		}
 	}
 	return applied
@@ -1813,6 +1812,9 @@ func (r *RIBManager) insertPoolNLRIs(peerRIB *storage.PeerRIB, fam family.Family
 	}
 	parsed, fp, attrLen, parseErr := storage.ParseRouteEntry(attrBytes)
 	if parseErr != nil {
+		if storage.RefusedForRoom(parseErr) {
+			return r.refuseSection(peerRIB, fam, nlriBytes, addPath, parseErr)
+		}
 		return false
 	}
 	defer parsed.Release()
@@ -1830,16 +1832,22 @@ func (r *RIBManager) insertPoolNLRIs(peerRIB *storage.PeerRIB, fam family.Family
 		r.noteNLRISplitFailure(peerRIB.PeerAddr(), fam, nlriOpAnnounce, err, len(prefixes))
 	}
 	cidr := nlrisplit.KeysByCIDR(fam)
+	refused := 0
 	for _, wirePrefix := range prefixes {
 		if cidr {
 			var affected [1]affectedPrefix
 			prefixes := affected[:0]
 			// RFC 8277 Section 2.2: keep labels beside the normalized CIDR,
 			// exactly as on the structured receive path.
-			r.insertLabeledEntry(peerRIB, fam, parsed, fp, attrLen, wirePrefix, addPath, receivedStale, &prefixes)
+			if r.insertLabeledEntry(peerRIB, fam, parsed, fp, attrLen, wirePrefix, addPath, receivedStale, &prefixes) {
+				refused++
+			}
 			continue
 		}
-		peerRIB.InsertEntry(fam, parsed, fp, attrLen, wirePrefix) //nolint:errcheck // a refused route leaves the stored one, which the election reads
+		if r.refusedForRoom(peerRIB, fam, peerRIB.InsertEntry(fam, parsed, fp, attrLen, wirePrefix)) {
+			refused++
+			continue
+		}
 		peerRIB.ModifyFamilyEntry(fam, wirePrefix, func(entry *storage.RouteEntry) {
 			entry.MsgID = msgID
 			entry.SourcePolicyEpoch = sourcePolicyEpoch
@@ -1849,9 +1857,13 @@ func (r *RIBManager) insertPoolNLRIs(peerRIB *storage.PeerRIB, fam family.Family
 		})
 	}
 	if m := metricsPtr.Load(); m != nil {
-		m.routeInserts.With(peerRIB.PeerAddr(), famStr, r.metricInstance()).Add(float64(len(prefixes)))
+		m.routeInserts.With(peerRIB.PeerAddr(), famStr, r.metricInstance()).Add(float64(len(prefixes) - refused))
 	}
-	logger().Debug("pool: inserted routes", "peer", peerRIB.PeerAddr(), "family", famStr, "count", len(prefixes))
+	logger().Debug("pool: inserted routes", "peer", peerRIB.PeerAddr(), "family", famStr, "count", len(prefixes)-refused)
+	// An UPDATE with a refused route is applied: that route and the older one it
+	// replaces are out of service, and nothing of the UPDATE is still to come. The
+	// gap of sourceProgress would refuse every FlowSpec route of this source to
+	// bgp-rs, bgp-rr and the relay until its session resets.
 	return err == nil
 }
 
@@ -2143,6 +2155,8 @@ func (r *RIBManager) settlePeerTransition(t peerTransition, effects peerTransiti
 	if !t.isUp {
 		peerStr := t.addr.String()
 		r.nlriSplitFailures.clearPeer(peerStr)
+		r.refusedRoutes.clearPeer(peerStr)
+		r.refusedSent.clearPeer(peerStr)
 		r.forgetUnstorableFamilies(peerStr)
 		r.clearSessionReadyFailure(peerStr)
 	}

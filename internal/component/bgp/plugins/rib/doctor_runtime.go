@@ -264,6 +264,8 @@ func runtimeHealthDoctorDeclaration() rpc.DoctorCheckDecl {
 			codeDoctorBGPBestChangeUntracked,
 			codeDoctorBGPNextHopSelfExcluded,
 			codeDoctorBGPSessionReadyFailed,
+			codeDoctorBGPRIBTableFull,
+			codeDoctorBGPRIBLongRead,
 		},
 	}
 }
@@ -547,6 +549,10 @@ func (r *RIBManager) runtimeHealthDoctorCheck() []rpc.DoctorCheckDiagnostic {
 		r.bestChangeUntrackedDiagnostics(),
 		r.nextHopSelfExcludedDiagnostics(),
 		r.sessionReadyFailedDiagnostics(),
+		r.refusedRouteDiagnostics(),
+		r.refusedInjectedDiagnostics(),
+		r.sentRefusedDiagnostics(),
+		r.longReadDiagnostics(),
 	)
 }
 
