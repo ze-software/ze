@@ -26,6 +26,42 @@ Memory-efficient attribute and NLRI deduplication for API programs.
 
 ---
 
+## Design decisions
+
+The rest of this page describes `attrpool`, which runs until the work of
+`plan/post-release/engineering/spec-compact-adj-rib-in-storage.md` replaces it. The page
+changes with that code.
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| Each path attribute has a table of its own, which holds each value once with the number of its references, and reuses the position of a value that nothing references. An integer attribute is a number in the route's record or in its attribute list, never a reference to a table of numbers. AS paths are a tree held in one memory block and linked by indexes, where a route points at the last element and the chain leads back to the first. Thomas said (dictated) of the attribute pool: "The design is wrong", "We should have a table per attribute", for integers "we could have a number in that case which is not linking to an attribute", "The value itself and the number of referee. So we can effectively free the position in that list later on", "instead of using pointer for the structure and a tree, we can still use effectively a memory block with indexes", "We point to the last element and the chain brings us back to the first to rebuild the AS path", "I want to know what is the best design in terms of performance and memory usage". He ordered: "document that design for the change to make sure we have it documented and then implement it", with "a quick test before implementation". The sentences outside his quotes are the main session's wording | Repairing the double buffer and its compaction in place of replacing them; a table for ORIGIN, MULTI_EXIT_DISC or LOCAL_PREF; a tree of Go pointers; keeping `attrpool` beside the tables once nothing uses it | plan/post-release/engineering/spec-compact-adj-rib-in-storage.md | 2027-01-01 |
+| A released value is not freed at once. It goes into a buffer, and the oldest one in the buffer is freed instead, so there is always a delay between the request and the free. Thomas said (dictated): "instead of freeing the immediate one, we free the one left in the buffer, having effectively always a delay between the moment we request a free and the moment the free is effectively enacted, we should prevent freeing something still in usage" | Giving a position to another value in the release that gave up its last reference | plan/post-release/engineering/spec-compact-adj-rib-in-storage.md | 2027-01-01 |
+| A node of the AS path tree holds two AS numbers, and the last node of a path with an odd count holds one. Thomas proposed (dictated): "not have the value by single ASN but by two of them", with a single value for the last one. Measured on a recorded table, it was faster than one AS number in each node in every operation, with one neighbour. Its memory is 5% more with one neighbour, 6% less with ten and 7% more with 93. The sentences outside his quote are the main session's wording | One AS number in each node | plan/post-release/engineering/spec-compact-adj-rib-in-storage.md | 2027-01-01 |
+
+The four points below are the main session's recommendations. None is a ruling of Thomas. He was
+told the second and the fourth, and that the main session would go with them unless he objected. He
+answered with the refinements above and no objection. He was told of the third as a likely layout,
+before its figures were known.
+
+- **The oldest released value is freed only when every reader that ran while it was queued has
+  finished.** A delay counted in releases alone is no guarantee: a mass withdrawal empties a buffer
+  of any fixed size while one reader is paused. So the buffer grows while such a reader runs.
+- **The tree starts at the neighbour's AS.** Thomas proposed to start at the origin. Measured on
+  a recorded table with two AS numbers a node, the tree from the neighbour takes 5.4 MB against
+  9.7 MB with one neighbour, and 36.9 MB against 42.6 MB with ten. With all 93 neighbours the tree
+  from the origin takes 18% less, 115.8 MB against 140.5 MB. A router has one to some tens of
+  neighbours. A route collector would pay for this choice.
+- **A `bgp-rib` route holds its path and one reference to a shared list of its other attributes.**
+  The ten-neighbour table has 1,550,481 distinct attribute sets, and 315,647 without the path. The
+  reason is that one attribute, or an integer, is read without parsing a block. It is not memory:
+  with the references of the routes it takes 199.4 MB with ten neighbours, and the path beside one
+  block of everything else takes 171.6 MB.
+- **`bgp-adj-rib-in` keeps the attribute block of an UPDATE as one value**, because a replay has to
+  give back the received bytes. It costs about 2 octets a route with one neighbour and 5 with ten,
+  against a block without its path, and it loads in half the time.
+
+---
+
 ## Design Goals
 
 1. **Memory efficiency**: Deduplicate identical attributes/NLRIs across all peers
