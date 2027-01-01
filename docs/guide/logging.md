@@ -266,8 +266,8 @@ outputs against the newly committed configuration:
   emits one `WARN` log line per new difference with
   `code=doctor-log-syslog-restart`, surfaces the finding in `ze show doctor`
   until Ze restarts or the configuration is reverted, and appends the advisory
-  warning to both SSH (`commit now`, `commit confirmed`) and web commit
-  answers. The warning names the running outputs, the configured outputs,
+  warning to both SSH (`commit now`, `commit confirmed`, `commit monitored`) and
+  web commit answers. The warning names the running outputs, the configured outputs,
   `fix: run request restart`, and notes that a start-time `ze.system.log.*`
   (or `ze.log.destination` / `ze.log.source-address`) environment or CLI
   override wins over the configuration unless overridden on the CLI.

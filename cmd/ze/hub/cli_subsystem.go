@@ -326,6 +326,7 @@ func (b *cliSubsystemBackend) Hello(_ context.Context, req protocol.HelloRequest
 		RecoverableSecrets:  recoverableSecrets,
 		ConfirmPending:      confirmPending,
 		ConfirmRemainingSec: confirmRemainingSec,
+		ConfirmMonitored:    monitoredCommitOpen(),
 		AIAvailable:         aiAvailable,
 		SessionID:           b.sessionID,
 	}, nil
@@ -892,6 +893,16 @@ func authorizeScopedPermission(authorize cli.ConfigAuthorizer, namedConfig, perm
 		return true
 	}
 	return authorize(scopedPermissionName(namedConfig, permission))
+}
+
+// monitoredCommitOpen reports whether the open window is a monitored commit.
+func monitoredCommitOpen() bool {
+	window := daemonConfirmWindow.Load()
+	if window == nil {
+		return false
+	}
+	status, open := window.Status()
+	return open && status.Monitored
 }
 
 func currentConfirmStatus() (pending bool, remainingSec int) {

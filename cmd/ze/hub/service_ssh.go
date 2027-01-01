@@ -183,6 +183,8 @@ func sshBuildImpl(in *sshBuildInputs) sshServer {
 		Storage:       in.Storage,
 		ConfigPath:    in.ConfigPath,
 		SourceAccess:  in.SourceAccess,
+
+		RouterHeartbeat: routerHeartbeat(in.ConfigOwner),
 	}
 
 	srv, sshErr := zessh.NewServer(cfg)

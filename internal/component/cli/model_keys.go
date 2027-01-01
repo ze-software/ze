@@ -55,14 +55,16 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.executeCommand(answer)
 	}
 
+	if m.confirmMonitored {
+		return m.answerMonitoredQuit(key.Text)
+	}
+
 	// Lifecycle confirmation takes highest priority (quit, stop, restart).
 	if m.confirmQuit || m.confirmStop || m.confirmRestart {
 		confirmed := false
 		if keyStr == keyEsc {
 			if m.confirmQuit && !m.confirmExitConfig {
-				m.autoSaveOnQuit()
-				m.quitting = true
-				return m, tea.Quit
+				return m.quitSession()
 			}
 			// Esc cancels config-exit and stop/restart confirmation.
 		} else if key.Text == "y" || key.Text == "Y" {
@@ -99,9 +101,7 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			if m.confirmQuit {
-				m.autoSaveOnQuit()
-				m.quitting = true
-				return m, tea.Quit
+				return m.quitSession()
 			}
 		}
 		// Any other key cancels, and uncovers what landed while it waited.
@@ -400,12 +400,17 @@ func (m Model) decideExit(request exitRequest) (tea.Model, tea.Cmd) {
 		if m.monitorSession != nil {
 			m.stopMonitorSession()
 		}
-		m.quitting = true
-		return m, tea.Quit
+		return m.quitSession()
 	case exitRequestEscape:
 		if m.hasPendingChanges() {
 			m.askQuestion(questionQuit, "Pending changes. Use 'commit now', 'discard all', or type y to force quit.")
 			return m, nil
+		}
+		// The question of a monitored commit asks about quitting too.
+		if view, open := m.monitoredView(); open {
+			if view.startedHere {
+				return m.quitSession()
+			}
 		}
 		m.askQuestion(questionQuit, "Quit? (Esc/y to confirm, any other key to cancel)")
 		return m, nil
@@ -432,6 +437,9 @@ const (
 	questionRestart
 	// questionRemote holds a daemon confirmation prompt waiting for y/n/Esc.
 	questionRemote
+	// questionMonitoredQuit sets confirmMonitored: a keeps the monitored commit and
+	// quits, y quits, and every other key stays (answerMonitoredQuit).
+	questionMonitoredQuit
 )
 
 // askQuestion puts a lifecycle question on the feedback row and sets the
@@ -457,11 +465,16 @@ func (m *Model) askQuestion(kind lifecycleQuestion, question string) {
 		m.confirmRestart = true
 	case questionRemote:
 		m.confirmRemote = true
+	case questionMonitoredQuit:
+		m.confirmMonitored = true
 	case questionUnspecified:
 		panic("BUG: askQuestion: unspecified question")
 	}
 	m.statusMessage = ""
 	m.question = question
+	if m.confirmMonitored {
+		m.syncViewportHeight() // It can take more than one row.
+	}
 }
 
 // endQuestion clears the lifecycle question and every confirm flag. It MUST
@@ -473,6 +486,10 @@ func (m *Model) endQuestion() {
 	m.confirmStop = false
 	m.confirmRestart = false
 	m.confirmRemote = false
+	if m.confirmMonitored {
+		m.confirmMonitored = false
+		m.syncViewportHeight()
+	}
 }
 
 // isCommentedSuggestion reports whether comp is a schema suggestion carrying a

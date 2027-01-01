@@ -79,7 +79,7 @@ func TestParseCommit(t *testing.T) {
 // TestCommitSubcommandsListsTheGrammar proves completion and help read the same
 // table the parser reads.
 //
-// VALIDATES: AC-27: completion offers the five subcommands and never `confirm`.
+// VALIDATES: AC-27: completion offers the six subcommands and never `confirm`.
 // PREVENTS: a completion list kept by hand beside the parser.
 func TestCommitSubcommandsListsTheGrammar(t *testing.T) {
 	var keywords []string
@@ -89,7 +89,7 @@ func TestCommitSubcommandsListsTheGrammar(t *testing.T) {
 			t.Errorf("subcommand %q: its own example %v does not parse: %v", sub.Keyword, sub.Example(), err)
 		}
 	}
-	if got := strings.Join(keywords, " "); got != "now confirmed accept abort verify" {
+	if got := strings.Join(keywords, " "); got != "now confirmed monitored accept abort verify" {
 		t.Fatalf("CommitSubcommands keywords = %q", got)
 	}
 }

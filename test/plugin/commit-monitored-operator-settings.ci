@@ -1,0 +1,182 @@
+# Test: a monitored commit uses the heartbeat values of the side that waits longer, whole
+#
+# QUESTION: an operator sets heartbeat values on their own machine, and the router has
+#   others. Does the pair that waits longer apply whole, whichever side set it, and does an
+#   operator on a bad line survive an outage that the values of the router would answer
+#   with a rollback?
+# WHY NOT A UNIT TEST: the operator's values travel from a command line through the login
+#   to the daemon, and an outage that ends by itself needs real TCP.
+#
+# VALIDATES: spec-commit-monitored AC-23, and user story 6.
+# PREVENTS:  a mix of the two pairs, which waits for a time that nobody asked for, and an
+#            operator whose own bad line rolls back every good change.
+#
+# Router:   this namespace. eth0 is 192.0.2.1/24, and 203.0.113.0/24 is behind 192.0.2.2.
+# Gateway:  zevgw$PORT. gw0 is 192.0.2.2/24 and gw1 is 203.0.113.1/24. The test turns its
+#           forwarding off and on: packets then get lost in silence, and no link goes down.
+# Operator: zevop$PORT. op0 is 203.0.113.2/24, and it reaches the router through the gateway.
+#
+# The outage is held for 5 seconds. The router's own values roll back about 4 seconds after
+# the forwarding stops. The operator's wait 20 seconds.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+#
+# RUN: ./le test qemu ci test test/plugin/commit-monitored-operator-settings.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=gw0
+option=netns-link:name=gw1:peer=op0
+option=storage:value=disk
+option=timeout:value=240s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.log:value=info
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+# The host key is not the subject here.
+option=env:var=ze.ssh.insecure:value=true
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=operator-settings.conf:terminator=EOF_CONF
+system {
+	host earlier-name;
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	ssh {
+		heartbeat {
+			interval 1;
+			loss-limit 10;
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server local {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server main {
+			ip 192.0.2.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+static {
+	table default {
+		route 203.0.113.0/24 {
+			next {
+				hop 192.0.2.2 { }
+			}
+		}
+	}
+}
+EOF_CONF
+
+# The router has 1 and 10, which is 10 seconds. The operator has 5 and 3, which is 15.
+tmpfs=operator-longer.script:terminator=EOF_LONGER
+send configure
+wait ze#
+send set system host first-name
+send commit monitored 20
+wait each 5s, rolled back after 3 lost in a row
+send commit accept
+wait Commit accepted
+# The two pairs change sides for the next session.
+send set system ssh heartbeat interval 5
+send set system ssh heartbeat loss-limit 3
+send set system host swapped-name
+send commit now
+cli show config running | json compact
+has swapped-name
+kill
+EOF_LONGER
+
+tmpfs=router-longer.script:terminator=EOF_ROUTER
+send configure
+wait ze#
+send set system host second-name
+send commit monitored 20
+wait each 5s, rolled back after 3 lost in a row
+send commit accept
+wait Commit accepted
+# The router has the default values for the outage.
+send delete system ssh heartbeat
+send set system host default-name
+send commit now
+cli show config running | json compact
+has default-name
+kill
+EOF_ROUTER
+
+tmpfs=outage.script:terminator=EOF_OUTAGE
+send configure
+wait ze#
+send set system host trial-name
+send commit monitored 30
+wait each 1s, rolled back after 20 lost in a row
+# The outage of the steps below falls into this wait.
+wait Connectivity held for 30s
+cli show config running | json compact
+has trial-name
+kill
+EOF_OUTAGE
+
+cmd=foreground:seq=1:exec=ip netns add zevgw$PORT:exit=0
+cmd=foreground:seq=2:exec=ip netns add zevop$PORT:exit=0
+cmd=foreground:seq=3:exec=ip link set dev gw0 netns zevgw$PORT:exit=0
+cmd=foreground:seq=4:exec=ip link set dev gw1 netns zevgw$PORT:exit=0
+cmd=foreground:seq=5:exec=ip link set dev op0 netns zevop$PORT:exit=0
+cmd=foreground:seq=6:exec=ip -n zevgw$PORT link set dev gw0 up:exit=0
+cmd=foreground:seq=7:exec=ip -n zevgw$PORT link set dev gw1 up:exit=0
+cmd=foreground:seq=8:exec=ip -n zevgw$PORT address add 192.0.2.2/24 dev gw0:exit=0
+cmd=foreground:seq=9:exec=ip -n zevgw$PORT address add 203.0.113.1/24 dev gw1:exit=0
+cmd=foreground:seq=10:exec=ip netns exec zevgw$PORT sysctl -w net.ipv4.ip_forward=1:exit=0
+cmd=foreground:seq=11:exec=ip -n zevop$PORT link set dev op0 up:exit=0
+cmd=foreground:seq=12:exec=ip -n zevop$PORT address add 203.0.113.2/24 dev op0:exit=0
+cmd=foreground:seq=13:exec=ip -n zevop$PORT route add 192.0.2.0/24 via 203.0.113.1:exit=0
+
+cmd=foreground:seq=14:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=15:exec=ze start operator-settings.conf:name=daemon:ready=Ze running.
+reject=stderr:contains=the operator was cut off, going back to the previous configuration
+reject=stderr:pattern=panic
+cmd=foreground:seq=16:exec=le test fixture iface/await-output 30 "via 192.0.2.2 " ip route show 203.0.113.0/24:exit=0
+
+# 1. The longer pair applies whole, first from the operator and then from the router.
+cmd=foreground:seq=20:exec=ip netns exec zevop$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT operator-settings.conf operator-longer.script client ze-cli --system-ssh-heartbeat-interval 5 --system-ssh-heartbeat-loss-limit 3:exit=0
+expect=stderr:contains=OK: session editor script completed
+cmd=foreground:seq=21:exec=ip netns exec zevop$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT operator-settings.conf router-longer.script client ze-cli --system-ssh-heartbeat-interval 1 --system-ssh-heartbeat-loss-limit 10:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+# 2. The router has the defaults, and the operator's loss limit of 20 survives the outage.
+cmd=background:seq=30:exec=ip netns exec zevop$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT operator-settings.conf outage.script client ze-cli --system-ssh-heartbeat-loss-limit 20:name=operator
+cmd=foreground:seq=31:exec=le test fixture daemon/await-answer trial-name "show config running | json compact":exit=0
+cmd=foreground:seq=32:exec=ip netns exec zevgw$PORT sysctl -w net.ipv4.ip_forward=0:exit=0
+cmd=foreground:seq=33:exec=le test fixture iface/hold-output 5 trial-name ze cli -c "show config running | json compact":exit=0
+cmd=foreground:seq=34:exec=ip netns exec zevgw$PORT sysctl -w net.ipv4.ip_forward=1:exit=0
+cmd=stop:seq=35:name=operator:signal=term:await=OK: session editor script completed
+
+cmd=stop:seq=40:name=daemon:signal=term
+cmd=foreground:seq=41:exec=ip netns delete zevop$PORT:exit=0
+cmd=foreground:seq=42:exec=ip netns delete zevgw$PORT:exit=0

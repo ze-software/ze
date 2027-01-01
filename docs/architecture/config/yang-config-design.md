@@ -2201,7 +2201,7 @@ YANG constructs map to CLI syntax as follows:
 | `list foo { key "name" }` | `foo <name>` |
 | `leaf bar` | `bar <value>` |
 | `leaf-list baz` | `baz <value>` (repeatable) |
-| `presence container` | `foo` (no value, enables) |
+| `presence container` | `foo` (no value, enables), or `foo <word>` where its owner takes a word, such as `graceful-restart disable` |
 | `leaf { type empty }` | `foo` (flag, no value). `foo true` is also read, so value-form output round-trips. Any other word is refused, because the flag would be set whatever the word said |
 
 ### Leaf-List Editing Semantics
@@ -2955,5 +2955,50 @@ Always register the key beside its consumer or in
 | `discard saved all` clears a shared draft that Ze cannot read. It names the users who would lose saved settings, and asks first; `discard force saved all` confirms. Thomas answered "LGTM" to the command and "lgtm, all three" to the confirming words. | Clearing an unreadable shared draft under `discard all`, or without asking; confirming by typing the same command again | 45f1300f07 | 2026-12-27 |
 | `discard force <path>` confirms a discard that Ze stopped. Thomas answered "LGTM" to it, and was also told that `discard force all` works the same way and that the web shows the same message with a checkbox. `discard force session <id>` confirms discarding a whole session when Ze stops it. He answered "lgtm, all three" to that form. | `force` after the path, where it cannot be told from an entry named `force`; in the editor or the browser, a stopped discard with no way to confirm it | 45f1300f07 | 2026-12-27 |
 | Resuming a session that clashes with the current one saves the deletes and renames of both, "in the order they happened". Colleagues see them in the shared draft before the operator types `save`. Told that the alternative was to refuse the resume until one side is discarded, Thomas answered "lgtm, all three". | Refusing a resume because the two sessions touch the same entry | 45f1300f07 | 2026-12-27 |
+| `commit monitored <seconds>` exchanges heartbeats over the SSH connection of the session, and works in `ze cli` and `ze ssh` alone. The interval and the number of losses in a row that roll back are settable, 1 second and 3 by default, on the router for its line and on the operator's side for theirs, and the pair of one side applies whole, the one with the longer detection time ("we pick either the router settings or the laptop setting, not a mix, right, whatever is less likely to cause an outage ? longest time for detection"). Quitting while it runs asks first: keep the change with `commit accept`, or leave and have it rolled back unseen. No ping precedes the apply ("we can remove if the command works ssh works"). After the apply the client opens a new SSH connection to prove that a login still works, and closes it once it has worked; the same interval and loss limit decide its rollback. The message line above the prompt, where errors appear, shows the heartbeat. In Thomas's words (typed): "the ssh connection is used to multiplex heartbeat message", "hearbeat time to be configurable, number of consecutive loss to declare rollback to be configurable, 1 second / 3 times default" and "this feature only work for ze cli and ze ssh". On the new login: "the cli should start a new ssh connection after the commit to make sure it works" and "once it works the new one is closed, it played its role". The rest of this row is the main session's wording | A new connection that stays open to carry the heartbeats; a time limit of its own for the new login; a ping that the apply waits for; a fixed interval or loss limit; a mix of the two sides' values; a monitored commit from a client that is not Ze's, or from the web editor; quitting during the period with no question | plan/post-release/features/spec-commit-monitored.md | 2027-01-01 |
+
+The `commit monitored` row is carried by the commit window of the daemon, the SSH server and
+client, the editors that draw the state or refuse the command, and the hub that joins them.
+<!-- source: cmd/ze/hub/ssh_heartbeat.go -- routerHeartbeat -->
+<!-- source: cmd/ze/hub/service_ssh.go -- sshBuildImpl -->
+<!-- source: cmd/ze/hub/cli_subsystem.go -- monitoredCommitOpen -->
+<!-- source: cmd/ze/hub/cli_subsystem_editor.go -- cliSubsystemEditor.Enter -->
+<!-- source: cmd/ze/hub/cli_subsystem_streams.go -- confirmStreamPayload -->
+<!-- source: internal/component/config/infra/ssh_heartbeat.go -- ExtractSSHHeartbeat -->
+<!-- source: internal/component/config/confirm/confirm.go -- Window, Status -->
+<!-- source: internal/component/config/confirm/monitored.go -- Monitor, Window.tryMonitored -->
+<!-- source: internal/component/config/confirm/watch.go -- watch -->
+<!-- source: internal/component/config/confirm/panic_guard.go -- watch.exchange -->
+<!-- source: internal/component/config/confirm/register_doctor_codes.go -- markStuck -->
+<!-- source: internal/component/config/confirm/store.go -- StagedReloadRevert -->
+<!-- source: internal/component/config/storage/cli/data_rpc_config.go -- daemonConfigImportRefusal -->
+<!-- source: internal/component/config/storage/yang/ze-data-cmd.yang -- update data config -->
+<!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- system ssh heartbeat -->
+<!-- source: internal/component/ssh/ssh.go -- Config, SessionRequest -->
+<!-- source: internal/component/ssh/subsystem.go -- SessionSubsystemContext -->
+<!-- source: internal/component/ssh/heartbeat.go -- announcedClient -->
+<!-- source: internal/component/ssh/heartbeat_admit.go -- agreeHeartbeat -->
+<!-- source: internal/component/ssh/idle_timeout.go -- resolveIdleTimeout -->
+<!-- source: internal/component/cli/sshclient/answer.go -- dialDaemonHeartbeat, loginAgain -->
+<!-- source: internal/component/cli/sshclient/heartbeat_settings.go -- operatorHeartbeatSettings -->
+<!-- source: internal/component/resolve/cli/offline_dns.go -- ResolveOfflineNameServers -->
+<!-- source: cmd/ze/ze_core_dispatch.go -- typedVerb -->
+<!-- source: cmd/ze/ze_core_start.go -- cmdStart -->
+<!-- source: internal/component/cli/sshclient/heartbeat_wire.go -- HeartbeatTiming -->
+<!-- source: internal/component/cli/sshclient/heartbeat_client.go -- HeartbeatResponder -->
+<!-- source: internal/component/cli/sshclient/subsystem.go -- CLIChannel -->
+<!-- source: internal/component/cli/sshclient/terminal.go -- OpenInteractiveTTY -->
+<!-- source: internal/component/resolve/cli/local_config.go -- ReadLocalConfig -->
+<!-- source: internal/component/cli/contract/commit.go -- CommitSubcommand -->
+<!-- source: internal/component/cli/commit_window.go -- WindowCommit.RunMonitored -->
+<!-- source: internal/component/cli/model_commit_window.go -- Editor.SetMonitoredSession -->
+<!-- source: internal/component/cli/model_monitored.go -- HeartbeatReading -->
+<!-- source: internal/component/cli/localclient/local_session.go -- heartbeatReading -->
+<!-- source: internal/component/cli/protocol/messages.go -- HelloResponse -->
+<!-- source: internal/component/cli/remote_session.go -- RemoteSessionOptions -->
+<!-- source: internal/component/cli/remote_views_streams.go -- remoteConfirmState -->
+<!-- source: internal/component/cli/warnings.go -- Model.AddLoginWarnings -->
+<!-- source: internal/component/web/editor_commit_scope.go -- EditorManager.commitOrigin -->
+<!-- source: internal/component/web/editor_commit_window.go -- EditorManager.runCommit -->
 
 End-to-end composition of dual-stack unary `address-group` and `external` sets with TPROXY and policy routing is verified by `TestTProxyInterceptUmbrellaEndToEndNetNS` and `test/firewall/tproxy-intercept-e2e.ci`.

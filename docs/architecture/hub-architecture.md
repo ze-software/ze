@@ -894,7 +894,7 @@ one runtime-state key through the same handle, with the same two refusals, from
 the bytes its base64 `content` decodes to. `update data config name <name>
 content <base64>` imports one config: the hub's own config takes the path of
 `request data restore ... config` (staged as the candidate, promoted by the
-commit reload, refused while a confirmed-commit window is open), and any other
+commit reload, refused while a confirmed or a monitored commit is open), and any other
 name is committed as a new version with no reload. A `client-<name>.conf` name
 is the config the hub serves to that managed client: the write observer pushes
 `config-changed` to it, as for a client restore, and like that restore the

@@ -360,6 +360,13 @@ line with `--<config-path>`:
 
 <!-- source: internal/component/config/config_path_override.go -- ApplyConfigPathOverrides, ApplyConfigPathOverridesReadOnly, LookupCLIConfigFlag, parseListOverrideEntries -->
 
+The daemon applies an override to the configuration it loads. The SSH client has
+no loaded configuration, so for `system ssh heartbeat` it applies the same
+override to the operator's own `ze.conf`, or to an empty configuration when there
+is none. It never sends a YANG default, because a value that the operator did not
+set is the router's to choose.
+<!-- source: internal/component/cli/sshclient/heartbeat_settings.go -- operatorHeartbeatSettings -->
+
 ### Lists that only the configuration can hold
 
 A list marked `ze:no-override` takes no override. This covers the list, one

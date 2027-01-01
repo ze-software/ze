@@ -1,0 +1,135 @@
+# Test: a change of the route to the operator stops `commit now` and not `commit monitored`
+#
+# QUESTION: an operator reaches the router through a static route, and changes the next hop
+#   of that route to another address that works. `commit now` is refused with a
+#   management-path risk warning. Does `commit monitored 6` apply the same change, and keep
+#   it when the connection held?
+# WHY NOT A UNIT TEST: the warning depends on how the kernel names the route that answers a
+#   real session, and the result on packets that come back through the new next hop.
+#
+# VALIDATES: spec-commit-monitored AC-19, the risk half.
+# PREVENTS:  a risk warning that never comes for a route that Ze itself installed, and a
+#            monitored commit that the warning stops, although its rollback is the protection.
+#
+# Router:   this namespace. eth0 is 192.0.2.1/24, and 203.0.113.0/24 is behind 192.0.2.2.
+# Gateway:  zevgw$PORT. gw0 is 192.0.2.2/24 and 192.0.2.3/24, and gw1 is 203.0.113.1/24. It
+#           forwards. Both addresses lead to the operator, so the change cuts nobody off.
+# Operator: zevop$PORT. op0 is 203.0.113.2/24, and it reaches the router through the gateway.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+#
+# RUN: ./le test qemu ci test test/plugin/commit-monitored-risk.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=gw0
+option=netns-link:name=gw1:peer=op0
+option=storage:value=disk
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.log:value=info
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+# The host key is not the subject here.
+option=env:var=ze.ssh.insecure:value=true
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=risk.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server local {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server main {
+			ip 192.0.2.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+static {
+	table default {
+		route 203.0.113.0/24 {
+			next {
+				hop 192.0.2.2 { }
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=operator.script:terminator=EOF_OPERATOR
+send configure
+wait ze#
+send delete static table default route 203.0.113.0/24 next hop 192.0.2.2
+send set static table default route 203.0.113.0/24 next hop 192.0.2.3
+send commit now
+wait management-path risk warning
+cli show config running | json compact
+has 192.0.2.2
+lacks 192.0.2.3
+# The same change, still pending in the same session.
+send commit monitored 6
+wait Connectivity held for 6s: the configuration is saved permanently.
+kill
+has 192.0.2.3
+lacks 192.0.2.2
+EOF_OPERATOR
+
+cmd=foreground:seq=1:exec=ip netns add zevgw$PORT:exit=0
+cmd=foreground:seq=2:exec=ip netns add zevop$PORT:exit=0
+cmd=foreground:seq=3:exec=ip link set dev gw0 netns zevgw$PORT:exit=0
+cmd=foreground:seq=4:exec=ip link set dev gw1 netns zevgw$PORT:exit=0
+cmd=foreground:seq=5:exec=ip link set dev op0 netns zevop$PORT:exit=0
+cmd=foreground:seq=6:exec=ip -n zevgw$PORT link set dev gw0 up:exit=0
+cmd=foreground:seq=7:exec=ip -n zevgw$PORT link set dev gw1 up:exit=0
+cmd=foreground:seq=8:exec=ip -n zevgw$PORT address add 192.0.2.2/24 dev gw0:exit=0
+cmd=foreground:seq=9:exec=ip -n zevgw$PORT address add 192.0.2.3/24 dev gw0:exit=0
+cmd=foreground:seq=10:exec=ip -n zevgw$PORT address add 203.0.113.1/24 dev gw1:exit=0
+cmd=foreground:seq=11:exec=ip netns exec zevgw$PORT sysctl -w net.ipv4.ip_forward=1:exit=0
+cmd=foreground:seq=12:exec=ip -n zevop$PORT link set dev op0 up:exit=0
+cmd=foreground:seq=13:exec=ip -n zevop$PORT address add 203.0.113.2/24 dev op0:exit=0
+cmd=foreground:seq=14:exec=ip -n zevop$PORT route add 192.0.2.0/24 via 203.0.113.1:exit=0
+
+cmd=foreground:seq=15:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=16:exec=ze start risk.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=monitored commit kept: connectivity held until the end of its period
+reject=stderr:pattern=panic
+cmd=foreground:seq=17:exec=le test fixture iface/await-output 30 "via 192.0.2.2 " ip route show 203.0.113.0/24:exit=0
+
+# 1. The plain commit is refused, and the monitored one applies the change and keeps it.
+cmd=foreground:seq=20:exec=ip netns exec zevop$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT risk.conf operator.script client ze-cli:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+# 2. The kernel sends the operator's packets to the new next hop.
+cmd=foreground:seq=21:exec=le test fixture iface/await-output 30 "via 192.0.2.3 " ip route show 203.0.113.0/24:exit=0
+
+cmd=stop:seq=30:name=daemon:signal=term
+cmd=foreground:seq=31:exec=ip netns delete zevop$PORT:exit=0
+cmd=foreground:seq=32:exec=ip netns delete zevgw$PORT:exit=0

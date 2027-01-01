@@ -2,6 +2,8 @@
 // Related: plugin_fixture_04_cli.go -- driveEditor04, the SSH editor pattern this generalises
 // Related: register_session_editor.go -- registers the driver
 // Related: plugin_fixture_session_editor_bound.go -- the bound on each step's wait and daemon read
+// Related: plugin_fixture_session_editor_client.go -- the program that the script types into
+// Related: plugin_fixture_session_editor_lost.go -- the `lost` step
 
 package fixture
 
@@ -63,6 +65,19 @@ const (
 	sessionEditorHoldHas
 	// sessionEditorHoldLacks is sessionEditorHoldHas for a text that must stay absent.
 	sessionEditorHoldLacks
+	// sessionEditorRedraw changes the width of the terminal, so the program
+	// draws its whole screen again. A wait after it reads whole lines, where
+	// the program otherwise sends only the part of a line that changed. It
+	// takes no text.
+	sessionEditorRedraw
+	// sessionEditorExited waits until the program ends by itself with status 0,
+	// after a key that answered its question. It takes no text, and no step
+	// after it may type into the editor.
+	sessionEditorExited
+	// sessionEditorLost waits until the program ends because its daemon is gone,
+	// with any status, and fails when a daemon still answers after that
+	// (awaitLost). It takes no text, and no step after it may type into the editor.
+	sessionEditorLost
 )
 
 // The script words that are not a verb of their own. sessionEditorWordInput is
@@ -94,14 +109,18 @@ var sessionEditorVerbs = map[string]sessionEditorVerb{
 	sessionEditorWordInput: sessionEditorInput,
 	"open":                 sessionEditorOpen,
 	sessionEditorWordHold:  sessionEditorHoldHas,
+	"redraw":               sessionEditorRedraw,
+	"exited":               sessionEditorExited,
+	"lost":                 sessionEditorLost,
 }
 
 // sessionEditorKeys maps a key name a key step accepts to the bytes the
 // terminal sends for it. Ctrl-D ends the editor's paste mode; Tab completes
-// the line and opens the completion box.
+// the line and opens the completion box; Escape dismisses a question.
 var sessionEditorKeys = map[string]string{
 	"ctrl-d": "\x04",
 	"tab":    "\t",
+	"escape": "\x1b",
 }
 
 // sessionEditorStep is one parsed script line.
@@ -123,6 +142,12 @@ const (
 	sessionEditorStepsMax       = 200
 	sessionEditorSessionsMax    = 8
 	sessionEditorHoldSecondsMax = 120
+)
+
+// The size of the terminal each editor starts in.
+const (
+	sessionEditorRows uint16 = 30
+	sessionEditorCols uint16 = 160
 )
 
 // sessionEditorHoldInterval is the pause between two reads of a hold.
@@ -272,10 +297,23 @@ func sessionEditorPlainName(name string) bool {
 // sessionEditorTypes answers whether verb acts on one editor's terminal, the
 // steps an `@<name>` may address. Every other verb acts on the daemon.
 func sessionEditorTypes(verb sessionEditorVerb) bool {
-	// The five verbs that type into or read one editor; the rest read or stop the daemon.
+	// The eight verbs that type into or read one editor; the rest read or stop the daemon.
 	//exhaustive:ignore
 	switch verb {
-	case sessionEditorSend, sessionEditorWait, sessionEditorKey, sessionEditorInput, sessionEditorKill:
+	case sessionEditorSend, sessionEditorWait, sessionEditorKey, sessionEditorInput, sessionEditorKill,
+		sessionEditorRedraw, sessionEditorExited, sessionEditorLost:
+		return true
+	}
+	return false
+}
+
+// sessionEditorEnds answers whether verb leaves its editor with no program, so
+// that no later step can type into it.
+func sessionEditorEnds(verb sessionEditorVerb) bool {
+	// The three verbs after which the program is gone; every other one leaves it running.
+	//exhaustive:ignore
+	switch verb {
+	case sessionEditorKill, sessionEditorExited, sessionEditorLost:
 		return true
 	}
 	return false
@@ -319,7 +357,7 @@ func (s *sessionEditorScriptProgress) admit(step sessionEditorStep) error {
 	if err := sessionEditorCheckStep(step.verb, step.text, killed); err != nil {
 		return err
 	}
-	if step.verb == sessionEditorKill {
+	if sessionEditorEnds(step.verb) {
 		if step.session == "" {
 			s.killed = true
 			return nil
@@ -347,9 +385,9 @@ func (s *sessionEditorScriptProgress) admit(step sessionEditorStep) error {
 	return nil
 }
 
-// sessionEditorCheckStep answers why one step cannot run, or nil. kill and
-// stop take no text and every other verb needs one; a key names a known key;
-// nothing types into an editor a kill already ended; stop needs that kill.
+// sessionEditorCheckStep answers why one step cannot run, or nil. kill, exited, lost,
+// redraw and stop take no text and every other verb needs one; a key names a
+// known key; nothing types into an editor that already ended; stop needs that end.
 func sessionEditorCheckStep(verb sessionEditorVerb, text string, killed bool) error {
 	if verb == sessionEditorStop {
 		if text != "" {
@@ -360,7 +398,8 @@ func sessionEditorCheckStep(verb sessionEditorVerb, text string, killed bool) er
 		}
 		return nil
 	}
-	if verb == sessionEditorKill {
+	textless := sessionEditorEnds(verb) || verb == sessionEditorRedraw
+	if textless {
 		if text != "" {
 			return errors.New("takes no text")
 		}
@@ -410,7 +449,8 @@ func sessionEditorPendingAfter(buf []byte, needle string) ([]byte, bool) {
 // editor spec states its typing and its assertions on the running daemon in the
 // .ci itself. Arguments: <ssh-port> <config> <script> [user <name>] [no-daemon].
 // The daemon is on 127.0.0.1, unless <ssh-port> is written <address>:<port>
-// (sessionEditorTarget).
+// (sessionEditorTarget). A trailing `client <program> [<ze option>...]` runs the
+// script in another program than `ze config edit` (sessionEditorClientArg).
 //
 // With no-daemon nothing may answer on the port before the editor opens: the
 // editor starts its own daemon, the script runs against it, and the driver
@@ -418,6 +458,10 @@ func sessionEditorPendingAfter(buf []byte, needle string) ([]byte, bool) {
 // `ze init` in the config's folder first, as an operator does: `ze config
 // edit` refuses a folder with no store before it starts any daemon.
 func sessionEditorDriver(ctx context.Context, args []string) error {
+	choice, args, err := sessionEditorClientArg(args)
+	if err != nil {
+		return err
+	}
 	user, daemon, err := sessionEditorArgs(args)
 	if err != nil {
 		return err
@@ -430,7 +474,7 @@ func sessionEditorDriver(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", args[2], err)
 	}
-	script := sessionEditorScript{port: args[0], config: args[1], waitBound: sessionEditorWaitBound}
+	script := sessionEditorScript{port: args[0], config: args[1], choice: choice, waitBound: sessionEditorWaitBound}
 	if daemon {
 		script.env, err = sessionEditorClientEnv(ctx, args[0], user)
 		if err != nil {
@@ -616,7 +660,7 @@ type sessionEditorSession struct {
 	terminal   *os.File
 	pending    []byte
 	transcript bytes.Buffer
-	// ended is set once a kill step reaped the client.
+	// ended is set once a kill, exited or lost step reaped the client.
 	ended bool
 }
 
@@ -630,6 +674,8 @@ type sessionEditorScript struct {
 	dir    string
 	config string
 	env    []string
+	// choice is the program each editor of the script runs in, and its options.
+	choice sessionEditorClientChoice
 	// waitBound is the longest a wait or a first frame waits for its text:
 	// sessionEditorWaitBound, or a short bound a unit test sets.
 	waitBound time.Duration
@@ -652,10 +698,14 @@ func sessionEditorRunIn(ctx context.Context, env []string, dir, config string, s
 
 // start opens one editor as env's user and waits for its first frame.
 func (script sessionEditorScript) start(ctx context.Context, name string, env []string) (*sessionEditorSession, error) {
-	cmd := exec.CommandContext(ctx, "ze", "config", argEdit, script.config) //nolint:gosec // the fixture chooses the program and its arguments
+	argv, err := script.command(env)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // the fixture chooses the program and its arguments
 	cmd.Env = env
 	cmd.Dir = script.dir
-	terminal, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 30, Cols: 160})
+	terminal, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: sessionEditorRows, Cols: sessionEditorCols})
 	if err != nil {
 		return nil, err
 	}
@@ -755,6 +805,13 @@ func (script sessionEditorScript) run(ctx context.Context, steps []sessionEditor
 			tail, err = killSessionEditor(session.cmd, session.terminal)
 			session.transcript.WriteString(tail)
 			session.ended = true
+		case sessionEditorRedraw:
+			err = session.redraw()
+		case sessionEditorExited:
+			err = session.awaitExit()
+			session.ended = err == nil
+		case sessionEditorLost:
+			err = session.awaitLost(ctx, script.env, script.waitBound)
 		case sessionEditorStop:
 			_, err = sessionEditorDaemonRead(ctx, script.env, sessionEditorWaitBound, "signal", ownedRunnerStop)
 		case sessionEditorOpen:
@@ -776,13 +833,40 @@ func (script sessionEditorScript) run(ctx context.Context, steps []sessionEditor
 	if _, err := first.terminal.WriteString("quit\r"); err != nil {
 		return fmt.Errorf("quit: %w\n%s", err, sessionEditorTranscripts(sessions))
 	}
-	tail, err := readPTYUntil04(first.terminal, nil, true)
-	first.transcript.WriteString(tail)
-	if err != nil {
-		return fmt.Errorf("config editor did not exit after quit: %w\n%s", err, sessionEditorTranscripts(sessions))
+	if err := first.awaitExit(); err != nil {
+		return fmt.Errorf("%w\n%s", err, sessionEditorTranscripts(sessions))
 	}
-	if err := first.cmd.Wait(); err != nil {
-		return fmt.Errorf("config editor exited: %w\n%s", err, sessionEditorTranscripts(sessions))
+	return nil
+}
+
+// awaitExit reads the terminal until the program ends, and reaps it. It fails
+// when the program is still there at the PTY read deadline, or ends with an error.
+func (session *sessionEditorSession) awaitExit() error {
+	tail, err := readPTYUntil04(session.terminal, nil, true)
+	session.transcript.WriteString(tail)
+	if err != nil {
+		return fmt.Errorf("config editor did not exit after quit: %w", err)
+	}
+	if err := session.cmd.Wait(); err != nil {
+		return fmt.Errorf("config editor exited: %w", err)
+	}
+	return nil
+}
+
+// redraw makes the terminal one column narrower, or gives it its first width
+// back, so each call is a change that the program has to draw.
+func (session *sessionEditorSession) redraw() error {
+	size, err := pty.GetsizeFull(session.terminal)
+	if err != nil {
+		return fmt.Errorf("read the size of the terminal: %w", err)
+	}
+	if size.Cols == sessionEditorCols {
+		size.Cols--
+	} else {
+		size.Cols = sessionEditorCols
+	}
+	if err := pty.Setsize(session.terminal, size); err != nil {
+		return fmt.Errorf("change the size of the terminal: %w", err)
 	}
 	return nil
 }

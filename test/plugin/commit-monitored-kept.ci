@@ -1,0 +1,117 @@
+# Test: a monitored commit that leaves the operator connected becomes permanent by itself
+#
+# QUESTION: an operator types `commit monitored 6` in `ze cli` for a harmless change, and
+#   then nothing more. Does the change run at once, does it become permanent at the end of
+#   the period with no second command, and does it stay when the operator leaves and when
+#   the daemon restarts?
+# WHY NOT A UNIT TEST: the proof needs the new login of a real client, and the record that
+#   decides what a restart runs is in the store of a real daemon.
+#
+# VALIDATES: spec-commit-monitored AC-1, and that the new login of AC-28 is made and
+#            accepted, because without it the period cannot end well.
+# PREVENTS:  a good change that is rolled back because nobody confirmed it.
+#
+# Router:   this namespace. eth0 is 192.0.2.1/24.
+# Operator: zevop$PORT. op0 is 192.0.2.2/24.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+#
+# RUN: ./le test qemu ci test test/plugin/commit-monitored-kept.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=op0
+option=storage:value=disk
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.log:value=info
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+# The host key is not the subject here.
+option=env:var=ze.ssh.insecure:value=true
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=kept.conf:terminator=EOF_CONF
+system {
+	host earlier-name;
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server local {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server main {
+			ip 192.0.2.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=operator.script:terminator=EOF_OPERATOR
+send configure
+wait ze#
+send set system host trial-name
+send commit monitored 6
+wait rolled back after 3 lost in a row
+wait Connectivity held for 6s: the configuration is saved permanently.
+# The client goes away. In an open window that alone would roll the change back.
+kill
+cli show config running | json compact
+has trial-name
+lacks earlier-name
+EOF_OPERATOR
+
+tmpfs=no-window.script:terminator=EOF_NO_WINDOW
+send commit accept
+wait no confirmed commit is pending
+EOF_NO_WINDOW
+
+cmd=foreground:seq=1:exec=ip netns add zevop$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev op0 netns zevop$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zevop$PORT link set dev op0 up:exit=0
+cmd=foreground:seq=4:exec=ip -n zevop$PORT address add 192.0.2.2/24 dev op0:exit=0
+
+cmd=foreground:seq=5:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=6:exec=ze start kept.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=monitored commit kept: connectivity held until the end of its period
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=10:exec=ip netns exec zevop$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT kept.conf operator.script client ze-cli:exit=0
+expect=stderr:contains=OK: session editor script completed
+cmd=foreground:seq=11:exec=le test fixture plugin/session-editor $PORT2 kept.conf no-window.script:exit=0
+
+# A restart runs the change, and reverts nothing.
+cmd=stop:seq=20:name=daemon:signal=term
+cmd=background:seq=21:exec=ze start kept.conf:name=daemon-again:ready=Ze running.
+reject=stderr:contains=reverted an unconfirmed commit
+cmd=foreground:seq=22:exec=le test fixture daemon/await-answer trial-name "show config running | json compact":exit=0
+cmd=foreground:seq=23:exec=le test fixture daemon/await-absent earlier-name "show config running | json compact":exit=0
+
+cmd=stop:seq=30:name=daemon-again:signal=term
+cmd=foreground:seq=31:exec=ip netns delete zevop$PORT:exit=0

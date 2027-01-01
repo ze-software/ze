@@ -192,7 +192,7 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 		case flagStartCLI:
 			cliEnabled = true
 		case flagStartWeb:
-			val, consumed, ok := consumeOptionValue(args[i:], name, eqVal, hasEq, false)
+			val, consumed, ok := consumeOptionValue(args[i:], name, eqVal, hasEq, false, startVerb)
 			if !ok {
 				return 1
 			}
@@ -207,7 +207,7 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 		case flagStartInsecureWeb:
 			insecureWeb = true
 		case flagStartMCP:
-			val, consumed, ok := consumeOptionValue(args[i:], name, eqVal, hasEq, false)
+			val, consumed, ok := consumeOptionValue(args[i:], name, eqVal, hasEq, false, startVerb)
 			if !ok {
 				return 1
 			}
@@ -219,7 +219,7 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 			mcpAddr = tb.Str("127.0.0.1:").Str(val).String()
 			i += consumed - 1
 		case flagStartMCPSecret:
-			val, consumed, ok := consumeOptionValue(args[i:], name, eqVal, hasEq, true)
+			val, consumed, ok := consumeOptionValue(args[i:], name, eqVal, hasEq, true, startVerb)
 			if !ok {
 				return 1
 			}
@@ -231,7 +231,7 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 			if !strings.HasPrefix(name, "--") {
 				continue
 			}
-			consumed, outcome := applyDerivedCLIArg(derivedTable, args[i:], name, eqVal, hasEq)
+			consumed, outcome := applyDerivedCLIArg(derivedTable, args[i:], name, eqVal, hasEq, startVerb)
 			switch outcome {
 			case derivedCLIArgUnspecified:
 				panic("BUG: applyDerivedCLIArg returned unspecified outcome")

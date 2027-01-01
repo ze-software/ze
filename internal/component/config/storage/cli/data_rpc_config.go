@@ -228,8 +228,8 @@ func importDaemonConfig(ctx context.Context, target *DataRPCTarget, name string,
 }
 
 // daemonConfigImportRefusal explains why the daemon's own config was not
-// imported: an open confirmed-commit window (its own refusal, naming its
-// owner), a change somebody else staged, or the reload's refusal of the
+// imported: a confirmed or a monitored commit whose window is open (its own
+// refusal, naming its owner), a change somebody else staged, or the reload's refusal of the
 // config. In each case nothing became active.
 //
 // An operator error the store gave (the freeze of a managed device, a key the
@@ -244,9 +244,9 @@ func daemonConfigImportRefusal(name string, err error) *opererr.Error {
 		return refusal
 	}
 	problem := pathUpdateDataConfig + ": " + name + " was not imported"
-	if _, open := errors.AsType[*confirm.OtherUserError](err); open {
+	if window, open := errors.AsType[*confirm.OtherUserError](err); open {
 		return opererr.Wrap(err, problem,
-			"a confirmed-commit window is open, and its revert would wipe the import, so nothing was staged",
+			"a "+window.Kind()+" is open, and its revert would wipe the import, so nothing was staged",
 			contract.CommitCommand(contract.CommitAccept))
 	}
 	if errors.Is(err, errConfigChangeStaged) {

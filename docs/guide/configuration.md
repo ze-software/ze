@@ -2315,6 +2315,47 @@ without a restart. What the checks report is in
 <!-- source: internal/component/config/system/diagnostics.go -- extractDriftInterval -->
 <!-- source: cmd/ze/hub/main_system.go -- applyDriftInterval -->
 
+## SSH Heartbeat
+
+[`commit monitored`](config-editor.md#commit-monitored) uses these settings. It rolls a
+change back when too many heartbeats in a row get no answer from the operator's client.
+
+```ze
+system {
+    ssh {
+        heartbeat {
+            interval 2;
+            loss-limit 10;
+        }
+    }
+}
+```
+
+| Path | Description |
+|------|-------------|
+| `ssh/heartbeat/interval` | Seconds between two heartbeats, 1 to 60 (default 1) |
+| `ssh/heartbeat/loss-limit` | Losses in a row that roll a change back, 1 to 60 (default 3) |
+
+Raise them on a router behind a slow or unreliable line. An operator can set the
+same two values on their own machine ([SSH heartbeat](cli.md#ssh-heartbeat)).
+Ze uses the two values of one side and never mixes them: it takes the side whose
+interval times loss limit is longer, and the router's when both are equal.
+
+Ze reads these leaves again for each monitored commit, so a change needs no
+restart. The interval times the loss limit must be shorter than the
+[SSH idle timeout](cli.md#ssh-idle-timeout), or Ze refuses the monitored commit.
+An idle timeout of 0 sets no such limit. It must also be shorter than the period of
+the commit: with 2 and 10, Ze refuses `commit monitored 20`, and 21 is the shortest
+that it accepts ([How long the period must be](config-editor.md#how-long-the-period-must-be)).
+
+`ze.system.ssh.heartbeat.interval` and `ze.system.ssh.heartbeat.loss-limit`
+override these leaves, and the options `--system-ssh-heartbeat-interval` and
+`--system-ssh-heartbeat-loss-limit` override both. The other SSH settings are in
+the [environment block](#environment-block).
+<!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- container heartbeat -->
+<!-- source: cmd/ze/hub/ssh_heartbeat.go -- routerHeartbeat -->
+<!-- source: internal/component/ssh/heartbeat_admit.go -- agreeHeartbeat, refuseLossTime -->
+
 ## Message Bus Delivery
 
 Every participant on Ze's message bus — BGP peers and groups, bus endpoints

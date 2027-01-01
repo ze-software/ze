@@ -481,7 +481,7 @@ func (m Model) loginWarningLines() []string {
 // message area and prompt). Update and View MUST both size the viewport from
 // this so scrolling bounds and rendered height never diverge.
 func (m Model) viewportHeight() int {
-	return max(m.screenHeight()-bottomRows-len(m.loginWarningLines()), 0)
+	return max(m.screenHeight()-bottomRows-len(m.messageRowsAbove()), 0)
 }
 
 // syncViewportHeight aligns the viewport's scroll height with the space above
@@ -752,7 +752,7 @@ func (m Model) View() tea.View {
 	// Layout: viewport at top, then the protected bottom zone — mode rule,
 	// login warnings, message area (2 lines) and prompt. Login warnings shrink
 	// the viewport rather than pushing the command zone off the frame.
-	warningLines := m.loginWarningLines()
+	warningLines := m.messageRowsAbove()
 	aboveBottom := max(viewHeight-bottomRows, 0)
 	if len(warningLines) > aboveBottom {
 		warningLines = warningLines[:aboveBottom]
@@ -861,9 +861,10 @@ func (m Model) modeRule() string {
 // Line 1 (top): command feedback — a lifecycle question waiting for its
 // answer, else the welcome banner, a command result, or the error. A question
 // outranks an error here (feedbackLine), and nothing on line 2 can hide
-// either.
+// either. With none of them, the state of an open monitored commit.
 // Line 2 (bottom): help, in this order — the ? hint, the selected candidate's
-// summary while the menu is open, the validation hint, the idle banner.
+// summary while the menu is open, the state of an open monitored commit that line 1
+// has no room for, the validation hint, the idle banner.
 func (m Model) messageLines() (string, string) {
 	// Line 1: command feedback
 	line1 := m.feedbackLine()
@@ -883,17 +884,14 @@ func (m Model) messageLines() (string, string) {
 // operator cannot see. What lands while it waits stays in err and
 // statusMessage and is drawn once a key cancels the question.
 func (m Model) feedbackLine() string {
+	if rows := m.monitoredQuestionRows(); len(rows) > 0 {
+		return warnStyle.Render(rows[len(rows)-1])
+	}
 	if m.question != "" {
 		var tb textbuf.Buffer
 		return warnStyle.Render(tb.Str("► ").Str(m.question).String())
 	}
-	err := m.err
-	if err == nil {
-		if m.history != nil {
-			err = m.history.loadErrors[m.mode]
-		}
-	}
-	if err != nil {
+	if err := m.feedbackError(); err != nil {
 		// A refusal a command wrote whole reads as `ze <command>` prints it.
 		if line, refused := plugin.RefusalLine(err); refused {
 			return errorStyle.Render(line)
@@ -915,6 +913,9 @@ func (m Model) feedbackLine() string {
 		var tb textbuf.Buffer
 		return style.Render(tb.Str("► ").Str(m.statusMessage).String())
 	}
+	if text, style, open := m.monitoredRow(); open {
+		return style.Render(text)
+	}
 	// Idle line 1 is BLANK. The idle banner is help, so it belongs to line 2.
 	//
 	// This used to fall through to idleInfoLine as well. With no error, no
@@ -922,6 +923,24 @@ func (m Model) feedbackLine() string {
 	// That is the state a session is in the moment it leaves configuration
 	// mode, so the banner was printed twice above the prompt.
 	return ""
+}
+
+// feedbackError is the error that line 1 shows: the last command's, or that the
+// history of this mode could not be read.
+func (m Model) feedbackError() error {
+	if m.err != nil {
+		return m.err
+	}
+	if m.history != nil {
+		return m.history.loadErrors[m.mode]
+	}
+	return nil
+}
+
+// feedbackHeld reports whether line 1 shows a question, an error or an answer, so that
+// nothing else can use it.
+func (m Model) feedbackHeld() bool {
+	return m.question != "" || m.statusMessage != "" || m.feedbackError() != nil
 }
 
 // warningLine returns the bottom message line: warnings, help, and hints.
@@ -968,6 +987,12 @@ func (m Model) warningText() (string, lipgloss.Style) {
 		// explanation that differ, and both belong on the screen.
 		if summary != "" && summary != oneRow(m.explanation) {
 			return summary, dimStyle
+		}
+	}
+	// An open monitored commit, when line 1 is taken.
+	if m.feedbackHeld() {
+		if text, style, open := m.monitoredRow(); open {
+			return text, style
 		}
 	}
 	// Validation hints

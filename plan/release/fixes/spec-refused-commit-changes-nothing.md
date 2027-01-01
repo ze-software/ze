@@ -27,12 +27,15 @@ The design judge refused the one draft of this work on 2027-01-01 and asked for 
 
 | Child | Owns |
 |-------|------|
-| `plan/release/fixes/spec-refused-commit-changes-nothing-1-apply-order.md` | Sections apply in the order of their dependencies and go back in the reverse order. Broken plugins restart dependencies first, with section 14 of `docs/architecture/config/transaction-protocol.md`. LDP goes back too. Finding 2 for sections 1, 2, 9 and 15 of that page |
+| `plan/release/fixes/spec-refused-commit-changes-nothing-1-apply-order.md` | Plugins that apply whole sections apply in the order of their dependencies. What the commit stops comes first, or last when a kept plugin was using it. They go back in the reverse order, one at a time. A broken plugin restarts before the next one goes back, with section 14 of `docs/architecture/config/transaction-protocol.md`. Finding 2 for sections 1, 2, 9 and 15 of that page |
 | `plan/release/fixes/spec-refused-commit-changes-nothing-2-plugins-that-act-because-they-run.md` | BGP listeners and GTSM, `connected`, `kernel`, the FIB writers (`fib-kernel`, `fib-vpp`, `fib-p4` and `fib-dummy`) and the boot count of OSPF act after the checks. Findings 1, 3 and 4 of the judge |
 | `plan/release/fixes/spec-refused-commit-changes-nothing-3-start-on-the-running-config.md` | Every other plugin starts on the running config: the firewall, IKE, the lockout warning, plugins that were down, and the plugins of third parties. `test/plugin/ni-vpp-refused.ci`. Finding 2 for the pages about Stage 2 and for sections 5 and 13 of `docs/architecture/config/transaction-protocol.md`, and the questions C-1 and C-2 |
 | `plan/release/fixes/spec-refused-commit-changes-nothing-4-pki-and-bus-before-the-checks.md` | Certificates and bus configuration come into use after the checks. Findings 5 and 6 |
+| `plan/release/fixes/spec-ldp-follows-a-commit.md` | No child, and split from the first one on 2027-01-01. LDP has no undo, and does not start from a commit |
 | `plan/release/fixes/spec-static-route-lost-with-its-proof.md` | No child, and what the ruling still needs after the four: a static route that is lost when the route that proved its gateway goes. Two of its cases are commits that fail |
 | Elsewhere | What a running IKE leaves after a refused apply: `plan/post-release/features/spec-ipsec-refused-commit-restores-the-spd.md` |
+| No owner yet | `commit confirmed`, when a Ze defect stops its apply part-way: the part that applied stays until the deadline, and `commit accept` can keep it. The ruling asks for an undo at once. `commit monitored` does that (`plan/post-release/features/spec-commit-monitored.md`, AC-18), with a mechanism that `commit confirmed` can use |
+| No owner yet | A panic inside `runTxCoordinatorWithDeferred` (`reloadConfig` in `internal/component/plugin/server/reload.go`) after some plugins applied. It leaves before the compensation is recorded, before the bus config is put back and before the running tree is set. The revert of a monitored or a confirmed commit then compares two equal trees and answers "no changes", so what applied stays. Read in the code, and no test shows it yet |
 | No owner yet | C-3: `commit verify` does not ask a plugin that does not run. It applies nothing, so the ruling does not cover it. It needs a spec of its own |
 
 ## Required Reading

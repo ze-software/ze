@@ -230,6 +230,53 @@ hub-resolved `session-route` (`egress-interface`, `vrf`, `route-prefix`,
 `route-protocol`, `next-hop`). `ApplyEvent` bytes are unchanged when `origin`
 is omitted (`omitempty`).
 
+The hub looks the route up in the network instance of the listener that accepted
+the session, and `vrf` names that instance. `vrf` is absent for the default one. An
+instance that the running configuration does not have gives no route, and the hub
+never looks in the table of another instance.
+
+`route-protocol` is the protocol that owns the route: `static`, `ospf`, `isis`,
+`bgp`. The data plane cannot tell it, because each route that the system RIB
+selected carries the mark of the FIB writer (`ze-fib` in `show route lookup`). So
+the hub asks the Loc-RIB of that table which protocol the selected path of the
+prefix came from. A route leaked from another instance, or one that an earlier run
+of Ze left in the data plane, has no known owner.
+
+An absent `route-protocol` means that the owner is unknown, not that nobody owns the
+route. A check then judges the change as if the route were its own. A check MUST use
+`VerifyOrigin.SessionRouteFor`, which applies this rule, and not compare
+`route-protocol` itself. OSPF, IS-IS, BGP and static judge the configuration of the
+instance that `vrf` names.
+
+Every other absent field is unknown too. After a lookup that failed, `session-route` is
+absent, or holds `vrf` alone. A check then judges everything that can carry the session,
+and not only what it can match:
+
+| Check | Absent field | What it judges |
+|-------|--------------|----------------|
+| OSPF | `egress-interface` | Each interface that is enabled and not passive, and each area |
+| IS-IS | `egress-interface` | Each interface that is enabled and not passive |
+| BGP | `next-hop`, or one that is the address of no peer | Each peer and each group |
+| static | `route-prefix` | Each route that covers `remote-addr` |
+
+The conditions are those for a known interface or peer. The warning names the OSPF or
+IS-IS interface and says that it may carry the session. An area gives one warning,
+however many interfaces it has.
+<!-- source: internal/plugins/ospf/verify_risk.go -- appendOSPFPossibleEgressRiskWarnings -->
+<!-- source: internal/plugins/isis/verify_risk.go -- appendISISPossibleEgressRiskWarnings -->
+<!-- source: internal/component/bgp/plugin/verify_risk.go -- checkBGPRiskWarnings -->
+<!-- source: internal/plugins/static/verify_risk.go -- routeCoversSession -->
+<!-- test: internal/plugins/ospf/verify_risk_owner_test.go TestOSPFRiskWithoutEgressJudgesEachInterface -->
+<!-- test: internal/plugins/isis/verify_risk_owner_test.go TestISISRiskWithoutEgressJudgesEachCircuit -->
+<!-- test: internal/component/bgp/plugin/verify_risk_owner_test.go TestBGPRiskWithoutRouteJudgesEachPeer -->
+<!-- test: internal/plugins/static/verify_risk_owner_test.go TestStaticRiskJudgesTheSessionInstance -->
+<!-- source: internal/component/iface/verify_risk.go -- ResolveSessionRoute, resolveInstanceSessionRouteWith, selectedRouteOwner -->
+<!-- source: cmd/ze/hub/verify_origin.go -- resolveVerifyOriginWith -->
+<!-- source: pkg/plugin/rpc/session_route.go -- VerifyOrigin.SessionRouteFor -->
+<!-- test: internal/component/iface/verify_risk_owner_test.go TestSessionRouteNamesOwningProtocol, TestSessionRouteIsThatOfTheSessionInstance -->
+<!-- test: cmd/ze/hub/verify_origin_test.go TestHubResolvesRouteInSessionInstance -->
+<!-- test: pkg/plugin/rpc/session_route_test.go TestSessionRouteForJudgesUnknownOwner -->
+
 Plugins opt in via `sdk.Plugin.OnConfigVerifyWithContext` and
 `sdk.Plugin.OnConfigOperationVerifyWithContext` to inspect `origin` and return
 optional structured `warnings` (`code`, `severity`, `subject`, `message`,
@@ -254,6 +301,18 @@ attaching candidate OPEN capabilities.
   do not block. Direct ACL/VRF lockouts checked by
   `sourceaccess.CheckCommitLockout` ignore `Force` and remain hard-gated on
   `commit confirmed`.
+- `commit monitored <seconds>` sets `force` on its origin and leaves `confirmed`
+  unset. It passes the risk gate, because its heartbeats answer what a risk warning
+  asks. The lockout guard still refuses it, because that guard knows before the
+  apply that the new login would fail. The editor does not treat the command as
+  forced: validation warnings and conflicts stop it as they stop `commit now`.
+  When a Ze defect stops its apply, the window reverts it in the same request. One case
+  escapes: a panic in the transaction coordinator itself, after some plugins applied. The
+  running tree then still equals the rollback, so the revert finds nothing to undo until Ze
+  restarts.
+  <!-- source: internal/component/config/confirm/monitored.go -- Window.tryMonitored -->
+  <!-- source: internal/component/cli/model_commands_commit.go -- runCommitSession -->
+  <!-- test: internal/component/cli/commit_monitored_window_test.go TestMonitoredOriginPassesRiskNotLockout -->
 <!-- source: pkg/plugin/rpc/types.go -- VerifyOrigin, SessionRoute, VerifyWarning -->
 <!-- source: pkg/plugin/sdk/config_verify_context.go -- OnConfigVerifyWithContext, OnConfigOperationVerifyWithContext -->
 <!-- source: internal/component/config/transaction/verify_risk.go -- TxCoordinator.VerifyOnly, TxCoordinator.checkRiskGate, TxCoordinator.emitVerifyAbort -->

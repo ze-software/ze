@@ -70,7 +70,9 @@ func (r *StoreRecorder) Clear() error {
 // reload, the same reload a commit uses, so the daemon runs it before it is
 // promoted. A reload that fails would leave that candidate staged, so it is
 // cleared, and unwind answers the revert's error from the reload's refusal and
-// the clearing's own error (nil when the candidate was cleared). The running
+// the clearing's own error (nil when the candidate was cleared). A reload that
+// panics answers nothing, and its candidate is cleared on the way out, so that the
+// next try can stage the rollback again. The running
 // daemon (cmd/ze/hub confirmRevert) and the headless editor harness's
 // simulated daemon (internal/component/cli/testing) both revert through it.
 //
@@ -82,7 +84,19 @@ func StagedReloadRevert(store storage.Storage, configPath string, reload func() 
 		if _, err := storage.StageMachineCandidate(store, configPath, rollback, time.Now()); err != nil {
 			return fmt.Errorf("revert unconfirmed commit: %w", err)
 		}
-		if err := reload(); err != nil {
+		answered := false
+		defer func() {
+			if answered {
+				return
+			}
+			if err := storage.ClearCandidate(store, configPath); err != nil {
+				confirmLog.Error("a Ze defect stopped the revert of a commit, and its candidate stays staged, so Ze cannot try the revert again until it restarts",
+					"source", configPath, "error", err, "code", CodeDoctorCommitStuck)
+			}
+		}()
+		err := reload()
+		answered = true
+		if err != nil {
 			return unwind(fmt.Errorf("revert unconfirmed commit: %w", err), storage.ClearCandidate(store, configPath))
 		}
 		return nil

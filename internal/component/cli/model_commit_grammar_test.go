@@ -110,10 +110,10 @@ func TestCommitNowRefusedDuringWindow(t *testing.T) {
 }
 
 // TestCommitCompletion proves completion offers the commit grammar from the
-// shared table: the five subcommands after `commit`, and `force` only after
-// `commit now` and `commit confirmed <seconds>`.
+// shared table: the six subcommands after `commit`, and `force` only after
+// `commit now`, `commit confirmed <seconds>` and `commit monitored <seconds>`.
 //
-// VALIDATES: AC-27: completion offers the five subcommands and never `confirm`.
+// VALIDATES: AC-27: completion offers the six subcommands and never `confirm`.
 // PREVENTS: a completion list that disagrees with the parser.
 func TestCommitCompletion(t *testing.T) {
 	completer := newTestCompleter(t)
@@ -125,11 +125,13 @@ func TestCommitCompletion(t *testing.T) {
 		return out
 	}
 
-	assert.Equal(t, []string{"now", "confirmed", "accept", "abort", "verify"}, texts("commit "))
+	assert.Equal(t, []string{"now", "confirmed", "monitored", "accept", "abort", "verify"}, texts("commit "))
 	assert.Equal(t, []string{"accept", "abort"}, texts("commit a"))
 	assert.Equal(t, []string{"force"}, texts("commit now "))
 	assert.Equal(t, []string{"force"}, texts("commit confirmed 60 "))
 	assert.Empty(t, texts("commit confirmed "), "the seconds are a value, not a keyword to complete")
+	assert.Equal(t, []string{"force"}, texts("commit monitored 60 "))
+	assert.Empty(t, texts("commit monitored "), "the seconds are a value, not a keyword to complete")
 	assert.Empty(t, texts("commit accept "))
 	assert.Empty(t, texts("commit now force "))
 	assert.NotContains(t, texts("conf"), "confirm")

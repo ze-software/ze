@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -85,6 +86,33 @@ func TestDaemonImportWrapsOtherOperatorErrors(t *testing.T) {
 	require.NotNil(t, refusal)
 	assert.Equal(t, pathUpdateDataConfig+": ze.conf was not imported", firstLine(refusal.Error()))
 	assert.Equal(t, "fix: ze config validate <file>", lastLine(refusal.Error()))
+}
+
+// TestDaemonImportNamesTheOpenCommit gives the import the refusal of each kind of
+// open window.
+//
+// VALIDATES: the reason names a monitored commit as such, and a confirmed one as
+// before, and the fix stays `commit accept`.
+// PREVENTS: an operator told of a confirmed commit that nobody typed.
+func TestDaemonImportNamesTheOpenCommit(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		monitored bool
+		reason    string
+	}{
+		{"confirmed", false, "a confirmed commit is open, and its revert would wipe the import"},
+		{"monitored", true, "a monitored commit is open, and its revert would wipe the import"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			open := &confirm.OtherUserError{Owner: "admin", Left: time.Minute, Monitored: test.monitored}
+			refusal := daemonConfigImportRefusal("ze.conf", fmt.Errorf("write outside the window: %w", open))
+
+			require.NotNil(t, refusal)
+			assert.Equal(t, pathUpdateDataConfig+": ze.conf was not imported", firstLine(refusal.Error()))
+			assert.Contains(t, refusal.Error(), test.reason)
+			assert.Equal(t, "fix: commit accept", lastLine(refusal.Error()))
+		})
+	}
 }
 
 // TestDaemonRollbackKeepsTheStoresFix proves the same for the rollback RPC.

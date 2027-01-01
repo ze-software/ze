@@ -266,7 +266,9 @@ without rebinding or dropping open sessions, and a plain commit that would lock
 out your own SSH source address is refused unless you use `commit confirmed`.
 Remote commits that trigger plugin `"risk"` warnings against the committing
 session's resolved egress route also stop before apply unless you run
-`commit confirmed <seconds>` or `commit now force`; `force` never bypasses
+`commit confirmed <seconds>`, [`commit monitored <seconds>`](config-editor.md#commit-monitored)
+or `commit now force`. A change of the static, OSPF, IS-IS or BGP route that carries your
+session is one of them. Neither `force` nor `commit monitored` bypasses
 direct service ACL or interface-VRF lockouts. Run `commit verify` (SSH, Web, or
 API) to inspect live plugin warnings without applying state. Over gNMI `Set`,
 optional `ze-commit-force` metadata (`"true"` or `"1"`) overrides non-lockout
@@ -279,6 +281,8 @@ See [Service source access lists](source-access-lists.md).
 <!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- uses policy:source-access -->
 <!-- source: internal/component/ssh/metrics.go -- countSSHSourceRefusal -->
 <!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout -->
+<!-- source: internal/component/config/transaction/verify_risk.go -- TxCoordinator.checkRiskGate -->
+<!-- source: pkg/plugin/rpc/session_route.go -- VerifyOrigin.SessionRouteFor -->
 
 ## Signals
 

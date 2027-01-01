@@ -363,7 +363,7 @@ func (b *RemoteEditorBackend) ExecuteConfigCommand(req contract.ConfigCommandReq
 	)
 	if resp.ConfirmPrompt == "" {
 		switch confirmAction {
-		case contract.CommitConfirmed:
+		case contract.CommitConfirmed, contract.CommitMonitored:
 			openConfirm = true
 			b.confirmPending = true
 			b.confirmDeadlineUnix = time.Now().Add(time.Duration(confirmSecs) * time.Second).Unix()

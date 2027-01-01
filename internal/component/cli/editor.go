@@ -85,6 +85,7 @@ type Editor struct {
 	onReloadWithOrigin ReloadWithOriginNotifier             // Optional: origin-carrying daemon reload
 	liveVerify         LiveVerifyHook                       // Optional: non-mutating live verify-only hook
 	confirmWindow      func() *confirm.Window               // Optional: the daemon's confirmed-commit window (model_commit_window.go)
+	monitoredSession   confirm.MonitoredSession             // Optional: what `commit monitored` watches, nil without a heartbeat (model_commit_window.go)
 	offlinePromotion   bool                                 // onReload promotes in the editor's own store; no daemon.
 	onArchive          archive.Notifier                     // Optional: called after successful save to archive config
 	preCommitValidate  func(candidate string) error         // Optional: validate candidate config before writing
@@ -1723,8 +1724,8 @@ func (e *Editor) Rollback(backupPath string) error {
 	if other.Owner != e.session.User {
 		return err
 	}
-	return fmt.Errorf("rollback refused while your confirmed commit is pending: run '%s' to revert it, then roll back (%w)",
-		contract.CommitCommand(contract.CommitAbort), err)
+	return fmt.Errorf("rollback refused while your %s is pending: run '%s' to revert it, then roll back (%w)",
+		other.Kind(), contract.CommitCommand(contract.CommitAbort), err)
 }
 
 // rollback is Rollback once the window allows it.

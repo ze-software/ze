@@ -446,7 +446,8 @@ func runEphemeralEditorPTY(ctx context.Context, env []string, dir string, zeArgs
 		case sessionEditorWait:
 			pending, err = sessionEditorWaitFor(stepCtx, terminal, pending, &transcript, step.text)
 		case sessionEditorUnspecified, sessionEditorCLI, sessionEditorHas, sessionEditorLacks, sessionEditorKey, sessionEditorKill, sessionEditorStop, sessionEditorInput,
-			sessionEditorOpen, sessionEditorHoldHas, sessionEditorHoldLacks:
+			sessionEditorOpen, sessionEditorHoldHas, sessionEditorHoldLacks,
+			sessionEditorRedraw, sessionEditorExited, sessionEditorLost:
 			return transcript.String(), fmt.Errorf("step %d uses unsupported ephemeral step verb %v", i+1, step.verb)
 		}
 		if err != nil {

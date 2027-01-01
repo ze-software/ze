@@ -1897,10 +1897,18 @@ an optional `*rpc.VerifyOrigin` and return optional `[]rpc.VerifyWarning` rows
 (`code`, `severity`, `subject`, `message`, `fix`). `composeCapabilityVerify`
 preserves `Warnings` alongside candidate `Capabilities`. Legacy `OnConfigVerify`
 handlers remain compatible and emit zero warnings. Warnings with severity
-`"risk"` hold a plain remote `commit now` behind `commit confirmed <seconds>` or
-`commit now force`; direct ACL and VRF lockouts checked by
+`"risk"` hold a plain remote `commit now` behind `commit confirmed <seconds>`,
+`commit monitored <seconds>` or `commit now force`; direct ACL and VRF lockouts checked by
 `sourceaccess.CheckCommitLockout` remain hard-gated on `commit confirmed`.
 Unknown severities are normalized to `"info"` and logged.
+
+`route-protocol` of `session-route` is the protocol that owns the route, such as
+`static`. When it is absent, the owner is unknown, and a check judges the change as if
+the route were its own. `vrf` names the network instance that holds the route, and is
+absent for the default one. In Go, `VerifyOrigin.SessionRouteFor(<protocol>)` applies the
+first rule. When `egress-interface`, `next-hop` or `route-prefix` is absent, it is unknown
+too: judge everything that can carry the session, and say in the warning that it may.
+<!-- source: pkg/plugin/rpc/session_route.go -- VerifyOrigin.SessionRouteFor -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnConfigVerify, OnConfigApply, initCallbackDefaults, configVerifyCallback, refuseConfigApply -->
 <!-- source: pkg/plugin/sdk/config_verify_context.go -- OnConfigVerifyWithContext, OnConfigOperationVerifyWithContext -->
 <!-- source: pkg/plugin/rpc/types.go -- VerifyOrigin, SessionRoute, VerifyWarning -->

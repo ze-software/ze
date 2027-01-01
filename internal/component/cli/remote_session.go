@@ -30,6 +30,10 @@ type RemoteSessionOptions struct {
 	SchemaHashOverride string
 	InteractiveRunner  InteractiveRunnerFunc
 	InteractiveMatch   func(string) bool
+	// Heartbeat reads the heartbeats of the connection that carries the session, for
+	// the state of a monitored commit. Nil reads none. It MUST NOT block: every redraw
+	// calls it.
+	Heartbeat func() HeartbeatReading
 }
 
 // RemoteModelSession owns a locally rendered cli.Model wired to a daemon's
@@ -96,6 +100,7 @@ func NewRemoteModelSession(ctx context.Context, client *protocol.ClientSession, 
 	sessCtx, cancel := context.WithCancel(ctx)
 	streamTracker := newRemoteStreamTracker()
 	confirmTracker := newRemoteConfirmTracker(sessCtx, client, streamTracker)
+	confirmTracker.heartbeat = opts.Heartbeat
 	m := NewCommandModel(FilesystemAuthorityOperatorLocal)
 	m.remoteConfirm = confirmTracker
 	m.SetLiveViewAdmission(newRemoteLiveViewAdmission(client, streamTracker))
@@ -153,7 +158,13 @@ func NewRemoteModelSession(ctx context.Context, client *protocol.ClientSession, 
 		if secs > 0 || confirmTracker.Snapshot().pending {
 			m.confirmTimerActive = true
 			m.confirmSecondsLeft = secs
-			m.statusMessage = confirmTracker.Snapshot().status(secs)
+			window := confirmTracker.Snapshot()
+			if hello.ConfirmMonitored {
+				window.monitored = true // The stream may not have answered yet.
+			}
+			if !window.drawnAsMonitored() {
+				m.statusMessage = window.status(secs)
+			}
 		}
 	}
 

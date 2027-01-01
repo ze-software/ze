@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli/protocol"
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/core/crashlog"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 const (
@@ -120,6 +121,7 @@ func RunLocalInteractiveSession(ctx context.Context, creds sshclient.Credentials
 		AIEnabled:         opts.AIConfig != nil,
 		InteractiveRunner: interactiveRunner,
 		InteractiveMatch:  opts.InteractiveMatch,
+		Heartbeat:         heartbeatReading(subCh.Heartbeat()),
 	})
 	if err != nil {
 		return err
@@ -136,7 +138,9 @@ func RunLocalInteractiveSession(ctx context.Context, creds sshclient.Credentials
 	watchDone := make(chan struct{})
 	go watchSessionDisconnect(protoSess, sshDone, sshErrCh, &eofDisconnect, cancelProg, stopWatch, watchDone)
 
-	prog := tea.NewProgram(sess.Model(), tea.WithContext(progCtx), tea.WithInput(tty), tea.WithOutput(tty))
+	model := sess.Model()
+	model.AddLoginWarnings(settingsLoginWarnings(subCh.SettingsWarnings()))
+	prog := tea.NewProgram(model, tea.WithContext(progCtx), tea.WithInput(tty), tea.WithOutput(tty))
 	_, runErr := prog.Run()
 	close(stopWatch)
 	<-watchDone
@@ -155,6 +159,25 @@ func RunLocalInteractiveSession(ctx context.Context, creds sshclient.Credentials
 		return nil
 	}
 	return runErr
+}
+
+// heartbeatReading gives the session what the connection knows of its heartbeats, which
+// it counts itself and so also while the router cannot be reached.
+func heartbeatReading(responder *sshclient.HeartbeatResponder) func() cli.HeartbeatReading {
+	return func() cli.HeartbeatReading {
+		state := responder.State()
+		return cli.HeartbeatReading{Losses: state.Losses, LossLimit: state.Timing.LossLimit()}
+	}
+}
+
+// settingsLoginWarnings words each refused setting of the operator's own machine
+// for the login warnings, which give one line to the problem and one to the fix.
+func settingsLoginWarnings(refused []*opererr.Error) []cli.LoginWarning {
+	warnings := make([]cli.LoginWarning, 0, len(refused))
+	for _, setting := range refused {
+		warnings = append(warnings, cli.LoginWarning{Message: setting.Problem(), Command: setting.Fix()})
+	}
+	return warnings
 }
 
 func waitSSHClientExit(sshClient *gossh.Client, errCh chan<- error, done chan struct{}) {

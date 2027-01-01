@@ -97,12 +97,25 @@ func OpenInteractiveTTY() (*os.File, error) {
 // The daemon owns drafts and command history; this client transports terminal
 // bytes and, when enabled, relays HTTP/SSE traffic for the session. It restores
 // the terminal and joins all workers before returning.
+//
+// It announces that this client answers the heartbeats of a monitored commit
+// before it opens the session. A heartbeat option with a refused value is the
+// error, before anything is dialed. The router draws the screen of this session,
+// so a warning about the operator's own settings goes to stderr before it opens.
 func RunInteractiveWithAI(creds Credentials, configName string, commandMode bool, aiCfg *AIForwardConfig) error {
+	heartbeat, warnings, err := operatorHeartbeatSettings()
+	if err != nil {
+		return err
+	}
+	writeHeartbeatWarnings(os.Stderr, warnings) //nolint:errcheck // a broken local setting, or a closed stderr, never keeps the operator out
 	connection, err := dialDaemon(creds)
 	if err != nil {
 		return &InteractiveDialError{cause: err}
 	}
 	defer connection.Close() //nolint:errcheck // Session error takes precedence.
+	if err := announceClient(context.Background(), connection, heartbeat); err != nil {
+		return err
+	}
 
 	sessionCtx, cancelSession := context.WithCancel(context.Background())
 	defer cancelSession()

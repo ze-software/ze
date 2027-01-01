@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -34,6 +35,8 @@ var (
 	errRollbackInConfirmWindow = opererr.New("rollback refused while your confirmed commit is pending",
 		"the commit's abort or timeout restores the configuration from before it and would undo the rollback; revert the commit first, then roll back",
 		contract.CommitCommand(contract.CommitAbort))
+	// errReloadDefect settles a commit whose reload a Ze defect stopped.
+	errReloadDefect = errors.New("an internal Ze defect stopped the reload of the configuration")
 )
 
 func (m *Model) cmdHistory() (commandResult, error) {
@@ -150,6 +153,8 @@ var commitNowForce = contract.ForcedCommand(contract.CommitRequest{Action: contr
 // refuses `commit now` and a plain nested `commit confirmed`, because a commit
 // inside the window would be reverted with it (AC-18, AC-23); the owner's
 // nested `commit confirmed <seconds> force` is taken and restarts the window.
+// Without a daemon window `commit monitored` is refused, because no heartbeat
+// can watch the change.
 // A session editor of the daemon's own config commits through the daemon's
 // window (model_commit_window.go); file mode keeps its in-process countdown.
 func (m *Model) cmdCommitRequest(req contract.CommitRequest) (commandResult, error) {
@@ -189,6 +194,16 @@ func (m *Model) cmdCommitRequest(req contract.CommitRequest) (commandResult, err
 			return commandResult{}, confirm.ErrPending
 		}
 		return m.cmdCommitConfirmedNested(req.Seconds)
+	case contract.CommitMonitored:
+		// No daemon window runs this configuration, so no heartbeat can watch
+		// it. Only file mode has a commit that reverts by itself.
+		if m.editor.HasSession() {
+			return commandResult{}, contract.NoHeartbeat(contract.CommitNow)
+		}
+		if !m.editor.HasHistory() {
+			return commandResult{}, contract.NoHeartbeat(contract.CommitNow)
+		}
+		return commandResult{}, contract.NoHeartbeat(contract.CommitConfirmed)
 	case contract.CommitAccept:
 		return m.cmdConfirm()
 	case contract.CommitAbort:
@@ -670,7 +685,14 @@ func (m *Model) runCommitSession(req contract.CommitRequest) (commandResult, boo
 		content      string
 	)
 	transactional := m.editor.HasReloadNotifier()
-	origin := m.effectiveCommitOriginFor(req.Action == contract.CommitConfirmed, req.Force)
+	// A monitored commit passes the gate of the risk warnings as a forced one does,
+	// because the heartbeat answers what such a warning asks. It skips nothing else:
+	// force itself stays what the operator typed, and the lockout guard ignores it.
+	passesRisk := req.Force
+	if req.Action == contract.CommitMonitored {
+		passesRisk = true
+	}
+	origin := m.effectiveCommitOriginFor(req.Action == contract.CommitConfirmed, passesRisk)
 	// Force also overrides LIVE and STALE conflicts (AC-32), never lockout checks.
 	switch {
 	case transactional && force:
@@ -698,7 +720,7 @@ func (m *Model) runCommitSession(req contract.CommitRequest) (commandResult, boo
 
 	if transactional && commitResult.Applied > 0 {
 		m.searchCache = ""
-		if err := m.editor.notifyReloadWithOrigin(true, origin); err != nil {
+		if err := m.reloadStagedCommit(origin); err != nil {
 			warning, err := m.editor.SettleFailedCommit(err)
 			if err != nil {
 				return reloadFailure(err), false, nil
@@ -738,6 +760,25 @@ func (m *Model) runCommitSession(req contract.CommitRequest) (commandResult, boo
 
 	details := longWarnings(commitResult.Warnings)
 	return commandResult{statusMessage: tb4.String(), output: details, refreshConfig: details == "", revalidate: true}, true, nil
+}
+
+// reloadStagedCommit has the daemon take the commit that this session staged. A Ze
+// defect that stops the reload gives no answer to settle, so the commit is settled on
+// the way out: while its candidate is staged no other one can be, and the revert of
+// this commit would fail until a restart.
+func (m *Model) reloadStagedCommit(origin sourceaccess.CommitOrigin) error {
+	answered := false
+	defer func() {
+		if answered {
+			return
+		}
+		warning, err := m.editor.SettleFailedCommit(errReloadDefect)
+		draftLogger.Warn("a Ze defect stopped the reload of a commit", "user", m.editor.session.User,
+			"error", err, "warning", warning, "code", diagnostic.CodeDoctorInternalDefect)
+	}()
+	err := m.editor.notifyReloadWithOrigin(true, origin)
+	answered = true
+	return err
 }
 
 // cmdDiscardSession answers `discard` in an editing session, given the words

@@ -222,6 +222,7 @@ func buildSessionModelFactoryWithHooks(
 							origin.NetworkInstance = carried.NetworkInstance
 						}
 						m.SetCommitOrigin(origin)
+						ed.SetMonitoredSession(request.Monitored)
 					} else {
 						m.SetCommitOrigin(sourceaccess.LocalCommitOrigin())
 					}

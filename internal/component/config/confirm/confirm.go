@@ -113,24 +113,46 @@ func RescueRefusal(err error) (*opererr.Error, bool) {
 
 // OtherUserError refuses a user who does not own the open window (AC-18 b).
 // Revert is the error of the window's last failed deadline revert, nil while
-// it counts down.
+// it counts down. Monitored says that the window is a monitored one, and Keep is
+// why the store did not let it end, nil when nothing stopped it. HalfApplied is
+// Status.HalfApplied.
 type OtherUserError struct {
-	Owner  string
-	Left   time.Duration
-	Revert error
+	Owner       string
+	Left        time.Duration
+	Revert      error
+	Monitored   bool
+	Keep        error
+	HalfApplied bool
 }
 
 func (e *OtherUserError) Error() string {
 	var tb textbuf.Buffer
 	if e.Revert != nil {
-		return tb.Str("a confirmed commit by ").Str(e.Owner).Str(" passed its deadline and its revert failed (").
+		failed := " passed its deadline and its revert failed ("
+		if e.Monitored {
+			failed = " was to be reverted and its revert failed ("
+		}
+		tb.Str("a ").Str(commitKind(e.Monitored)).Str(" by ").Str(e.Owner).Str(failed).
 			Err(e.Revert).Str("): every other commit is refused until it reverts, or until ").Str(e.Owner).
-			Str(" runs '").Str(contract.CommitCommand(contract.CommitAbort)).Str("' to retry the revert or '").
-			Str(contract.CommitCommand(contract.CommitAccept)).Str("' to keep it").String()
+			Str(" runs '").Str(contract.CommitCommand(contract.CommitAbort)).Str("' to retry the revert")
+		if e.HalfApplied {
+			return tb.String()
+		}
+		return tb.Str(" or '").Str(contract.CommitCommand(contract.CommitAccept)).Str("' to keep it").String()
 	}
-	return tb.Str("a confirmed commit by ").Str(e.Owner).Str(" is pending with ").
+	if e.Keep != nil {
+		return tb.Str("a monitored commit by ").Str(e.Owner).Str(" could not be made permanent (").
+			Err(e.Keep).Str("): every other commit is refused until it is, or until ").Str(e.Owner).
+			Str(" runs '").Str(contract.CommitCommand(contract.CommitAccept)).Str("' to keep it or '").
+			Str(contract.CommitCommand(contract.CommitAbort)).Str("' to revert it").String()
+	}
+	end := " seconds left: wait for its deadline, or have "
+	if e.Monitored {
+		end = " seconds left: wait for its end, or have "
+	}
+	return tb.Str("a ").Str(commitKind(e.Monitored)).Str(" by ").Str(e.Owner).Str(" is pending with ").
 		Int(wholeSeconds(e.Left)).
-		Str(" seconds left: wait for its deadline, or have ").Str(e.Owner).
+		Str(end).Str(e.Owner).
 		Str(" run '").Str(contract.CommitCommand(contract.CommitAccept)).Str("' or '").
 		Str(contract.CommitCommand(contract.CommitAbort)).Str("'").String()
 }
@@ -216,6 +238,7 @@ type Window struct {
 	shown    atomic.Pointer[Status]
 	timeouts atomic.Uint64
 	trial    atomic.Uint64
+	ended    atomic.Pointer[End]
 
 	// rescueGate is checked atomically on the worker at the start of Now,
 	// Confirmed, and WriteOutside before any comparison or window check. An
@@ -232,17 +255,53 @@ type Window struct {
 	revertErr      error
 	revertAttempts int
 	trials         uint64
+
+	// The monitored mode, owned by the worker too. monitored stays set until
+	// the window ends, also while its revert is tried again. watch is set only
+	// while the heartbeats decide, and the window then has no timer of its own.
+	// keepErr is set while the worker tries to remove the record of a change
+	// that is to stay: the timer, when set, is the next try. ending is what an
+	// editor reads once the window has ended by itself. applies numbers the
+	// applies that were watched, and watchDone is closed once the newest watch
+	// left its connection. halfApplied says that a Ze defect stopped the apply of a
+	// monitored commit, so the window can only revert.
+	monitored    bool
+	halfApplied  bool
+	watch        *watch
+	watchDone    <-chan struct{}
+	applies      uint64
+	keepErr      error
+	keepAttempts int
+	ending       string
+}
+
+// attempt is one commit under trial. monitor is nil for a confirmed commit.
+type attempt struct {
+	period  time.Duration
+	monitor *Monitor
+	commit  Commit
+	// unfinished reports that the apply met a Ze defect, so only a part of the
+	// commit can be in use.
+	unfinished bool
 }
 
 // Status is what an editor shows of an open window: its owner, and the
 // deadline it reverts at. RevertFailed is the error of the last failed
 // deadline revert, nil while the window counts down; Retry is when the worker
-// tries the revert again, zero once its retries are spent.
+// tries the revert again, zero once its retries are spent. Monitored says that
+// the window is a monitored one, which keeps the change at Deadline. KeepFailed is
+// why it could not, and Retry is then the next try of that. HalfApplied says that a
+// Ze defect stopped the monitored commit before it was complete, so nothing can
+// keep it: the window only reverts.
 type Status struct {
 	User         string
 	Deadline     time.Time
 	RevertFailed error
 	Retry        time.Time
+	Monitored    bool
+	KeepFailed   error
+	HalfApplied  bool
+	Heartbeat    HeartbeatStatus
 }
 
 // Left is the time until the window reverts, and zero once the deadline has
@@ -260,26 +319,44 @@ func (s Status) Left() time.Duration {
 // failed and what each user may do. While a revert is failing, every user but
 // the owner stays refused, because a commit they made would be wiped by the
 // revert that later succeeds; the owner may retry it with `commit abort` or
-// keep the configuration with `commit accept`.
+// keep the configuration with `commit accept`, which HalfApplied rules out.
 func (s Status) Line(viewer string) string {
 	var tb textbuf.Buffer
 	if s.RevertFailed != nil {
-		tb.Str("The deadline revert of the confirmed commit by ").Str(s.User).Str(" failed: ").Err(s.RevertFailed).Str(". ")
-		if s.Retry.IsZero() {
-			tb.Str("No retry is left. ")
-		} else {
-			tb.Str("Retrying in ").Int(wholeSeconds(time.Until(s.Retry))).Str("s. ")
+		failed := "The deadline revert of the "
+		if s.Monitored {
+			failed = "The revert of the "
 		}
+		tb.Str(failed).Str(commitKind(s.Monitored)).Str(" by ").Str(s.User).Str(" failed: ").Err(s.RevertFailed).Str(". ")
+		s.appendRetry(&tb)
 		if viewer == s.User {
-			return tb.Str("Use '").Str(contract.CommitCommand(contract.CommitAbort)).Str("' to retry the revert or '").
-				Str(contract.CommitCommand(contract.CommitAccept)).Str("' to keep this configuration.").String()
+			tb.Str("Use '").Str(contract.CommitCommand(contract.CommitAbort)).Str("' to retry the revert")
+			if s.HalfApplied {
+				return tb.Str(". The commit is not complete, so it cannot be kept.").String()
+			}
+			return tb.Str(" or '").Str(contract.CommitCommand(contract.CommitAccept)).Str("' to keep this configuration.").String()
+		}
+		if s.HalfApplied {
+			return tb.Str("Commits are refused until it reverts.").String()
 		}
 		return tb.Str("Commits are refused until it reverts or ").Str(s.User).Str(" accepts it.").String()
+	}
+	if s.Monitored {
+		return s.monitoredLine(viewer)
 	}
 	if viewer == s.User {
 		return contract.ConfirmWithin(wholeSeconds(s.Left()))
 	}
 	return tb.Str("A confirmed commit by ").Str(s.User).Str(" is pending: ").Int(wholeSeconds(s.Left())).Str("s left.").String()
+}
+
+// appendRetry says when the worker tries again what failed.
+func (s Status) appendRetry(tb *textbuf.Buffer) {
+	if s.Retry.IsZero() {
+		tb.Str("No retry is left. ")
+		return
+	}
+	tb.Str("Retrying in ").Int(wholeSeconds(time.Until(s.Retry))).Str("s. ")
 }
 
 // NewWindow starts the window's worker. The caller MUST call Stop.
@@ -341,44 +418,116 @@ func (w *Window) run() {
 		if w.timer != nil {
 			deadline = w.timer.C
 		}
+		watched := w.watchEvents()
 		select {
 		case <-w.quit:
-			if w.timer != nil {
-				w.timer.Stop()
-			}
+			w.stopTimer()
+			w.endWatch()
+			clearStuck(w)
 			return
 		case request := <-w.requests:
 			request()
 		case <-deadline:
 			w.timer = nil
-			w.deadlineRevert()
+			if w.keepErr != nil {
+				w.keep()
+			} else {
+				w.deadlineRevert()
+			}
+		case report := <-watched.reports:
+			w.heartbeatEnded(report)
+		case <-watched.interval:
+			w.intervalEnded()
+		case <-watched.end:
+			w.watch.periodEnded(time.Now())
 		}
 	}
 }
 
 // deadlineRevert reverts a window whose deadline, or whose revert retry, is
-// due. A failed revert keeps the window, its record and its refusals, and the
-// worker retries it within w.retry; the failure is logged at each attempt and
-// published in Status, so every editor shows it. Called on the worker.
+// due, or a monitored one that lost its operator or is not complete. A failed
+// revert keeps the window, its record and its refusals, and the worker retries it
+// within w.retry; the failure is logged at each attempt and published in Status, so
+// every editor shows it. Called on the worker.
 func (w *Window) deadlineRevert() {
-	err := w.restore()
-	if err == nil {
-		w.timeouts.Add(1)
-		confirmLog.Info("confirmed commit not accepted: reverted to the previous configuration")
+	monitored := w.monitored
+	restore := w.restore
+	if monitored {
+		restore = w.restoreContained
+	}
+	err := restore()
+	if err != nil {
+		w.revertFailed(err)
 		return
 	}
+	if monitored {
+		confirmLog.Info("monitored commit: reverted to the previous configuration")
+		return
+	}
+	w.timeouts.Add(1)
+	confirmLog.Info("confirmed commit not accepted: reverted to the previous configuration")
+}
+
+// revertFailed keeps the window open after a revert that failed with err, and
+// sets the next try. Called on the worker.
+func (w *Window) revertFailed(err error) {
 	w.revertErr = err
 	w.revertAttempts++
-	shown := Status{User: w.pending.User, Deadline: w.pending.Deadline, RevertFailed: err}
-	if w.revertAttempts < w.retry.attemptsMax {
-		wait := w.retry.wait(w.revertAttempts)
-		w.timer = time.NewTimer(wait)
-		shown.Retry = time.Now().Add(wait)
-		confirmLog.Error("confirmed commit not accepted, and the revert failed: retrying",
-			"user", w.pending.User, "attempt", w.revertAttempts, "retry-in", wait, "error", err)
-	} else {
-		confirmLog.Error("confirmed commit not accepted, and every revert failed: the owner must abort or accept it, or a restart reverts it",
-			"user", w.pending.User, "attempts", w.revertAttempts, "error", err)
+	retry := w.retryLater(w.revertAttempts)
+	w.publish(retry)
+	markStuck(w)
+	if retry.IsZero() {
+		confirmLog.Error("the revert of a commit failed, and no retry is left: its owner must end it, or a restart reverts it. 'ze show doctor' names the command",
+			"commit", commitKind(w.monitored), "user", w.pending.User, "attempts", w.revertAttempts, "error", err,
+			"code", CodeDoctorCommitStuck)
+		return
+	}
+	confirmLog.Error("the revert of a commit failed: retrying",
+		"commit", commitKind(w.monitored), "user", w.pending.User, "attempt", w.revertAttempts,
+		"retry-in", w.retry.wait(w.revertAttempts), "error", err, "code", CodeDoctorCommitStuck)
+}
+
+// retryLater sets the timer to the try that follows the attempts-th failure, and
+// answers when that is: the zero time once the tries are spent, with no timer set.
+// Called on the worker.
+func (w *Window) retryLater(attempts int) time.Time {
+	w.stopTimer()
+	if attempts >= w.retry.attemptsMax {
+		return time.Time{}
+	}
+	wait := w.retry.wait(attempts)
+	w.timer = time.NewTimer(wait)
+	return time.Now().Add(wait)
+}
+
+func (w *Window) stopTimer() {
+	if w.timer == nil {
+		return
+	}
+	w.timer.Stop()
+	w.timer = nil
+}
+
+// publish shows the state of the open window to Status. retry is when the worker
+// tries again what failed, zero when it does not. Called on the worker.
+func (w *Window) publish(retry time.Time) {
+	shown := Status{
+		User:         w.pending.User,
+		Deadline:     w.pending.Deadline,
+		RevertFailed: w.revertErr,
+		Retry:        retry,
+		Monitored:    w.monitored,
+		KeepFailed:   w.keepErr,
+		HalfApplied:  w.halfApplied,
+	}
+	if w.watch != nil {
+		shown.Heartbeat = HeartbeatStatus{
+			Interval:    w.watch.monitor.Interval,
+			LossLimit:   w.watch.monitor.LossLimit,
+			Losses:      w.watch.losses,
+			LoginWorked: w.watch.loginWorked,
+			Apply:       w.watch.apply,
+		}
 	}
 	w.shown.Store(&shown)
 }
@@ -397,21 +546,35 @@ func (w *Window) do(fn func() error) error {
 }
 
 // refuse answers whether user may not act while a window is open: nil with no
-// window, ErrPending for the owner, OtherUserError for anyone else.
+// window, OtherUserError for anyone but the owner, and for the owner the error that
+// names what they can do with the window they have.
 func (w *Window) refuse(user string) error {
 	if w.pending == nil {
 		return nil
 	}
-	if w.pending.User == user {
-		return ErrPending
+	if w.pending.User != user {
+		return w.otherUserError()
 	}
-	return w.otherUserError()
+	if w.halfApplied {
+		return ErrMonitoredHalfApplied
+	}
+	if w.monitored {
+		return ErrMonitoredPending
+	}
+	return ErrPending
 }
 
 // otherUserError is the refusal of anyone but the open window's owner. The
 // window MUST be open.
 func (w *Window) otherUserError() *OtherUserError {
-	return &OtherUserError{Owner: w.pending.User, Left: time.Until(w.pending.Deadline), Revert: w.revertErr}
+	return &OtherUserError{
+		Owner:       w.pending.User,
+		Left:        time.Until(w.pending.Deadline),
+		Revert:      w.revertErr,
+		Monitored:   w.monitored,
+		Keep:        w.keepErr,
+		HalfApplied: w.halfApplied,
+	}
 }
 
 // WriteOutside runs apply, a config write that no editor makes (an API
@@ -462,27 +625,35 @@ func (w *Window) Now(user string, commit Commit) error {
 // counted from when the new changes have applied (AC-23). An answer wrapping
 // ErrDeadlineNotRecorded is a commit that applied with its window open.
 func (w *Window) Confirmed(user string, seconds time.Duration, force bool, commit Commit) error {
-	return w.do(func() error {
-		if err := w.checkRescue(WriteChange); err != nil {
-			return err
-		}
-		if w.pending == nil {
-			return w.open(user, seconds, commit)
-		}
-		if w.pending.User != user {
-			return w.refuse(user)
-		}
-		if !force {
-			return ErrPending
-		}
-		previous := *w.pending
-		next := previous
-		next.Deadline = time.Now().Add(seconds)
-		if err := w.record.Save(next); err != nil {
-			return err
-		}
-		return w.applyArmed(next, seconds, commit, func() error { return w.record.Save(previous) })
-	})
+	return w.do(func() error { return w.try(user, force, &attempt{period: seconds, commit: commit}) })
+}
+
+// try applies a under the window, which it opens or, with force, starts again.
+// The newest commit decides how the window ends. Called on the worker.
+func (w *Window) try(user string, force bool, a *attempt) error {
+	if err := w.checkRescue(WriteChange); err != nil {
+		return err
+	}
+	if w.pending == nil {
+		return w.open(user, a)
+	}
+	if w.pending.User != user {
+		return w.refuse(user)
+	}
+	if !force {
+		return w.refuse(user)
+	}
+	if w.halfApplied {
+		// A change on top of a part of another one could then be kept with it.
+		return w.refuse(user)
+	}
+	previous := *w.pending
+	next := previous
+	next.Deadline = time.Now().Add(a.period)
+	if err := w.record.Save(next); err != nil {
+		return err
+	}
+	return w.applyArmed(next, a, func() error { return w.record.Save(previous) })
 }
 
 // open snapshots the running config and opens a window over commit. The
@@ -491,21 +662,21 @@ func (w *Window) Confirmed(user string, seconds time.Duration, force bool, commi
 // dies during or after the apply boots the rollback (AC-19). The deadline
 // that record carries is provisional: the countdown starts once the apply has
 // completed (applyArmed). A commit that fails to apply clears the record
-// again; one whose apply panics opens the window (applyArmed). Called on the
-// worker.
-func (w *Window) open(user string, seconds time.Duration, commit Commit) error {
-	rollback, err := commit.Snapshot()
+// again; one whose apply panics opens the window (applyArmed), and tryMonitored
+// then reverts a monitored one. Called on the worker.
+func (w *Window) open(user string, a *attempt) error {
+	rollback, err := a.commit.Snapshot()
 	if err != nil {
 		return err
 	}
-	p := Pending{User: user, Deadline: time.Now().Add(seconds), Rollback: rollback}
+	p := Pending{User: user, Deadline: time.Now().Add(a.period), Rollback: rollback}
 	if err := w.record.Save(p); err != nil {
 		return err
 	}
 	// Before the apply, so that the reload of this commit has the number of its window.
 	w.trials++
 	w.trial.Store(w.trials)
-	err = w.applyArmed(p, seconds, commit, w.record.Clear)
+	err = w.applyArmed(p, a, w.record.Clear)
 	if w.pending == nil {
 		w.trial.Store(0)
 	}
@@ -535,24 +706,42 @@ func (w *Window) open(user string, seconds time.Duration, commit Commit) error {
 //
 // An error Apply returns leaves p unarmed, and unrecord puts back the record
 // the window had before: a cleared record when the commit opened the window,
-// the previous deadline when it was nested. Called on the worker.
-func (w *Window) applyArmed(p Pending, seconds time.Duration, commit Commit, unrecord func() error) error {
+// the previous deadline when it was nested.
+//
+// Heartbeats count nothing during the apply, so the watch of an earlier commit of
+// the window stops before it, and goes on when this commit did not apply. When the
+// apply of a monitored commit panics, p is armed for its revert alone (armUndo) and
+// not for its deadline, and tryMonitored reverts it in the same request. Called on
+// the worker.
+func (w *Window) applyArmed(p Pending, a *attempt, unrecord func() error) error {
+	interrupted := w.endWatch()
 	unwinding := true
 	defer func() {
-		if unwinding {
-			w.arm(p)
+		if !unwinding {
+			return
 		}
+		a.unfinished = true
+		if a.monitor == nil {
+			w.arm(p, a)
+			return
+		}
+		w.armUndo(p)
 	}()
 
-	if err := commit.Apply(); err != nil {
+	if err := a.commit.Apply(); err != nil {
 		unwinding = false
-		return errors.Join(err, unrecord())
+		err = errors.Join(err, unrecord())
+		w.resumeWatch(interrupted)
+		return err
 	}
-	p.Deadline = time.Now().Add(seconds)
+	p.Deadline = time.Now().Add(a.period)
 	recorded := w.record.Save(p)
 	unwinding = false
-	w.arm(p)
+	w.arm(p, a)
 	if recorded != nil {
+		if a.monitor != nil {
+			return fmt.Errorf("%w: %w", ErrMonitoredDeadlineNotRecorded, recorded)
+		}
 		// Wrapped, never joined: errors.Join puts a newline between the two
 		// texts, and the SSH and web editors print this answer as one warning
 		// on their one status line. errors.Is still finds both.
@@ -561,42 +750,84 @@ func (w *Window) applyArmed(p Pending, seconds time.Duration, commit Commit, unr
 	return nil
 }
 
-// arm makes p, whose rollback is already recorded, the open window and sets
-// the timer to its deadline; a failed revert of the previous deadline is
-// forgotten, because p has a deadline of its own. Called on the worker.
-func (w *Window) arm(p Pending) {
-	if w.timer != nil {
-		w.timer.Stop()
-	}
+// arm makes p, whose rollback is already recorded, the open window. It sets the
+// timer to its deadline, or, when a is monitored, starts the heartbeats, which then
+// decide. A failed revert or keep of the previous commit is forgotten, because p
+// has an end of its own. Called on the worker.
+func (w *Window) arm(p Pending, a *attempt) {
+	w.forget()
 	w.pending = &p
+	if a.monitor == nil {
+		w.publish(time.Time{})
+		w.timer = time.NewTimer(time.Until(p.Deadline))
+		return
+	}
+	w.monitored = true
+	w.applies++
+	w.beginWatch(*a.monitor, w.applies, a.period, p.Deadline, false)
+	w.publish(time.Time{})
+}
+
+// forget drops everything that belongs to the newest commit of the window: its
+// timer, its heartbeats and what failed at its end. Called on the worker.
+func (w *Window) forget() {
+	w.stopTimer()
+	w.endWatch()
+	clearStuck(w)
 	w.revertErr = nil
 	w.revertAttempts = 0
-	w.shown.Store(&Status{User: p.User, Deadline: p.Deadline})
-	w.timer = time.NewTimer(time.Until(p.Deadline))
+	w.keepErr = nil
+	w.keepAttempts = 0
+	w.halfApplied = false
+	w.monitored = false
+	w.ending = ""
 }
 
 // Accept runs `commit accept`: the owner's open window closes and keeps what
-// it applied; nothing else is applied (AC-24).
+// it applied; nothing else is applied (AC-24). A monitored commit that a Ze defect
+// stopped before it was complete is refused: no command keeps a part of a change.
 func (w *Window) Accept(user string) error {
 	return w.do(func() error {
 		if err := w.owned(user); err != nil {
 			return err
 		}
+		if w.halfApplied {
+			return w.refuse(user)
+		}
 		if err := w.record.Clear(); err != nil {
 			return err
 		}
+		w.ending = "" // A person ended it, so it did not end by itself.
 		w.close()
 		return nil
 	})
 }
 
-// Abort runs `commit abort`: the owner's open window reverts at once.
+// Abort runs `commit abort`: the owner's open window reverts at once. When the
+// revert fails, a window that would have kept the change must not do so any more:
+// the worker tries the revert again, as after a loss.
 func (w *Window) Abort(user string) error {
 	return w.do(func() error {
 		if err := w.owned(user); err != nil {
 			return err
 		}
-		return w.restore()
+		decidesItself := w.watch != nil
+		if w.keepErr != nil {
+			decidesItself = true
+		}
+		if !decidesItself {
+			return w.restore()
+		}
+		w.endWatch()
+		w.keepErr = nil
+		w.ending = contract.CommitAborted
+		// Set before the revert, so that one that panics is tried again too.
+		w.publish(w.retryLater(1))
+		err := w.restore()
+		if err != nil {
+			w.revertFailed(err)
+		}
+		return err
 	})
 }
 
@@ -626,13 +857,12 @@ func (w *Window) restore() error {
 
 // close forgets the open window. Called on the worker.
 func (w *Window) close() {
-	if w.timer != nil {
-		w.timer.Stop()
-		w.timer = nil
+	// Before the window is gone: an editor that sees no window asks how it ended.
+	if w.ending != "" {
+		w.ended.Store(&End{Trial: w.trial.Load(), Line: w.ending})
 	}
+	w.forget()
 	w.pending = nil
-	w.revertErr = nil
-	w.revertAttempts = 0
 	w.shown.Store(nil)
 	w.trial.Store(0)
 }

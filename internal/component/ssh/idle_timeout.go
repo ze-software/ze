@@ -55,6 +55,13 @@ func resolveIdleTimeout(configured uint32, logger *slog.Logger) uint32 {
 	return uint32(requested)
 }
 
+// idleTimeoutFromEnvironment reports whether ze.ssh.idle-timeout set the idle
+// timeout in force. A value that resolveIdleTimeout ignored did not.
+func idleTimeoutFromEnvironment() bool {
+	requested := env.GetInt64(IdleTimeoutEnvKey, -1)
+	return requested >= 0 && requested <= math.MaxUint32
+}
+
 func logIdleTimeoutOutOfRange(logger *slog.Logger, requested int64, used uint32) {
 	if logger == nil {
 		return

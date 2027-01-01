@@ -44,3 +44,62 @@ The local-render client (`internal/component/cli/localclient` and `internal/comp
 <!-- source: internal/component/cli/remote_editor.go -- NewRemoteEditorBackend, RemoteEditorBackend -->
 <!-- source: internal/component/cli/remote_views.go -- newTrackedDashboardFactory, newTrackedPingFactory, newTrackedTracerouteFactory, newTrackedMonitorFactory -->
 <!-- source: internal/component/cli/remote_views_streams.go -- newTrackedAIFactory, newTrackedAIChatFactory, newRemoteConfirmTracker -->
+
+## Heartbeat of `commit monitored`
+
+What the operator sees is in the
+[config editor guide](../../guide/config-editor.md#commit-monitored). The two requests and their payloads are in
+[SSH Architecture](../ssh/README.md#heartbeat-requests-of-commit-monitored).
+
+Each connection of `sshclient` has one `HeartbeatResponder`. It answers from its own
+goroutine, so a long command or an open question never delays an answer.
+
+| Subject | Rule |
+|---------|------|
+| New login | The first heartbeat with a new apply number starts one, over a connection of its own. It uses the login the client already holds, asks nothing, opens no session, and closes as soon as it has worked. The next answers say so |
+| Address | The new login dials the address that the open session reached, and never looks the name up again. It checks the host key under the name the operator typed, because the trust file holds the key under that name |
+| Retries | The next heartbeat starts a login again after one that failed. There is no retry timer, so the retries stop with the heartbeats |
+| Refused logins | After 3 refused logins for one apply the client makes no more, because the router refuses an address after 10 in a minute |
+| Silence | A running login is stopped when no heartbeat came for one loss time |
+| Another apply | A new number stops the running login and forgets its result |
+| Lifetime | One login worker, started by the first heartbeat. It ends with the connection, and the responder waits for it |
+
+`CLIChannel.Heartbeat().State()` answers what the client knows: no heartbeat yet,
+answering, or losing with the count. The client counts the losses itself from the
+time since the last heartbeat, so the count is right while it is cut off. The state
+does not say that a window ended. That comes from the `confirm` stream.
+
+### The state and the quit question
+
+One producer, `Model.monitoredView`, answers the open monitored commit for the message
+area and for the question at quit. It is read at each redraw.
+
+| Session | Where the state comes from | Redrawn by |
+|---------|----------------------------|------------|
+| `ze ssh`, which the router draws | `confirm.Window.Status`, which never waits | The draft poll, each second while such a window is open |
+| `ze cli` that made the commit | Its own count of the losses, and the `confirm` stream for the window and the seconds | The local countdown, which needs no router |
+| Another `ze cli` of the same user | The line of the daemon in the `confirm` stream | The same countdown |
+
+- **Who counts.** Heartbeats reach only the connection of the session that made the
+  commit. A push of the `confirm` stream that arrives while heartbeats are missing
+  shows that the connection works, so they go to another session, and the line of the
+  daemon is drawn.
+- **Who is asked at quit.** `ze cli` asks when the heartbeats reach it. `ze ssh`
+  compares the apply number of its own commit with the one that is watched.
+- **The end.** The line that says how the window ended takes the status line. A
+  `confirm` stream that never saw the window open writes nothing over it: after a
+  change that cut the session off, the `editor` stream brings the outcome.
+<!-- source: internal/component/cli/model_monitored.go -- monitoredView, quitSession, acceptThenQuit -->
+<!-- source: internal/component/cli/remote_views_streams.go -- remoteConfirmState, handleRemoteConfirmCountdown -->
+<!-- source: internal/component/cli/localclient/local_session.go -- heartbeatReading -->
+
+The operator's own interval and loss limit come from the option, then the
+environment, then their `ze.conf`
+([environment variables](../config/environment.md#config-path-overrides-zeconfig-path)).
+A refused option ends before the client connects. A refused variable or an unusable
+`ze.conf` gives a warning: `ze cli` and `ze config edit` add it to the login
+warnings, and `ze ssh` writes it to stderr before the router draws the screen.
+<!-- source: internal/component/cli/sshclient/heartbeat_client.go -- HeartbeatResponder, HeartbeatState, refusedLoginsMax -->
+<!-- source: internal/component/cli/sshclient/answer.go -- dialDaemonHeartbeat, connectDaemon, loginAgain -->
+<!-- source: internal/component/cli/sshclient/heartbeat_settings.go -- operatorHeartbeatSettings, writeHeartbeatWarnings -->
+<!-- source: internal/component/cli/warnings.go -- AddLoginWarnings -->

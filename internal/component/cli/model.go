@@ -319,6 +319,8 @@ type Model struct {
 	confirmStop    bool // True if waiting for y/n to confirm stop
 	confirmRestart bool // True if waiting for y/n to confirm restart
 	confirmRemote  bool // True if waiting for y/n/Esc to answer a daemon confirm prompt
+	// confirmMonitored is true while the question of quitSession waits.
+	confirmMonitored bool
 }
 
 // PipeFilter represents a filter in a pipe chain.
@@ -449,6 +451,7 @@ type commandResult struct {
 	// copy of the Model, so the daemon window it saw opened or closed is
 	// propagated through the result like the confirm timer.
 	windowWatch *WindowWatch
+	quit        bool // End the session once the command has worked (acceptThenQuit)
 
 	// Paste mode state (for load terminal ...)
 	enterPasteMode    bool   // True to enter paste mode
@@ -849,6 +852,9 @@ func (m Model) handleCommandResult(msg commandResultMsg) (tea.Model, tea.Cmd) {
 		return m, complete
 	}
 	r := msg.result
+	if r.quit {
+		return m.quitNow()
+	}
 
 	// Apply context changes
 	if r.clearContext {
@@ -1369,7 +1375,7 @@ func (m Model) handleDraftPoll() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	next := m.tick(draftPollInterval, draftPollMsg{})
+	next := m.tick(m.draftPollDelay(), draftPollMsg{})
 	// A command in flight owns the editor on its own goroutine, so the poll
 	// MUST NOT re-read the draft into it now. It may also be this session's
 	// own accept or abort: its result, not the poll, says how the window

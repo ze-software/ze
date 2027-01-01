@@ -297,6 +297,8 @@ func (b *browserCorpus) command(line, source string, number int) error {
 				source: source + ":commit line " + strconv.Itoa(number), body: b.editor.WorkingContent(),
 			})
 			return nil
+		case contract.CommitMonitored:
+			return errors.New("the web editor has no heartbeat and refuses commit monitored")
 		case contract.CommitAccept, contract.CommitAbort:
 			return errors.New("confirmed-window lifecycle before a browser load has no corpus composition")
 		case contract.CommitActionUnspecified:

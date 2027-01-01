@@ -145,7 +145,9 @@ func (m *EditorManager) commitOrigin(req contract.CommitRequest, window *confirm
 
 // rollbackRefusal refuses the actions of a commit with automatic rollback on a
 // file that this server does not run, and answers nil for every other request.
-// The confirmed-commit window puts back the hub's own configuration alone.
+// The confirmed-commit window puts back the hub's own configuration alone. A
+// monitored commit gets the refusal of every web session (cli.WindowCommit.Run),
+// with the one commit that works on such a file.
 func (m *EditorManager) rollbackRefusal(req contract.CommitRequest) error {
 	if m.file == "" {
 		return nil
@@ -156,6 +158,8 @@ func (m *EditorManager) rollbackRefusal(req contract.CommitRequest) error {
 			"This server does not run that configuration, and the other configuration puts nothing back by itself. Nothing was changed.",
 			"Commit with no rollback time. To go back later, open "+m.address(showPathPrefix)+
 				", restore a saved revision from its history and commit it")
+	case contract.CommitMonitored:
+		return contract.NoHeartbeat(contract.CommitNow)
 	case contract.CommitNow, contract.CommitVerify, contract.CommitActionUnspecified:
 		return nil
 	}

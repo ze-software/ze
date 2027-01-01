@@ -1,0 +1,165 @@
+# Test: a routing change that cuts the operator off is rolled back by `commit monitored`
+#
+# QUESTION: an operator reaches the router through a gateway, and types `commit
+#   monitored 60` in `ze cli` for a change that points their own network at a next
+#   hop where nobody answers. Does the router put the earlier route back long before
+#   the 60 seconds end, does the same session work again, and does the earlier
+#   configuration stay after a restart?
+# WHY NOT A UNIT TEST: the losses come from a kernel route that no longer leads to
+#   the operator, and the session comes back through TCP on that route. Only real SSH
+#   over veth links and the kernel's own route table show both.
+#
+# VALIDATES: spec-commit-monitored AC-2, and A-3 (the open session recovers by itself).
+# PREVENTS:  a monitored commit that waits for the end of its period, or never reverts.
+#
+# Router:   this namespace. eth0 is 192.0.2.1/24, and 203.0.113.0/24 is behind 192.0.2.2.
+# Gateway:  zevgw$PORT. gw0 is 192.0.2.2/24 and gw1 is 203.0.113.1/24. It forwards.
+# Operator: zevop$PORT. op0 is 203.0.113.2/24, and it reaches the router through the gateway.
+# Nobody has 192.0.2.99. The loss limit is 10, so the broken route stays about 10 seconds,
+# long enough to look at it. The end of the period cannot be the cause of a rollback that
+# is seen less than 30 seconds after the commit.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+#
+# RUN: ./le test qemu ci test test/plugin/commit-monitored-route-loss.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=gw0
+option=netns-link:name=gw1:peer=op0
+option=storage:value=disk
+option=timeout:value=240s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.log:value=info
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+# The operator has no known_hosts file. The host key is not the subject here.
+option=env:var=ze.ssh.insecure:value=true
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=route-loss.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	ssh {
+		heartbeat {
+			loss-limit 10;
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server local {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server main {
+			ip 192.0.2.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+static {
+	table default {
+		route 203.0.113.0/24 {
+			next {
+				hop 192.0.2.2 { }
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=operator.script:terminator=EOF_OPERATOR
+send configure
+wait ze#
+send delete static table default route 203.0.113.0/24 next hop 192.0.2.2
+send set static table default route 203.0.113.0/24 next hop 192.0.2.99
+send commit monitored 60
+# The router rolled back, and this same session shows it.
+wait Connectivity lost: 10 heartbeats in a row got no answer
+send run show version
+wait (built
+kill
+EOF_OPERATOR
+
+tmpfs=no-window.script:terminator=EOF_NO_WINDOW
+send commit accept
+wait no confirmed commit is pending
+EOF_NO_WINDOW
+
+cmd=foreground:seq=1:exec=ip netns add zevgw$PORT:exit=0
+cmd=foreground:seq=2:exec=ip netns add zevop$PORT:exit=0
+cmd=foreground:seq=3:exec=ip link set dev gw0 netns zevgw$PORT:exit=0
+cmd=foreground:seq=4:exec=ip link set dev gw1 netns zevgw$PORT:exit=0
+cmd=foreground:seq=5:exec=ip link set dev op0 netns zevop$PORT:exit=0
+cmd=foreground:seq=6:exec=ip -n zevgw$PORT link set dev gw0 up:exit=0
+cmd=foreground:seq=7:exec=ip -n zevgw$PORT link set dev gw1 up:exit=0
+cmd=foreground:seq=8:exec=ip -n zevgw$PORT address add 192.0.2.2/24 dev gw0:exit=0
+cmd=foreground:seq=9:exec=ip -n zevgw$PORT address add 203.0.113.1/24 dev gw1:exit=0
+cmd=foreground:seq=10:exec=ip netns exec zevgw$PORT sysctl -w net.ipv4.ip_forward=1:exit=0
+cmd=foreground:seq=11:exec=ip -n zevop$PORT link set dev op0 up:exit=0
+cmd=foreground:seq=12:exec=ip -n zevop$PORT address add 203.0.113.2/24 dev op0:exit=0
+cmd=foreground:seq=13:exec=ip -n zevop$PORT route add 192.0.2.0/24 via 203.0.113.1:exit=0
+
+cmd=foreground:seq=14:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=15:exec=ze start route-loss.conf:name=daemon:ready=Ze running.
+expect=stderr:pattern=the operator was cut off, going back to the previous configuration.*user=admin losses=10 .*interval=1s
+reject=stderr:pattern=panic
+cmd=foreground:seq=16:exec=le test fixture iface/await-output 30 "via 192.0.2.2 " ip route show 203.0.113.0/24:exit=0
+
+# 1. The setup is valid: a login from the operator works before the change.
+cmd=foreground:seq=20:exec=ip netns exec zevop$PORT env ze.ssh.host=192.0.2.1 ze.ssh.port=$PORT ze cli --user admin -c "show version":exit=0
+
+# 2. The operator commits, and the router's route points at nobody.
+cmd=background:seq=21:exec=ip netns exec zevop$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT route-loss.conf operator.script client ze-cli:name=operator
+cmd=foreground:seq=22:exec=le test fixture iface/await-output 60 "via 192.0.2.99 " ip route show 203.0.113.0/24:exit=0
+
+# 3. No new connection gets through, and the broken route is still there after the try.
+cmd=foreground:seq=23:exec=ip netns exec zevop$PORT le test fixture iface/tcp-silent 192.0.2.1 $PORT:exit=0
+cmd=foreground:seq=24:exec=le test fixture iface/await-output 1 "via 192.0.2.99 " ip route show 203.0.113.0/24:exit=0
+
+# 4. The router rolls back early. With the steps above, 25 seconds here stay under 30
+#    seconds after the commit.
+cmd=foreground:seq=25:exec=le test fixture iface/await-output 25 "via 192.0.2.2 " ip route show 203.0.113.0/24:exit=0
+
+# 5. The same `ze cli` shows the rollback and answers a command.
+cmd=stop:seq=26:name=operator:signal=term:await=OK: session editor script completed
+
+# 6. A new login works, and the running configuration holds the earlier next hop alone.
+cmd=foreground:seq=30:exec=ip netns exec zevop$PORT env ze.ssh.host=192.0.2.1 ze.ssh.port=$PORT ze cli --user admin -c "show config running | json compact":exit=0
+expect=stdout:contains=192.0.2.2
+cmd=foreground:seq=31:exec=le test fixture daemon/await-absent 192.0.2.99 "show config running | json compact":exit=0
+
+# 7. The stored configuration is the earlier one too: a restart runs it, with no window open.
+cmd=stop:seq=40:name=daemon:signal=term
+cmd=background:seq=41:exec=ze start route-loss.conf:name=daemon-again:ready=Ze running.
+cmd=foreground:seq=42:exec=le test fixture iface/await-output 30 "via 192.0.2.2 " ip route show 203.0.113.0/24:exit=0
+cmd=foreground:seq=43:exec=le test fixture daemon/await-absent 192.0.2.99 "show config running | json compact":exit=0
+cmd=foreground:seq=44:exec=le test fixture plugin/session-editor $PORT2 route-loss.conf no-window.script:exit=0
+
+cmd=stop:seq=50:name=daemon-again:signal=term
+cmd=foreground:seq=51:exec=ip netns delete zevop$PORT:exit=0
+cmd=foreground:seq=52:exec=ip netns delete zevgw$PORT:exit=0

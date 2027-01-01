@@ -1,0 +1,43 @@
+# Test: the web terminal refuses `commit monitored`, and the commit it names works there
+# Question: a web user types `commit monitored 60`. Does the page show why it is refused
+# and name `ze cli`, does the committed configuration keep its router-id, and does
+# `commit confirmed 60`, which the refusal names, then work in the same terminal?
+# VALIDATES: spec-commit-monitored AC-5 for the web editor
+# PREVENTS: a browser that applies a change nobody monitors, or a fix that is refused too
+#
+# The web UI runs on a daemon (option=server:kind=daemon): only a daemon owns the
+# confirmed-commit window. Its baseline router-id is 1.2.3.4
+# (internal/test/labconfig/web.go).
+
+option=timeout:value=60s
+option=server:kind=daemon
+
+action=open:path=/cli
+expect=element:id=terminal-input
+action=fill:id=terminal-input:value=configure
+action=press:id=terminal-input:key=Enter
+action=wait
+action=fill:id=terminal-input:value=set bgp router-id 10.0.0.77
+action=press:id=terminal-input:key=Enter
+action=wait
+
+action=fill:id=terminal-input:value=commit monitored 60
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=this session has no heartbeat
+expect=element:text=ze cli
+
+action=fill:id=terminal-input:value=show confirmed bgp router-id
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=1.2.3.4
+
+action=fill:id=terminal-input:value=commit confirmed 60
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=Confirm within
+
+action=fill:id=terminal-input:value=commit accept
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=accepted

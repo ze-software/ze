@@ -35,5 +35,5 @@ Owns Ze's interactive terminal UI and YANG-driven configuration editor (`Model`,
 | `localclient` | Shared local-render interactive `cli.Model` runner over the `ze-cli` SSH subsystem (`ze cli` and live stored `ze config edit`) |
 | `menu` | Drill-down interactive terminal menu and value prompt shared by `ze` and `le` |
 | `protocol` | Transport-agnostic `ze-cli` v1 bounded framing, delta diff/patch, and `ClientSession`/`ServerSession` |
-| `sshclient` | SSH exec, `ze-cli` subsystem opener, reverse AI relay, and interactive terminal client |
+| `sshclient` | SSH exec, `ze-cli` subsystem opener, reverse AI relay, interactive terminal client, and the heartbeat requests of `commit monitored` with the client's end of them |
 | `testing` | Headless `.ci` editor test runner, parser, input driver, expectation checker, and simulated daemon fixture |

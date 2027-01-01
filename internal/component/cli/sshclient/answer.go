@@ -1,5 +1,6 @@
 // Design: docs/architecture/api/ipc_protocol.md — the answer grammar
 // Overview: client.go — ExecCommand, the whole-answer sibling of this file
+// Related: heartbeat_client.go -- HeartbeatResponder, which each connection starts
 //
 // answer.go reads an exec-channel answer as it arrives.
 //
@@ -261,18 +262,16 @@ func dialDaemon(creds Credentials) (*ssh.Client, error) {
 
 // dialDaemonContext opens the SSH connection to the daemon bounded by ctx
 // across TCP connect, SSH key exchange, and authentication. The caller MUST
-// close the returned client.
-//
-// A failure after the client accepted the server's host key is a
-// *LoginRefused: key exchange, and so the host key check, comes before the
-// login, so a daemon that presented an accepted key answered, and only the
-// login can have failed after it. A context cancellation or deadline timeout
-// is checked before keyAccepted so a slow authentication exchange never reads
-// as a refused login. Any earlier failure (nothing listening, a timeout, a
-// refused host key) is the wrapped dial error, as before. The SSH library
-// words a refused login as text alone, so the accepted key is the typed fact
-// the two are told apart by.
+// close the returned client. Its errors are those of connectDaemon.
 func dialDaemonContext(ctx context.Context, creds Credentials) (*ssh.Client, error) {
+	client, _, err := dialDaemonHeartbeat(ctx, creds)
+	return client, err
+}
+
+// dialDaemonHeartbeat is dialDaemonContext for a caller that also reads the
+// heartbeats of the connection. Every connection answers them, and the responder
+// ends with the connection, so the caller closes the client alone.
+func dialDaemonHeartbeat(ctx context.Context, creds Credentials) (*ssh.Client, *HeartbeatResponder, error) {
 	var subCmd textbuf.Buffer
 	subCmd.Str("cli --host ").Str(creds.Host)
 	cleanupDNS, dnsErr := resolvecli.EnsureOfflineDNS(resolvecli.OfflineDNSOptions{
@@ -280,32 +279,91 @@ func dialDaemonContext(ctx context.Context, creds Credentials) (*ssh.Client, err
 		OfflineAddressCommand: "ze cli --host 192.0.2.1",
 	})
 	if dnsErr != nil {
-		return nil, dnsErr
+		return nil, nil, dnsErr
 	}
 	defer cleanupDNS()
 
 	addr := net.JoinHostPort(creds.Host, creds.Port)
 	if err := checkHostResolves(ctx, creds.Host); err != nil {
 		if opErr, ok := errors.AsType[*opererr.Error](err); ok {
-			return nil, opErr
+			return nil, nil, opErr
 		}
-		return nil, fmt.Errorf("connect to %s: %w", addr, err)
+		return nil, nil, fmt.Errorf("connect to %s: %w", addr, err)
 	}
+	conn, channels, requests, err := connectDaemon(ctx, daemonEndpoint{dial: addr, name: addr}, creds)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// A new login goes to the address that this connection reached: the change
+	// under test can break the lookup of the name, or move the name elsewhere.
+	again := daemonEndpoint{dial: conn.RemoteAddr().String(), name: addr}
+	responder := newHeartbeatResponder(func(loginCtx context.Context) error {
+		return loginAgain(loginCtx, again, creds)
+	})
+	// One goroutine for the life of the connection. It ends when the library
+	// closes requests, which it does when the connection closes.
+	go responder.serve(requests)
+
+	// The responder answers every global request, so the library gets none.
+	unused := make(chan *ssh.Request)
+	close(unused)
+	return ssh.NewClient(conn, channels, unused), responder, nil
+}
+
+// loginAgain logs in to the daemon over a connection of its own, and closes it.
+// A nil error means that the login worked. It asks the operator nothing, opens
+// no session and announces nothing, so the router counts no session for it.
+func loginAgain(ctx context.Context, endpoint daemonEndpoint, creds Credentials) error {
+	conn, channels, requests, err := connectDaemon(ctx, endpoint, creds)
+	if err != nil {
+		return err
+	}
+	client := ssh.NewClient(conn, channels, requests)
+	client.Close() //nolint:errcheck,gosec // the login worked, which is all this connection is for
+	client.Wait()  //nolint:errcheck,gosec // reports the close above; it waits for the library to read the last packet
+	return nil
+}
+
+// daemonEndpoint is where a connection to the daemon goes. dial is the host:port
+// that TCP connects to. name is the host:port the operator typed: the host key is
+// checked under it, because the trust file holds the key under that name, and
+// every error names it. They differ only for a new login.
+type daemonEndpoint struct {
+	dial string
+	name string
+}
+
+// connectDaemon opens one connection to endpoint and logs in, bounded by ctx
+// across TCP connect, SSH key exchange, and authentication. The caller MUST serve
+// both channels and close the connection.
+//
+// A failure after the client accepted the server's host key is a
+// *LoginRefused: key exchange, and so the host key check, comes before the
+// login, so a daemon that presented an accepted key answered, and only the
+// login can have failed after it. A context cancellation or deadline timeout
+// is checked before keyAccepted so a slow authentication exchange never reads
+// as a refused login. Any earlier failure (nothing listening, a timeout, a
+// refused host key) is the wrapped dial error. The SSH library words a refused
+// login as text alone, so the accepted key is the typed fact the two are told
+// apart by.
+func connectDaemon(ctx context.Context, endpoint daemonEndpoint, creds Credentials) (ssh.Conn, <-chan ssh.NewChannel, <-chan *ssh.Request, error) {
+	addr := endpoint.name
 	hkCb, err := hostKeyCallback(addr)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 
 	dialer := &network.RealDialer{Timeout: dialTimeout}
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	conn, err := dialer.DialContext(ctx, "tcp", endpoint.dial)
 	if err != nil {
 		if opErr, ok := errors.AsType[*opererr.Error](err); ok {
-			return nil, opErr
+			return nil, nil, nil, opErr
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, fmt.Errorf("connect to %s: %w", addr, ctxErr)
+			return nil, nil, nil, fmt.Errorf("connect to %s: %w", addr, ctxErr)
 		}
-		return nil, fmt.Errorf("connect to %s: %w", addr, err)
+		return nil, nil, nil, fmt.Errorf("connect to %s: %w", addr, err)
 	}
 
 	// A slow authenticator needs its own budget once TCP is connected.
@@ -320,7 +378,7 @@ func dialDaemonContext(ctx context.Context, creds Credentials) (*ssh.Client, err
 	}
 	if err := conn.SetDeadline(handshakeDeadline); err != nil {
 		conn.Close() //nolint:errcheck // best-effort cleanup
-		return nil, fmt.Errorf("connect to %s: %w", addr, err)
+		return nil, nil, nil, fmt.Errorf("connect to %s: %w", addr, err)
 	}
 
 	// The library runs the host key check on its key-exchange goroutine, so
@@ -348,31 +406,31 @@ func dialDaemonContext(ctx context.Context, creds Credentials) (*ssh.Client, err
 	if err != nil {
 		conn.Close() //nolint:errcheck // best-effort cleanup
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, fmt.Errorf("connect to %s: %w", addr, ctxErr)
+			return nil, nil, nil, fmt.Errorf("connect to %s: %w", addr, ctxErr)
 		}
 		if isTimeoutError(err) {
 			if ctxBoundedHandshake {
-				return nil, fmt.Errorf("connect to %s: %w", addr, context.DeadlineExceeded)
+				return nil, nil, nil, fmt.Errorf("connect to %s: %w", addr, context.DeadlineExceeded)
 			}
-			return nil, fmt.Errorf("connect to %s: %w", addr, err)
+			return nil, nil, nil, fmt.Errorf("connect to %s: %w", addr, err)
 		}
 		if keyAccepted.Load() {
-			return nil, &LoginRefused{Address: addr, User: creds.Username, Cause: err}
+			return nil, nil, nil, &LoginRefused{Address: addr, User: creds.Username, Cause: err}
 		}
-		return nil, fmt.Errorf("connect to %s: %w", addr, err)
+		return nil, nil, nil, fmt.Errorf("connect to %s: %w", addr, err)
 	}
 	if !stopped {
 		c.Close() //nolint:errcheck // context ended right as handshake completed
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, fmt.Errorf("connect to %s: %w", addr, ctxErr)
+			return nil, nil, nil, fmt.Errorf("connect to %s: %w", addr, ctxErr)
 		}
-		return nil, fmt.Errorf("connect to %s: %w", addr, context.Canceled)
+		return nil, nil, nil, fmt.Errorf("connect to %s: %w", addr, context.Canceled)
 	}
 	if err := conn.SetDeadline(time.Time{}); err != nil {
 		c.Close() //nolint:errcheck // best-effort cleanup
-		return nil, fmt.Errorf("connect to %s: %w", addr, err)
+		return nil, nil, nil, fmt.Errorf("connect to %s: %w", addr, err)
 	}
-	return ssh.NewClient(c, chans, reqs), nil
+	return c, chans, reqs, nil
 }
 
 // checkHostResolves looks host up before the SSH trust file is read, and

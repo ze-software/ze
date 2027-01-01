@@ -556,7 +556,10 @@ A move can cut off the session you type in, for example when a `drop` rule that 
 now runs before the rule that accepts it. If the commit changes which rules run before a
 rule that drops or steers your session, Ze refuses a plain `commit now` from a remote
 session and names that rule. Use `commit confirmed 120`: if you lose access and cannot type
-`commit accept`, Ze goes back to the earlier configuration.
+`commit accept`, Ze goes back to the earlier configuration. In `ze cli` or `ze ssh` you can
+use [`commit monitored 120`](config-editor.md#commit-monitored) instead: Ze watches your
+connection, and needs no `commit accept`.
+<!-- source: internal/component/cli/commit_window.go -- WindowCommit.RunMonitored -->
 <!-- source: internal/plugins/policyroute/verify_risk.go -- policyRouteRiskWarnings, movedRules -->
 <!-- source: internal/component/config/transaction/verify_risk.go -- TxCoordinator.checkRiskGate -->
 

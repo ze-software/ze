@@ -110,6 +110,7 @@ func (e *cliSubsystemEditor) Enter(_ context.Context, req protocol.ConfigEnterRe
 		origin.NetworkInstance = e.backend.sessCtx.NetworkInstance
 		origin.SupportsConfirm = true
 		model.SetCommitOrigin(origin)
+		ed.SetMonitoredSession(e.backend.sessCtx.Monitored)
 	} else {
 		model.SetCommitOrigin(sourceaccess.LocalCommitOrigin())
 	}

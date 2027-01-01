@@ -67,7 +67,7 @@ send set bgp router-id 5.6.7.8
 send commit accept
 wait no confirmed commit is pending
 send commit
-wait commit needs a subcommand: commit now, commit confirmed <seconds>, commit accept, commit abort or commit verify
+wait commit needs a subcommand: commit now, commit confirmed <seconds>, commit monitored <seconds>, commit accept, commit abort or commit verify
 send commit abort
 wait no confirmed commit is pending
 send commit bogus

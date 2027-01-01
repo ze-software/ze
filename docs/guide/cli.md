@@ -66,6 +66,59 @@ ignored in favor of the configured leaf (or 600 seconds) and reported by
 <!-- source: internal/component/ssh/idle_timeout.go -- IdleTimeoutEnvKey, resolveIdleTimeout -->
 <!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- environment/ssh/idle-timeout -->
 
+### SSH heartbeat
+
+[`commit monitored`](config-editor.md#commit-monitored) uses these settings. It rolls a
+change back when your client misses too many heartbeats of the router in a row.
+
+When you work over a slow or unreliable connection, you can ask for more time on
+your own machine. The router has the same two settings
+([SSH heartbeat](configuration.md#ssh-heartbeat)). Ze uses the two values of one
+side, yours or the router's, and never mixes them: it takes the side whose interval
+times loss limit is longer. A setting that you leave out counts as its default, 1 or 3.
+If both times are equal, or you set neither, the router's values apply. So a higher
+loss limit of your own changes something only when it makes your time the longer one:
+with 2 and 10 on the router, which is 20 seconds, a loss limit of 15 changes nothing.
+
+The period that you type must be longer than that time. With a loss limit of 20, Ze
+refuses `commit monitored 15`, applies nothing and names the shortest period that works
+([How long the period must be](config-editor.md#how-long-the-period-must-be)).
+
+| Setting | Option | Variable | Range |
+|---------|--------|----------|-------|
+| Seconds between two heartbeats | `--system-ssh-heartbeat-interval` | `ze.system.ssh.heartbeat.interval` | 1 to 60 |
+| Losses in a row that roll a change back | `--system-ssh-heartbeat-loss-limit` | `ze.system.ssh.heartbeat.loss-limit` | 1 to 60 |
+
+Type an option before the command:
+
+```bash
+ze --system-ssh-heartbeat-loss-limit 20 cli
+```
+
+To keep a value for every session, write it in the `ze.conf` of your own machine:
+
+```ze
+system {
+    ssh {
+        heartbeat {
+            loss-limit 20;
+        }
+    }
+}
+```
+
+An option wins over a variable, and a variable wins over `ze.conf`. `ze cli`, `ze ssh` and `ze config edit`
+all read these settings.
+
+Ze refuses an option out of range before it connects. A variable out of range, or
+a `ze.conf` that Ze cannot read, does not stop the session. It opens with a
+warning that names the variable or the file, and Ze does not use that value. In place
+of a refused variable it uses the value in your `ze.conf`, when there is one.
+`ze ssh` prints the warning before the session takes the screen, so you see it
+again when you leave.
+<!-- source: internal/component/cli/sshclient/heartbeat_settings.go -- operatorHeartbeatSettings, writeHeartbeatWarnings -->
+<!-- source: internal/component/cli/localclient/local_session.go -- settingsLoginWarnings -->
+
 ### SSH login mode
 
 A plain `ssh` login to the daemon opens on the operational prompt (`ze>`).

@@ -44,6 +44,7 @@ var knownModelFields = map[string]bool{
 	"showHelp": true, "showHints": true, "statusMessage": true, "cliFormat": true,
 	"err": true, "width": true, "height": true, "quitting": true,
 	"confirmQuit": true, "confirmExitConfig": true,
+	"confirmMonitored":   true, // The quit question of a monitored commit waits for its key, as confirmQuit does.
 	"question":           true, // The lifecycle question waiting for its answer, never live-view state.
 	"confirmTimerActive": true, "confirmSecondsLeft": true, "confirmBackupPath": true, "windowWatch": true,
 	"pasteMode": true, "pasteBuffer": true, "pasteModeLocation": true, "pasteModeAction": true,

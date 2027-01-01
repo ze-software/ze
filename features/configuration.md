@@ -12,7 +12,7 @@
 | Scope gaps | full YANG conformance for bits, identityref, instance-identifier, leafref, deviation, if-feature and submodules remains tracked in plan/post-release/features/spec-config-yang-*.md |
 | Level | experimental |
 | Components | internal/component/config |
-| Real-path tests | test/reload/commit-transactional.ci, test/reload/commit-verify-reject.ci, test/reload/config-reload-invalid-validator.ci, test/parse/config-startup-refuses-invalid-validator.ci, test/parse/config-secret-roundtrip.ci, test/editor/session/draft-delete-changed-asks.et, test/editor/session/draft-delete-colleague-edit.et, test/editor/session/draft-discard-force.et, test/editor/session/draft-rename-colleague-edit.et, test/editor/session/draft-replay-delete-rename-save-twice.et, test/editor/session/draft-replay-discard-saved.et, test/editor/session/draft-replay-forced-commit.et, test/editor/session/draft-replay-rename-delete-set.et, test/editor/session/draft-replay-resume.et, test/editor/session/draft-replay-set-save-delete-rename.et, test/editor/session/draft-unreadable-cleared.et, test/web/discard-asks.wb |
+| Real-path tests | test/reload/commit-transactional.ci, test/reload/commit-verify-reject.ci, test/reload/config-reload-invalid-validator.ci, test/parse/config-startup-refuses-invalid-validator.ci, test/parse/config-secret-roundtrip.ci, test/editor/session/draft-delete-changed-asks.et, test/editor/session/draft-delete-colleague-edit.et, test/editor/session/draft-discard-force.et, test/editor/session/draft-rename-colleague-edit.et, test/editor/session/draft-replay-delete-rename-save-twice.et, test/editor/session/draft-replay-discard-saved.et, test/editor/session/draft-replay-forced-commit.et, test/editor/session/draft-replay-rename-delete-set.et, test/editor/session/draft-replay-resume.et, test/editor/session/draft-replay-set-save-delete-rename.et, test/editor/session/draft-unreadable-cleared.et, test/web/discard-asks.wb, test/plugin/commit-monitored-crash.ci, test/plugin/commit-monitored-kept.ci, test/plugin/commit-monitored-long-command.ci, test/plugin/commit-monitored-new-login-blocked.ci, test/plugin/commit-monitored-operator-settings.ci, test/plugin/commit-monitored-other-session.ci, test/plugin/commit-monitored-quit.ci, test/plugin/commit-monitored-refused.ci, test/plugin/commit-monitored-risk.ci, test/plugin/commit-monitored-route-loss.ci, test/plugin/commit-monitored-settings.ci, test/plugin/commit-monitored-ze-ssh.ci, test/web/commit-monitored-refused.wb |
 | Docs | docs/features/configuration.md |
 | Doc review | 2026-12-31: The insert, discard, supplied, rename and rollback producers named here exist, the API packages have no request that moves an entry, and the required and suggested peer fields of the configuration page match `ze-bgp-conf.yang`. |
 | Defect review | 2026-10-07: open: spec-config-leaf-consumption-gate.md, and the plan/post-release/features/spec-config-yang-*.md set |
@@ -34,6 +34,19 @@ entry of its list. A session keeps the move as a pending change until the commit
 REST, gRPC and gNMI interfaces have no request that moves an entry.
 <!-- source: internal/component/cli/model_commands_insert.go -- Model.cmdInsertEntry -->
 <!-- source: internal/component/cli/editor_commands.go -- Editor.InsertListEntry -->
+
+Two commits protect an operator who works on a remote router. `commit confirmed <seconds>`
+rolls the change back unless the operator types `commit accept` in time.
+`commit monitored <seconds>` watches the connection instead: Ze rolls the change back when
+the SSH session of the operator no longer answers, or when a new login does not work, and keeps it when both
+held until the end of the period. It needs a client of Ze (`ze cli`, `ze config edit <name>`
+or `ze ssh`), so another SSH client, such as OpenSSH, and the web editor are refused. The
+client logs in a second time, which a one-time password does not allow. The period must be
+longer than the heartbeat interval times the loss limit, which is 3 seconds by default.
+[Commit Monitored](../docs/guide/config-editor.md#commit-monitored) has the details.
+<!-- source: internal/component/config/confirm/confirm.go -- Window.Confirmed -->
+<!-- source: internal/component/config/confirm/monitored.go -- Window.Monitored -->
+<!-- source: internal/component/ssh/heartbeat_admit.go -- monitoredSession.Admit, refusePeriod -->
 
 Read-only commands under `show config supplied` inspect bounded caller-held
 bytes through the same dump, validation, formatting, graph and comparison

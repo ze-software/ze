@@ -114,6 +114,7 @@ type HelloResponse struct {
 	RecoverableSecrets  bool           `json:"recoverable-secrets"`
 	ConfirmPending      bool           `json:"confirm-pending"`
 	ConfirmRemainingSec int            `json:"confirm-remaining-sec,omitempty"`
+	ConfirmMonitored    bool           `json:"confirm-monitored,omitempty"` // the pending window is a monitored commit
 	AIAvailable         bool           `json:"ai-available"`
 	SessionID           string         `json:"session-id"`
 }

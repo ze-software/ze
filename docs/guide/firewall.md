@@ -19,7 +19,8 @@ keyword. Removing the conditions would create a catch-all within the same scope.
 Use an isolated table and keep console access. Pick one packet the rule
 should match and one it should leave alone. Record both verdicts before
 changing the rule. For a remote edit, use a
-[confirmed commit](config-editor.md#commit-confirmed).
+[confirmed commit](config-editor.md#commit-confirmed) or a
+[monitored commit](config-editor.md#commit-monitored).
 
 At the Ze prompt, use [`show firewall trace`](#cli) to evaluate both packets
 against the applied rules without sending traffic. Check the verdict and
@@ -214,8 +215,12 @@ management network. Add a term for each protocol the router itself serves or
 speaks, such as BGP, OSPF, DHCP or DNS. Then commit with a confirmation window,
 for example `commit confirmed 120`: if you lose access and cannot type
 `commit accept`, Ze restores the previous configuration by itself. See
-[Commit Confirmed](config-editor.md#commit-confirmed). The examples on this page
+[Commit Confirmed](config-editor.md#commit-confirmed). In `ze cli` or `ze ssh`,
+[`commit monitored 120`](config-editor.md#commit-monitored) also finds a rule that blocks
+only new SSH logins while your open session still works. It checks your own access and no
+other service. The examples on this page
 accept SSH from `192.0.2.0/24`: replace it with your own management network.
+<!-- source: internal/component/config/confirm/monitored.go -- Window.Monitored -->
 
 Ze owns all tables whose kernel name starts with `ze_`. A table contains one or
 more chains; a base chain has a type, hook, priority, and default policy.

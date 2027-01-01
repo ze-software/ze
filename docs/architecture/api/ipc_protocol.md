@@ -1756,7 +1756,9 @@ request/response grammar (`#<id> <method> [<json>]`, `#<id> ok [<json>]`,
   status line for the user of the session (`line`) and whether that user started
   the window (`own`). The owner reads a local countdown. Every other user reads
   whose window it is. When the window ends, `line` says how: its deadline
-  reverted it, or another session closed it.
+  reverted it, or another session closed it. `monitored` says that the open window
+  is a `commit monitored`, which its owner does not have to confirm, and
+  `confirm-monitored` says the same in the `hello` answer.
 - **What other sessions did:** the client opens the `editor` stream when it
   enters configuration mode. The daemon looks at the shared draft and at the
   window every 2 seconds, and pushes only what is new: a `notice` for the
@@ -1767,6 +1769,11 @@ request/response grammar (`#<id> <method> [<json>]`, `#<id> ok [<json>]`,
   `config.tree` answers says that leaving loses nothing. The session has no
   change of its own, or the draft holds every one. Without it, a client with
   pending changes asks before it leaves.
+- **Heartbeats are not in this protocol:** `ServerSession` answers one request at a
+  time, so a heartbeat would wait behind a long command. The client's announcement
+  at login and the heartbeats of `commit monitored` are SSH global requests on the
+  same connection
+  ([SSH Architecture](../ssh/README.md#heartbeat-requests-of-commit-monitored)).
 - **Refusals:** a refusal carries `problem`, `why` and `fix`. `cause` is the text
   of the error it wraps, such as the line and the key a parser refused, and the
   client shows it after `why`.

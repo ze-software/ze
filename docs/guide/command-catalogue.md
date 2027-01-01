@@ -10323,7 +10323,7 @@ runs. For the daemon's own config, the content is staged as the candidate and
 the same reload a SIGHUP runs promotes it: the config becomes active only when
 the reload accepts it, and a refused config leaves the active config, its
 pointers and the daemon unchanged, with the reload's reason in the refusal.
-The import is refused while a confirmed-commit window is open, with the
+The import is refused while a confirmed or a monitored commit is open, with the
 window's own refusal, and while another change is staged. For any other name,
 the content is committed as a new active version, the previous one kept as
 rollback, and nothing reloads. The answer carries the name, the version stamp

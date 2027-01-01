@@ -1066,6 +1066,11 @@ the one beside an open confirmed commit, and the one of a first commit that woul
 publish an empty configuration.
 With no daemon window (`--web-only`),
 `commit now` applies directly and the window subcommands are refused.
+A browser has no heartbeat, so `commit monitored` is refused in every web editor before
+anything is written (`contract.NoHeartbeat`), and completion leaves it out
+(`withoutHeartbeatCommits`).
+<!-- source: internal/component/web/cli.go -- withoutHeartbeatCommits -->
+<!-- test: internal/component/web/commit_monitored_test.go -- TestWebRefusesMonitoredCommit, TestWebCompletionLeavesOutMonitoredCommit -->
 <!-- test: internal/component/web/commit_verify_colleague_test.go TestWebVerifyAnswersWhatCommitNowAnswers, TestWebVerifyGivesTheDaemonWhatACommitPublishes, TestWebVerifyRefusesALockout -->
 <!-- source: internal/component/web/editor_commit_window.go -- SetConfirmWindow, runCommit, verifyCommitFrom -->
 <!-- source: cmd/ze/hub/service_web.go -- SetConfirmWindow -->

@@ -1,6 +1,7 @@
 // Design: docs/architecture/system-architecture.md -- SSH server subsystem
 // Design: docs/architecture/api/commands.md -- the exec channel sends the typed line and renders the residual chain
 // Detail: session.go -- per-session unified CLI model creation
+// Detail: heartbeat.go -- the Ze client's announcement, and the heartbeats of commit monitored
 // Detail: idle_timeout.go -- SSH idle timeout resolution and ze.ssh.idle-timeout override
 // Detail: model_lifetime.go -- sealed per-run model join and per-channel closer ownership
 // Related: metrics.go -- source access refusal metrics and default policy
@@ -39,6 +40,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
@@ -184,6 +186,10 @@ type SessionRequest struct {
 	AIForward  AIForwardMeta
 	DialAI     func(ctx context.Context, network, addr string) (net.Conn, error)
 	AIWarning  string
+	// Monitored is what `commit monitored` watches: the connection of this
+	// session. It is nil on a server with no RouterHeartbeat. The factory MUST give
+	// it only to an editor of the configuration that the daemon runs.
+	Monitored confirm.MonitoredSession
 }
 
 // SessionModelFactory creates a terminal with the authenticated authorization
@@ -238,6 +244,10 @@ type Config struct {
 	// SourceAccess is the source-address policy enforced at TCP accept, before
 	// sending the SSH banner. Nil admits every source.
 	SourceAccess *sourceaccess.Policy
+	// RouterHeartbeat answers the `system ssh heartbeat` values that the daemon
+	// runs with at the time of the call. The server asks for each monitored commit,
+	// so a reload needs no restart. Nil means that no session can be monitored.
+	RouterHeartbeat func() (sshclient.HeartbeatTiming, error)
 }
 
 // commandReboot is the existing SSH exec control for a host reboot.
@@ -627,6 +637,7 @@ func (s *Server) Start(ctx context.Context, _ ze.EventBus, _ ze.ConfigProvider) 
 		wish.WithVersion(sshclient.ServerSoftwareVersion),
 		wish.WithIdleTimeout(time.Duration(s.config.IdleTimeout)*time.Second),
 		withLoginGrace,
+		withClientAnnouncement,
 		// Wish composes middleware from first to last: last = outermost = runs first.
 		// Order: panic → maxSessions → exec → sessionClose → bubbletea → activeterm (innermost).
 		// The panic boundary is outermost so a Ze defect anywhere in a session's
@@ -1331,10 +1342,9 @@ func (s *Server) teaHandler(sess ssh.Session) (tea.Model, []tea.ProgramOption) {
 		request.AIForward = aiMeta
 		request.DialAI = newReverseAIChannelDialer(sess)
 	}
-	sessCtx := sourceaccess.WithCommitOrigin(
-		sess.Context(),
-		sshCommitOrigin(sess, remoteAddr, true),
-	)
+	origin := sshCommitOrigin(sess, remoteAddr, true)
+	request.Monitored = s.monitoredSession(sess.Context(), origin)
+	sessCtx := sourceaccess.WithCommitOrigin(sess.Context(), origin)
 	model, err := s.createSessionModel(sessCtx, username, remoteAddr, getSessionAuthorizer(sess), request)
 	if err != nil {
 		writeExecError(sess, err)

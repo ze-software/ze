@@ -513,6 +513,12 @@ DNS into `ze.conf` only on explicit operator demand; and `ze init --managed`
 `meta/managed/hub/dns-server` used only until the first configuration is
 fetched. With no server configured, supplied, or learned, queries fail closed
 (`no DNS server configured`).
+The search for the local `ze.conf` is `ReadLocalConfig`, which the SSH client also
+uses for the operator's heartbeat settings. It looks at the file that
+`ze.config.file` names, then at the store of the configuration folder, then at
+`ze.conf` in that folder. It answers `ErrNoLocalConfig` when there is none, and a
+`LocalConfigError` with the place and the cause when one could not be read. The
+DNS lookup reads both as "no server configured here".
 Ze's internal DNS resolver (`internal/component/resolve/dns`) dials each server
 through `network.DialUDP` using that entry's `source-address` (`auto` for
 learned servers); an unstated zero `network.SourceAddress` is refused without
@@ -538,6 +544,7 @@ skips `resolv-conf-path` writability probing on `gokrazy`.
 <!-- source: internal/core/network/source/lookup.go -- LookupHost, RegisterDNSClient -->
 <!-- source: internal/core/network/guard.go -- EnforceNoResolvConf -->
 <!-- source: internal/component/resolve/cli/offline_dns.go -- ResolveOfflineNameServers, InitOfflineDNS, ValidateServerIPFlag -->
+<!-- source: internal/component/resolve/cli/local_config.go -- ReadLocalConfig, ErrNoLocalConfig, LocalConfigError -->
 <!-- source: internal/component/config/cli/import_host_dns.go -- cmdImportHostDNS -->
 <!-- source: internal/core/dnssource/record.go -- Record, ReceivedAddresses, liveAddresses -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig, startup Prepare and Configure -->

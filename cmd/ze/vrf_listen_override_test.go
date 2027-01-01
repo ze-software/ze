@@ -136,7 +136,7 @@ environment {
 		assert.Equal(t, "router.conf", startConfigPath(startArgs))
 
 		table := buildCLIEnvFlagTable()
-		consumed, outcome := applyDerivedCLIArg(table, startArgs, "--web-listen", "", false)
+		consumed, outcome := applyDerivedCLIArg(table, startArgs, "--web-listen", "", false, startVerb)
 		require.Equal(t, derivedCLIArgApplied, outcome)
 		assert.Equal(t, 2, consumed)
 		assert.Equal(t, "192.0.2.66:4444", env.Get("ze.web.listen"))

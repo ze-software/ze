@@ -1,0 +1,163 @@
+# Test: leaving a session with an open monitored commit asks first, and each answer does what it says
+#
+# QUESTION: an operator quits `ze cli` while their monitored commit is open. Does Ze ask,
+#   does `a` keep the change and quit, does `y` quit and roll the change back, does every
+#   other key stay, and does a client that is killed roll the change back with no question?
+# WHY NOT A UNIT TEST: the effect of `y` and of a killed client is a connection that
+#   closes, which the daemon has to see by itself.
+#
+# VALIDATES: spec-commit-monitored AC-10, and AC-11 for a killed client.
+# PREVENTS:  an operator who leaves, believes that the change is kept, and loses it.
+#
+# Router:   this namespace. eth0 is 192.0.2.1/24.
+# Operator: zevop$PORT. op0 is 192.0.2.2/24.
+# The periods are longer than the test, so no end of a period decides anything here.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+#
+# RUN: ./le test qemu ci test test/plugin/commit-monitored-quit.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=op0
+option=storage:value=disk
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.log:value=info
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+# The host key is not the subject here.
+option=env:var=ze.ssh.insecure:value=true
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=quit.conf:terminator=EOF_CONF
+system {
+	host earlier-name;
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server local {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server main {
+			ip 192.0.2.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=keep.script:terminator=EOF_KEEP
+cli show config running | json compact
+send configure
+wait ze#
+send set system host kept-name
+send commit monitored 600
+wait rolled back after 3 lost in a row
+
+# Escape stays. The read of the daemon also keeps the Escape apart from the next letter,
+# which a terminal would otherwise join to it.
+send quit
+wait Press a to keep the change and quit
+key escape
+has kept-name
+
+# Another key stays too, and the session still takes a command.
+send quit
+wait Press a to keep the change and quit
+input n
+send run show version
+wait (built
+
+send quit
+wait Press a to keep the change and quit
+input a
+exited
+has kept-name
+lacks earlier-name
+EOF_KEEP
+
+tmpfs=no-window.script:terminator=EOF_NO_WINDOW
+send commit accept
+wait no confirmed commit is pending
+EOF_NO_WINDOW
+
+tmpfs=leave.script:terminator=EOF_LEAVE
+cli show config running | json compact
+send configure
+wait ze#
+send set system host left-name
+send commit monitored 600
+wait rolled back after 3 lost in a row
+has left-name
+# Going back to operational mode asks nothing: the prompt of that mode is there.
+send exit
+redraw
+wait ze>
+send quit
+wait y to quit and let Ze roll it back (you will not see the result)
+input y
+exited
+has kept-name
+lacks left-name
+EOF_LEAVE
+
+tmpfs=killed.script:terminator=EOF_KILLED
+cli show config running | json compact
+send configure
+wait ze#
+send set system host killed-name
+send commit monitored 600
+wait rolled back after 3 lost in a row
+has killed-name
+kill
+has kept-name
+lacks killed-name
+EOF_KILLED
+
+cmd=foreground:seq=1:exec=ip netns add zevop$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev op0 netns zevop$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zevop$PORT link set dev op0 up:exit=0
+cmd=foreground:seq=4:exec=ip -n zevop$PORT address add 192.0.2.2/24 dev op0:exit=0
+
+cmd=foreground:seq=5:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=6:exec=ze start quit.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# `a` ends the window as `commit accept` does.
+cmd=foreground:seq=10:exec=ip netns exec zevop$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT quit.conf keep.script client ze-cli:exit=0
+expect=stderr:contains=OK: session editor script completed
+cmd=foreground:seq=11:exec=le test fixture plugin/session-editor $PORT2 quit.conf no-window.script:exit=0
+
+cmd=foreground:seq=12:exec=ip netns exec zevop$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT quit.conf leave.script client ze-cli:exit=0
+expect=stderr:contains=OK: session editor script completed
+cmd=foreground:seq=13:exec=ip netns exec zevop$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT quit.conf killed.script client ze-cli:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=stop:seq=20:name=daemon:signal=term
+cmd=foreground:seq=21:exec=ip netns delete zevop$PORT:exit=0

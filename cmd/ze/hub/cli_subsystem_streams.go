@@ -396,6 +396,9 @@ type confirmStreamPayload struct {
 	// the window this stream saw open ended. Own says that user started it.
 	Line string `json:"line,omitempty"`
 	Own  bool   `json:"own,omitempty"`
+	// Monitored says that the open window is a monitored commit, which its owner
+	// does not have to confirm.
+	Monitored bool `json:"monitored,omitempty"`
 }
 
 func (s *cliSubsystemStreams) openConfirmStream(
@@ -468,6 +471,7 @@ func (v *confirmWindowView) snapshotJSON() ([]byte, error) {
 			}
 			payload.User = status.User
 			payload.Own = status.User == v.viewer
+			payload.Monitored = status.Monitored
 		}
 		if hasNews {
 			// The window can close between the two reads. The next look

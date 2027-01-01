@@ -108,6 +108,32 @@ func TestStagedReloadRevertOnAManagedDevice(t *testing.T) {
 	assert.Equal(t, stagedRevertRollback, string(active))
 }
 
+// TestStagedReloadRevertCanFollowADefect proves that a revert whose reload a Ze defect
+// stopped leaves no candidate, so the next try stages the rollback and works.
+// MUTATION: without the deferred ClearCandidate in StagedReloadRevert, the second try
+// answers storage.ErrCandidateExists.
+func TestStagedReloadRevertCanFollowADefect(t *testing.T) {
+	store, configPath := newBootedStoreForTest(t)
+	calls := 0
+	promote := promoteReload(t, store, configPath, &calls)
+	defect := true
+	revert := StagedReloadRevert(store, configPath, func() error {
+		if defect {
+			panic("boom: reload defect")
+		}
+		return promote()
+	}, failUnwind(t))
+
+	require.Panics(t, func() { _ = revert([]byte(stagedRevertRollback)) })
+	requireNoCandidate(t, store, configPath)
+
+	defect = false
+	require.NoError(t, revert([]byte(stagedRevertRollback)))
+	active, err := storage.ReadActiveConfig(store, configPath)
+	require.NoError(t, err)
+	assert.Equal(t, stagedRevertRollback, string(active))
+}
+
 // TestStagedReloadRevertReloadFailureClearsTheCandidate proves a refused
 // reload leaves no candidate and the active configuration as it was, and that
 // unwind receives the wrapped refusal and the clearing's nil error and decides

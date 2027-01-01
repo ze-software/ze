@@ -7,6 +7,7 @@ package cli
 
 import (
 	"errors"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config/confirm"
@@ -20,7 +21,12 @@ import (
 type WindowWatch struct {
 	open         bool
 	timeouts     uint64
-	revertFailed error // latest observed daemon failure; cleared with the watch
+	trial        uint64 // the window's number, 0 when it ended while this was read
+	revertFailed error  // latest observed daemon failure; cleared with the watch
+	monitored    bool   // the window was a monitored one when it was last seen
+	// started is the number of the monitored commit this session made
+	// (confirm.HeartbeatStatus.Apply), 0 for none.
+	started uint64
 }
 
 // WindowNews is what one poll of the daemon window has to say to its viewer:
@@ -45,6 +51,7 @@ func (w *WindowWatch) Poll(window *confirm.Window, viewer string) (WindowNews, b
 			}
 		}
 		w.revertFailed = status.RevertFailed
+		w.monitored = status.Monitored
 		return WindowNews{Line: status.Line(viewer)}, true
 	}
 	watched := *w
@@ -59,8 +66,17 @@ func (w *WindowWatch) Poll(window *confirm.Window, viewer string) (WindowNews, b
 	if err != nil {
 		return WindowNews{}, false
 	}
+	// A monitored window says itself how it ended.
+	if end, found := window.Ended(); found {
+		if end.Trial == watched.trial {
+			return WindowNews{Line: end.Line, Ended: true}, true
+		}
+	}
 	if timeouts > watched.timeouts {
 		return WindowNews{Line: contract.CommitTimedOut, Ended: true}, true
+	}
+	if watched.monitored {
+		return WindowNews{Line: contract.MonitoredClosedElsewhere, Ended: true}, true
 	}
 	return WindowNews{Line: contract.CommitClosedElsewhere, Ended: true}, true
 }
@@ -71,6 +87,13 @@ func (w *WindowWatch) Poll(window *confirm.Window, viewer string) (WindowNews, b
 // answers nil, leaves the editor with no window.
 func (e *Editor) SetConfirmWindow(window func() *confirm.Window) {
 	e.confirmWindow = window
+}
+
+// SetMonitoredSession gives a session editor the connection that `commit monitored`
+// watches. An editor whose client answers no heartbeat MUST get a nil interface, or
+// no call at all: the command is then refused.
+func (e *Editor) SetMonitoredSession(session confirm.MonitoredSession) {
+	e.monitoredSession = session
 }
 
 // daemonWindow returns the daemon's window for a session editor, or nil.
@@ -111,7 +134,13 @@ func (e *Editor) RefreshCommittedView() error {
 
 // windowCommit is this session's commit through the daemon's window.
 func (m *Model) windowCommit(window *confirm.Window) WindowCommit {
-	return WindowCommit{Window: window, User: m.editor.session.User, Store: m.editor.store, ConfigPath: m.editor.originalPath}
+	return WindowCommit{
+		Window:     window,
+		User:       m.editor.session.User,
+		Store:      m.editor.store,
+		ConfigPath: m.editor.originalPath,
+		Session:    m.editor.monitoredSession,
+	}
 }
 
 // cmdCommitWindowRequest runs a session commit subcommand against the daemon's
@@ -124,6 +153,8 @@ func (m *Model) cmdCommitWindowRequest(window *confirm.Window, req contract.Comm
 		var result commandResult
 		err := commit.Run(req, m.applySessionCommit(req, &result))
 		return windowCommitAnswer(result, err)
+	case contract.CommitMonitored:
+		return m.cmdCommitMonitoredWindow(commit, req)
 	case contract.CommitConfirmed:
 		return m.cmdCommitConfirmedWindow(commit, req)
 	case contract.CommitAccept:
@@ -172,6 +203,34 @@ func (m *Model) cmdCommitConfirmedWindow(commit WindowCommit, req contract.Commi
 	return result, nil
 }
 
+// cmdCommitMonitoredWindow runs `commit monitored <seconds> [force]`, and answers
+// with the interval and the loss limit that judge the commit. As for a confirmed
+// commit, an end that the store did not record is a warning on a commit that applied.
+func (m *Model) cmdCommitMonitoredWindow(commit WindowCommit, req contract.CommitRequest) (commandResult, error) {
+	var result commandResult
+	monitor, err := commit.RunMonitored(req, m.applySessionCommit(req, &result))
+	if err != nil {
+		if !errors.Is(err, confirm.ErrMonitoredDeadlineNotRecorded) {
+			return windowCommitAnswer(result, err)
+		}
+	}
+	result.windowWatch = WatchWindow(commit.Window)
+	if result.windowWatch != nil {
+		if status, open := commit.Window.Status(); open {
+			result.windowWatch.monitored = status.Monitored
+			result.windowWatch.started = status.Heartbeat.Apply
+		}
+	}
+	period := time.Duration(req.Seconds) * time.Second
+	var tb textbuf.Buffer
+	tb.Str(result.statusMessage).Str(". ").Str(contract.MonitoredFor(period, monitor.Interval, monitor.LossLimit))
+	if err != nil {
+		AppendCommitWarnings(&tb, []string{err.Error()})
+	}
+	result.statusMessage = tb.String()
+	return result, nil
+}
+
 // applySessionCommit is the Apply a window runs: the session commit, its
 // status kept in result, and ErrCommitNotApplied when it did not happen.
 func (m *Model) applySessionCommit(req contract.CommitRequest, result *commandResult) func() error {
@@ -204,10 +263,11 @@ func windowCommitAnswer(result commandResult, err error) (commandResult, error) 
 // its poll can report the window's end; nil when the window has stopped.
 func WatchWindow(window *confirm.Window) *WindowWatch {
 	timeouts, err := window.Timeouts()
+	// refuse-by-default: guards WindowWatch.Poll -- a stopped window is not watched, so its end is never reported
 	if err != nil {
 		return nil
 	}
-	return &WindowWatch{open: true, timeouts: timeouts}
+	return &WindowWatch{open: true, timeouts: timeouts, trial: window.Trial()}
 }
 
 // windowReverted rebuilds the view over the restored config and reports msg.
@@ -235,6 +295,11 @@ func (m *Model) pollDaemonWindow() (string, bool) {
 	}
 	if news.Ended {
 		return m.windowReverted(news.Line).statusMessage, true
+	}
+	// The message area draws the state of a monitored commit itself, so it takes no
+	// command's answer off the status line.
+	if _, drawn := m.monitoredView(); drawn {
+		return "", false
 	}
 	return news.Line, true
 }

@@ -839,7 +839,7 @@ provides configuration editing without an operational command service.
 | `errors`, `show \| errors` | Recheck the current candidate and display its validation issues together with any reload error held by this editor. An empty result reads `No issues` |
 | `save`, `history`, `rollback <revision>` | Save the draft, list saved revisions or restore one into the candidate |
 | `top <command>` | Run one command at the root; the position stays where it was unless that command moves it |
-| `commit now`, `commit confirmed <seconds>`, `commit accept`, `commit abort`, `commit verify` | Apply, confirm, revert or validate through the shared commit machinery; `commit` alone lists the accepted subcommands |
+| `commit now`, `commit confirmed <seconds>`, `commit accept`, `commit abort`, `commit verify` | Apply, confirm, revert or validate through the shared commit machinery; `commit` alone lists the subcommands. The web editor refuses `commit monitored <seconds>`, because a browser has no heartbeat |
 | `discard [all\|<path>]` | Drop all candidate changes or only changes under the supplied path |
 | `discard session <session-id>` | Drop the changes of one other editing session, as `show sessions` lists it. To discard at a setting named `session`, type `top discard` and its full path |
 | `discard saved all` | Remove a saved draft that cannot be read, with what every user saved in it |
@@ -969,7 +969,7 @@ The web interface uses Server-Sent Events (SSE) to notify connected browsers whe
 
 The same stream carries, to each user alone, what the SSH editor's status
 line would show that user: the countdown of a `commit confirmed` window, or
-whose window is pending, how a window ended, that another user's forced
+whose window is pending, a `commit monitored` window included, how a window ended, that another user's forced
 commit discarded one of your changes, which values a later session of yours
 replaced, and that the saved draft cannot be read. They arrive as `config-change` events,
 so they use the same banner. While a user's own commit is in flight, the

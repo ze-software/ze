@@ -1,5 +1,7 @@
 // Design: docs/architecture/api/ipc_protocol.md -- ze-cli SSH subsystem client opener.
-// Related: answer.go -- dialDaemonContext; client.go -- Credentials.
+// Related: answer.go -- dialDaemonHeartbeat; client.go -- Credentials.
+// Related: heartbeat_client.go -- announceClient and HeartbeatResponder
+// Related: heartbeat_settings.go -- operatorHeartbeatSettings
 
 package sshclient
 
@@ -7,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"sync"
 
@@ -24,17 +25,27 @@ import (
 // PTY sessions via `ze ssh`).
 var ErrCLISubsystemUnsupported = errors.New("ze-cli SSH subsystem is not supported by the daemon")
 
-// OpenCLISubsystem dials the daemon with creds, requests the "ze-cli" SSH
+// OpenCLISubsystem dials the daemon with creds, announces that this client
+// answers the heartbeats of a monitored commit, requests the "ze-cli" SSH
 // subsystem, and returns the bidirectional stream alongside the owning
-// *ssh.Client.
+// *ssh.Client. A heartbeat option with a refused value is the error, before
+// anything is dialed.
 //
-// Caller MUST close both the returned io.ReadWriteCloser and *ssh.Client when
-// finished. On error, any partially opened channel or dialed client is closed
-// before returning.
-func OpenCLISubsystem(ctx context.Context, creds Credentials) (io.ReadWriteCloser, *ssh.Client, error) {
-	client, err := dialDaemonContext(ctx, creds)
+// Caller MUST close both the returned CLIChannel and *ssh.Client when
+// finished, and MUST show CLIChannel.SettingsWarnings. On error, any partially
+// opened channel or dialed client is closed before returning.
+func OpenCLISubsystem(ctx context.Context, creds Credentials) (*CLIChannel, *ssh.Client, error) {
+	heartbeat, warnings, err := operatorHeartbeatSettings()
+	if err != nil {
+		return nil, nil, err
+	}
+	client, responder, err := dialDaemonHeartbeat(ctx, creds)
 	if err != nil {
 		return nil, nil, &InteractiveDialError{cause: err}
+	}
+	if err := announceClient(ctx, client, heartbeat); err != nil {
+		_ = client.Close() //nolint:errcheck // Cleanup dialed connection after a missing reply.
+		return nil, nil, err
 	}
 	ch, err := openCLISubsystemOnClient(ctx, client)
 	if err != nil {
@@ -44,15 +55,17 @@ func OpenCLISubsystem(ctx context.Context, creds Credentials) (io.ReadWriteClose
 		}
 		return nil, nil, err
 	}
+	ch.heartbeat = responder
+	ch.settingsWarnings = warnings
 	return ch, client, nil
 }
 
 // openCLISubsystemOnClient opens a "ze-cli" subsystem channel on an already
 // authenticated *ssh.Client.
 //
-// Caller MUST close the returned io.ReadWriteCloser when finished; closing it
-// does not close client.
-func openCLISubsystemOnClient(ctx context.Context, client *ssh.Client) (io.ReadWriteCloser, error) {
+// Caller MUST close the returned CLIChannel when finished; closing it does not
+// close client. The caller also sets its heartbeat.
+func openCLISubsystemOnClient(ctx context.Context, client *ssh.Client) (*CLIChannel, error) {
 	if client == nil {
 		return nil, opererr.New(
 			"SSH client connection is missing",
@@ -102,7 +115,7 @@ func openCLISubsystemOnClient(ctx context.Context, client *ssh.Client) (io.ReadW
 		<-done
 		return nil, unsupportedCLISubsystemError("")
 	}
-	return &subsystemChannel{Channel: channel, done: done}, nil
+	return &CLIChannel{Channel: channel, done: done}, nil
 }
 
 func discardSubsystemRequests(requests <-chan *ssh.Request, done chan struct{}) {
@@ -134,14 +147,28 @@ func unsupportedCLISubsystemError(target string) error {
 	)
 }
 
-type subsystemChannel struct {
+// CLIChannel is the stream of one "ze-cli" subsystem session, with what this
+// client knows of the connection under it. Only OpenCLISubsystem builds one.
+type CLIChannel struct {
 	ssh.Channel
 	closeOnce sync.Once
 	closeErr  error
 	done      chan struct{}
+
+	heartbeat        *HeartbeatResponder
+	settingsWarnings []*opererr.Error
 }
 
-func (c *subsystemChannel) Close() error {
+// Heartbeat answers the heartbeats of the connection. It is never nil, and its
+// State stays readable after the channel closes.
+func (c *CLIChannel) Heartbeat() *HeartbeatResponder { return c.heartbeat }
+
+// SettingsWarnings are the operator's own heartbeat settings that Ze could not
+// use. It is empty when there are none.
+func (c *CLIChannel) SettingsWarnings() []*opererr.Error { return c.settingsWarnings }
+
+// Close closes the channel and waits for its request reader.
+func (c *CLIChannel) Close() error {
 	c.closeOnce.Do(func() {
 		c.closeErr = c.Channel.Close()
 		<-c.done

@@ -1434,7 +1434,7 @@ path, not a next-hop metric with the same JSON field name.
 
 ### Driving the SSH session editor from a script
 
-`le test fixture plugin/session-editor <ssh-port> <config> <script> [user <name>] [no-daemon]`
+`le test fixture plugin/session-editor <ssh-port> <config> <script> [user <name>] [no-daemon] [client ze-cli|ze-ssh|go-ssh [<ze option>...]]`
 initializes a private local client store with `ze init`, using `admin` or the user
 named by `user <name>`, and password `testpass`. The daemon is on `127.0.0.1`.
 `<ssh-port>` can be `<address>:<port>` instead, for a client that `ip netns exec`
@@ -1452,13 +1452,16 @@ and `#` lines are skipped:
 | `has` | run that command until its output holds the text |
 | `lacks` | run that command until its output no longer holds the text |
 | `input` | type the text with no Enter, so a `key` step acts on a partial line; the text is trimmed, so it cannot end in a space |
-| `key` | press the named key with no Enter: `ctrl-d` ends the editor's paste mode (`load terminal`), and `tab` completes the line or opens its completion box (`session-editor-commit-completion.ci`) |
+| `key` | press the named key with no Enter: `ctrl-d` ends the editor's paste mode (`load terminal`), `tab` completes the line or opens its completion box (`session-editor-commit-completion.ci`), and `escape` dismisses a question. To answer a question with a letter, use `input` |
+| `redraw` | change the width of the terminal by one column, so the program draws its whole screen again and a `wait` after it finds a line that would otherwise arrive in parts; takes no text |
+| `exited` | wait until the program ends by itself with status 0, as it does after an answered quit question; takes no text, and no step may type into that editor after it. The driver then types no `quit` |
+| `lost` | wait until the program ends because its daemon is gone, for at most 60 seconds and with any exit status, then ask the daemon `show version`. The step fails when a daemon answers, or takes the question and never answers it. Takes no text, and no step may type into that editor after it. The `.ci` ends the daemon, and starts the next one only after the script has ended, or the question reaches that one. A program that ended by itself just before its daemon passes too |
 | `kill` | kill the editor's SSH client, as a dropped connection does; takes no text, and no `send`, `input`, `wait` or `key` may follow it |
 | `stop` | stop the daemon with `ze signal stop`; takes no text, follows a `kill`, and is the last step. It does not wait for the exit: a `.ci` that starts a second daemon on the same store runs `le test fixture daemon/await-exit` first, as `session-editor-commit-confirmed-restart.ci` does |
 | `hold <seconds> has <text>` | run the `cli` command again and again for that many seconds (1 to 120), and fail at the first answer that does not hold the text, or that cannot be read. The last run starts after the seconds have passed |
 | `hold <seconds> lacks <text>` | the same, for a text that must stay absent |
 | `open <name> user <user>` | open one more editor over SSH as that user, beside the editors already open, and call it `<name>` (lower-case letters, digits, hyphens). At most eight are open at once |
-| `@<name> <step>` | run a `send`, `wait`, `input`, `key` or `kill` step in the editor `open <name>` started. A line with no `@` addresses the editor the driver opened from its arguments |
+| `@<name> <step>` | run a `send`, `wait`, `input`, `key`, `redraw`, `exited`, `lost` or `kill` step in the editor `open <name>` started. A line with no `@` addresses the editor the driver opened from its arguments |
 
 The helpers of a `.ci` run one after another, so two driver lines can never
 hold two users connected at the same moment. `open` does: the script keeps the
@@ -1485,6 +1488,22 @@ daemon. It fails if anything already answers on the port, opens the editor,
 which starts a daemon of its own for the config, runs the script against it,
 and fails unless that daemon has stopped once the editor quit
 (`config-edit-no-daemon.ci`).
+
+With a trailing `client ze-cli`, the script types into an interactive `ze cli`, and with
+`client ze-ssh` into `ze ssh`, whose screen the daemon draws. With `client go-ssh` it
+types into `le test fixture plugin/go-ssh-terminal <address>:<port> <user>`, for a test
+that needs a client that is not Ze's. That client is the one of the Go SSH library with
+nothing added: it announces nothing to the daemon, answers a global request that it does
+not know with a failure, and does not follow a `redraw`. It is not OpenSSH, which the
+test guest does not have, so a test that uses it proves nothing about OpenSSH itself. All
+three open in operational mode, so the script sends
+`configure` before an editor command, and ends with `kill`, `exited` or `lost`. Words after
+`ze-cli` or `ze-ssh` are options of `ze` and go before the verb: `client ze-cli
+--system-ssh-heartbeat-loss-limit 20` runs `ze --system-ssh-heartbeat-loss-limit 20 cli`.
+The `cli`, `has`, `lacks` and `hold` steps still use `ze cli -c`, without those options.
+<!-- source: internal/test/fixture/plugin_fixture_session_editor_client.go -- sessionEditorClientArg, command -->
+<!-- source: internal/test/fixture/go_ssh_terminal_fixture.go -- goSSHTerminal, goSSHSession -->
+<!-- source: internal/test/fixture/plugin_fixture_session_editor_lost.go -- awaitLost -->
 
 `le test fixture plugin/confirm-window-writers <refused|accepted> <rest-port> <gnmi-port> <owner> <router-id>`
 is the config writers outside the editors, for a `.ci` whose window an SSH
@@ -2865,6 +2884,14 @@ on any host, so a lost or misspelled check is found without a guest.
 the kernel has every named device, so it can follow the start of the daemon with no step
 between them, and it names the missing devices when its share of the test budget is spent.
 <!-- source: internal/test/fixture/iface_await_device_fixture.go -- awaitDevices -->
+
+`iface/await-output <seconds> <text> <command>...` runs a command of the host until its
+output holds the text, and fails when that takes longer than the seconds, which are part
+of the assertion. `iface/hold-output` takes the same arguments and proves the opposite: it
+runs the command for all those seconds and fails at the first run that does not show the
+text, or that fails. `iface/tcp-silent <address> <port>` passes when a TCP connection gets
+no answer in 2 seconds. A host that accepts or refuses it fails the step.
+<!-- source: internal/test/fixture/iface_await_output_fixture.go -- awaitOutput, holdOutput, tcpSilent -->
 
 `iface/wireguard-peer-ips` runs `ze interface scan --managed --config`, which
 reads the device from the kernel. `exact` compares the whole list in any order.

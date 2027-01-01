@@ -1,6 +1,7 @@
 // Design: docs/architecture/resolve.md -- offline CLI DNS precedence and local ze.conf lookup
 // Design: docs/architecture/config/environment.md -- CLI > env (dot > underscore) > config precedence
 // Related: local_servers.go -- explicit --server helper
+// Related: local_config.go -- ReadLocalConfig, the search for the local ze.conf
 // Related: internal/core/network/source/nameserver.go -- ParseNameServerSpecs
 // Related: internal/core/network/source/refusal.go -- NoServerOfflineCommand refusal
 
@@ -9,10 +10,7 @@ package cli
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,8 +23,6 @@ import (
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/paths"
-	internalresolve "github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -370,105 +366,12 @@ func specsToDNSServers(specs []network.NameServerSpec) []resolveDNS.Server {
 }
 
 func readLocalConfigNameServers(store configstorage.Storage) (servers []resolveDNS.Server, firstSourceless string) {
-	data := readLocalConfigBytes(store)
-	if len(data) == 0 {
+	local, err := ReadLocalConfig(store)
+	// refuse-by-default: guards ResolveOfflineNameServers -- an absent or unreadable local ze.conf supplies zero DNS servers so lookup fails closed
+	if err != nil {
 		return nil, ""
 	}
-	return parseNameServersFromConfigBytes(data)
-}
-
-func readLocalConfigBytes(store configstorage.Storage) []byte {
-	// 1. Explicit --config-file / ze.config.file / ZE_CONFIG_FILE.
-	if explicit := strings.TrimSpace(paths.DefaultConfigFile()); explicit != "" {
-		resolved, err := internalresolve.DefaultConfig(nil)
-		// refuse-by-default: guards ResolveOfflineNameServers -- an unresolved config path supplies zero DNS servers so lookup fails closed
-		if err != nil {
-			return nil
-		}
-		if resolved == "" {
-			return nil
-		}
-		dir := filepath.Dir(resolved)
-		base := filepath.Base(resolved)
-		if data := readRootedConfigFile(dir, base); len(data) > 0 {
-			return data
-		}
-		if store != nil {
-			if data, readErr := store.ReadFile(base); readErr == nil {
-				return data
-			}
-		}
-		roStore, openErr := configstorage.OpenReadOnly(dir, dir)
-		// refuse-by-default: guards ResolveOfflineNameServers -- an absent or unreadable store supplies zero DNS servers so lookup fails closed
-		if openErr != nil {
-			return nil
-		}
-		defer func() { _ = roStore.Close() }()
-		if data, readErr := roStore.ReadFile(base); readErr == nil {
-			return data
-		}
-		return nil
-	}
-
-	// 2. Caller-provided store (for example from ze start --web-only).
-	if store != nil {
-		if data := readDefaultConfigFromStore(store); len(data) > 0 {
-			return data
-		}
-	}
-
-	// 3. --config-dir / ze.config.dir / ZE_CONFIG_DIR / binary-relative default.
-	dir := internalresolve.StoreDir("")
-	if dir == "" {
-		return nil
-	}
-
-	if store == nil {
-		if roStore, openErr := configstorage.OpenReadOnly(dir, dir); openErr == nil {
-			data := readDefaultConfigFromStore(roStore)
-			_ = roStore.Close()
-			if len(data) > 0 {
-				return data
-			}
-		}
-	}
-
-	return readRootedConfigFile(dir, internalresolve.DefaultConfigName)
-}
-
-func readRootedConfigFile(dir, name string) []byte {
-	root, err := os.OpenRoot(dir)
-	// refuse-by-default: guards ResolveOfflineNameServers -- an absent or unreadable config directory supplies zero DNS servers so lookup fails closed
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = root.Close() }()
-	data, err := root.ReadFile(name)
-	// refuse-by-default: guards ResolveOfflineNameServers -- an absent or unreadable config file supplies zero DNS servers so lookup fails closed
-	if err != nil {
-		return nil
-	}
-	return data
-}
-
-func readDefaultConfigFromStore(store configstorage.Storage) []byte {
-	name, err := internalresolve.DefaultConfig(store)
-	// refuse-by-default: guards ResolveOfflineNameServers -- an unreadable instance name supplies zero DNS servers so lookup fails closed
-	if err != nil {
-		return nil
-	}
-	if name == "" {
-		return nil
-	}
-	data, err := store.ReadFile(name)
-	// refuse-by-default: guards ResolveOfflineNameServers -- an absent or unreadable stored config supplies zero DNS servers so lookup fails closed
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		return nil
-	}
-	return data
+	return parseNameServersFromConfigBytes(local.Data)
 }
 
 func parseNameServersFromConfigBytes(data []byte) (servers []resolveDNS.Server, firstSourceless string) {

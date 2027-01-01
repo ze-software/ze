@@ -77,9 +77,11 @@ var (
 )
 
 // cmdHelp is the root "help" command name, used both when normalizing the
-// -h/--help flags to the help verb and when registering the handler.
+// -h/--help flags to the help verb and when registering the handler. cmdStartName
+// is the root command that runs the daemon.
 const (
 	cmdHelp          = "help"
+	cmdStartName     = "start"
 	flagColor        = "--color"
 	flagNoColor      = "--no-color"
 	flagPlugin       = "--plugin"
@@ -294,61 +296,93 @@ func shownOptionValue(val string, secret bool) string {
 	return strconv.Quote(val)
 }
 
+// optionVerb answers the verb that a refusal of an option names in its fix. It is
+// a function because finding the verb loads the command schema, and only a
+// refusal needs it.
+type optionVerb func() string
+
+// fix is the command line that gives option before the verb.
+func (v optionVerb) fix(option string) string { return "ze " + option + " " + v() }
+
+// startVerb is the verb of an option typed after `ze start`, and of one that only
+// a start reads.
+func startVerb() string { return cmdStartName }
+
+// typedVerb finds the verb that follows the options of args, for an option typed
+// before it. It answers a word only when this binary dispatches it, because any
+// other word can be a part of a secret value. With no such word the fix names
+// start.
+func typedVerb(args []string) optionVerb {
+	return func() string {
+		known, err := knownCommands()
+		if err != nil {
+			// The refused option is what the operator fixes first. The next run
+			// reports the schema.
+			return cmdStartName
+		}
+		if word := startConfigPath(args); slices.Contains(known, word) {
+			return word
+		}
+		return cmdStartName
+	}
+}
+
 // consumeOptionValue answers the value of the option at args[0] and how many
-// words it took. secret keeps the value out of each refusal.
-func consumeOptionValue(args []string, name, eqVal string, hasEq, secret bool) (val string, consumed int, ok bool) {
+// words it took. secret keeps the value out of each refusal, and verb is the one
+// that the fix names.
+func consumeOptionValue(args []string, name, eqVal string, hasEq, secret bool, verb optionVerb) (val string, consumed int, ok bool) {
 	if hasEq {
 		if eqVal == "" {
 			fmt.Fprintln(os.Stderr, opererr.New(name+" has an empty value",
-				"the option requires a non-empty value after '='", "ze "+name+"=<value> start").Error())
+				"the option requires a non-empty value after '='", verb.fix(name+"=<value>")).Error())
 			return "", 0, false
 		}
 		if strings.HasPrefix(eqVal, "-") {
 			fmt.Fprintln(os.Stderr, opererr.New(name+" value "+shownOptionValue(eqVal, secret)+" must not start with '-'",
-				"GNU option values cannot begin with a leading dash", "ze "+name+" <value> start").Error())
+				"GNU option values cannot begin with a leading dash", verb.fix(name+" <value>")).Error())
 			return "", 0, false
 		}
 		return eqVal, 1, true
 	}
 	if len(args) < 2 {
 		fmt.Fprintln(os.Stderr, opererr.New(name+" has no value",
-			"the option requires a value argument", "ze "+name+" <value> start").Error())
+			"the option requires a value argument", verb.fix(name+" <value>")).Error())
 		return "", 0, false
 	}
 	if strings.HasPrefix(args[1], "-") {
 		fmt.Fprintln(os.Stderr, opererr.New(name+" value "+shownOptionValue(args[1], secret)+" must not start with '-'",
-			"GNU option parsing rejects dash-leading tokens as option values", "ze "+name+" <value> start").Error())
+			"GNU option parsing rejects dash-leading tokens as option values", verb.fix(name+" <value>")).Error())
 		return "", 0, false
 	}
 	return args[1], 2, true
 }
 
-func validateEnvFlagValue(name, key, typ, val string, secret bool) bool {
+func validateEnvFlagValue(name, key, typ, val string, secret bool, verb optionVerb) bool {
 	shown := shownOptionValue(val, secret)
 	switch typ {
 	case env.TypeDuration:
 		if _, err := time.ParseDuration(val); err != nil {
 			fmt.Fprintln(os.Stderr, opererr.New(name+" "+shown+" is not a duration",
-				"the value needs a number and a time unit", "ze "+name+" 5s start").Error())
+				"the value needs a number and a time unit", verb.fix(name+" 5s")).Error())
 			return false
 		}
 	case env.TypeInt:
 		if _, err := strconv.Atoi(val); err != nil {
 			fmt.Fprintln(os.Stderr, opererr.New(name+" "+shown+" is not an integer",
-				"the option expects a whole number", "ze "+name+" 10 start").Error())
+				"the option expects a whole number", verb.fix(name+" 10")).Error())
 			return false
 		}
 	case env.TypeInt64:
 		if _, err := strconv.ParseInt(val, 10, 64); err != nil {
 			fmt.Fprintln(os.Stderr, opererr.New(name+" "+shown+" is not a 64-bit integer",
-				"the option expects a whole number", "ze "+name+" 42 start").Error())
+				"the option expects a whole number", verb.fix(name+" 42")).Error())
 			return false
 		}
 	}
 	if key == "ze.bgp.chaos.rate" {
 		if !validChaosRate(val) {
 			fmt.Fprintln(os.Stderr, opererr.New(name+" "+shown+" must be a number between 0.0 and 1.0",
-				"chaos fault probability must lie within 0.0 to 1.0", "ze "+name+" 0.1 start").Error())
+				"chaos fault probability must lie within 0.0 to 1.0", verb.fix(name+" 0.1")).Error())
 			return false
 		}
 	}
@@ -440,7 +474,7 @@ func zeParseGlobalFlags(args []string) ([]string, int) {
 		name, eqVal, hasEq := strings.Cut(arg, "=")
 		switch name {
 		case flagPlugin:
-			val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq, false)
+			val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq, false, startVerb)
 			if !ok {
 				return nil, 1
 			}
@@ -448,7 +482,7 @@ func zeParseGlobalFlags(args []string) ([]string, int) {
 			args = args[consumed:]
 			continue
 		case flagStartMCP:
-			val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq, false)
+			val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq, false, startVerb)
 			if !ok {
 				return nil, 1
 			}
@@ -461,7 +495,7 @@ func zeParseGlobalFlags(args []string) ([]string, int) {
 			args = args[consumed:]
 			continue
 		case flagStartWeb:
-			val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq, false)
+			val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq, false, startVerb)
 			if !ok {
 				return nil, 1
 			}
@@ -474,7 +508,7 @@ func zeParseGlobalFlags(args []string) ([]string, int) {
 			continue
 		}
 
-		consumed, outcome := applyDerivedCLIArg(table, args, name, eqVal, hasEq)
+		consumed, outcome := applyDerivedCLIArg(table, args, name, eqVal, hasEq, typedVerb(args))
 		switch outcome {
 		case derivedCLIArgUnspecified:
 			panic("BUG: applyDerivedCLIArg returned unspecified outcome")
@@ -506,8 +540,9 @@ const (
 // applyDerivedCLIArg parses and records one auto-derived env or YANG config-path
 // GNU option (--<kebab> or --no-<kebab>) from args[0:]. Both zeParseGlobalFlags
 // (before the verb) and cmdStart (after `ze start`) call it so options such as
-// --web-listen and --environment-web-server work in either position.
-func applyDerivedCLIArg(table map[string]cliEnvFlag, args []string, name, eqVal string, hasEq bool) (int, derivedCLIArgOutcome) {
+// --web-listen and --environment-web-server work in either position. verb is the
+// one that the fix of a refusal names.
+func applyDerivedCLIArg(table map[string]cliEnvFlag, args []string, name, eqVal string, hasEq bool, verb optionVerb) (int, derivedCLIArgOutcome) {
 	spec, answer := lookupCLIEnvOrConfigFlag(table, name)
 	switch answer {
 	case config.CLIOptionUnspecified:
@@ -529,7 +564,7 @@ func applyDerivedCLIArg(table map[string]cliEnvFlag, args []string, name, eqVal 
 		if spec.negate {
 			if hasEq {
 				fmt.Fprintln(os.Stderr, opererr.New(name+" does not take a value",
-					"negated boolean options disable the setting without a value", "ze "+name+" start").Error())
+					"negated boolean options disable the setting without a value", verb.fix(name)).Error())
 				return 0, derivedCLIArgInvalid
 			}
 			setCLI(spec.key, booleanTextFalse)
@@ -539,7 +574,7 @@ func applyDerivedCLIArg(table map[string]cliEnvFlag, args []string, name, eqVal 
 		if hasEq {
 			if !parseCLIBool(eqVal) {
 				fmt.Fprintln(os.Stderr, opererr.New(name+" "+shownOptionValue(eqVal, spec.secret)+" is not a boolean",
-					"expected true/false, yes/no, on/off, enable/disable, or 1/0", "ze "+name+"=true start").Error())
+					"expected true/false, yes/no, on/off, enable/disable, or 1/0", verb.fix(name+"=true")).Error())
 				return 0, derivedCLIArgInvalid
 			}
 			val = eqVal
@@ -552,7 +587,7 @@ func applyDerivedCLIArg(table map[string]cliEnvFlag, args []string, name, eqVal 
 		return 1, derivedCLIArgApplied
 	}
 
-	val, n, valid := consumeOptionValue(args, name, eqVal, hasEq, spec.secret)
+	val, n, valid := consumeOptionValue(args, name, eqVal, hasEq, spec.secret, verb)
 	if !valid {
 		return 0, derivedCLIArgInvalid
 	}
@@ -564,8 +599,6 @@ func applyDerivedCLIArg(table map[string]cliEnvFlag, args []string, name, eqVal 
 			} else if strings.ContainsAny(ex, " \t") {
 				ex = strconv.Quote(ex)
 			}
-			var fix textbuf.Buffer
-			fix.Str("ze ").Str(name).Byte(' ').Str(ex).Str(" start")
 			problem := name + " " + shownOptionValue(val, spec.secret) + " is invalid"
 			if spec.secret {
 				// The reason can quote a part of the value, so it stays out too.
@@ -575,10 +608,10 @@ func applyDerivedCLIArg(table map[string]cliEnvFlag, args []string, name, eqVal 
 			}
 			fmt.Fprintln(os.Stderr, opererr.New(problem,
 				"the value does not satisfy the YANG configuration constraint for "+spec.key,
-				fix.String()).Error())
+				verb.fix(name+" "+ex)).Error())
 			return 0, derivedCLIArgInvalid
 		}
-	} else if !validateEnvFlagValue(name, spec.key, spec.typ, val, spec.secret) {
+	} else if !validateEnvFlagValue(name, spec.key, spec.typ, val, spec.secret, verb) {
 		return 0, derivedCLIArgInvalid
 	}
 	if spec.secret {

@@ -31,8 +31,9 @@ var (
 
 // WindowCommit is one session user's commit through the daemon's
 // confirmed-commit window. The SSH session editor and the web editor both run
-// `commit now`, `commit confirmed`, `commit accept` and `commit abort` through
-// Run, so the window's owner rules (AC-17, AC-18, AC-23) have one code path.
+// `commit now`, `commit confirmed`, `commit monitored`, `commit accept` and
+// `commit abort` through Run, so the window's owner rules (AC-17, AC-18, AC-23)
+// have one code path.
 type WindowCommit struct {
 	// Window is the daemon's window. Nil means no daemon runs this config
 	// from its store: `commit now` applies directly, and the window
@@ -44,6 +45,46 @@ type WindowCommit struct {
 	// its revert. A nil Store holds no history to revert to (AC-21).
 	Store      storage.Storage
 	ConfigPath string
+	// Session is what `commit monitored` watches: the connection to the Ze client
+	// of this session. Nil means the session has no heartbeat, and the command is
+	// refused before anything is written. A caller MUST leave it nil rather than
+	// store a nil pointer in it, which would not compare equal to nil.
+	Session confirm.MonitoredSession
+}
+
+// unmonitored is the commit to name in place of `commit monitored`: the one
+// that reverts by itself, where Run accepts it, else `commit now`.
+func (c WindowCommit) unmonitored() contract.CommitAction {
+	if c.Window == nil {
+		return contract.CommitNow
+	}
+	if c.Store == nil {
+		return contract.CommitNow
+	}
+	return contract.CommitConfirmed
+}
+
+// RunMonitored is Run for `commit monitored`, and answers the values that judge the
+// commit, which the operator has to see. The session admits the commit before the
+// window writes anything.
+func (c WindowCommit) RunMonitored(req contract.CommitRequest, apply func() error) (confirm.Monitor, error) {
+	works := c.unmonitored()
+	if works == contract.CommitNow {
+		// No window, or no history to go back to: nothing could revert.
+		return confirm.Monitor{}, contract.NoHeartbeat(works)
+	}
+	if c.Session == nil {
+		return confirm.Monitor{}, contract.NoHeartbeat(works)
+	}
+	period := time.Duration(req.Seconds) * time.Second
+	monitor, err := c.Session.Admit(period)
+	if err != nil {
+		return confirm.Monitor{}, err
+	}
+	return monitor, c.Window.Monitored(c.User, period, req.Force, monitor, confirm.Commit{
+		Snapshot: func() ([]byte, error) { return storage.ReadActiveConfig(c.Store, c.ConfigPath) },
+		Apply:    apply,
+	})
 }
 
 // Run runs req. apply is the commit `commit now` and `commit confirmed` make;
@@ -69,6 +110,9 @@ func (c WindowCommit) Run(req contract.CommitRequest, apply func() error) error 
 			Snapshot: func() ([]byte, error) { return storage.ReadActiveConfig(c.Store, c.ConfigPath) },
 			Apply:    apply,
 		})
+	case contract.CommitMonitored:
+		_, err := c.RunMonitored(req, apply)
+		return err
 	case contract.CommitAccept:
 		if c.Window == nil {
 			return confirm.ErrNoWindow

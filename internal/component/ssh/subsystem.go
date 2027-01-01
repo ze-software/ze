@@ -16,6 +16,7 @@ import (
 	"charm.land/ssh"
 	"charm.land/wish/v2"
 
+	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
@@ -39,7 +40,11 @@ type SessionSubsystemContext struct {
 	LocalPort       uint16
 	NetworkInstance string
 	SupportsConfirm bool
-	Server          *Server
+	// Monitored is what `commit monitored` watches: the connection of this
+	// session. It is nil on a server with no RouterHeartbeat. The handler MUST give
+	// it only to an editor of the configuration that the daemon runs.
+	Monitored confirm.MonitoredSession
+	Server    *Server
 }
 
 // SessionSubsystemHandler runs one long-lived SSH subsystem session until
@@ -201,6 +206,7 @@ func (s *Server) serveSessionSubsystem(sess ssh.Session, models *modelSessions, 
 		LocalPort:       origin.LocalPort,
 		NetworkInstance: origin.NetworkInstance,
 		SupportsConfirm: origin.SupportsConfirm,
+		Monitored:       s.monitoredSession(ctx, origin),
 		Server:          s,
 	})
 	if err != nil {

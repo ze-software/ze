@@ -63,6 +63,47 @@ module ze-ssh-conf {
         }
     }
 
+    augment "/sys:system" {
+        container ssh {
+            description "The container holds the SSH settings that belong to the router.
+                         The other SSH settings are under environment ssh.";
+            ze:help "SSH settings of the router.";
+
+            container heartbeat {
+                description "commit monitored sends heartbeats to the client of the
+                             operator, and rolls the change back when they are lost. The
+                             operator can set the same two values on their own side. Ze
+                             uses the two values of one side and never mixes them: those
+                             whose interval times loss-limit is longer, so neither side
+                             can shorten the time that the other asked for.";
+                ze:help "Heartbeats of commit monitored.";
+
+                leaf interval {
+                    type uint8 {
+                        range "1..60";
+                    }
+                    units "seconds";
+                    default 1;
+                    description "Ze sends one heartbeat in each interval. Raise it on a
+                                 router behind a slow or unreliable line.";
+                    ze:help "Seconds between two heartbeats. The default is 1.";
+                }
+
+                leaf loss-limit {
+                    type uint8 {
+                        range "1..60";
+                    }
+                    default 3;
+                    description "Ze rolls the change back after this many lost heartbeats
+                                 in a row, or when a new login does not work within as many
+                                 intervals. The interval times this limit must be shorter
+                                 than the SSH idle timeout.";
+                    ze:help "Losses in a row that roll a change back. The default is 3.";
+                }
+            }
+        }
+    }
+
     augment "/hub:environment" {
         container ssh {
             description "The container holds the enable switch, the listen endpoints, the

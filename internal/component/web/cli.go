@@ -14,6 +14,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/aaa"
@@ -720,7 +721,7 @@ func completeCLIInput(completer *cli.Completer, commandCompleter CommandComplete
 
 	contextPath = adjustListContext(schema, contextPath)
 	if mgr == nil {
-		return contract.CompletionResult{Candidates: completer.Complete(nil, input, contextPath)}, nil
+		return contract.CompletionResult{Candidates: withoutHeartbeatCommits(input, completer.Complete(nil, input, contextPath))}, nil
 	}
 	var completions []contract.Completion
 	inSession := mgr.ReadTree(username, func(tree *config.Tree) {
@@ -729,9 +730,33 @@ func completeCLIInput(completer *cli.Completer, commandCompleter CommandComplete
 	if !inSession {
 		// No editing session yet: there is no candidate config to read, so
 		// the answer comes from the schema alone.
-		return contract.CompletionResult{Candidates: completer.Complete(nil, input, contextPath)}, nil
+		return contract.CompletionResult{Candidates: withoutHeartbeatCommits(input, completer.Complete(nil, input, contextPath))}, nil
 	}
-	return contract.CompletionResult{Candidates: completions}, nil
+	return contract.CompletionResult{Candidates: withoutHeartbeatCommits(input, completions)}, nil
+}
+
+// withoutHeartbeatCommits drops from the candidates for input every commit
+// subcommand that needs a heartbeat, and what may follow one: a browser never
+// has a heartbeat, so the web editor always refuses them. The terminal editors
+// share the completer and do offer them. It reuses the array of candidates.
+func withoutHeartbeatCommits(input string, candidates []contract.Completion) []contract.Completion {
+	words := strings.Fields(input)
+	if len(words) == 0 {
+		return candidates
+	}
+	if words[0] != verbCommit {
+		return candidates
+	}
+	for _, sub := range contract.CommitSubcommands() {
+		if !sub.NeedsHeartbeat {
+			continue
+		}
+		if len(words) > 1 && words[1] == sub.Keyword {
+			return candidates[:0]
+		}
+		candidates = slices.DeleteFunc(candidates, func(c contract.Completion) bool { return c.Text == sub.Keyword })
+	}
+	return candidates
 }
 
 func completeCommandChecked(commandCompleter CommandCompleter, input string) (contract.CompletionResult, error) {

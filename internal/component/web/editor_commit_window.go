@@ -89,6 +89,7 @@ func (m *EditorManager) runCommit(username string, req contract.CommitRequest) (
 //
 // Every commit runs in the scope of the manager (SetCommitScope). A manager of
 // another file refuses the actions of an automatic rollback (rollbackRefusal).
+// A browser has no heartbeat, so cli.WindowCommit refuses `commit monitored`.
 func (m *EditorManager) runCommitFrom(username string, req contract.CommitRequest, operator []string, remoteAddr, localAddr, networkInstance string) (webCommitAnswer, error) {
 	if req.Action == contract.CommitVerify {
 		return m.verifyCommitFrom(username, operator, remoteAddr, localAddr, networkInstance)
@@ -267,6 +268,8 @@ func (m *EditorManager) appliedAnswer(username string, req contract.CommitReques
 			return webCommitAnswer{message: tb.Str(contract.CommitAborted).Str(" (view not refreshed: ").Err(err).Byte(')').String()}
 		}
 		return webCommitAnswer{message: contract.CommitAborted}
+	case contract.CommitMonitored:
+		panic("BUG: a web session has no heartbeat, so it never applies a monitored commit")
 	case contract.CommitVerify, contract.CommitActionUnspecified:
 		panic("BUG: commit verify and an empty action never reach the window")
 	}

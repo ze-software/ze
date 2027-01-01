@@ -25,9 +25,9 @@ This is one complete configuration. `fiber` faces the fiber terminal, and `offic
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- pppoe-client, delegated-prefix and router-advertisement -->
 <!-- source: internal/plugins/dhcpserver/yang/ze-dhcp-server-conf.yang -- dhcp-server; internal/plugins/dnsresolver/yang/ze-dns-resolver-conf.yang -- dns-resolver -->
 
-The `cpe-filter` table drops what the Internet sends to the router or to the LAN unasked. It accepts SSH, DHCP and DNS from the LAN only. **Commit it from the LAN side with `commit confirmed 120`**, then type `commit accept` once you still have access; without that answer Ze restores the previous configuration.
+The `cpe-filter` table drops what the Internet sends to the router or to the LAN unasked. It accepts SSH, DHCP and DNS from the LAN only. **Commit it from the LAN side with `commit confirmed 120`**, then type `commit accept` once you still have access; without that answer Ze restores the previous configuration. In `ze cli` or `ze ssh`, [`commit monitored 120`](../../guides/config-editor/#commit-monitored) checks your access for you, a new SSH login included, and needs no `commit accept`.
 <!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- the tables, chains and terms of the firewall -->
-<!-- source: internal/component/cli/commit_window.go -- WindowCommit.Run -->
+<!-- source: internal/component/cli/commit_window.go -- WindowCommit.Run, WindowCommit.RunMonitored -->
 
 ```ze
 interface {

@@ -174,6 +174,20 @@ type remoteConfirmState struct {
 	// the viewer started the window.
 	line string
 	own  bool
+	// monitored says that the window is a monitored commit. seen says that the
+	// daemon reported the window open on this stream, so its end is news.
+	monitored bool
+	seen      bool
+	// heartbeatsElsewhere says that heartbeats were missing here when the last push
+	// arrived. The push shows that the connection works, so the heartbeats go to
+	// another session, or the daemon needs no more of them.
+	heartbeatsElsewhere bool
+}
+
+// drawnAsMonitored says that the message area draws the window as this user's
+// monitored commit (Model.monitoredView), so nothing writes it on the status line.
+func (s remoteConfirmState) drawnAsMonitored() bool {
+	return s.pending && s.monitored && s.own && !s.revertFailed
 }
 
 // status is the line the feedback row shows while the window is open. Only its
@@ -182,6 +196,9 @@ type remoteConfirmState struct {
 func (s remoteConfirmState) status(seconds int) string {
 	if s.line != "" && !s.own {
 		return s.line
+	}
+	if s.monitored {
+		return contract.MonitoredOpen(int64(seconds))
 	}
 	return contract.ConfirmWithin(int64(seconds))
 }
@@ -194,6 +211,7 @@ type remoteConfirmStreamPayload struct {
 	RevertFailed bool   `json:"revert-failed"`
 	Line         string `json:"line"`
 	Own          bool   `json:"own"`
+	Monitored    bool   `json:"monitored"`
 }
 
 // remoteConfirmTracker maintains local confirmed-commit countdown state over a
@@ -206,6 +224,8 @@ type remoteConfirmTracker struct {
 	sess    *protocol.ClientSession
 	tracker *remoteStreamTracker
 	nowFn   func() time.Time
+	// heartbeat is RemoteSessionOptions.Heartbeat, set before the first Open.
+	heartbeat func() HeartbeatReading
 
 	state  remoteConfirmState
 	sid    uint64
@@ -213,6 +233,15 @@ type remoteConfirmTracker struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	ended  bool
+}
+
+// readHeartbeat answers the heartbeats of this connection, the zero reading when
+// nobody reads them.
+func (c *remoteConfirmTracker) readHeartbeat() HeartbeatReading {
+	if c.heartbeat == nil {
+		return HeartbeatReading{}
+	}
+	return c.heartbeat()
 }
 
 func newRemoteConfirmTracker(ctx context.Context, sess *protocol.ClientSession, tracker *remoteStreamTracker) *remoteConfirmTracker {
@@ -249,12 +278,18 @@ func (c *remoteConfirmTracker) Open(ctx context.Context, remainingSec int, deadl
 	}
 
 	c.mu.Lock()
-	if c.state.open {
+	// A stream that is still open over a window that ended knows nothing of a new one
+	// until its next push, so the new window gets a stream of its own.
+	over := c.state.open && !c.state.pending && !c.state.revertFailed
+	if c.state.open && !over {
 		c.seedTimingLocked(remainingSec, deadlineUnix)
 		c.mu.Unlock()
 		return nil
 	}
 	c.mu.Unlock()
+	if over {
+		c.Close()
+	}
 
 	stream, openResp, err := c.sess.StreamOpen(ctx, protocol.StreamOpenRequest{
 		Kind: protocol.StreamKindConfirm,
@@ -322,10 +357,24 @@ func (c *remoteConfirmTracker) applyPayloadLocked(raw json.RawMessage) {
 	c.state.revertFailed = payload.RevertFailed
 	c.state.line = payload.Line
 	c.state.own = payload.Own
+	c.state.monitored = payload.Monitored
+	c.state.heartbeatsElsewhere = c.readHeartbeat().Losses > 0
+	if payload.Pending {
+		c.state.seen = true
+		c.state.endStatus = ""
+	}
 	if payload.User != "" {
 		c.state.user = payload.User
 	}
 	switch {
+	case payload.Pending && payload.Monitored:
+		// The seconds and not the deadline, because the clock of a laptop and that of
+		// a router can differ by more than the whole period.
+		now := time.Now()
+		if c.nowFn != nil {
+			now = c.nowFn()
+		}
+		c.state.deadline = now.Add(time.Duration(payload.RemainingSec) * time.Second)
 	case payload.DeadlineUnix > 0:
 		c.state.deadline = time.Unix(payload.DeadlineUnix, 0)
 	case payload.RemainingSec > 0:
@@ -340,8 +389,10 @@ func (c *remoteConfirmTracker) applyPayloadLocked(raw json.RawMessage) {
 	if prevPending && !payload.Pending && !payload.RevertFailed && c.state.endStatus == "" {
 		// The daemon says how the window ended: its deadline reverted it, or
 		// another session closed it.
+		// With no line, a window this stream never saw open says nothing: it ended
+		// while the session was cut off, and the editor stream tells how.
 		c.state.endStatus = payload.Line
-		if payload.Line == "" {
+		if payload.Line == "" && c.state.seen {
 			c.state.endStatus = contract.CommitClosedElsewhere
 		}
 	}
@@ -472,6 +523,9 @@ func (m *Model) handleRemoteConfirmCountdown() tea.Cmd {
 	snap := m.remoteConfirm.Snapshot()
 	if snap.revertFailed {
 		revertErr := errors.New("confirmed commit auto-revert failed on daemon")
+		if snap.monitored {
+			revertErr = errors.New(snap.line) // It says what failed and what to type.
+		}
 		m.confirmTimerActive = false
 		m.confirmSecondsLeft = 0
 		m.windowWatch.revertFailed = revertErr
@@ -482,10 +536,11 @@ func (m *Model) handleRemoteConfirmCountdown() tea.Cmd {
 	if !snap.pending {
 		m.confirmTimerActive = false
 		m.confirmSecondsLeft = 0
-		if snap.endStatus == "" {
-			m.statusMessage = contract.CommitClosedElsewhere
-		} else {
+		switch {
+		case snap.endStatus != "":
 			m.statusMessage = snap.endStatus
+		case snap.seen:
+			m.statusMessage = contract.CommitClosedElsewhere
 		}
 		if backend, ok := m.editorBackend.(*RemoteEditorBackend); ok {
 			backend.watch.noteChanged()
@@ -501,6 +556,8 @@ func (m *Model) handleRemoteConfirmCountdown() tea.Cmd {
 		secs = m.confirmSecondsLeft - 1
 	}
 	m.confirmSecondsLeft = secs
-	m.statusMessage = snap.status(secs)
+	if !snap.drawnAsMonitored() {
+		m.statusMessage = snap.status(secs)
+	}
 	return m.tick(time.Second, confirmCountdownMsg{})
 }
