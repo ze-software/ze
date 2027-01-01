@@ -80,6 +80,62 @@ func TestFromRenderedRefusesIncompleteWireText(t *testing.T) {
 	}
 }
 
+// TestFromRenderedBlocksKeepsEachFixInItsBlock checks the refusal of a commit.
+//
+// VALIDATES: a refusal that ends with an indented fix renders byte for byte, and
+// Fix answers the command alone.
+// PREVENTS: the last fix at the left margin, out of the block it corrects.
+func TestFromRenderedBlocksKeepsEachFixInItsBlock(t *testing.T) {
+	for name, test := range map[string]struct{ text, fix string }{
+		"two blocks": {
+			text: "commit refused: 2 errors\n  bgp router-id: not an address\n  fix: set bgp router-id 192.0.2.1\n  bgp asn: missing\n  fix: set bgp asn 64512",
+			fix:  "set bgp asn 64512",
+		},
+		"tab":         {text: "commit refused\nbgp asn: missing\n\tfix: set bgp asn 64512", fix: "set bgp asn 64512"},
+		"left margin": {text: "commit refused\nbgp asn: missing\nfix: set bgp asn 64512", fix: "set bgp asn 64512"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := FromRenderedBlocks(test.text)
+			if err != nil {
+				t.Fatalf("complete refusal rejected: %v", err)
+			}
+			if got.Error() != test.text {
+				t.Fatalf("text changed:\n%q\nwant:\n%q", got.Error(), test.text)
+			}
+			if got.Fix() != test.fix {
+				t.Fatalf("fix is %q, want %q", got.Fix(), test.fix)
+			}
+		})
+	}
+}
+
+// TestFromRenderedBlocksRefusesATextWithNoLastFix checks what a transport must
+// wrap with a fix of its own.
+//
+// VALIDATES: a text with no fix on its last line, or with no explanation, is refused.
+// PREVENTS: an answer that names no fix, sent as a complete refusal.
+func TestFromRenderedBlocksRefusesATextWithNoLastFix(t *testing.T) {
+	for name, text := range map[string]string{
+		"empty":             "",
+		"one line":          "session not found",
+		"fix alone":         "  fix: set bgp asn 64512",
+		"no explanation":    "commit refused\n  fix: set bgp asn 64512",
+		"empty fix":         "commit refused\nbgp asn: missing\n  fix: ",
+		"text after a fix":  "commit refused\nbgp asn: missing\n  fix: set bgp asn 64512\nrollback failed",
+		"fix inside a line": "commit refused\nbgp asn: missing, fix: set bgp asn 64512",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := FromRenderedBlocks(text)
+			if err == nil {
+				t.Fatalf("incomplete text accepted as %q", got.Error())
+			}
+			if got != nil {
+				t.Fatal("refused text published a usable operator error")
+			}
+		})
+	}
+}
+
 // TestWithoutFixes takes the fixes out of what a refusal carries as evidence.
 //
 // VALIDATES: no fix line stays at any depth, and every problem, why and plain

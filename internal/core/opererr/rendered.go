@@ -38,6 +38,25 @@ func FromRendered(text string) (*Error, error) {
 	return &Error{problem: problem, why: why, fix: fix}, nil
 }
 
+// FromRenderedBlocks is FromRendered for a refusal of several indented blocks,
+// each with its own fix, such as the refusal of a commit ("Value refusals" in
+// docs/architecture/config/yang-config-design.md). Its last line MUST be the fix
+// of the last block, whatever its indentation. That line becomes Fix without the
+// indentation, and Error() answers text byte for byte, indentation included.
+func FromRenderedBlocks(text string) (*Error, error) {
+	start := strings.LastIndexByte(text, '\n') + 1
+	last := strings.TrimLeft(text[start:], " \t")
+	if !strings.HasPrefix(last, fixLabel) {
+		return nil, errors.New("operator error text does not end with a fix")
+	}
+	refusal, err := FromRendered(text[:start] + last)
+	if err != nil {
+		return nil, err
+	}
+	refusal.fixIndent = text[start : len(text)-len(last)]
+	return refusal, nil
+}
+
 // LastFix answers the fix on the last line of text, the Error() of any error. It
 // answers false for a text that ends otherwise, because what follows a fix may be
 // no part of the command.

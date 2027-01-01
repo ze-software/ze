@@ -40,14 +40,16 @@ func TestWriteSessionErrorKeepsTheRefusalFix(t *testing.T) {
 		"    disable  Do not advertise the capability; no enforcement\n" +
 		"    require  Advertise the capability; refuse the session when the peer does not offer it\n" +
 		"    refuse   Do not advertise the capability; refuse the session when the peer offers it\n" +
-		"  fix: set bgp peer peer1 session capability route-refresh require")
+		"  fix: set bgp peer peer1 session capability route-refresh require\n" +
+		"  ospf interfaces interface eth0 cost: \"0\" is outside the accepted range\n" +
+		"  cost accepts a value in 1..65535\n" +
+		"  fix: set ospf interfaces interface eth0 cost <1..65535>")
 
 	w := httptest.NewRecorder()
 	writeSessionError(w, validation)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	msg := decodeError(t, w)
-	assert.True(t, strings.HasSuffix(msg, "\nfix: set bgp peer peer1 session capability route-refresh require"), msg)
-	assert.Contains(t, msg, "  route-refresh accepts only these values:\n    enable")
+	assert.Equal(t, validation.Error(), msg, "each block keeps its two-space indentation, its own fix included")
 	assert.NotContains(t, msg, "ze show sessions")
 
 	refusal := opererr.New(
@@ -73,4 +75,26 @@ func TestWriteSessionErrorKeepsTheRefusalFix(t *testing.T) {
 	bare := decodeError(t, w)
 	assert.True(t, strings.HasPrefix(bare, "session not found\n"), bare)
 	require.True(t, strings.HasSuffix(bare, "fix: ze show sessions"), bare)
+}
+
+// TestWriteSessionErrorKeepsOneFindingInItsBlock proves a config validation
+// refusal with one finding reaches the REST caller byte for byte.
+//
+// VALIDATES: "each refusal as a block indented two spaces" ("Value refusals",
+// docs/architecture/config/yang-config-design.md) for a single refusal.
+// PREVENTS: the only fix moved to the left margin, out of its block.
+func TestWriteSessionErrorKeepsOneFindingInItsBlock(t *testing.T) {
+	validation := errors.New("commit validation: config validation failed:\n" +
+		"  ospf interfaces interface eth0 cost: \"0\" is outside the accepted range\n" +
+		"  cost accepts a value in 1..65535\n" +
+		"  fix: set ospf interfaces interface eth0 cost <1..65535>")
+
+	w := httptest.NewRecorder()
+	writeSessionError(w, validation)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	var resp api.ExecResult
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Equal(t, api.StatusError, resp.Status)
+	assert.Equal(t, validation.Error(), resp.Error)
 }

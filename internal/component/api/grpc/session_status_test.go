@@ -35,12 +35,14 @@ func TestSessionStatusErrorKeepsTheRefusalFix(t *testing.T) {
 		"  source accepts only these values:\n" +
 		"    connected\n" +
 		"    static\n" +
-		"  fix: set ospf redistribute <connected|static> nssa-propagate true")
+		"  fix: set ospf redistribute <connected|static> nssa-propagate true\n" +
+		"  ospf interfaces interface eth0 cost: \"0\" is outside the accepted range\n" +
+		"  cost accepts a value in 1..65535\n" +
+		"  fix: set ospf interfaces interface eth0 cost <1..65535>")
 
 	got := status.Convert(sessionStatusError(validation))
 	assert.Equal(t, codes.InvalidArgument, got.Code())
-	assert.True(t, strings.HasSuffix(got.Message(), "\nfix: set ospf redistribute <connected|static> nssa-propagate true"), got.Message())
-	assert.Contains(t, got.Message(), "  source accepts only these values:\n    connected\n    static\n")
+	assert.Equal(t, validation.Error(), got.Message(), "each block keeps its two-space indentation, its own fix included")
 	assert.NotContains(t, got.Message(), "ze show sessions")
 
 	refusal := opererr.New(
@@ -61,4 +63,22 @@ func TestSessionStatusErrorKeepsTheRefusalFix(t *testing.T) {
 	assert.Equal(t, codes.InvalidArgument, bare.Code())
 	require.True(t, strings.HasSuffix(bare.Message(), "fix: ze show sessions"), bare.Message())
 	assert.True(t, strings.HasPrefix(bare.Message(), "session not found\n"), bare.Message())
+}
+
+// TestSessionStatusErrorKeepsOneFindingInItsBlock proves a config validation
+// refusal with one finding reaches the gRPC caller byte for byte.
+//
+// VALIDATES: "each refusal as a block indented two spaces" ("Value refusals",
+// docs/architecture/config/yang-config-design.md) for a single refusal.
+// PREVENTS: the only fix moved to the left margin, out of its block.
+func TestSessionStatusErrorKeepsOneFindingInItsBlock(t *testing.T) {
+	validation := errors.New("commit validation: config validation failed:\n" +
+		"  ospf interfaces interface eth0 cost: \"0\" is outside the accepted range\n" +
+		"  cost accepts a value in 1..65535\n" +
+		"  fix: set ospf interfaces interface eth0 cost <1..65535>")
+
+	got := status.Convert(sessionStatusError(validation))
+
+	assert.Equal(t, codes.InvalidArgument, got.Code())
+	assert.Equal(t, validation.Error(), got.Message())
 }

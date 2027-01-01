@@ -36,8 +36,8 @@ const fixLabel = "fix: "
 const zeroText = "BUG: opererr.Error built without opererr.New or opererr.Wrap"
 
 // Error is an operator error. Build it with New or Wrap, or check received
-// wire text with FromRendered: the fields are private, so no caller replaces
-// the parts the constructor checked.
+// wire text with FromRendered or FromRenderedBlocks: the fields are private, so
+// no caller replaces the parts the constructor checked.
 //
 // The zero value is uninitialized and is not a valid operator error. Its
 // Error() names that defect, and its accessors answer empty strings.
@@ -48,6 +48,9 @@ type Error struct {
 	why     string
 	fix     string
 	cause   error
+	// fixIndent is the white space before the fix label in the text that
+	// FromRenderedBlocks read. It is empty for every other operator error.
+	fixIndent string
 }
 
 // New builds an operator error from what went wrong (problem), why it matters
@@ -111,7 +114,7 @@ func (e *Error) Error() string {
 	if e.cause != nil {
 		b.Str(": ").Err(e.cause)
 	}
-	b.Byte('\n').Str(fixLabel).Str(e.fix)
+	b.Byte('\n').Str(e.fixIndent).Str(fixLabel).Str(e.fix)
 	return b.Slice()
 }
 

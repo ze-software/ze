@@ -1359,27 +1359,6 @@ func grpcNetworkInstance(ctx context.Context) string {
 	return ""
 }
 
-// refusalWithOwnFix answers text as an operator error when its last line is
-// already a fix. A config validation refusal lists each failure indented under
-// its heading, with the failure's own fix as an indented "  fix: set ..."
-// line, so the final fix line loses its indentation and becomes the refusal's
-// fix; every other byte, the earlier failures and their fixes included, is
-// kept. Text whose last line is not a fix answers false.
-func refusalWithOwnFix(text string) (*opererr.Error, bool) {
-	cut := strings.LastIndexByte(text, '\n')
-	if cut < 0 {
-		return nil, false
-	}
-	last := strings.TrimLeft(text[cut+1:], " \t")
-	if !strings.HasPrefix(last, "fix: ") {
-		return nil, false
-	}
-	// A text FromRendered refuses (no explanation between heading and fix)
-	// is no complete refusal, so it is wrapped like any other error.
-	refusal, incomplete := opererr.FromRendered(text[:cut+1] + last)
-	return refusal, incomplete == nil
-}
-
 // sessionStatusError maps config session errors to gRPC status codes.
 // ConfigConflictError becomes Aborted, ErrSessionForbidden becomes
 // PermissionDenied, and other errors become InvalidArgument.
@@ -1396,10 +1375,10 @@ func sessionStatusError(err error) error {
 		code = codes.PermissionDenied
 	}
 	// A refusal that already ends with its own fix (a config validation
-	// refusal naming the set command that corrects the value) keeps that fix as
-	// its last line: wrapping it again would append a second, generic fix after
-	// the one that corrects it.
-	if refusal, carriesFix := refusalWithOwnFix(err.Error()); carriesFix {
+	// refusal naming the set command that corrects the value) is answered byte
+	// for byte, each block with its indented fix: wrapping it again would append
+	// a second, generic fix after the one that corrects it.
+	if refusal, incomplete := opererr.FromRenderedBlocks(err.Error()); incomplete == nil {
 		return status.Error(code, refusal.Error())
 	}
 	if code == codes.PermissionDenied {

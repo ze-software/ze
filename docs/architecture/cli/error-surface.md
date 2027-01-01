@@ -268,7 +268,14 @@ part boundaries or Go cause identities: the first line becomes `Problem`, the
 remaining explanation before the final `fix: ` block becomes `Why`, and
 `Unwrap` is nil. Code within one process passes its native error directly.
 
-<!-- source: internal/core/opererr/rendered.go -- FromRendered -->
+The refusal of a commit with several faults is a list of indented blocks, each
+with its own fix. REST and gRPC check that text with
+`opererr.FromRenderedBlocks`. It reads the last fix whatever its indentation, and
+the answer keeps the indentation, so each fix stays in its block.
+
+<!-- source: internal/core/opererr/rendered.go -- FromRendered, FromRenderedBlocks -->
+<!-- source: internal/component/api/rest/server.go -- writeSessionError -->
+<!-- source: internal/component/api/grpc/server.go -- sessionStatusError -->
 
 A refusal that carries another refusal as evidence shows one fix, on its last
 line. `opererr.WithoutFixes` takes the fix lines out of the carried text, at every
