@@ -39,6 +39,21 @@ func screenWidthOrZero() int {
 	return width
 }
 
+// pipeWithoutNames is the way out of a refused `| resolve` that needs no DNS
+// server. A pipe connects to no host, so the refusal's default, connecting by
+// IP address, is no answer to it.
+const pipeWithoutNames = "ze pipe json   (shows the addresses with no names)"
+
+// pipeShellArg writes a pipe chain as the operator types it to a shell: plain
+// when the shell passes every character through, else as one quoted argument,
+// because an unquoted `|` would start another program.
+func pipeShellArg(chain string) string {
+	if !strings.ContainsAny(chain, "|&;<>()$`\\\"'*?[]#~{}!\n\t") {
+		return chain
+	}
+	return "'" + strings.ReplaceAll(chain, "'", `'"'"'`) + "'"
+}
+
 func runPipe(args []string) int {
 	if len(args) == 0 {
 		pipeUsage()
@@ -62,7 +77,8 @@ func runPipe(args []string) int {
 
 	if needsDNS {
 		cleanupDNS, dnsErr := resolvecli.EnsureOfflineDNS(resolvecli.OfflineDNSOptions{
-			OfflineCommand: "pipe " + pipeStr,
+			OfflineCommand:        "pipe " + pipeShellArg(pipeStr),
+			OfflineAddressCommand: pipeWithoutNames,
 		})
 		if dnsErr != nil {
 			var tb textbuf.Buffer

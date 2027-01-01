@@ -77,7 +77,7 @@ func resolveUnavailableRefusal() string {
 	if network.CurrentDNSClient() != nil {
 		return ""
 	}
-	return noDNSClientRefusal("resolve").Error()
+	return noDNSClientRefusal("reverse lookup").Error()
 }
 
 func noDNSClientRefusal(target string) *opererr.Error {
