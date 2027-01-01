@@ -1351,7 +1351,7 @@ fail() { echo "FAIL:$1"; as_ze ze show vpp 2>&1 | head -30; sudo journalctl -u z
 used() {
   for _i in $(seq 1 120); do
     _now=$(ze_pid)
-    if [ "$_now" != "$1" ] && [ "$_now" != 0 ] && as_ze ze show vpp 2>/dev/null | grep -qw ready; then return 0; fi
+    if [ "$_now" != "$1" ] && [ "$_now" != 0 ] && as_ze ze show vpp 2>/dev/null | grep -qE '^connected +true'; then return 0; fi
     sleep 0.5
   done
   fail "$2: ze does not use VPP"
