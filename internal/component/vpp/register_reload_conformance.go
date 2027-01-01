@@ -101,6 +101,39 @@ func SetActiveConnectorForConformance(c *Connector) func() {
 	}
 }
 
+// ConnectForConformance connects to the running VPP that settings name, whoever started it,
+// for a test against a real VPP. A VPPManager leaves a VPP alone that ze did not start. It
+// publishes the connector and the statistics reader as the manager does. A statistics socket
+// that gives no reader is an error. The caller MUST call the returned function, which closes
+// the reader and then the connection.
+func ConnectForConformance(ctx context.Context, settings *VPPSettings) (*Connector, func(), error) {
+	manager := NewVPPManagerCommand(settings, filepath.Dir(settings.APISocket), nil)
+	conn := manager.connector
+	if err := conn.Connect(ctx, 20, 500*time.Millisecond); err != nil {
+		return nil, nil, fmt.Errorf("vpp conformance: %w", err)
+	}
+	restore := SetActiveConnectorForConformance(conn)
+	generation, err := conn.ConnectionGeneration()
+	if err != nil {
+		restore()
+		conn.Close()
+		return nil, nil, fmt.Errorf("vpp conformance: connection to %s: %w", settings.APISocket, err)
+	}
+	stats, err := manager.connectRuntimeStatsGeneration(ctx, generation, func(path string) (runtimeStatsClient, error) {
+		return connectStats(path, conn, generation)
+	})
+	if err != nil {
+		restore()
+		conn.Close()
+		return nil, nil, fmt.Errorf("vpp conformance: statistics from %s: %w", settings.Stats.SocketPath, err)
+	}
+	return conn, func() {
+		stats.Close()
+		restore()
+		conn.Close()
+	}, nil
+}
+
 // CheckConformanceProcessCapability reports whether the current host supports
 // VPP's physical peer identity checks (Linux SO_PEERPIDFD and pidfs).
 func CheckConformanceProcessCapability() error {

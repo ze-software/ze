@@ -1,5 +1,5 @@
-// VALIDATES: the VPP IPsec backend against a REAL VPP. It starts an external
-// VPPManager, loads the real "vpp" iface backend, resolves the named WAN
+// VALIDATES: the VPP IPsec backend against a REAL VPP. It connects to
+// the VPP that the lab started, loads the real "vpp" iface backend, resolves the named WAN
 // interface through iface.ResolveVPPIndex (SetPolicyInterface), installs every
 // policy with IfIndex 0 (IKE-shaped), and proves against live VPP dumps:
 //   - AC-1 & AC-4: SPD bound to the resolved sw_if_index (IpsecSpdInterfaceDump)
@@ -30,7 +30,6 @@ import (
 	"os"
 	"slices"
 	"testing"
-	"time"
 
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/ip_types"
@@ -75,9 +74,10 @@ const (
 	realVPPNoESNOutSPI  = uint32(0x0e500003)
 )
 
-// setupRealVPPContext starts an external VPPManager against socket and loads
+// setupRealVPPContext connects to the VPP at socket and loads
 // the real "vpp" iface backend so newVPPBackend, iface.ResolveVPPIndex, and
-// iface.Addresses run against the live VPP binary API socket.
+// iface.Addresses run against the live VPP binary API socket. No VPPManager takes part: it
+// leaves a VPP alone that ze did not start, and the lab started this one.
 func setupRealVPPContext(t *testing.T, socket string) *vppcomp.Connector {
 	t.Helper()
 	settings := &vppcomp.VPPSettings{
@@ -86,41 +86,18 @@ func setupRealVPPContext(t *testing.T, socket string) *vppcomp.Connector {
 		Memory:    vppcomp.MemorySettings{MainHeap: "1G", HugepageSize: "2M", Buffers: 128000},
 		Stats:     vppcomp.StatsSettings{SegmentSize: "512M", SocketPath: "/run/vpp/stats.sock", PollInterval: 30},
 	}
-	mgr := vppcomp.NewVPPManager(settings, t.TempDir(), "")
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- mgr.Run(ctx)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Logf("VPPManager stopped: %v", err)
-			}
-		case <-time.After(15 * time.Second):
-			t.Errorf("VPPManager did not stop within 15s")
-		}
-	})
-
-	conn := mgr.GetConnector()
-	waitCtx, waitCancel := context.WithTimeout(ctx, 30*time.Second)
-	defer waitCancel()
-	if err := conn.WaitConnected(waitCtx, 30*time.Second); err != nil {
+	conn, disconnect, err := vppcomp.ConnectForConformance(context.Background(), settings)
+	if err != nil {
 		t.Fatalf("connect to VPP at %s: %v", socket, err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for vppcomp.GetActiveConnector() == nil {
-		if !time.Now().Before(deadline) {
-			t.Fatalf("vppcomp.GetActiveConnector() stayed nil after connecting to VPP at %s", socket)
-		}
-		time.Sleep(10 * time.Millisecond)
+	t.Cleanup(disconnect)
+	if vppcomp.GetActiveConnector() != conn {
+		t.Fatalf("vppcomp.GetActiveConnector() is not the connection to VPP at %s", socket)
 	}
 	if err := iface.LoadBackend("vpp"); err != nil {
 		t.Fatalf("load real vpp iface backend: %v", err)
 	}
-	// Registered after VPPManager stop so LIFO t.Cleanup closes the iface
+	// Registered after the close of the connection, so LIFO t.Cleanup closes the iface
 	// backend while the GoVPP connection is still alive.
 	t.Cleanup(func() {
 		if err := iface.CloseBackend(); err != nil {
@@ -131,7 +108,7 @@ func setupRealVPPContext(t *testing.T, socket string) *vppcomp.Connector {
 }
 
 // newRealVPPBackend constructs the shipped *vppBackend wired to the live
-// VPPManager connector and real iface.ResolveVPPIndex / iface.Addresses.
+// connector and real iface.ResolveVPPIndex / iface.Addresses.
 func newRealVPPBackend(t *testing.T) *vppBackend {
 	t.Helper()
 	dp, err := newVPPBackend()
