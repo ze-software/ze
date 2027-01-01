@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | ready |
 | Priority | P1 |
 | Subsystem | bgp |
 | Release reason | Egress withdrawal bookkeeping must reflect routes actually advertised to each destination. In four active cases (three direct/forward egress bookkeeping gaps and one full `bgp-rib` best-path interner table), a peer keeps a route it must lose or receives an announcement after withdrawing it. |
@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-31 |
+| Updated | 2027-01-01 |
 
 Bucket: release fix. Originally opened for spurious egress withdrawals (`AC-1..AC-10`, superseded on HEAD by `010e649057` and `c8a2168953`); now owns four active unfixed held-route / best-path-purge withdrawal defects (`AC-11..AC-14`) plus the remaining GR/LLGR export-deny interop scenario `bgp-stale-route-export-deny-frr`.
 
@@ -35,11 +35,11 @@ Three egress withdrawal defects still leave a peer holding (or later receiving) 
 ### HEAD Reconciliation (`2026-12-31`)
 
 Read-only verification against `HEAD` confirmed:
-- `AC-1..AC-10` remain settled on `HEAD`: an exhaustive scan of `bufWriter.Write` and `conn.Write` under `internal/component/bgp/` confirmed zero BGP UPDATE writers bypass `Session.beginAdjOut` (`session_write.go` `writeUpdateBodyWithOptions`, `writeMessageHeld`, `SendRawMessage`, `writeRawPacketHeld`). `AC-8` (BoRR/EoRR bracket + explicit withdrawal) and `AC-10` (`adj_rib_out_reclaim_test.go`) are unit-tested; only an explicit duplicate-LLGR-withdrawal unit test (`AC-7`), `bgp-export-filter-withdraw-only-exported-frr`, `bgp-export-filter-no-spurious-withdraw.ci`, and a `./le perf` RSS bound remain absent (see Choice `C-2`).
-- `AC-11`, `AC-12`, `AC-13`, and `AC-14` are all **UNFIXED** on `HEAD`.
+- `AC-1..AC-10` remain settled on `HEAD`: an exhaustive scan of `bufWriter.Write` and `conn.Write` under `internal/component/bgp/` confirmed zero BGP UPDATE writers bypass `Session.beginAdjOut` (`session_write.go` `writeUpdateBodyWithOptions`, `writeMessageHeld`, `SendRawMessage`, `writeRawPacketHeld`). `AC-8` (BoRR/EoRR bracket + explicit withdrawal) and `AC-10` (`adj_rib_out_reclaim_test.go`) are unit-tested. Per Thomas's 2026-12-31 ruling (`C-2(a)`), this spec adds the missing `AC-7` duplicate-LLGR-withdrawal unit test and accepts `010e649057` + `c8a2168953` as settling `AC-1..AC-10`, omitting extra `AC-1..AC-10` FRR/`.ci`/perf validation campaigns from this P1 fix.
+- `AC-11`, `AC-12`, `AC-13`, and `AC-14` are all **UNFIXED** on `HEAD`. Per Thomas's 2026-12-31 ruling (`C-1(a)`), `AC-14` eliminates the 65536 cap via widened pointer-free 24-byte `bestPrevRecord` indices plus refcount/free-lists and retires `doctor-bgp-best-change-untracked`, `unrecorded`/`opaqueUnrecorded` maps, and unrecorded interner-overflow `show rib` UI rows.
 - `bgp-stale-route-export-deny-frr` (moved here 2026-12-30 for commit `1e65b6d4bb`: `decideStaleReadvertise`, `sendStaleReadvertiseUnit`, `runStaleChain`) is **ABSENT** from both `test/interop/scenarios/` and `internal/le/interoplab/bgp/`.
 
-**Goal:** Every withdrawal defect in `AC-11..AC-14` is resolved so a peer never holds (or later receives) a route withdrawn by an ended/withdrawing plugin, a superseded older denied version whose successor failed to write, a forwarded route whose export rewrite could not be built, or a purged best path when `bestPrevInterner` faces churn or >65536 distinct values; and `bgp-stale-route-export-deny-frr` proves stale export denial on the wire against FRR.
+**Goal:** Every withdrawal defect in `AC-11..AC-14` is resolved so a peer never holds (or later receives) a route withdrawn by an ended/withdrawing plugin, a superseded older denied version whose successor failed to write, a forwarded route whose export rewrite could not be built, or a purged best path when `bestPrevInterner` faces churn or >65536 distinct values; `AC-7` duplicate-LLGR-withdrawal dedup is unit-tested; and `bgp-stale-route-export-deny-frr` proves stale export denial on the wire against FRR before closing this spec.
 
 **Out of scope:**
 - Changing the behavior of unanswered egress filters (RPC timeout/error where no policy verdict arrived): held routes remain on the peer and retry remains owed.
@@ -63,9 +63,9 @@ Read-only verification against `HEAD` confirmed:
   -> Constraint: withdrawal settlement that cannot take `Peer.opQueue` (when closed and full) must settle via `endPastQueue` / `replacePastQueue` rather than leaving queued `PeerOpAnnounce` active (`AC-11`).
 - [ ] `docs/architecture/plugin/rib-storage-design.md` - `bestPathRecord`, `bestPrevInterner`, `bestPrevStore`, and peer-down purge
   -> Decision: `bestPrevRecord` is 24 bytes with 0 GC pointers so BART fringe nodes stay scan-free at 1M-prefix scale.
-  -> Constraint: any widening or recycling of `bestPrevInterner` (`nextHops`, `metrics`, `peers`) MUST keep `bestPrevRecord` pointer-free and within 24 bytes (or justify any memory trade-off explicitly; see Choice `C-1`) (`AC-14`).
+  -> Constraint: `bestPrevInterner` (`nextHops`, `metrics`, `peers`) MUST keep `bestPrevRecord` pointer-free within 24 bytes while recycling freed slots (`AC-14`) and removing interner-saturation `unrecorded` paths (`C-1(a)`).
 - [ ] `docs/architecture/doctor-and-health-checks.md` - runtime health check `bgp-rib-runtime-health` (`doctor-bgp-best-change-untracked`)
-  -> Constraint: `doctor-bgp-best-change-untracked` is covered by component wiring tests; keeping vs retiring it when removing the 65536 cap requires Choice `C-1`.
+  -> Decision: per Thomas's 2026-12-31 ruling (`C-1(a)`), `doctor-bgp-best-change-untracked` and the interner-overflow `unrecorded` maps/UI are retired because 65536 saturation disappears; update `bgp-rib-runtime-health` docs and `internal/component/plugin/all` wiring tests accordingly.
 - [ ] `docs/architecture/testing/interop.md` - Docker interop rules and FRR GR/LLGR facts
   -> Constraint: writing `bgp-stale-route-export-deny-frr` requires reading FRR 10.7.1 source first for GR/LLGR source stale behavior (`ai/rules/interop-and-goal-validation.md`).
 
@@ -91,7 +91,7 @@ Read-only verification against `HEAD` confirmed:
 
 ### AC-1..AC-10 (Superseded on HEAD)
 - Every BGP UPDATE writer routes through `Session.writeUpdateBodyWithOptions` -> `Session.beginAdjOut` -> `adjOutWrite.filter` -> `adjOutWrite.record` / `recordDeletion` (`internal/component/bgp/reactor/session_ownership.go`, `session_write.go`, `adj_rib_out.go`).
-- Exhaustive check of `bufWriter.Write` / `conn.Write` under `internal/component/bgp/` confirms no UPDATE writer bypasses `beginAdjOut`. `TestValidationHeldPathWithdrawsOnlyAdvertised`, `TestSelectedFlipLive/static-route-unresolved-withdrawal`, and `adj_rib_out_reclaim_test.go` pass in tree (`AC-8`, `AC-10`). Only `AC-7` duplicate-LLGR-withdrawal unit assertion, `./le perf` RSS bound, `bgp-export-filter-withdraw-only-exported-frr`, and `bgp-export-filter-no-spurious-withdraw.ci` are absent (`Choice C-2`).
+- Exhaustive check of `bufWriter.Write` / `conn.Write` under `internal/component/bgp/` confirms no UPDATE writer bypasses `beginAdjOut`. `TestValidationHeldPathWithdrawsOnlyAdvertised`, `TestSelectedFlipLive/static-route-unresolved-withdrawal`, and `adj_rib_out_reclaim_test.go` pass in tree (`AC-8`, `AC-10`). Per settled `C-2(a)`, only the missing `AC-7` duplicate-LLGR-withdrawal unit test (`TestRFC9494SecondLLGRWithdrawalOfSameRouteSendsNothing`) is added under this spec.
 
 ### AC-11: Plugin withdrawal on closed and full `Peer.opQueue`
 - `withdrawDirectWithOwnership` (`internal/component/bgp/reactor/origin_direct.go`) removes `owner`'s entry from `directOriginTable`. When another participant holds a surviving entry, `replaceDirectOrigin` (`origin_behind.go`) calls `replacePastQueue` on `ErrOpQueueFull`.
@@ -118,14 +118,14 @@ Read-only verification against `HEAD` confirmed:
 
 ## Existing Mechanisms
 
-| Mechanism | Where (`file` + symbol) | What it does today | Action in this spec | Reason |
-|-----------|------------------------|--------------------|---------------------|--------|
-| `adjRIBOut` / `Session.beginAdjOut` / `adjOutWrite.allow` | `internal/component/bgp/reactor/adj_rib_out.go`, `session_ownership.go` | Per-session sent inventory gating every UPDATE withdrawal (`AC-1..AC-10`) | Keep / rely on | Already enforces per-destination withdrawal only for sent routes across all UPDATE writers |
-| `retireQueuedVersions` / `replaceRetired` / `endPastQueue` / `replacePastQueue` | `internal/component/bgp/reactor/queued_refused.go`, `origin_direct.go`, `origin_behind.go` | Retires queued `PeerOpAnnounce` and settles held versions past a full `Peer.opQueue` on plugin exit | Extend / reuse (`AC-11`) | `writeWithdrawNLRIBatch` must call the same past-queue settlement when a tracked `owner` hits `ErrOpQueueFull` or `restoreConfiguredWhere` keeps a prefix |
-| `directOriginTable` (`recordAnnounced`, `behind`, `restoreUnsent`, `withdrawRefusedBatch`) | `internal/component/bgp/reactor/origin_direct.go`, `origin_announced.go`, `origin_behind.go`, `origin_refused.go` | Coordinates concurrent direct plugin originations and version settlement | Extend (`AC-12`) | Add `inFlight` / `shielded` / `shieldedNewest` hand-off and extract shared settlement tail for `restoreUnsent` & `markUnanswered` |
-| `egressStepResult.unbuilt` / `mods.SetWithdraw` / `errForwardWithdrawn` | `internal/component/bgp/reactor/filter_ordered.go`, `reactor_api_forward.go`, `forward_rs.go`, `forward_result.go` | Marks unbuilt accepted rewrites (`unbuilt: true`) and models refusal withdrawal without retry | Extend (`AC-13`) | Forward rails currently ignore `res.unbuilt` (`groupRefused = stepUnbuilt` on cached rail; direct withdrawal on RS fast rail) |
-| `bestPrevInterner` (`peersFree`, `peerRefs`) & `bestPrevRecord` / `bestPrevSibling` | `internal/component/bgp/plugins/rib/rib_bestchange.go` | Packs peer/next-hop/metric indices into 24-byte pointer-free `bestPrevRecord` | Extend (`AC-14`) | Add refcount/free-list recycling to `nextHops` and `metrics` and widen indices inside the 24-byte struct (`Choice C-1`) |
-| `decideStaleReadvertise` / `sendStaleReadvertiseUnit` / `runStaleChain` | `internal/component/bgp/reactor/reactor_api_batch.go`, `stale_readvertise_chain.go` | Re-evaluates stale routes on export policy change (`1e65b6d4bb`) | Keep / test only | Producer code already landed; `bgp-stale-route-export-deny-frr` proves it against FRR |
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| `adjRIBOut` / `Session.beginAdjOut` / `adjOutWrite.allow` | `internal/component/bgp/reactor/adj_rib_out.go`, `session_ownership.go` | Per-session sent inventory gating every UPDATE withdrawal (`AC-1..AC-10`) | Does not alter mechanism (relies on it): already enforces per-destination withdrawal only for sent routes across all UPDATE writers; add `AC-7` duplicate-LLGR-withdrawal unit test (`C-2(a)`) |
+| `retireQueuedVersions` / `replaceRetired` / `endPastQueue` / `replacePastQueue` | `internal/component/bgp/reactor/queued_refused.go`, `origin_direct.go`, `origin_behind.go` | Retires queued `PeerOpAnnounce` and settles held versions past a full `Peer.opQueue` on plugin exit | Extends (`AC-11`): `writeWithdrawNLRIBatch` calls the same past-queue settlement when a tracked `owner` hits `ErrOpQueueFull` or `restoreConfiguredWhere` keeps a prefix |
+| `directOriginTable` (`recordAnnounced`, `behind`, `restoreUnsent`, `withdrawRefusedBatch`) | `internal/component/bgp/reactor/origin_direct.go`, `origin_announced.go`, `origin_behind.go`, `origin_refused.go` | Coordinates concurrent direct plugin originations and version settlement | Extends (`AC-12`): adds `inFlight` / `shielded` / `shieldedNewest` hand-off and extracts shared settlement tail for `restoreUnsent` and `markUnanswered` |
+| `egressStepResult.unbuilt` / `mods.SetWithdraw` / `errForwardWithdrawn` | `internal/component/bgp/reactor/filter_ordered.go`, `reactor_api_forward.go`, `forward_rs.go`, `forward_result.go` | Marks unbuilt accepted rewrites (`unbuilt: true`) and models refusal withdrawal without retry | Extends (`AC-13`): handles `res.unbuilt` directly (`groupRefused = stepUnbuilt` on cached rail; direct withdrawal on RS fast rail) |
+| `bestPrevInterner` (`peersFree`, `peerRefs`) & `bestPrevRecord` / `bestPrevSibling` | `internal/component/bgp/plugins/rib/rib_bestchange.go` | Packs peer/next-hop/metric indices into 24-byte pointer-free `bestPrevRecord` with `65536` cap | Extends & replaces cap (`AC-14`, `C-1(a)`): adds refcount/free-list recycling to `nextHops` and `metrics`, widens indices inside 24 bytes, and retires `doctor-bgp-best-change-untracked` / `unrecorded` maps |
+| `decideStaleReadvertise` / `sendStaleReadvertiseUnit` / `runStaleChain` | `internal/component/bgp/reactor/reactor_api_batch.go`, `stale_readvertise_chain.go` | Re-evaluates stale routes on export policy change (`1e65b6d4bb`) | Does not alter code (adds interop proof): producer code already landed; `bgp-stale-route-export-deny-frr` proves it against FRR |
 
 ## Design documents
 
@@ -376,32 +376,37 @@ Read-only verification against `HEAD` confirmed:
 - **AC-13:** Forwarded UPDATE -> `forwardUpdateSection` / `reactorForwardRSSectionResult` -> `runEgressPolicyChainASN4ForPeer` (`res.failed: true, res.unbuilt: true`) -> `mods.SetWithdraw()` + `groupRefused = stepUnbuilt` -> `buildWithdrawalPayload` + `errForwardWithdrawn`.
 - **AC-14:** Best-path purge or UPDATE election -> `checkRouteBestChangeLocked` -> `bestPrevInterner` (`internPeer`, `internNextHop`, `internMetric`, `release*`) -> `bestPrevStore` -> `mirrorToLocRIB` + `commitReceivedAdvertise`.
 
+### Transformation Path
+1. **`AC-11` (Full `opQueue` withdrawal):** `withdrawDirectWithOwnership` removes `owner` -> calls `writeWithdrawNLRIBatch` with `owner` -> on `ErrOpQueueFull` or `RestoreConfigured && queued`, invokes `endPastQueue` -> `retireQueuedVersions` (retiring `PeerOpAnnounce`, including retained exited incarnations via `SameIssuer`) and `replacePastQueue` (withdrawing held slots owned by `owner`).
+2. **`AC-12` (Shielded older denied version):** `recordAnnounced` marks `inFlight = true` -> concurrent `directOriginTable.behind` marks `shielded = true` and records `shieldedNewest` -> on `restoreUnsent` or `markUnanswered`, shared settlement hands off `shielded` or settles the held slot up to `max(newest_B, shieldedNewest)` via `offerBehind` / `sendRefusedRoutes`.
+3. **`AC-13` (Unbuilt forwarded export rewrite):** `runEgressPolicyChainASN4ForPeer` returns `egressStepResult{failed: true, unbuilt: true}` -> `forwardUpdateSection` (and `reactorForwardRSSectionResult`) separates `stepUnbuilt := res.unbuilt` from `stepFailed := res.failed && !res.unbuilt`, sets `mods.SetWithdraw()` (guarded by `!IsEOR()`) + `groupRefused = stepUnbuilt` -> `buildWithdrawalPayload` + `errForwardWithdrawn` (zero retry owed).
+4. **`AC-14` (Best-path interner recycling & widening):** `checkRouteBestChangeLocked` interns peer (`24`-bit `peerIdx`), next hop (`32`-bit `nextHopIdx`), and metrics (`32`-bit `metricIdx`) into 24-byte `bestPrevRecord`, releases old indices to free lists on purge (`purgeBestPrevSlot`, `removePhysicalSource`), clears `snaps.leak`/`snaps.l3vpn` on any early exit, and removes `doctor-bgp-best-change-untracked` and `unrecorded` fallback maps (`C-1(a)`).
+
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
 | Engine <-> Plugin (`opQueue` / `withdraw`) | Plugin RPC `UpdateRoute` enters `reactorAPIAdapter`; past-queue settlement stays inside `reactor` over existing `Session` / `adjRIBOut` | Yes |
-| `bgp-rib` <-> `locrib` / neighbors | `bestPrevInterner` stays private to `bgp-rib`; `mirrorToLocRIB` and `BestChange` events keep identical shapes | Yes |
+| `bgp-rib` <-> `locrib` / neighbors | `bestPrevInterner` stays private to `bgp-rib`; `mirrorToLocRIB` and `BestChange` events keep identical shapes (`C-1(a)` retires interner-overflow `selected: null` rows) | Yes |
 
 ### Changed-Wire Census
 
-Search scope across Go and non-Go sources (`internal/component/bgp/`, `pkg/plugin/rpc/`, `internal/component/bgp/plugins/rib/`, `test/`):
-- **Grep controls verified:** `Session.writeUpdateBodyWithOptions` (`internal/component/bgp/reactor/session_write.go`), `FilterUpdateInput` / `FilterUpdateOutput` / `UpdateRouteOutput` (`pkg/plugin/rpc/types.go`), `ribevents.BestChangeEntry` (`internal/component/bgp/plugins/rib/`).
-- **Result:** Zero BGP wire frame layouts, wire attribute encodings, or `pkg/plugin/rpc` wire messages change under `AC-11..AC-14`. All four fixes emit standard RFC 4271 withdrawal or announcement UPDATEs over existing writers (`Session.beginAdjOut` / `writeUpdateBodyWithOptions`).
+**Search evidence:** scope `internal/component/bgp/`, `pkg/plugin/rpc/`, `internal/component/bgp/plugins/rib/`, `test/` (Go and `.ci` files); terms `Session.writeUpdateBodyWithOptions`, `FilterUpdateInput`, `FilterUpdateOutput`, `UpdateRouteOutput`, `ribevents.BestChangeEntry`; positive controls verified at `internal/component/bgp/reactor/session_write.go` (`Session.writeUpdateBodyWithOptions`), `pkg/plugin/rpc/types.go` (`UpdateRouteOutput`), and `internal/component/bgp/plugins/rib/` (`BestChangeEntry`). **No wire changes:** zero BGP wire frame layouts, wire attribute encodings, or `pkg/plugin/rpc` wire messages change under `AC-11..AC-14`; all four fixes emit standard RFC 4271 withdrawal or announcement UPDATEs over existing writers (`Session.beginAdjOut` / `writeUpdateBodyWithOptions`).
 
 ### Integration Points
 - `writeWithdrawNLRIBatch` & `endPastQueue` (`origin_direct.go`, `reactor_api_batch.go`, `queued_refused.go`) - AC-11.
 - `directOriginContribution`, `behind`, `restoreUnsent`, `markUnanswered`, `settleRefusedOrigins` (`origin_direct.go`, `origin_announced.go`, `origin_behind.go`, `origin_refused.go`) - AC-12.
 - `forwardUpdateSection` (`reactor_api_forward.go`) and `reactorForwardRSSectionResult` (`forward_rs.go`) - AC-13.
-- `bestPrevInterner`, `bestPathRecord`, `bestPrevRecord`, `bestPrevSibling`, `checkRouteBestChangeLocked`, `doctor_codes.go`, `doctor_runtime.go` (`internal/component/bgp/plugins/rib/`) - AC-14.
+- `bestPrevInterner`, `bestPathRecord`, `bestPrevRecord`, `bestPrevSibling`, `checkRouteBestChangeLocked`, `doctor_codes.go`, `doctor_runtime.go` (`internal/component/bgp/plugins/rib/`) - AC-14 (`C-1(a)` retires `codeDoctorBGPBestChangeUntracked`).
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers | Yes | Every withdrawal/announcement passes `Session.beginAdjOut`; `bgp-rib` still publishes only through `mirrorToLocRIB` and `commitReceivedAdvertise` |
-| No unintended coupling | Yes | `AC-11..AC-13` stay confined to `internal/component/bgp/reactor`; `AC-14` stays confined to `internal/component/bgp/plugins/rib` (plus wiring tests in `all/` only if `C-1(a)` retires the doctor code) |
-| No duplicated functionality | Yes | Reuses `endPastQueue`/`retireQueuedVersions`, shared refusal settlement tail, existing `res.unbuilt` flag, and existing `peersFree` pattern |
-| Zero-copy preserved | Yes | `AC-14` preserves 24-byte, 0-GC-pointer `bestPrevRecord`; `AC-13` reuses existing `withdrawals.of` / `buildWithdrawalPayload` |
-| Registration over hardcoding | Yes | No hardcoded plugin/peer names; doctor check registration updates cleanly per `C-1` |
+| No bypassed layers (data flows through the intended path) | Yes | Every withdrawal/announcement passes `Session.beginAdjOut`; `bgp-rib` publishes only through `mirrorToLocRIB` and `commitReceivedAdvertise` |
+| No unintended coupling (components stay isolated) | Yes | `AC-11..AC-13` stay confined to `internal/component/bgp/reactor`; `AC-14` stays confined to `internal/component/bgp/plugins/rib` plus doctor wiring tests in `internal/component/plugin/all/` (`C-1(a)`) |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Reuses `endPastQueue`/`retireQueuedVersions`, shared refusal settlement tail, existing `res.unbuilt` flag, and existing `peersFree` pattern |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | `AC-14` preserves 24-byte, 0-GC-pointer `bestPrevRecord`; `AC-13` reuses existing `withdrawals.of` / `buildWithdrawalPayload` |
+| Registration over hardcoding, outbound (`ai/rules/plugins.md`) | Yes | No per-feature field, switch case, or factory added to a core/shared package; `C-1(a)` removes `codeDoctorBGPBestChangeUntracked` from `bgp-rib`'s own `doctorDiagnosticCodes` slice and `doctorRuntime` checks |
+| Registration over hardcoding, inbound (`ai/rules/principles.md`) | Yes | Searched `internal/component/plugin/all/` and `internal/component/bgp/plugins/rib/` for `doctor-bgp-best-change-untracked`: no dispatcher/core switch or validator hardcodes this check; only `bgp_doctor_codes_test.go` and `bgp_doctor_runtime_wiring_test.go` assert `bgp-rib`'s own registered list, updated cleanly when retired (`C-1(a)`) |
 
 ## Risks & Assumptions
 
@@ -412,19 +417,19 @@ Search scope across Go and non-Go sources (`internal/component/bgp/`, `pkg/plugi
 | A-5 | `writeWithdrawNLRIBatch` can safely accept an optional `owner plugin.SelectedOwner` (zero for operator/untracked withdrawals) without changing untracked operator behavior | `withdrawDirectWithOwnership` is the tracked caller; operator callers pass zero `owner` | Operator full-queue withdrawal behavior would alter unexpectedly | Guard `owner.Done() != nil` + existing operator queue tests | open |
 | A-6 | A retained (`keep`) route whose exited incarnation queued a `PeerOpAnnounce` may be withdrawn by its restarted successor (`SameIssuer` + closed `Done()`) while `opQueue` is closed and full | `removeForWithdraw` matches `c.retained && sameIssuer`; `retireQueuedVersions` currently checks `SameIncarnation` | Restarted successor's withdrawal leaves old incarnation's queued announce active | Unit test for retained exited incarnation + closed full queue | open |
 | A-7 | Using `limit = max(newest_B, shieldedNewest)` covers the case where `B1` loaded `newest_B` before `A1` wrote and before `A2` loaded `newest_A` | `directOriginTable.mu` coordinates concurrent commands sharing `currentMsgID()` | `heldSlot` check skips settling `A1` due to `rev > newest_B` | Unit test reproducing overlapping `newest_B < A1_rev <= newest_A` | open |
-| A-8 | `C-1` widened 24B `bestPrevRecord` indices (`32b` metric, `32b` next hop, `24b` peer = 16.7M live peers, 4.29B live next hops/metrics) cannot overflow in practice before system RAM/FD exhaustion | Size comparison on `bestPrevRecord` (`24B`) and `bestPrevSibling` (`8B`) | Theoretical >16.7M distinct live concurrent peers | `BenchmarkBestPathRecordHeapFootprint` + Choice `C-1` | open |
+| A-8 | Settled `C-1(a)` widened 24B `bestPrevRecord` indices (`32b` metric, `32b` next hop, `24b` peer = 16.7M live peers, 4.29B live next hops/metrics) cannot overflow in practice before system RAM/FD exhaustion, so retiring `doctor-bgp-best-change-untracked` and `unrecorded` maps is safe | Size comparison on `bestPrevRecord` (`24B`) and `bestPrevSibling` (`8B`), plus Thomas 2026-12-31 approval (`C-1(a)`) | Theoretical >16.7M distinct live concurrent peers | `BenchmarkBestPathRecordHeapFootprint` + 24B layout unit test + overflow cap unit check | open |
 | A-9 | FRR 10.7.1 GR/LLGR source stale behavior matches Ze's `bgp-stale-route-export-deny-frr` test setup | Prior FRR 10.7.1 reads recorded in `docs/architecture/testing/interop.md` | Scenario expectation mis-specifies FRR withdrawal/timer behavior | Mandatory FRR 10.7.1 source read in Phase 5 before creating `bgp-stale-route-export-deny-frr` | open |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1..R-9 (original) | `AC-1..AC-10` forward record risks | `010e649057` / `c8a2168953` | Settled in `adj_rib_out.go` / `session_ownership.go` / `adj_rib_out_reclaim_test.go`; `AC-7` dedup & `C-2` tests tracked separately |
+| R-1..R-9 (original) | `AC-1..AC-10` forward record risks | `010e649057` / `c8a2168953` | Settled in `adj_rib_out.go` / `session_ownership.go` / `adj_rib_out_reclaim_test.go`; `AC-7` dedup unit test added in Phase 3 (`C-2(a)`) |
 | R-10 | `forwardUpdateSection` sets `mods.SetWithdraw()` for `stepUnbuilt` without setting `groupRefused = stepUnbuilt`, causing `tally.outcome()` to return `nil` instead of `errForwardWithdrawn` | Caller (`ForwardUpdate` / `SendSelectedRoutes` / `replayForwardPlan`) treats refused update as announced | Always set `groupRefused = stepUnbuilt` and assert `errForwardWithdrawn` / caller outcomes in `export_rewrite_unbuilt_test.go` |
 | R-11 | `reactor_api_forward.go` `stepUnbuilt` branch receives an End-of-RIB marker (`IsEOR()`), hitting `errWithdrawalLayout` in `buildWithdrawalPayload` | Unexpected error on empty EOR | Guard `mods.SetWithdraw()` with `if _, isEOR := sourceWire.IsEOR(); !isEOR` matching `forward_rs.go` |
 | R-12 | Two-family RS fast-path handback on `withdrawalBySection` runs `evaluateLibraryChain` once on RS rail and again on cached rail, double-counting refusal stats | Refusal counter = 2 instead of 1 on two-family RS unbuilt route | Share/preserve `rejudged` refusal accounting guard consistent with `buildForwardPayload` |
 | R-13 | Adding `Lock()` in `internNextHop` / `releaseNextHop` could alter lock ordering with `TestRIBPeerDownDoesNotMissPendingFirstPublication` (which locks `nextHopsMu`) | Deadlock or race in `rib_shutdown_test.go` | Never hold `peersMu`, `nextHopsMu`, or `metricsMu` across another interner lock or shard lock; verify with `-race` |
 | R-14 | `checkRouteBestChangeLocked` populates `snaps.leak` and `snaps.l3vpn` before `internNextHop`/`internMetric` could fail, leaking snapshots even on aborted election | `electRoute` dispatches leak/L3VPN snapshot for uncommitted best path | Clear/defer `snaps` capture or zero `snaps` whenever interning refuses an election |
-| R-15 | `rib_best_owner_test.go` inserts synthetic `0` next-hop/metric indices into `shard.store.insert`; adding `release*` calls on `purgeBestPrevSlot` could underflow un-interned synthetic `0` refs | Panic or test failure in `rib_best_owner_test.go` | Guard/handle zero or unallocated index cleanly in `release*` OR use valid interned test setup (`C-1`) |
+| R-15 | `rib_best_owner_test.go` inserts synthetic `0` next-hop/metric indices into `shard.store.insert`; adding `release*` calls on `purgeBestPrevSlot` could underflow un-interned synthetic `0` refs | Panic or test failure in `rib_best_owner_test.go` | Guard/handle zero or unallocated index cleanly in `release*` so synthetic index `0` never underflows refcounts |
 
 ## Blast Radius
 
@@ -445,15 +450,15 @@ Search scope across Go and non-Go sources (`internal/component/bgp/`, `pkg/plugi
 
 ## Acceptance Criteria
 
-*(Note: `AC-1..AC-10` were superseded on HEAD by `010e649057` and `c8a2168953`; `AC-7` dedup unit proof, `AC-10` `./le perf`, and the two `AC-1..AC-9` FRR/`.ci` scenarios depend on Choice `C-2`. Active release defects are `AC-11..AC-14` plus `bgp-stale-route-export-deny-frr`.)*
+*(Note: `AC-1..AC-10` were settled on `HEAD` by `010e649057` and `c8a2168953`; per Thomas's 2026-12-31 approval (`C-2(a)`), this spec adds the missing `AC-7` duplicate-LLGR-withdrawal unit proof (`TestRFC9494SecondLLGRWithdrawalOfSameRouteSendsNothing`) and fixes the active release defects `AC-11..AC-14` plus `bgp-stale-route-export-deny-frr`.)*
 
-| AC ID | Input / Condition | Expected Behavior & Permitted Survivors |
-|-------|-------------------|-----------------------------------------|
-| AC-1..AC-10 | Spurious egress withdrawals for routes never sent | Settled on `HEAD` by `Session.beginAdjOut` / `adjOutWrite.allow` / `adjOutWrite.filter`; no remaining UPDATE writer bypasses `beginAdjOut` |
-| AC-11 | A tracked plugin withdraws a prefix with no surviving participant while `Peer.opQueue` is closed and full (partial `taken > 0`, `taken == 0`, or `RestoreConfigured` keeping a configured route), including a queued `PeerOpAnnounce` and/or an already-held route on `currentSession` | Queued `PeerOpAnnounce` versions of the withdrawing plugin never go out on drain, and any held version owned by that participant on `currentSession` is withdrawn (or superseded by a newer participant survivor). **Permitted survivors:** `originSlotStatic`, `originSlotDefault`, `originSlotOperator`, RIB-selected, and received slots are spared; non-tracked (`owner.Done() == nil`) operator commands keep existing queue-full behavior |
-| AC-12 | Plugin A's older version `A2` is denied by export policy while plugin B's in-flight write `B1` is recorded in `directOriginTable`, and `B1` then ends without writing (`restoreUnsent` / `restoreEarlier`) or hits `withheldUnanswered` (`markUnanswered`), including `newest_B < rev <= newest_A` | `B1`'s cleanup settles the shielded obligation (`offerBehind` -> hand-back -> withdrawal of `A1`), so the peer loses `A1` promptly under `settleContext`. **Permitted survivors:** routes written after `max(newest_B, shieldedNewest)` or owned by another origin kind are spared; identical-bytes `holdsLocal` suppression remains intact when `B1` succeeds |
-| AC-13 | Export filters accept a forwarded UPDATE (`Action == OutcomeAccept`) and rewrite building fails (`egressStepResult{failed: true, unbuilt: true}`), on both `forwardUpdateSection` (including replay/selected/AIGP/recovery callers) and `reactorForwardRSSectionResult` | Previously advertised versions of the announced prefixes are withdrawn once (`mods.SetWithdraw()` + `groupRefused = stepUnbuilt`), `forwardTally.outcome()` returns `errForwardWithdrawn` (no retry owed), carried withdrawals still go out, and RS fast path withdraws directly without bouncing to `bgp-rs`. **Permitted survivors:** unanswered filters (`res.failed && !res.unbuilt`, no filter answer) keep the held version untouched and still owe retry; End-of-RIB markers pass unchanged; `next-hop`/fanout peers whose rewrite succeeds still receive their announcements via isolated `fwdBodyCache` / `fwdDedupTable` |
-| AC-14 | `bestPrevInterner` faces high churn (>65536 historical peers/next-hops/metrics) or >65536 simultaneously live values, followed by non-session purge (`removePhysicalSource` / withdrawal) or session-end purge leaving an alternate valid path (or no path) | Unused `nextHops` and `metrics` slots are freed and recycled, indices accommodate >65536 live entries without pointer/size growth (`24B` `bestPrevRecord`), Loc-RIB and neighbors fail over cleanly to the surviving best path (or withdraw when none remains), and aborted elections never leak `snaps.leak`/`snaps.l3vpn`. **Permitted survivors:** routes with unchanged winner (`sameBest`) incur 0 allocations and only `RLock` reads; `doctor-bgp-best-change-untracked` disposition follows Choice `C-1` |
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-1..AC-10 | Spurious egress withdrawals for routes never sent, plus duplicate LLGR withdrawal after stale demotion (`AC-7`) | `AC-1..AC-10` route through `Session.beginAdjOut` / `adjOutWrite.allow` / `adjOutWrite.filter`, and `TestRFC9494SecondLLGRWithdrawalOfSameRouteSendsNothing` passes proving a second LLGR withdrawal for an already-withdrawn route emits empty wire bytes | Non-source-bound bare operator withdrawals (`!w.sourceBound()`) retain session-level `hasAdvertised` gating |
+| AC-11 | A tracked plugin withdraws a prefix with no surviving participant while `Peer.opQueue` is closed and full (partial `taken > 0`, `taken == 0`, or `RestoreConfigured` keeping a configured route), including a queued `PeerOpAnnounce` and/or an already-held route on `currentSession` | Queued `PeerOpAnnounce` versions of the withdrawing plugin are retired before drain, and any held version owned by that participant on `currentSession` is withdrawn past the queue (or replaced by a newer participant survivor) | `originSlotStatic`, `originSlotDefault`, `originSlotOperator`, RIB-selected, and received slots remain installed; non-tracked (`owner.Done() == nil`) operator commands retain existing queue-full behavior |
+| AC-12 | Plugin A's older version `A2` is denied by export policy while plugin B's in-flight write `B1` is recorded in `directOriginTable`, and `B1` then ends without writing (`restoreUnsent` / `restoreEarlier`) or hits `withheldUnanswered` (`markUnanswered`), including `newest_B < rev <= newest_A` | `B1`'s cleanup settles the shielded obligation (`offerBehind` -> hand-back -> withdrawal of `A1`), sending the withdrawal of `A1` promptly under `settleContext` | Routes written after `max(newest_B, shieldedNewest)` or owned by another origin kind remain held; identical-bytes `holdsLocal` suppression remains intact when `B1` succeeds |
+| AC-13 | Export filters accept a forwarded UPDATE (`Action == OutcomeAccept`) and rewrite building fails (`egressStepResult{failed: true, unbuilt: true}`), on both `forwardUpdateSection` (including replay/selected/AIGP/recovery callers) and `reactorForwardRSSectionResult` | Previously advertised versions of the announced prefixes are withdrawn once (`mods.SetWithdraw()` + `groupRefused = stepUnbuilt`), `forwardTally.outcome()` returns `errForwardWithdrawn` (zero retry owed), carried withdrawals go out, and RS fast path withdraws directly without bouncing to `bgp-rs` | Unanswered filters (`res.failed && !res.unbuilt`, no policy verdict) leave held versions untouched and still owe retry; End-of-RIB markers pass unchanged; fanout peers whose rewrite succeeds receive announcements via isolated `fwdBodyCache` / `fwdDedupTable` |
+| AC-14 | `bestPrevInterner` faces high churn (>65536 historical peers/next-hops/metrics) or >65536 simultaneously live values, followed by non-session purge (`removePhysicalSource` / withdrawal) or session-end purge leaving an alternate valid path (or no path) | Unused `nextHops` and `metrics` slots are freed and recycled, indices accommodate >65536 live entries within the 24-byte pointer-free `bestPrevRecord`, Loc-RIB and neighbors fail over cleanly to the surviving best path (or withdraw when none remains), aborted elections skip `snaps.leak`/`snaps.l3vpn`, and `doctor-bgp-best-change-untracked`, interner-overflow `unrecorded` maps, and interner-overflow `selected: null` UI rows are retired (`C-1(a)`) | Routes with unchanged winner (`sameBest`) incur zero allocations using `RLock` reads; `show rib` still emits `selected: null` for routes whose own wire NLRI yields no route key (unrelated to interner overflow) |
 
 ## End-to-End User Stories
 
@@ -473,33 +478,32 @@ Search scope across Go and non-Go sources (`internal/component/bgp/`, `pkg/plugi
 | `TestDeniedOlderVersionWithdrawnAfterShieldingWriteCancels`, `markUnanswered` after shielding, `newest_B < rev <= newest_A`, chain hand-off across 2+ in-flight writes, `holdsLocal` regression | `internal/component/bgp/reactor/origin_announced_test.go` | `AC-12` | |
 | `TestForwardUnbuiltExportChangeWithdrawsHeldRoute`, unanswered contrast, mixed-UPDATE carried withdrawals, `SendSelectedRoutes` / `replayForwardPlan` / `replayAIGP` callers, fanout-dedup isolation, RS fast-path unbuilt | `internal/component/bgp/reactor/export_rewrite_unbuilt_test.go`, `forward_refused_outcome_test.go`, `forward_refused_callers_test.go`, `forward_rs_export_chain_test.go` | `AC-13` | |
 | `TestRIBBestChangeFullInternerPurgeUpdatesLocRIBAndNeighbors` (>65536 live next hops, metrics, peers; non-session & session-end purges), churn free-list tests, `bestPrevRecord` 24B layout test | `internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go`, `rib_shutdown_test.go`, `doctor_test.go`, `rib_bestchange_bench_test.go` | `AC-14` | |
-| `TestRFC9494SecondLLGRWithdrawalOfSameRouteSendsNothing` | `internal/component/bgp/reactor/rfc9494_llgr_cached_forward_test.go` | `AC-7` dedup | |
+| `TestRFC9494SecondLLGRWithdrawalOfSameRouteSendsNothing` | `internal/component/bgp/reactor/rfc9494_llgr_cached_forward_test.go` | `AC-7` dedup (`C-2(a)`) | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
 |-------|-------|------------|---------------|---------------|
-| `bestPathRecord` indices (`AC-14`, `C-1`) | `metricIdx` `0..MaxUint32`, `nextHopIdx` `0..MaxUint32`, `peerIdx` `0..(1<<24)-1` | `MaxUint32`, `MaxUint32`, `(1<<24)-1` | negative (unsigned) | `MaxUint32 + 1` / `1<<24` (refused gracefully if cap test enabled) |
+| `bestPathRecord` indices (`AC-14`, `C-1(a)`) | `metricIdx` `0..MaxUint32`, `nextHopIdx` `0..MaxUint32`, `peerIdx` `0..(1<<24)-1` | `MaxUint32`, `MaxUint32`, `(1<<24)-1` | negative (unsigned) | `MaxUint32 + 1` / `1<<24` (`peerIdx` bitfield ceiling) |
 | Partial full `opQueue` batch index `taken` (`AC-11`) | `0..len(NLRIs)` | `0`, `taken=1`, `taken=len(NLRIs)` | N/A | N/A |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| Existing reactor / rib unit & functional suites + optional `bgp-export-filter-no-spurious-withdraw` (`C-2`) | `test/plugin/` | Per-destination withdrawal gating (`C-2`) | |
+| Route-server / route-reflector withdrawal replacement (`AC-1..AC-10`, `AC-13`) | `test/plugin/bgp-rs-withdrawal-replacement-fastpath.ci`, `test/plugin/bgp-rr-withdrawal-replacement.ci` | Egress refusal/withdrawal replacement on direct and fast-path rails (`C-2(a)`) | existing |
+| `bgp-rib` runtime health & retired `doctor-bgp-best-change-untracked` (`AC-14`, `C-1(a)`) | `test/plugin/doctor-bgp-rib-runtime.ci` | `bgp-rib-runtime-health` check reports healthy without `doctor-bgp-best-change-untracked` | existing (verify/update in Phase 4 if referencing retired code) |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
 | `bgp-stale-route-export-deny-frr` | `test/interop/scenarios/bgp-stale-route-export-deny-frr/` | FRR (`10.7.1`) | Commit `1e65b6d4bb` on the wire: export-deny reload on GR/LLGR stale routes withdraws held routes and never sends stale ones (`decideStaleReadvertise`, `sendStaleReadvertiseUnit`, `runStaleChain`) after reading FRR 10.7.1 source | planned (moved 2026-12-30) |
-| `bgp-export-filter-withdraw-only-exported-frr` (optional `C-2`) | `test/interop/scenarios/bgp-export-filter-withdraw-only-exported-frr/` | FRR | FRR counters show 0 withdrawals for never-exported prefixes and 1 for previously exported routes denied later | `C-2` |
 
 ## Subsystems changed
 
-- `internal/component/bgp/reactor` -- AC-11 `writeWithdrawNLRIBatch` past-queue retirement/settlement with tracked `owner` and `RestoreConfigured`, AC-12 `directOriginTable` `inFlight`/`shielded`/`shieldedNewest` hand-off and shared settlement in `restoreUnsent`/`markUnanswered`, AC-13 `res.unbuilt` withdrawal + `errForwardWithdrawn` on `forwardUpdateSection` and direct unbuilt withdrawal on `reactorForwardRSSectionResult`, plus `AC-7` duplicate-LLGR-withdrawal unit test.
-- `internal/component/bgp/plugins/rib` -- AC-14 24-byte widened `bestPrevRecord` indices (`uint32` metric/next-hop, 24-bit peer + 8-bit flags), refcount/free-list recycling for `nextHops` and `metrics`, aborted-election snapshot leak fix, `ze_rib_bestpath_interner_size` description update, and `doctor-bgp-best-change-untracked` / `unrecorded` handling per Choice `C-1`.
-- `internal/component/plugin/all` -- ONLY if Choice `C-1(a)` is chosen to retire `doctor-bgp-best-change-untracked` (update `bgp_doctor_codes_test.go` and `bgp_doctor_runtime_wiring_test.go`).
-- `internal/le/interoplab/bgp` -- Add `bgp-stale-route-export-deny-frr` checker, pure predicate, unit tests, and registration (and `bgp-export-filter-withdraw-only-exported-frr` if Choice `C-2(b)`).
-- `test/interop/scenarios` -- Add `bgp-stale-route-export-deny-frr` FRR scenario configuration (and `bgp-export-filter-withdraw-only-exported-frr` if Choice `C-2(b)`).
-- `test/plugin` -- ONLY if Choice `C-2(b)` keeps `bgp-export-filter-no-spurious-withdraw.ci`.
+- `internal/component/bgp/reactor` -- AC-11 `writeWithdrawNLRIBatch` past-queue retirement/settlement with tracked `owner` and `RestoreConfigured`, AC-12 `directOriginTable` `inFlight`/`shielded`/`shieldedNewest` hand-off and shared settlement in `restoreUnsent`/`markUnanswered`, AC-13 `res.unbuilt` withdrawal + `errForwardWithdrawn` on `forwardUpdateSection` and direct unbuilt withdrawal on `reactorForwardRSSectionResult`, plus `AC-7` duplicate-LLGR-withdrawal unit test (`C-2(a)`).
+- `internal/component/bgp/plugins/rib` -- AC-14 24-byte widened `bestPrevRecord` indices (`uint32` metric/next-hop, 24-bit peer + 8-bit flags), refcount/free-list recycling for `nextHops` and `metrics`, aborted-election snapshot leak fix, `ze_rib_bestpath_interner_size` description update, and retirement of `doctor-bgp-best-change-untracked` plus `unrecorded` / `opaqueUnrecorded` maps (`C-1(a)`).
+- `internal/component/plugin/all` -- Retire `doctor-bgp-best-change-untracked` assertions in `bgp_doctor_codes_test.go` and `bgp_doctor_runtime_wiring_test.go` (`C-1(a)`).
+- `internal/le/interoplab/bgp` -- Add `bgp-stale-route-export-deny-frr` checker, pure predicate, unit tests, and registration.
+- `test/interop/scenarios` -- Add `bgp-stale-route-export-deny-frr` FRR scenario configuration.
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -511,9 +515,10 @@ Search scope across Go and non-Go sources (`internal/component/bgp/`, `pkg/plugi
 | CLI grammar (keyword before value) | N-A | None added |
 | Editor autocomplete | N-A | None added |
 | Functional test for new RPC/API | N-A | No new RPC |
-| Pipe completeness | N-A | `show rib` format unchanged unless `C-1(a)` retires unrecorded `null` rows |
+| Pipe completeness | Yes | `internal/component/bgp/plugins/rib/rib_pipeline_best.go`, `rib_bestchange.go` -- retire interner-overflow `unrecorded` `selected: null` / `| best` doctor row (`C-1(a)`); unrelated `show rib` wire-NLRI-unkeyed `null` rows stay untouched |
 | Env var registration | N-A | None added |
-| Doctor check for runtime dependencies | Yes | `internal/component/bgp/plugins/rib/doctor_codes.go`, `doctor_runtime.go` (`doctor-bgp-best-change-untracked` fate per Choice `C-1`) |
+| Doctor check for runtime dependencies | Yes | `internal/component/bgp/plugins/rib/doctor_codes.go`, `doctor_runtime.go` -- retire `doctor-bgp-best-change-untracked` (`C-1(a)`) |
+| Doctor code per problem class | Yes | Retire `doctor-bgp-best-change-untracked` (`codeDoctorBGPBestChangeUntracked`) in `bgp-rib-runtime-health` (`doctor_codes.go`, `doctor_runtime.go`, `internal/component/plugin/all/bgp_doctor_*_test.go`) because the 65536 cap is structurally eliminated (`C-1(a)`) |
 | Prometheus counters/metrics | Yes | `internal/component/bgp/plugins/rib/rib.go` (`ze_rib_bestpath_interner_size` help string references 65536 cap today) |
 | BGP family surface (new SAFI / capability / attribute) | N-A | No new family |
 
@@ -531,10 +536,10 @@ Search scope across Go and non-Go sources (`internal/component/bgp/`, `pkg/plugi
 | 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc4271.md` (`RFC4271-9.2-3` / `9.2-7` links if newly added tests verify them) |
 | 10 | Test infrastructure changed? | No | Existing FRR Docker harness reused (`test/interop/scenarios/`, `internal/le/interoplab/bgp/`) |
 | 11 | Affects daemon comparison? | Yes | `docs/comparison.md` (verify RS/forward rail export-refusal wording at line covering RS fast path deferral) |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/bgp/structural-forwarding.md` (retire one-write `restoreUnsent` gap, update full-queue withdraw and forwarded `unbuilt` prose), `docs/architecture/plugin/rib-storage-design.md` (update `uint16` / 65536 `bestPathRecord` description), `docs/architecture/doctor-and-health-checks.md` (`C-1`), `docs/architecture/testing/interop.md` (Phase 5 scenario) |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/bgp/structural-forwarding.md` (retire one-write `restoreUnsent` gap, update full-queue withdraw and forwarded `unbuilt` prose), `docs/architecture/plugin/rib-storage-design.md` (update `uint16` / 65536 `bestPathRecord` description and retire interner-overflow `doctor-bgp-best-change-untracked` / `unrecorded` prose), `docs/architecture/doctor-and-health-checks.md` (remove `doctor-bgp-best-change-untracked` from `bgp-rib-runtime-health` per `C-1(a)`), `docs/architecture/testing/interop.md` (Phase 5 scenario) |
 | 13 | Route metadata keys added/changed? | No | No metadata key changes |
 | 14 | Prometheus counters added/changed? | Yes | `internal/component/bgp/plugins/rib/rib.go` (`ze_rib_bestpath_interner_size` description) |
-| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | Only if `C-1(a)` retires `doctor-bgp-best-change-untracked` (`bgp-rib-runtime-health`) |
+| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | Retire `doctor-bgp-best-change-untracked` from `bgp-rib-runtime-health` (`docs/architecture/doctor-and-health-checks.md`, `internal/component/plugin/all/bgp_doctor_*_test.go`, `C-1(a)`) |
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | Run `./le spec citation anchors` during Phase 2..4 edits to refresh `<!-- source: ... -->` lines |
 | 17 | Existing docs show config/CLI/API examples for this area? | No | Internal protocol/bookkeeping invariants only |
 
@@ -543,7 +548,7 @@ Search scope across Go and non-Go sources (`internal/component/bgp/`, `pkg/plugi
 | Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
 |---------|-------------------------------|----------------------------------------|-------|
 | Feature declaration (`features/`) | `none: rg -n -i "best-change-untracked\|spurious withdrawal\|restoreUnsent\|unbuilt" features/` | Internal edge-case bookkeeping; feature page accurate | - |
-| User documentation (`docs/guide/`, `docs/features/`) | `docs/features/bgp-protocol.md`, `docs/guide/redistribution.md` | Both state `"suppresses"` / `"withheld from that destination"` for unapplyable modification (`AC-13` withdraws held version on unbuilt rewrite) | Phase 3 |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/features/bgp-protocol.md`, `docs/guide/redistribution.md`; `none: rg -n -i "best-change-untracked\|bestPrevInterner" docs/guide/ docs/features/` | Both state `"suppresses"` / `"withheld from that destination"` for unapplyable modification (`AC-13` withdraws held version on unbuilt rewrite) | Phase 3 |
 | Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: rg -n -i "best-change-untracked\|spurious withdrawal\|restoreUnsent\|unbuilt" website/` | No affected website copy | - |
 | Comparison (`docs/comparison.md`, `website/compare/`) | `docs/comparison.md`; `none: rg -n "export.*fail\|unbuilt" website/compare/` | `docs/comparison.md` notes RS fast path hands export failure back to plugin rail; clarify direct withdrawal on `unbuilt` (`AC-13`) | Phase 3 |
 | Wiki (`../wiki/`) | Unavailable in sandbox (`../wiki/.git` inaccessible); sync `docs/features/bgp-protocol.md` and `docs/guide/redistribution.md` downstream | Update wiki mirrors during release doc sync | post-close |
@@ -554,8 +559,8 @@ Search scope across Go and non-Go sources (`internal/component/bgp/`, `pkg/plugi
 1. **`AC-11` (Full `opQueue` withdrawal):** When a tracked plugin withdraws while `Peer.opQueue` is closed and full (or while `RestoreConfigured` keeps a configured route), `writeWithdrawNLRIBatch` settles unqueued/kept NLRIs via `endPastQueue`, retiring the plugin's queued `PeerOpAnnounce` and withdrawing any held version owned by that plugin on the wire while sparing static/default/operator/RIB/received slots.
 2. **`AC-12` (Cancelled newer write):** `directOriginTable` tracks `inFlight`, `shielded`, and `shieldedNewest` on in-flight writes (`recordAnnounced`), handing the shield to the lowest higher `seq` or transferring it on overwrite, and invoking the shared settlement tail from `restoreUnsent` and `markUnanswered` under `settleContext` so an older denied plugin version's held route is promptly withdrawn when the shielding write never lands.
 3. **`AC-13` (Unbuilt forwarded export rewrite):** Forwarded routes whose export filters accepted (`Action == OutcomeAccept`) yet failed rewrite construction (`res.unbuilt == true`) withdraw any held prior route (`mods.SetWithdraw()`, `groupRefused = stepUnbuilt`, `errForwardWithdrawn`, zero retry owed) on both `forwardUpdateSection` and direct on `reactorForwardRSSectionResult`, while unanswered filters (`res.failed && !res.unbuilt`) still drop without withdrawing.
-4. **`AC-14` (`bestPrevInterner` capacity & recycling):** All three reverse tables recycle released slots via refcounts/free-lists, indices widen inside the existing 24-byte pointer-free `bestPrevRecord` (`uint32` metrics, `uint32` next hops, 24-bit peers + 8-bit flags), non-session and session-end purges always fail over to surviving paths or withdraw cleanly, and aborted elections no longer dispatch leaked `leak`/`l3vpn` snapshots.
-5. **Interop (`bgp-stale-route-export-deny-frr`):** Read FRR 10.7.1 GR/LLGR source and prove stale export-deny reloads against FRR on the wire (`1e65b6d4bb`).
+4. **`AC-14` (`bestPrevInterner` capacity & recycling, `C-1(a)`):** All three reverse tables recycle released slots via refcounts/free-lists, indices widen inside the existing 24-byte pointer-free `bestPrevRecord` (`uint32` metrics, `uint32` next hops, 24-bit peers + 8-bit flags), non-session and session-end purges always fail over to surviving paths or withdraw cleanly, aborted elections no longer dispatch leaked `leak`/`l3vpn` snapshots, and `doctor-bgp-best-change-untracked`, interner-overflow `unrecorded` maps, and interner-overflow `show rib` `selected: null` UI rows are retired cleanly.
+5. **Settled `AC-1..AC-10` & Interop (`C-2(a)` & `bgp-stale-route-export-deny-frr`):** Add `TestRFC9494SecondLLGRWithdrawalOfSameRouteSendsNothing` (`AC-7`), accept `010e649057` + `c8a2168953` as settling `AC-1..AC-10`, read FRR 10.7.1 GR/LLGR source, and prove stale export-deny reloads against FRR on the wire (`1e65b6d4bb`) before closing this spec.
 
 ### Before and after
 1. **`AC-11` (Plugin withdraw on full closed queue):**
@@ -568,8 +573,8 @@ Search scope across Go and non-Go sources (`internal/component/bgp/`, `pkg/plugi
    - Before: Filter accepts UPDATE and asks for a modification that exceeds attr limits / fails build; `forwardUpdateSection` treats it like a hung filter (`owed++`), leaves peer holding the old route, and `rs` bounces it back.
    - After: Both `forwardUpdateSection` and `reactorForwardRSSectionResult` convert the UPDATE to a withdrawal (`adjOut` emits only if peer holds it) and settle with `errForwardWithdrawn` (no retry).
 4. **`AC-14` (>65536 next hops / MEDs on purge leaving another path):**
-   - Before: Peer 1's path is purged (`removePhysicalSource`) leaving Peer 2 with a new MED; `internMetric` saturates at 65536, returns early, and Peer 1's dead next hop remains in Loc-RIB and neighbor Adj-RIB-Out (or session-end purge drops the prefix completely).
-   - After: Freed metrics/next-hops are recycled and indices widen to 32-bit without extra memory per route; Loc-RIB and neighbors immediately switch to Peer 2.
+   - Before: Peer 1's path is purged (`removePhysicalSource`) leaving Peer 2 with a new MED; `internMetric` saturates at 65536, raises `doctor-bgp-best-change-untracked`, and Peer 1's dead next hop remains in Loc-RIB and neighbor Adj-RIB-Out (or session-end purge drops the prefix completely).
+   - After: Freed metrics/next-hops are recycled, indices widen to 32-bit/24-bit without extra memory per route, `doctor-bgp-best-change-untracked` and interner-overflow `unrecorded` maps are retired (`C-1(a)`), and Loc-RIB and neighbors immediately switch to Peer 2.
 
 ### Alternatives set aside
 
@@ -580,17 +585,19 @@ Search scope across Go and non-Go sources (`internal/component/bgp/`, `pkg/plugi
 | (`AC-14`) Refcount + free-list only while keeping 16-bit indices (65536 cap) | Fails when >65536 distinct next hops or MEDs are simultaneously live |
 | (`AC-14`) Keep 16-bit tables + per-shard overflow side-map | Duplicates every `bestPrevStore` reader/writer (`collectBestPaths`, `gatherAggregateContributors`, `rib_leak`, `withdrawIfUnheld`, `show rib`) with higher memory/route than widening in place |
 | (`AC-14`) Elect & install into Loc-RIB without a `bestPrev` record on overflow | Breaks `purgeBestPrevSlot`, `withdrawIfUnheld`, BMP/redistribution `collectBestPaths`, aggregates, VRF leak reloads, and `show rib \| best` invariants |
+| (`C-1(b)`) Keep `doctor-bgp-best-change-untracked` and `unrecorded` maps behind a raised 16.7M/4.29B cap | Retains dead `unrecorded`/`opaqueUnrecorded` maps and UI paths for a limit practically unreachable after `bestPrevRecord` widening (rejected by Thomas, 2026-12-31) |
+| (`C-2(b)`) Require `bgp-export-filter-withdraw-only-exported-frr`, `bgp-export-filter-no-spurious-withdraw.ci`, and `./le perf` RSS before closing this P1 release fix | Core `AC-1..AC-10` mechanism already landed and unit-tested (`010e649057`, `c8a2168953`); adding `TestRFC9494SecondLLGRWithdrawalOfSameRouteSendsNothing` suffices (rejected by Thomas, 2026-12-31) |
 
 ### Documents departed from
 
-`none`. Existing `docs/architecture/bgp/structural-forwarding.md` ("One gap is known" at `restoreUnsent`, and forwarded `unbuilt` scope) and `docs/architecture/plugin/rib-storage-design.md` (`uint16` / 65536 `bestPathRecord` narrative) are updated in the implementing phases to match fixed code (`ai/rules/documentation.md`).
+`none`. Existing `docs/architecture/bgp/structural-forwarding.md` ("One gap is known" at `restoreUnsent`, and forwarded `unbuilt` scope), `docs/architecture/plugin/rib-storage-design.md` (`uint16` / 65536 `bestPathRecord` narrative and interner-overflow `unrecorded` prose), and `docs/architecture/doctor-and-health-checks.md` (`bgp-rib-runtime-health` `doctor-bgp-best-change-untracked`) are updated in the implementing phases to match fixed code (`ai/rules/documentation.md`).
 
 ### Choices for Thomas
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | Fate of the 65536 cap and `doctor-bgp-best-change-untracked` after `AC-14` (`internal/component/bgp/plugins/rib/doctor_codes.go`, `rib_bestchange.go`) | With `bestPrevRecord` widened in its existing 24 bytes to 32-bit next-hops/metrics (4.29B), 24-bit peers (16.7M), and refcount/free-lists on all three tables, 65536 saturation disappears. **(a) Recommended:** Retire `doctor-bgp-best-change-untracked`, `unrecorded` maps, and unrecorded `show rib` `selected: null` UI (`bgp_doctor_codes_test.go`, `bgp_doctor_runtime_wiring_test.go`) because the cap is structurally gone; **(b)** Keep `doctor-bgp-best-change-untracked` + `unrecorded` maps wired behind a raised cap field (16.7M peers / 4.29B next-hops & metrics, overridable in unit tests) to preserve `spec-show-rib-5` AC-20 UI contracts and doctor check parity | |
-| C-2 | Remaining historical `AC-1..AC-10` verification artifacts (`bgp-export-filter-withdraw-only-exported-frr` FRR scenario, `bgp-export-filter-no-spurious-withdraw.ci`, `./le perf` RSS bound; Note: `AC-7` duplicate-LLGR-withdrawal unit test adds directly to `internal/component/bgp/reactor/`) | **(a) Recommended:** Add the cheap `AC-7` duplicate-LLGR-withdrawal unit test here, accept `010e649057` + `c8a2168953` (`TestValidationHeldPathWithdrawsOnlyAdvertised` + `adj_rib_out_reclaim_test.go`) as settling `AC-1..AC-10`, and close this spec once `AC-11..AC-14` + `bgp-stale-route-export-deny-frr` land (splitting any desired extra `AC-1..AC-10` `.ci`/FRR/perf campaign into `plan/post-release/` or `plan/release/validation/` validation work per Disposition); **(b)** Keep `bgp-export-filter-withdraw-only-exported-frr`, `bgp-export-filter-no-spurious-withdraw.ci`, and `./le perf` RSS inside this P1 release spec before closing it | |
+| C-1 | Fate of the 65536 cap and `doctor-bgp-best-change-untracked` after `AC-14` (`internal/component/bgp/plugins/rib/doctor_codes.go`, `rib_bestchange.go`) | With `bestPrevRecord` widened in its existing 24 bytes to 32-bit next-hops/metrics (4.29B), 24-bit peers (16.7M), and refcount/free-lists on all three tables, 65536 saturation disappears. **(a) Recommended:** Retire `doctor-bgp-best-change-untracked`, `unrecorded` maps, and unrecorded `show rib` `selected: null` UI (`bgp_doctor_codes_test.go`, `bgp_doctor_runtime_wiring_test.go`) because the cap is structurally gone; **(b)** Keep `doctor-bgp-best-change-untracked` + `unrecorded` maps wired behind a raised cap field (16.7M peers / 4.29B next-hops & metrics, overridable in unit tests) to preserve `spec-show-rib-5` AC-20 UI contracts and doctor check parity | **(a) Approved (Thomas, 2026-12-31)** |
+| C-2 | Remaining historical `AC-1..AC-10` verification artifacts (`bgp-export-filter-withdraw-only-exported-frr` FRR scenario, `bgp-export-filter-no-spurious-withdraw.ci`, `./le perf` RSS bound; Note: `AC-7` duplicate-LLGR-withdrawal unit test adds directly to `internal/component/bgp/reactor/`) | **(a) Recommended:** Add the cheap `AC-7` duplicate-LLGR-withdrawal unit test here, accept `010e649057` + `c8a2168953` (`TestValidationHeldPathWithdrawsOnlyAdvertised` + `adj_rib_out_reclaim_test.go`) as settling `AC-1..AC-10`, and close this spec once `AC-11..AC-14` + `bgp-stale-route-export-deny-frr` land (splitting any desired extra `AC-1..AC-10` `.ci`/FRR/perf campaign into `plan/post-release/` or `plan/release/validation/` validation work per Disposition); **(b)** Keep `bgp-export-filter-withdraw-only-exported-frr`, `bgp-export-filter-no-spurious-withdraw.ci`, and `./le perf` RSS inside this P1 release spec before closing it | **(a) Approved (Thomas, 2026-12-31)** |
 
 ## Implementation Steps
 
@@ -598,11 +605,11 @@ Search scope across Go and non-Go sources (`internal/component/bgp/`, `pkg/plugi
    - Verify: new tests compile and fail specifically for `AC-11..AC-14`.
 2. **Phase 2: `AC-11` & `AC-12` (unblocked direct-origin fixes in `internal/component/bgp/reactor`)** -- Thread optional `owner` into `writeWithdrawNLRIBatch` to run `endPastQueue` on `ErrOpQueueFull` / `RestoreConfigured && queued` (plus `SameIssuer` retained check in `retireQueuedVersions`); add `inFlight`/`shielded`/`shieldedNewest` hand-off in `directOriginTable` and call shared settlement helper from `restoreUnsent` / `markUnanswered`; update `docs/architecture/bgp/structural-forwarding.md` and the three owned reactor journal rows.
    - Verify: scoped `./le test unit pkg path ./internal/component/bgp/reactor/ vet`.
-3. **Phase 3: `AC-13` (unblocked forward-rail `unbuilt` fixes in `internal/component/bgp/reactor`)** -- Handle `res.unbuilt` explicitly in `forwardUpdateSection` (`groupRefused = stepUnbuilt`, `IsEOR()` guard, `errForwardWithdrawn`) and `reactorForwardRSSectionResult` (`if res.failed && !res.unbuilt`, avoiding double refusal counting); add `AC-7` duplicate-LLGR-withdrawal unit test; update `docs/architecture/bgp/structural-forwarding.md`, `docs/features/bgp-protocol.md`, `docs/guide/redistribution.md`, `docs/comparison.md`, and the `AC-13` journal row.
+3. **Phase 3: `AC-13` & `AC-7` (`internal/component/bgp/reactor`)** -- Handle `res.unbuilt` explicitly in `forwardUpdateSection` (`groupRefused = stepUnbuilt`, `IsEOR()` guard, `errForwardWithdrawn`) and `reactorForwardRSSectionResult` (`if res.failed && !res.unbuilt`, avoiding double refusal counting); add `TestRFC9494SecondLLGRWithdrawalOfSameRouteSendsNothing` (`AC-7`, `C-2(a)`); update `docs/architecture/bgp/structural-forwarding.md`, `docs/features/bgp-protocol.md`, `docs/guide/redistribution.md`, `docs/comparison.md`, and the `AC-13` journal row.
    - Verify: scoped `./le test unit pkg path ./internal/component/bgp/reactor/ vet`.
-4. **Phase 4: `AC-14` (`internal/component/bgp/plugins/rib`, after Choice `C-1`)** -- Widen `bestPrevRecord` / `bestPrevSibling` indices inside 24B/8B pointer-free layout, add refcount/free-list recycling on `nextHops` and `metrics`, clear aborted `snaps`, update `ze_rib_bestpath_interner_size` and `doctor-bgp-best-change-untracked` per `C-1`, update `docs/architecture/plugin/rib-storage-design.md` (and `doctor-and-health-checks.md` if `C-1(a)`), and mark journal row fixed.
-   - Verify: scoped `./le test unit pkg path ./internal/component/bgp/plugins/rib/ vet` and `BenchmarkBestPathRecordHeapFootprint` (plus `./internal/component/plugin/all/` if `C-1(a)`).
-5. **Phase 5: Interop (`bgp-stale-route-export-deny-frr`, plus `C-2` tests)** -- Read FRR 10.7.1 GR/LLGR source and record facts in `docs/architecture/testing/interop.md`; author `bgp-stale-route-export-deny-frr` in `test/interop/scenarios/` and `internal/le/interoplab/bgp/` verifying commit `1e65b6d4bb` on the wire (and execute any `C-2(b)` items if chosen); run `./le doc check all` and `./le rfc check`.
+4. **Phase 4: `AC-14` (`internal/component/bgp/plugins/rib` & `internal/component/plugin/all`, `C-1(a)`)** -- Widen `bestPrevRecord` / `bestPrevSibling` indices inside 24B/8B pointer-free layout, add refcount/free-list recycling on `nextHops` and `metrics`, clear aborted `snaps`, update `ze_rib_bestpath_interner_size`, retire `doctor-bgp-best-change-untracked`, `unrecorded` / `opaqueUnrecorded` maps, and interner-overflow `show rib` `selected: null` UI (`bgp_doctor_codes_test.go`, `bgp_doctor_runtime_wiring_test.go`), update `docs/architecture/plugin/rib-storage-design.md` and `docs/architecture/doctor-and-health-checks.md`, and mark journal row fixed.
+   - Verify: scoped `./le test unit pkg path ./internal/component/bgp/plugins/rib/ vet`, `./le test unit pkg path ./internal/component/plugin/all/ vet`, and `BenchmarkBestPathRecordHeapFootprint`.
+5. **Phase 5: Interop (`bgp-stale-route-export-deny-frr`)** -- Read FRR 10.7.1 GR/LLGR source and record facts in `docs/architecture/testing/interop.md`; author `bgp-stale-route-export-deny-frr` in `test/interop/scenarios/` and `internal/le/interoplab/bgp/` verifying commit `1e65b6d4bb` on the wire; run `./le doc check all` and `./le rfc check`.
    - Verify: live Docker interop scenario passes on Linux (`claude` via `./le coord host`), scoped Go tests + lint green.
 
 ### Critical Review Checklist
@@ -692,10 +699,10 @@ Search scope across Go and non-Go sources (`internal/component/bgp/`, `pkg/plugi
 - [ ] Integration and Documentation checklists answered cleanly
 
 ### Goal Gates (MUST pass)
-- [ ] Active `AC-11..AC-14` and `bgp-stale-route-export-deny-frr` all demonstrated (`AC-1..AC-10` settled per Disposition and `C-2`)
+- [ ] Active `AC-11..AC-14`, `AC-7` duplicate-LLGR-withdrawal dedup unit test, and `bgp-stale-route-export-deny-frr` all demonstrated (`AC-1..AC-10` settled per Disposition and `C-2(a)`)
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] Scoped package unit tests (`./le test unit pkg path ./internal/component/bgp/reactor/ vet`, `./le test unit pkg path ./internal/component/bgp/plugins/rib/ vet`), lint, and Docker interop (`bgp-stale-route-export-deny-frr`) pass after edits (no `./le verify`)
+- [ ] Scoped package unit tests (`./le test unit pkg path ./internal/component/bgp/reactor/ vet`, `./le test unit pkg path ./internal/component/bgp/plugins/rib/ vet`, `./le test unit pkg path ./internal/component/plugin/all/ vet`), lint, and Docker interop (`bgp-stale-route-export-deny-frr`) pass after edits (no `./le verify`)
 - [ ] Integration and Documentation checklists updated with evidence
 - [ ] Architectural Verification table filled
 - [ ] Critical Review passes, and `ai/rules/quality.md` is satisfied
@@ -706,5 +713,4 @@ Search scope across Go and non-Go sources (`internal/component/bgp/`, `pkg/plugi
 - [ ] Tests FAIL (paste output)
 - [ ] Tests PASS (paste output)
 - [ ] Boundary tests for all numeric inputs
-- [ ] Functional `.ci` tests if `C-2(b)` is chosen
 - [ ] Interop test `bgp-stale-route-export-deny-frr` passes against FRR
