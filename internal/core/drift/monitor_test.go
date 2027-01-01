@@ -172,24 +172,27 @@ func requireNoSeries(t *testing.T, reg *metrics.PrometheusRegistry, when, series
 
 // VALIDATES: AC-1, AC-2 -- a subsystem that goes clean, drifted, unavailable,
 // error, clean raises one warning, keeps it while nobody can read the
-// dataplane, and clears it on clean; the findings gauge is absent, never 0,
-// for a sweep that measured nothing; each sweep counts one check by status.
-// PREVENTS: a false 0 over an unreadable dataplane, and a failed read clearing
-// a real warning. Red when sweep sets 0 or clears for StatusUnavailable or
-// StatusError.
+// dataplane, and clears it on clean; the differences keep their value, and the
+// state says unavailable or unreadable, for a sweep that measured nothing; each
+// sweep counts one check by result.
+// PREVENTS: a false 0 or a false clean over an unreadable dataplane, and a failed
+// read clearing a real warning. Red when sweep publishes 0 or clean, or clears,
+// for StatusUnavailable or StatusError.
 func TestDriftMonitorTransitionsAndNoFalseZero(t *testing.T) {
 	answer, _ := registerAnswer(t, "mon-fib")
 	_, clk, timer, reg := startMonitor(t)
-	const findings = `ze_dataplane_drift_findings{subsystem="mon-fib"}`
+	findings := differencesSeries("mon-fib")
 
-	requireNoSeries(t, reg, "before the first sweep", findings)
+	requireState(t, reg, "before the first sweep", "mon-fib", "not-checked")
 
 	timer = clk.sweep(t, timer)
+	requireState(t, reg, "clean", "mon-fib", "clean")
 	requireSeries(t, reg, "clean", findings+" 0")
 	requireWarningCount(t, 0, "clean")
 
 	answer.Store(&Report{Status: StatusDrifted, Checked: 9, Drifted: 3})
 	timer = clk.sweep(t, timer)
+	requireState(t, reg, "drifted", "mon-fib", "drifted")
 	requireSeries(t, reg, "drifted", findings+" 3")
 	requireWarningCount(t, 1, "drifted")
 	first := driftWarnings()[0]
@@ -212,20 +215,26 @@ func TestDriftMonitorTransitionsAndNoFalseZero(t *testing.T) {
 		t.Fatalf("warning message = %q, want the new count 5", changed.Message)
 	}
 
-	for _, unreadable := range []Status{StatusUnavailable, StatusError} {
-		answer.Store(&Report{Status: unreadable})
+	for _, unread := range []struct {
+		status Status
+		state  string
+	}{
+		{StatusUnavailable, "unavailable"},
+		{StatusError, "unreadable"},
+	} {
+		when := string(unread.status)
+		answer.Store(&Report{Status: unread.status})
 		timer = clk.sweep(t, timer)
-		requireNoSeries(t, reg, string(unreadable), findings)
-		requireWarningCount(t, 1, string(unreadable))
+		requireState(t, reg, when, "mon-fib", unread.state)
+		requireSeries(t, reg, when, findings+" 5")
+		requireWarningCount(t, 1, when)
 	}
 
 	answer.Store(&Report{Status: StatusClean})
 	clk.sweep(t, timer)
-	requireSeries(t, reg, "clean again", findings+" 0",
-		`ze_dataplane_drift_checks_total{status="clean",subsystem="mon-fib"} 2`,
-		`ze_dataplane_drift_checks_total{status="drifted",subsystem="mon-fib"} 3`,
-		`ze_dataplane_drift_checks_total{status="unavailable",subsystem="mon-fib"} 1`,
-		`ze_dataplane_drift_checks_total{status="error",subsystem="mon-fib"} 1`)
+	requireState(t, reg, "clean again", "mon-fib", "clean")
+	requireSeries(t, reg, "clean again", findings+" 0")
+	requireChecks(t, reg, "clean again", "mon-fib", "2", "3", "1", "1")
 	requireWarningCount(t, 0, "clean again")
 }
 
@@ -239,14 +248,17 @@ func TestDriftMonitorUncountedDriftIsNotZero(t *testing.T) {
 
 	answer.Store(&Report{Status: StatusDrifted})
 	clk.sweep(t, timer)
-	requireSeries(t, reg, "uncounted drift", `ze_dataplane_drift_findings{subsystem="mon-uncounted"} 1`)
+	requireState(t, reg, "uncounted drift", "mon-uncounted", "drifted")
+	requireSeries(t, reg, "uncounted drift", differencesSeries("mon-uncounted")+" 1")
 }
 
 // VALIDATES: AC-2 -- a subsystem that is undeclared for less than ten minutes
-// keeps its warning and loses its gauge series; past ten minutes the warning
-// goes; a subsystem that comes back in between starts the count again.
-// PREVENTS: a plugin restart clearing a real warning, and a removed plugin
-// leaving one for ever. Red when expireAbsent clears at once, or never.
+// keeps its warning and its number, with the state unreadable; past ten minutes
+// the warning and every series go; a subsystem that comes back in between starts
+// the count again.
+// PREVENTS: a plugin restart clearing a real warning or looking clean, and a
+// removed plugin leaving either for ever. Red when expireAbsent or follow clears
+// at once, or never.
 func TestDriftMonitorAbsentSubsystem(t *testing.T) {
 	answer, unregister := registerAnswer(t, "mon-absent")
 	_, clk, timer, reg := startMonitor(t)
@@ -258,13 +270,15 @@ func TestDriftMonitorAbsentSubsystem(t *testing.T) {
 
 	unregister()
 	timer = clk.sweep(t, timer) // absent since now
-	requireNoSeries(t, reg, "absent", `ze_dataplane_drift_findings{subsystem="mon-absent"}`)
+	requireState(t, reg, "absent", "mon-absent", "unreadable")
+	requireSeries(t, reg, "absent", differencesSeries("mon-absent")+" 2")
 	timer = clk.sweep(t, timer) // absent for 300 s
 	requireWarningCount(t, 1, "absent for 300 s")
 
 	back, unregisterAgain := registerAnswer(t, "mon-absent")
 	back.Store(&Report{Status: StatusUnavailable})
 	timer = clk.sweep(t, timer)
+	requireState(t, reg, "came back", "mon-absent", "unavailable")
 	unregisterAgain()
 	timer = clk.sweep(t, timer) // absent since now, again
 	timer = clk.sweep(t, timer) // absent for 300 s
@@ -272,10 +286,11 @@ func TestDriftMonitorAbsentSubsystem(t *testing.T) {
 
 	clk.sweep(t, timer) // absent for 600 s
 	requireWarningCount(t, 0, "absent for 600 s")
+	requireNoSeries(t, reg, "absent for 600 s", `"mon-absent"`)
 }
 
 // VALIDATES: a plugin cannot choose a metric label: an unknown status counts as
-// error, and a report under a name nobody declared is not published.
+// unreadable, and a report under a name nobody declared is not published.
 // PREVENTS: metric series and warnings growing with the text a plugin sends.
 // Red when sweep uses r.Status, or skips the check of the declared names.
 func TestDriftMonitorBoundsPluginText(t *testing.T) {
@@ -289,7 +304,8 @@ func TestDriftMonitorBoundsPluginText(t *testing.T) {
 	_, clk, timer, reg := startMonitor(t)
 
 	clk.sweep(t, timer)
-	requireSeries(t, reg, "unknown status", `ze_dataplane_drift_checks_total{status="error",subsystem="mon-remote"} 1`)
+	requireState(t, reg, "unknown status", "mon-remote", "unreadable")
+	requireChecks(t, reg, "unknown status", "mon-remote", "0", "0", "0", "1")
 	requireNoSeries(t, reg, "unknown status", "sideways")
 	requireNoSeries(t, reg, "undeclared name", "mon-invented")
 	requireWarningCount(t, 0, "undeclared name")
@@ -297,10 +313,11 @@ func TestDriftMonitorBoundsPluginText(t *testing.T) {
 
 // VALIDATES: AC-6 -- a new interval replaces the running wait, the same interval
 // leaves it alone, zero stops the sweeps and withdraws the warning and the
-// findings series, and a later interval starts them again.
-// PREVENTS: an unrelated reload restarting the wait, and a warning that nothing
-// can clear once sweeps are off. Red when setInterval always wakes the worker,
-// or withdraw is not called.
+// numbers, with the state not-configured, and a later interval starts them again
+// from 0.
+// PREVENTS: an unrelated reload restarting the wait, and a warning or a number
+// that nothing can correct once sweeps are off. Red when setInterval always wakes
+// the worker, withdraw is not called, or the numbers stay with sweeps off.
 func TestDriftMonitorIntervalChanges(t *testing.T) {
 	answer, _ := registerAnswer(t, "mon-interval")
 	m, clk, timer, reg := startMonitor(t)
@@ -319,10 +336,14 @@ func TestDriftMonitorIntervalChanges(t *testing.T) {
 	answer.Store(&Report{Status: StatusDrifted, Drifted: 1})
 	replaced = clk.sweep(t, replaced)
 	requireWarningCount(t, 1, "drifted")
+	requireState(t, reg, "drifted", "mon-interval", "drifted")
+	requireSeries(t, reg, "drifted", differencesSeries("mon-interval")+" 1")
+	requireChecks(t, reg, "drifted", "mon-interval", "0", "1", "0", "0")
 
 	// The worker reads the newest interval alone, so the test waits until it
-	// has seen zero: that is when it stops the timer, before it withdraws. The
-	// next armed timer then shows that the withdrawal is complete.
+	// has seen zero: that is when it stops the timer, after it withdrew the
+	// numbers and before it withdraws the warning. The next armed timer then
+	// shows that the withdrawal of the warning is complete.
 	m.setInterval(0)
 	deadline := time.After(awaitLimit)
 	for !replaced.stopped.Load() {
@@ -332,13 +353,19 @@ func TestDriftMonitorIntervalChanges(t *testing.T) {
 		default:
 		}
 	}
+	requireState(t, reg, "sweeps off", "mon-interval", "not-configured")
+	requireNoNumbers(t, reg, "sweeps off", "mon-interval")
+
 	m.setInterval(120 * time.Second)
 	timer = clk.await(t, 120*time.Second)
-	requireWarningCount(t, 0, "sweeps off")
-	requireNoSeries(t, reg, "sweeps off", `ze_dataplane_drift_findings{subsystem="mon-interval"}`)
+	requireWarningCount(t, 0, "sweeps off and on")
+	requireState(t, reg, "sweeps off and on", "mon-interval", "not-checked")
+	requireSeries(t, reg, "sweeps off and on", differencesSeries("mon-interval")+" 0")
+	requireChecks(t, reg, "sweeps off and on", "mon-interval", "0", "0", "0", "0")
 
 	clk.sweep(t, timer)
 	requireWarningCount(t, 1, "sweeps on again")
+	requireSeries(t, reg, "sweeps on again", differencesSeries("mon-interval")+" 1")
 }
 
 // VALIDATES: Interval tells "nobody set it" from "set to zero".
@@ -368,12 +395,14 @@ func TestDriftMonitorRegistryReplaced(t *testing.T) {
 	m.setMetricsRegistry(second)
 	answer.Store(&Report{Status: StatusDrifted, Drifted: 4})
 	timer = clk.sweep(t, timer)
-	requireSeries(t, second, "second registry", `ze_dataplane_drift_findings{subsystem="mon-registry"} 4`)
+	requireSeries(t, second, "second registry", differencesSeries("mon-registry")+" 4")
+	requireChecks(t, second, "second registry", "mon-registry", "0", "1", "0", "0")
 
 	m.setMetricsRegistry(nil)
 	answer.Store(&Report{Status: StatusDrifted, Drifted: 6})
 	clk.sweep(t, timer)
-	requireSeries(t, second, "no registry", `ze_dataplane_drift_findings{subsystem="mon-registry"} 4`)
+	requireSeries(t, second, "no registry", differencesSeries("mon-registry")+" 4")
+	requireChecks(t, second, "no registry", "mon-registry", "0", "1", "0", "0")
 	if got := driftWarnings(); len(got) != 1 || !strings.Contains(got[0].Message, "6 finding(s)") {
 		t.Fatalf("warnings without a registry = %+v, want one with 6 findings", got)
 	}
@@ -406,7 +435,10 @@ func TestDriftMonitorStopCancelsSweep(t *testing.T) {
 		t.Fatalf("stop took %v, so it waited for the check timeout and did not cancel", took)
 	}
 	requireWarningCount(t, 0, "stopped sweep")
-	requireNoSeries(t, reg, "stopped sweep", "mon-slow")
+	// The series are there since the start, and hold what they held before a check.
+	requireState(t, reg, "stopped sweep", "mon-slow", "not-checked")
+	requireSeries(t, reg, "stopped sweep", differencesSeries("mon-slow")+" 0")
+	requireChecks(t, reg, "stopped sweep", "mon-slow", "0", "0", "0", "0")
 }
 
 // VALIDATES: start, stop, setInterval and setMetricsRegistry are safe together

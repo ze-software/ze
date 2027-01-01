@@ -29,6 +29,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
@@ -1498,7 +1499,12 @@ func (e *engineStartupSink) readyParamsRefused(err error) {
 // Ready->Running barrier and before the final OK. The handshake can still
 // fail after it, so a plugin left out then has already signaled, and its
 // share stays counted (startup_api_count.go).
+//
+// It also tells the drift monitor to read the declared dataplanes again. Stage 1
+// is too early for that: listPluginDriftSubsystems lists a plugin from
+// StageRunning on.
 func (e *engineStartupSink) onRunning() {
+	drift.DeclarationsChanged()
 	e.s.signalAPIReady(e.proc)
 }
 

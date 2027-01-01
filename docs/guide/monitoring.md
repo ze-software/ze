@@ -411,20 +411,54 @@ Ze collects host metrics once when the exporter starts and again every 30 second
 ### Dataplane Drift Metrics
 
 The [background drift checks](production-diagnostics.md#background-checks) publish
-two metrics after each check:
+three metrics for each dataplane that a running plugin checks: `firewall`, `fib-kernel`,
+`fib-vpp`, `interface` or `ipsec`. In each of them, `about` is `drift`.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_dataplane_drift_findings` | gauge | `subsystem` | Differences the last check found between what Ze programmed and what the dataplane holds. `0` means that the dataplane was read and matches |
-| `ze_dataplane_drift_checks_total` | counter | `subsystem`, `status` | Checks by outcome: `clean`, `drifted`, `unavailable` or `error` |
+| `ze_dataplane_state` | gauge | `dataplane`, `about`, `state` | One series for each state: 1 for the one that holds, 0 for the others |
+| `ze_dataplane_differences` | gauge | `dataplane`, `about` | Differences between what Ze programmed and what the dataplane holds, from the last check that could read it |
+| `ze_dataplane_checks_total` | counter | `dataplane`, `about`, `result` | Background checks by result: `clean`, `drifted`, `unavailable` or `unreadable` |
 
-`ze_dataplane_drift_findings` has no series for a subsystem that the last check
-could not read, for one that is gone, or while `system diagnostics drift-interval`
-is 0. An absent series is never a clean dataplane, so alert on the `unavailable`
-and `error` counts too. Neither metric exists before the first check, one full
-interval after Ze starts, and `show system drift` changes neither.
-<!-- source: internal/core/drift/monitor.go -- sweep, withdraw -->
-<!-- source: internal/core/drift/monitor_metrics.go -- SetMetricsRegistry, deleteFindings -->
+```
+ze_dataplane_state{dataplane="fib-vpp",about="drift",state="drifted"} 1
+ze_dataplane_state{dataplane="fib-vpp",about="drift",state="clean"} 0
+ze_dataplane_differences{dataplane="fib-vpp",about="drift"} 3
+ze_dataplane_checks_total{dataplane="fib-vpp",about="drift",result="drifted"} 1
+```
+
+| State | Meaning |
+|-------|---------|
+| `clean` | The last check found no difference |
+| `drifted` | The last check found differences |
+| `unreadable` | The last check failed, or the plugin did not answer or is not running |
+| `unavailable` | The dataplane cannot be checked now, for example before VPP connects. For the firewall on VPP this lasts, because Ze does not read the firewall back from VPP |
+| `not-checked` | The checks are on, and none has run yet |
+| `not-configured` | `system diagnostics drift-interval` is 0, so the checks are off |
+
+The series are there as soon as the plugin runs, before the first check. A check that
+cannot read the dataplane changes the state and leaves `ze_dataplane_differences` at its
+last value, so trust that number only in the states `clean` and `drifted`. With an
+interval of 0 the state stays, and the other two metrics go. They come back at 0 when you
+turn the checks on. When a plugin is removed, its series go after ten minutes or more,
+so a plugin that restarts leaves no gap. `show system drift` changes none of them.
+
+Alert on drift, and on a dataplane that nobody could read:
+
+```
+- alert: DataplaneDrift
+  expr: ze_dataplane_state{about="drift",state="drifted"} == 1
+- alert: DataplaneNotRead
+  expr: sum without (state) (ze_dataplane_state{about="drift",state=~"unreadable|unavailable"}) >= 1
+  for: 15m
+```
+
+15 minutes are three checks at the default interval of 300 seconds. With
+`firewall backend vpp`, add `dataplane!="firewall"` to the second alert, because that
+state does not end.
+<!-- source: internal/core/drift/monitor.go -- run, sweep -->
+<!-- source: internal/core/drift/monitor_metrics.go -- dataplaneStates, monitorSeries, newMonitorVectors -->
+<!-- test: internal/core/drift/monitor_series_test.go TestDriftSeriesArePresentBeforeTheFirstSweep, TestDriftSeriesFollowEachOutcome, TestDriftSeriesFollowTheInterval, TestDriftSeriesSurviveAPluginRestart -->
 
 ### Contained Panics
 <!-- source: internal/core/taskguard/guard.go -- MetricName, Guard.SetMetricsRegistry, Guard.Task -->

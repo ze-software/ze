@@ -1447,8 +1447,8 @@ off:
 | A subsystem that is gone, because its plugin was removed or stopped | Is cleared after ten minutes |
 
 With `drift-interval 0`, Ze withdraws these warnings at once, because nothing
-would correct them. The metrics of the background checks are in
-[Prometheus metrics](monitoring.md#dataplane-drift-metrics).
+would correct them. The metrics of the background checks, and the alerts to write on
+them, are in [Prometheus metrics](monitoring.md#dataplane-drift-metrics).
 <!-- source: internal/core/drift/monitor.go -- SetInterval, sweep, raiseWarning, expireAbsent, withdraw -->
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- leaf drift-interval -->
 <!-- source: cmd/ze/hub/main_system.go -- applyDriftInterval -->

@@ -1733,7 +1733,8 @@ Three places expose VPP state through ze:
 
    A commit of `fib vpp` does not wait for a check that runs. A commit that removes a
    network instance with routes needs an answer from VPP, which gives none while it lists
-   a table. It can then run out of time and change nothing: commit again.
+   a table. If it runs out of time, the commit is rolled back: Ze installs the routes of
+   that network instance that are already out of VPP again. Then commit again.
 <!-- source: internal/plugins/fib/vpp/drift.go -- checkDriftWhile, compareWithVPP, hiddenRoute -->
 <!-- source: internal/plugins/fib/vpp/drift_record.go -- routeForm, appendPath -->
 4. **The `show vpp` commands.** `show vpp` reports structured VPP lifecycle

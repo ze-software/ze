@@ -67,14 +67,15 @@ func requireDriftInterval(t *testing.T, want time.Duration, when string) {
 	require.Equal(t, want, got, when)
 }
 
-// requireDriftMetrics asserts that the monitor registered both of its series in
+// requireDriftMetrics asserts that the monitor registered all of its metrics in
 // reg. Names lists a vector with no sample too, so no sweep has to run.
 func requireDriftMetrics(t *testing.T, reg *metrics.PrometheusRegistry) {
 	t.Helper()
 	names, err := reg.Names()
 	require.NoError(t, err)
-	require.Contains(t, names, "ze_dataplane_drift_findings")
-	require.Contains(t, names, "ze_dataplane_drift_checks_total")
+	require.Contains(t, names, "ze_dataplane_state")
+	require.Contains(t, names, "ze_dataplane_differences")
+	require.Contains(t, names, "ze_dataplane_checks_total")
 }
 
 // registryOnlyExporter is a prepared exporter that opens no listener.

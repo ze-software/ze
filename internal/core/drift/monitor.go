@@ -1,6 +1,6 @@
 // Design: docs/architecture/diagnostics/production-diagnostics.md -- background dataplane drift monitor
-// Related: drift.go -- CheckAll and Subsystems, which each sweep reads
-// Related: monitor_metrics.go -- the metric series a sweep publishes
+// Related: drift.go -- CheckAll and Subsystems, which the worker reads, and DeclarationsChanged, which wakes it
+// Related: monitor_metrics.go -- the metric series the worker publishes
 // Related: register.go -- CodeDoctorDataplaneDrift, the code of the warnings raised here
 
 package drift
@@ -9,7 +9,6 @@ import (
 	"context"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/clock"
@@ -19,8 +18,8 @@ import (
 )
 
 const (
-	// absenceGrace is how long a warned subsystem must stay undeclared before
-	// its warning is cleared. A plugin that restarts is undeclared too, and the
+	// absenceGrace is how long a subsystem must stay undeclared before its
+	// warning and its metrics go. A plugin that restarts is undeclared too, and the
 	// plugin manager gives up on a failing plugin after 20 respawns, at most 5
 	// a minute. Ten minutes is longer than that cycle, so a subsystem absent
 	// for this long was removed or has stopped for good.
@@ -48,12 +47,13 @@ type warnedSubsystem struct {
 }
 
 // monitorState is the background drift monitor: one worker goroutine that runs
-// one sweep at a time. Start creates the worker, SetInterval wakes it through
-// wake, and Stop cancels it and waits for its end.
+// one sweep at a time. Start creates the worker, SetInterval and
+// DeclarationsChanged wake it through wake, and Stop cancels it and waits for its
+// end.
 type monitorState struct {
-	clk     clock.Clock
-	wake    chan struct{} // capacity 1: several interval changes need one wake-up
-	metrics atomic.Pointer[monitorMetrics]
+	clk    clock.Clock
+	wake   chan struct{} // capacity 1: several changes need one wake-up
+	series monitorSeries
 
 	// lifecycleMu serializes start and stop, which wait for the worker. The
 	// worker takes only mu, so that wait cannot deadlock.
@@ -63,45 +63,46 @@ type monitorState struct {
 	interval time.Duration // intervalUnset until the first setInterval
 	cancel   context.CancelFunc
 	done     chan struct{}
+	unwatch  func() // ends the wake-ups of DeclarationsChanged
 
-	// The worker alone uses these two maps. They survive stop, so a later
-	// start can still clear what the earlier worker raised.
-	warned    map[string]warnedSubsystem
-	published map[string]struct{}
+	// The worker alone uses this map. It survives stop, so a later start can
+	// still clear what the earlier worker raised.
+	warned map[string]warnedSubsystem
 }
 
 var monitor = newMonitor(clock.RealClock{})
 
 func newMonitor(clk clock.Clock) *monitorState {
 	return &monitorState{
-		clk:       clk,
-		wake:      make(chan struct{}, 1),
-		interval:  intervalUnset,
-		warned:    make(map[string]warnedSubsystem),
-		published: make(map[string]struct{}),
+		clk:      clk,
+		wake:     make(chan struct{}, 1),
+		series:   monitorSeries{dataplanes: make(map[string]*publishedDataplane)},
+		interval: intervalUnset,
+		warned:   make(map[string]warnedSubsystem),
 	}
 }
 
 // Start launches the background drift monitor. It sweeps nothing until
 // SetInterval gave it an interval above zero. The first sweep runs one full
 // interval after Start, because the dataplane of a daemon that is still
-// starting does not match yet. Repeated calls while running do nothing.
+// starting does not match yet. The metrics of each declared subsystem are there
+// before that sweep. Repeated calls while running do nothing.
 // Callers MUST pair Start with Stop. Safe for concurrent use.
 func Start() { monitor.start() }
 
 // Stop cancels the monitor, a running sweep included, and waits until its
-// goroutine ends. A canceled sweep publishes nothing. Active warnings stay.
-// Repeated calls while stopped do nothing. Callers MUST call Stop after Start,
-// before the plugin server stops. Safe for concurrent use.
+// goroutine ends. A canceled sweep publishes nothing. Active warnings and the
+// metrics stay. Repeated calls while stopped do nothing. Callers MUST call Stop
+// after Start, before the plugin server stops. Safe for concurrent use.
 func Stop() { monitor.stop() }
 
 // SetInterval sets the time between the end of one background sweep and the
 // start of the next. Zero turns background sweeps off and withdraws the
-// warnings and findings series of the monitor, because nothing would correct
-// them any more. A new interval starts a full wait. The interval already set
-// changes nothing, so the running wait continues. It works before Start and
-// while stopped. A negative interval is a defect of the caller. Safe for
-// concurrent use.
+// warnings and the numbers of the monitor, because nothing would correct them any
+// more: the state of each dataplane is then not-configured. A new interval starts
+// a full wait. The interval already set changes nothing, so the running wait
+// continues. It works before Start and while stopped. A negative interval is a
+// defect of the caller. Safe for concurrent use.
 func SetInterval(interval time.Duration) { monitor.setInterval(interval) }
 
 // Interval answers the interval last set, and false when none was set. Zero
@@ -120,6 +121,7 @@ func (m *monitorState) start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
 	m.done = make(chan struct{})
+	m.unwatch = watchDeclarations(m.wakeUp)
 	go m.run(ctx, m.done)
 }
 
@@ -128,12 +130,13 @@ func (m *monitorState) stop() {
 	defer m.lifecycleMu.Unlock()
 
 	m.mu.Lock()
-	cancel, done := m.cancel, m.done
-	m.cancel, m.done = nil, nil
+	cancel, done, unwatch := m.cancel, m.done, m.unwatch
+	m.cancel, m.done, m.unwatch = nil, nil, nil
 	m.mu.Unlock()
 	if cancel == nil {
 		return
 	}
+	unwatch()
 	cancel()
 	<-done
 }
@@ -149,9 +152,15 @@ func (m *monitorState) setInterval(interval time.Duration) {
 	if unchanged {
 		return
 	}
+	m.wakeUp()
+}
+
+// wakeUp makes the worker read the interval and the declared names again. It
+// never waits.
+func (m *monitorState) wakeUp() {
 	select {
 	case m.wake <- struct{}{}:
-	default: // A wake-up is already waiting, and the worker reads the newest interval.
+	default: // A wake-up is already waiting, and the worker reads the newest values.
 	}
 }
 
@@ -171,10 +180,12 @@ func (m *monitorState) run(ctx context.Context, done chan struct{}) {
 
 	var timer clock.Timer
 	var due <-chan time.Time // nil while sweeps are off, so its case never fires
+	var recheck clock.Timer  // nil while sweeps come often enough to see a removal
 	armed := notArmed
 	for {
 		// An interval nobody set is zero, which waits for SetInterval.
 		interval, _ := m.currentInterval()
+		m.series.follow(Subsystems(), interval > 0, m.clk.Now())
 		if interval != armed {
 			if timer != nil {
 				timer.Stop()
@@ -189,10 +200,24 @@ func (m *monitorState) run(ctx context.Context, done chan struct{}) {
 			armed = interval
 		}
 
+		// The metrics of a removed subsystem go after absenceGrace also when no
+		// sweep comes by then. A plugin that died announces nothing, so the
+		// worker looks again in any case.
+		if recheck != nil {
+			recheck.Stop()
+			recheck = nil
+		}
+		if interval == 0 || interval > absenceGrace {
+			recheck = m.clk.AfterFunc(absenceGrace, m.wakeUp)
+		}
+
 		select {
 		case <-ctx.Done():
 			if timer != nil {
 				timer.Stop()
+			}
+			if recheck != nil {
+				recheck.Stop()
 			}
 			return
 		case <-m.wake:
@@ -216,37 +241,32 @@ func (m *monitorState) sweep(ctx context.Context) {
 		return
 	}
 
-	meters := m.metrics.Load()
-	measured := make(map[string]struct{}, len(reports))
+	outcomes := make(map[string]checkOutcome, len(reports))
 	for i := range reports {
 		r := &reports[i]
 		if !slices.Contains(declared, r.Subsystem) {
 			continue
 		}
-		status := knownStatus(r.Status)
-		meters.countCheck(r.Subsystem, status)
-		switch status {
+		switch knownStatus(r.Status) {
 		case StatusClean:
-			meters.setFindings(r.Subsystem, 0)
-			measured[r.Subsystem] = struct{}{}
+			outcomes[r.Subsystem] = checkOutcome{state: stateClean}
 			m.clearWarning(r.Subsystem)
 		case StatusDrifted:
 			count := findingCount(r)
-			meters.setFindings(r.Subsystem, count)
-			measured[r.Subsystem] = struct{}{}
+			outcomes[r.Subsystem] = checkOutcome{state: stateDrifted, differences: count}
 			m.raiseWarning(r.Subsystem, count)
-		case StatusUnavailable, StatusError:
-			// Nobody measured the dataplane: the series goes below, and a
-			// warning stays, because nothing shows that the drift ended.
+		case StatusUnavailable:
+			// Nobody measured the dataplane. A warning stays, here and below,
+			// because nothing shows that the drift ended.
+			outcomes[r.Subsystem] = checkOutcome{state: stateUnavailable}
+		case StatusError:
+			outcomes[r.Subsystem] = checkOutcome{state: stateUnreadable}
 		}
 	}
 
-	for name := range m.published {
-		if _, ok := measured[name]; !ok {
-			meters.deleteFindings(name)
-		}
-	}
-	m.published = measured
+	// A name declared since the worker last looked has no series yet.
+	m.series.follow(declared, true, m.clk.Now())
+	m.series.publish(outcomes)
 	m.expireAbsent(declared)
 }
 
@@ -324,14 +344,9 @@ func (m *monitorState) expireAbsent(declared []string) {
 	}
 }
 
-// withdraw removes every findings series and warning of the monitor. It runs
-// when sweeps are off, because nothing would correct them any more.
+// withdraw removes every warning of the monitor. It runs when sweeps are off,
+// because nothing would correct them any more.
 func (m *monitorState) withdraw() {
-	meters := m.metrics.Load()
-	for name := range m.published {
-		meters.deleteFindings(name)
-	}
-	clear(m.published)
 	for name := range m.warned {
 		m.clearWarning(name)
 	}

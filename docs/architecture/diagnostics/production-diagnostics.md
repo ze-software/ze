@@ -342,23 +342,57 @@ telemetry starts at boot, and one when BGP starts on a reload that adds
 |-------|-----------------------|
 | `Start`, or a new interval | Waits one full interval before the next sweep, so a dataplane that is still converging is not reported |
 | The same interval again | Nothing. The running wait continues, so an unrelated reload does not delay a sweep |
-| Interval `0` | Stops the sweeps, and withdraws its warnings and findings series, because nothing would correct them any more |
+| Interval `0` | Stops the sweeps, and withdraws its warnings and its numbers, because nothing would correct them any more. The state of each dataplane is then `not-configured` |
+| A subsystem is newly declared | Gives it all its metrics at once, before any sweep |
 | A subsystem is `drifted` | Raises the warning `doctor-dataplane-drift` (source `drift`, subject the subsystem), and refreshes it only when the number of findings changes |
 | A subsystem is `clean` | Clears the warning |
 | A subsystem is `unavailable` or `error` | Keeps the warning, because nothing shows that the drift ended |
-| A subsystem is no longer declared | Keeps the warning for ten minutes, then clears it. A plugin that restarts is undeclared for a moment too, and one sweep cannot tell it from a removed plugin |
+| A subsystem is no longer declared | Keeps the warning and the metrics for ten minutes, then clears them. A plugin that restarts is undeclared for a moment too, and one sweep cannot tell it from a removed plugin |
+
+The monitor publishes three metrics for each declared subsystem, in the form of
+[metrics.md](../../plugin-development/metrics.md#naming-policy). `about` is `drift` in all
+of them:
 
 | Metric | Type | Labels | Meaning |
 |--------|------|--------|---------|
-| `ze_dataplane_drift_findings` | gauge | `subsystem` | Findings of the last sweep. The series is deleted when that sweep did not measure the subsystem, so `0` always means clean |
-| `ze_dataplane_drift_checks_total` | counter | `subsystem`, `status` | Checks by outcome: `clean`, `drifted`, `unavailable` or `error` |
+| `ze_dataplane_state` | gauge | `dataplane`, `about`, `state` | 1 for the state that holds, 0 for the others |
+| `ze_dataplane_differences` | gauge | `dataplane`, `about` | Findings of the last sweep that could read the dataplane. A sweep that could not leaves it, and the state says so |
+| `ze_dataplane_checks_total` | counter | `dataplane`, `about`, `result` | Checks by result, each present at 0 from the start |
+
+| State | From | Why it has a word of its own |
+|-------|------|------------------------------|
+| `not-configured` | Interval `0` | The word of the naming policy for an optional subject that is off |
+| `not-checked` | No sweep has ended yet | It is not clean, and nothing is wrong |
+| `clean`, `drifted` | The status of the same name | The words of `show system drift` |
+| `unavailable` | The status of the same name | It can last for ever, as for the firewall on VPP. An alert on a failed read would then never end |
+| `unreadable` | The status `error`, or a sweep that ended without an answer because the plugin is away | The word of the naming policy for a failed read |
+
+`not-configured` and `not-checked` are no results, so `ze_dataplane_checks_total` has the
+other four. A sweep that got no answer from a plugin that is away counts no check.
+
+A change of the declared names wakes the worker through `drift.DeclarationsChanged`, and
+the worker then reads `drift.Subsystems` itself. So no lock is held across the core and
+the plugin server. `Register` calls it for a local checker. The plugin server calls it
+when a plugin reaches the running stage, because `listPluginDriftSubsystems` lists none
+before it, and when it withdraws the declaration of a plugin. A plugin that dies
+announces nothing: the next sweep finds it, and where no sweep comes within ten minutes
+the worker looks again after ten. During a sweep the worker does nothing else, so a
+plugin that starts then has its series when the sweep ends.
+
+`monitorSeries` holds what is published apart from the metrics registry, so a registry
+that is set later, or replaced, has the whole set when `SetMetricsRegistry` returns. The
+counts of a new registry start at 0.
 
 A plugin writes the subsystem and the status of its answer itself. The monitor
-publishes only the names that `drift.Subsystems` declares, and counts an unknown
+publishes only the names that `drift.Subsystems` declares, and takes an unknown
 status as `error`, so a plugin cannot add metric series. A `drifted` answer that
 counts no finding is published as `1`, never as `0`.
 <!-- source: internal/core/drift/monitor.go -- Start, Stop, SetInterval, Interval, sweep, expireAbsent, withdraw -->
-<!-- source: internal/core/drift/monitor_metrics.go -- SetMetricsRegistry -->
+<!-- source: internal/core/drift/monitor_metrics.go -- SetMetricsRegistry, dataplaneState, monitorSeries, newMonitorVectors -->
+<!-- source: internal/core/drift/drift.go -- DeclarationsChanged, watchDeclarations -->
+<!-- source: internal/component/plugin/server/startup.go -- engineStartupSink.onRunning -->
+<!-- test: internal/core/drift/monitor_series_test.go TestDriftSeriesArePresentBeforeTheFirstSweep, TestDriftSeriesFollowEachOutcome, TestDriftSeriesFollowTheInterval, TestDriftSeriesSurviveAPluginRestart, TestDriftSeriesWithoutSweeps, TestDriftSeriesComeWithALateRegistry -->
+<!-- test: internal/component/plugin/server/drift_declared_test.go TestDriftMonitorLearnsOfAPlugin -->
 
 With `firewall backend vpp`, the `firewall` check answers `unavailable` once tables are
 applied, because Ze does not read the firewall back from VPP. The answer names the

@@ -12,7 +12,7 @@
 # command, or that the leaf in the file reaches the monitor of a live daemon.
 #
 # VALIDATES: spec-dataplane-drift-coverage-and-monitoring AC-5 (ipsec is listed
-#            and its callback answers), AC-2 (an error is counted as an error)
+#            and its callback answers), AC-2 (an error counts as unreadable)
 #            and AC-6 (the bounds 0 and 86400, the refusal of 86401, and the
 #            interval in force).
 # PREVENTS:  a drift handler no operator reaches, a failed SAD read shown as
@@ -128,12 +128,14 @@ expect=output:matches="error": ?"the active IPsec dataplane backend cannot list 
 command=show doctor config ze-bgp.conf | json
 expect=output:matches="message": ?"subsystem ipsec drift check failed. the active IPsec dataplane backend cannot list its SAs:timeout=25
 
-# SWEEPS: two completed sweeps, each counting ipsec as an error. The first sweep
-# waits one interval, so at the default of 300 seconds there is none in the 25
+# SWEEPS: two completed sweeps, each counting ipsec as unreadable. The first sweep
+# waits one interval, so at the default of 300 seconds the count stays 0 in the 25
 # this step waits. Only the background monitor counts: the commands above read
-# drift and add nothing.
+# drift and add nothing. The state says unreadable too, so a dataplane that nobody
+# could read does not look clean.
 command=show metrics values
-expect=output:matches=ze_dataplane_drift_checks_total\{status=\\*"error\\*",subsystem=\\*"ipsec\\*"\} ([2-9]|[1-9][0-9]):timeout=25
+expect=output:matches=ze_dataplane_checks_total\{about=\\*"drift\\*",dataplane=\\*"ipsec\\*",result=\\*"unreadable\\*"\} ([2-9]|[1-9][0-9]):timeout=25
+expect=output:matches=ze_dataplane_state\{about=\\*"drift\\*",dataplane=\\*"ipsec\\*",state=\\*"unreadable\\*"\} 1:timeout=10
 
 expect=exit:code=0
 expect=stderr:contains=engine-steps: all steps passed

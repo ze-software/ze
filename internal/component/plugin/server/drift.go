@@ -52,6 +52,7 @@ func (s *Server) unregisterPluginDriftSubsystems(proc *process.Process) {
 		return
 	}
 	s.drift.unregister(proc)
+	drift.DeclarationsChanged()
 }
 
 func (s *Server) clearPluginDriftSubsystems() {

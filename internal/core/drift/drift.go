@@ -110,6 +110,8 @@ type registryState struct {
 	local           map[string]localEntry
 	remoteCollector remoteCollectorEntry
 	remoteLister    remoteListerEntry
+	// watchers are called after the set that Subsystems answers may have changed.
+	watchers map[uint64]func()
 }
 
 var global = registryState{local: make(map[string]localEntry)}
@@ -137,18 +139,64 @@ func Register(subsystem string, fn CheckFunc) func() {
 		fn:        fn,
 	}
 	global.mu.Unlock()
+	DeclarationsChanged()
 
+	return func() {
+		if removeLocal(subsystem, id) {
+			DeclarationsChanged()
+		}
+	}
+}
+
+// removeLocal removes the registration id of subsystem. It answers false when that
+// registration is no longer the one in force, and then changes nothing.
+func removeLocal(subsystem string, id uint64) bool {
+	global.mu.Lock()
+	defer global.mu.Unlock()
+	cur, ok := global.local[subsystem]
+	if !ok {
+		return false
+	}
+	if cur.id != id {
+		return false
+	}
+	delete(global.local, subsystem)
+	return true
+}
+
+// DeclarationsChanged tells the background monitor that the set Subsystems
+// answers may have changed, so that a new dataplane has its metrics at once. It
+// carries no names: the monitor reads the set itself, later and on its own
+// goroutine. The owner of a remote lister calls it when a plugin starts or stops
+// being listed. It calls no lister and waits for no check, so a caller may hold
+// its own locks. Safe for concurrent use.
+func DeclarationsChanged() {
+	global.mu.RLock()
+	watchers := make([]func(), 0, len(global.watchers))
+	for _, watcher := range global.watchers {
+		watchers = append(watchers, watcher)
+	}
+	global.mu.RUnlock()
+	for _, watcher := range watchers {
+		watcher()
+	}
+}
+
+// watchDeclarations calls fn at each DeclarationsChanged until the returned
+// function is called. fn MUST return at once and MUST NOT call this package.
+func watchDeclarations(fn func()) func() {
+	global.mu.Lock()
+	defer global.mu.Unlock()
+	global.nextID++
+	id := global.nextID
+	if global.watchers == nil {
+		global.watchers = make(map[uint64]func())
+	}
+	global.watchers[id] = fn
 	return func() {
 		global.mu.Lock()
 		defer global.mu.Unlock()
-		cur, ok := global.local[subsystem]
-		if !ok {
-			return
-		}
-		if cur.id != id {
-			return
-		}
-		delete(global.local, subsystem)
+		delete(global.watchers, id)
 	}
 }
 

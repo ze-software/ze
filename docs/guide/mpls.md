@@ -161,6 +161,11 @@ against `192.0.2.1 push 16009`, or `192.0.2.1` alone when the labels are gone.
 Entries that an earlier run of Ze left are not in this answer: `ze show errors` lists
 the ones that Ze cannot remove, under `doctor-fib-sweep-incomplete`.
 
+A commit that removes a network instance can wait for a check that runs: Ze cannot take
+out a route with several next hops while the check lists the next hops of the kernel.
+<!-- source: internal/plugins/fib/kernel/fibkernel.go -- retireTables -->
+<!-- source: internal/plugins/fib/kernel/nexthop_object_linux.go -- dumpAndSync, releaseGroup -->
+
 On a kernel without MPLS, the check covers the IP routes. If Ze has label entries
 there, the status is `unavailable` and `error` gives the reason.
 <!-- source: internal/plugins/fib/kernel/drift.go -- checkDriftWhile, compareRoute -->

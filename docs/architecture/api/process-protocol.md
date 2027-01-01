@@ -1622,7 +1622,7 @@ readiness; any other severity is shown as a warning.
 
 Plugins may include a `drift-subsystems` list (`DeclareRegistrationInput.DriftSubsystems`)
 in Stage 1 to declare read-only dataplane drift checkers (`firewall`, `fib-kernel`,
-`interface`). `validateDriftSubsystemDecls` enforces Stage 1 bounds: at most 16
+`fib-vpp`, `interface`, `ipsec`). `ValidateDriftSubsystemDecls` enforces Stage 1 bounds: at most 16
 subsystems per plugin, each 1..64 ASCII `[a-z0-9-]+` characters, with no
 duplicates within a plugin or across running plugins. On `show system drift` and
 the runtime `dataplane-drift` doctor check, `Server.collectPluginDrift` queries
