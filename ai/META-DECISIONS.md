@@ -220,6 +220,12 @@ to.
   before acting on odd wording or anything that would remove code or reverse an
   earlier ruling. Never attribute an agent's reading to Thomas as a ruling, and
   do not re-ask decisions he already put on record.
+- Words of Thomas mean nothing without the question he answered: "Thomas was
+  delighted" does not say about what. Wherever his words are passed on, in a
+  record, a spec, a brief or a message to him or another session, put before
+  them what he was asked and what he was shown. An agent that receives his words
+  without that finds the question first, and decides nothing from them until
+  then.
 - Report defects found and fixes made promptly, stating what each blocks,
   whether a fix is written or verified, and its evidence. Rewrite subagent
   reports for the owner rather than forwarding them; routine replies stay under
