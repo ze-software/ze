@@ -2069,7 +2069,7 @@ or `help` cannot be addressed by relay commands until renamed.
 ### show fleet task
 
 On a hub: list the tasks it keeps, or open one. A task is a configuration push, a
-divergence decision, or a command run on a label.
+divergence decision, a diagnostic tool run, or a command run on a label.
 
 ```
 ze show fleet task
@@ -2097,9 +2097,28 @@ ze cli -c 'request fleet task id task-12 cancel'
 
 A retry needs the right to do the same work on each device. It answers the new task's
 `id`, `retry-of`, the `devices` it covers, and `left-out` with a reason for each device
-it did not take. Do not retry a `relayed-command` task: the new task sends no command
-and stays `pending`. Both commands write a fleet audit entry for each device.
+it did not take. Retrying `diagnostic-run` runs the tool's registered command, and
+retrying `relayed-command` runs its kept command when it was neither masked nor
+truncated at 1,024 bytes (at most 200 devices). Both commands write a fleet audit entry
+for each device.
 <!-- source: internal/component/managed/cmd_tasks_actions.go -- fleetTaskRetryDoc, handleFleetTaskRetry, handleFleetTaskCancel, executeRetrySideEffect -->
+
+### request fleet tool
+
+On a hub: run a declared read-only diagnostic tool (`inspect` or `diagnose`,
+no `${...}` placeholders) over 1 to 200 named devices, starting a cancellable
+`diagnostic-run` task.
+
+```
+ze cli -c 'request fleet tool id system-version run "edge-01 edge-02"'
+```
+
+Checks in order before sending to any device: tool exists, 1..200 unique
+devices, every device is declared and visible to the caller, caller holds relay
+`read` class on each device, the request authorizer permits running the tool's
+command on each device, and active-task bounds hold.
+<!-- source: internal/component/managed/cmd_tool.go -- handleFleetToolRun, DeviceWideTools -->
+<!-- test: test/web/fleet-run-diagnostic.wb -->
 
 ### monitor fleet command
 

@@ -840,8 +840,8 @@ func runDiagnosticFor(ctx context.Context, viewer activityViewer, tool string, d
 
 	return fleetui.Task{
 		ID:        doc.ID,
-		Kind:      "diagnostic",
-		KindWords: "Run diagnostic",
+		Kind:      "diagnostic-run",
+		KindWords: "Diagnostic run",
 		Target:    target,
 		Devices:   slices.Clone(doc.Devices),
 		State:     state,

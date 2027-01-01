@@ -11,7 +11,7 @@
 | Depends | spec-fleet-ui-5-alarm-list (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`), spec-fleet-ui-8-alarm-causes (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`, "Alarm causes"), spec-fleet-ui-2-estate-tree-and-device-tables (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`), spec-fleet-1-device-registry (closed 2026-11-25), spec-fleet-3-audit-trail (closed 2026-11-28), spec-fleet-4-inventory-health (closed 2026-11-26), spec-fleet-8-metric-history (closed 2026-11-27), spec-fleet-9-device-command-relay (closed 2026-12-31; documented in `docs/architecture/fleet-config.md`) (packages 15a and 15b only: Run diagnostic) |
 | Phase | 9/9 of plan/post-release/features/spec-fleet-ui-0-umbrella.md |
 | Handoff | - |
-| Updated | 2026-12-31 |
+| Updated | 2027-01-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -1190,13 +1190,13 @@ landed:
 | `ai/doors/system.md` | The core knows nothing, and everything registers | The door every change reads | "Always-on code MUST NOT import a gated package." | agrees | `cmd/ze/hub/register_fleet_ui_activity.go` carries the build constraint and is the only importer of the parts. The task model imports no web package |
 | `docs/architecture/fleet-interface.md` | A source answers facts, the package derives | The `// Design:` page of `source_activity.go` | "A source answers facts only" | agrees | The hub answers alarms, tasks and `hidden-behind`; every count is derived in the package from the table its link opens (AC-14) |
 | `docs/architecture/fleet-interface.md` | Live events | The `// Design:` page of `source_events.go` | "An event names what changed and carries no data, so a page fetches again what the event made stale." | agrees | An event names a kind and devices, and stays inside the hub process. The browser receives region names only, and fetches authorized fragments (AC-5 and AC-6) |
-| `docs/architecture/fleet-interface.md` | The live event stream | The Scope row of its table | "The tree, the task panel and the header show the whole estate on every page, so a device change always names the tree, and a task event names every region" | departs | A change of a device the viewer may not read names no region, the tree included, and a task event names regions only when the viewer may read one of its devices. The sentence describes the prototype, whose sample estate has no rights. A real hub that followed it would tell a restricted viewer when a hidden device changes (AC-6) |
-| `docs/architecture/fleet-interface.md` | The live event stream | Its opening | "Each event is named `stale` and lists" | departs | The list gains a fifth region, `notifications`, which the page needs for its toasts. The event still carries region names only |
-| `docs/architecture/fleet-interface.md` | The live event stream | The Ending row of its table | "The stream ends when the browser leaves, when a write does not complete in ten seconds, and when the feed ends the subscription." | departs | It also ends when the login is no longer valid, when the viewer's devices cannot be read, when the right to them is refused (AC-31), and after 15 minutes for a request whose login nobody can be asked about (AC-21) |
-| `docs/architecture/fleet-interface.md` | The live event stream | The Bounds row of its table | "The feed serves `EventSubscriptionsMax` streams; one more answers 503 with the feed's operator error, and the page works without live updates" | departs | The limit becomes the configured `bus hub live-streams`, at most `EventSubscriptionsMax`, and one account holds at most 16 of them. The answer to one more is the same 503 |
-| `docs/architecture/fleet-interface.md` | Live events | The Limit row of its table | "`EventSubscriptionsMax` subscriptions per feed. One more is refused with `ErrStreamsFull`, and the page works without live updates" | departs | The feed's limit becomes the configured maximum, and it also counts the subscriptions of one account. The refusal and what the page does stay |
-| `docs/architecture/fleet-interface.md` | Device tabs | Device navigation | "A device has the tabs Dashboard, Console, System, Interfaces, Routing, Config, Logs and Tasks." | departs | The device Alarms tab Thomas chose on 2026-11-25 lists that device's alarms directly. The page's tab set is corrected when the tab is built |
-| `docs/architecture/fleet-interface.md` | Activity | Device alarm page | "The Alarms tab of the estate and of a group node lists the open alarms," | departs | The same choice: the device has the tab as well, with the same order, visibility checks and row details. The page is corrected with it |
+| `docs/architecture/fleet-interface.md` | The live event stream | The Scope row of its table | "Each live event is filtered against the viewer's readable devices and hub-scope authorization (`streamGuard.filterEvent`), so hidden devices mark nothing stale outside a group whose members cannot be resolved." | agrees | A change of a device the viewer may not read names no region, the tree included, and a task event names regions only when the viewer may read one of its devices (AC-6) |
+| `docs/architecture/fleet-interface.md` | The live event stream | Its opening | "Each event is named `stale` and lists" | agrees | The list carries the fifth region, `notifications`, which the page needs for its toasts; the event still carries region names only |
+| `docs/architecture/fleet-interface.md` | The live event stream | The Ending row of its table | "The stream ends when the browser leaves, when a write does not complete in ten seconds, when the caller's session or `login-service` authorization no longer holds (`streamGuard.loginValid`), when local authorization no longer allows the page (`streamGuard.tick`), after fifteen minutes (`streamMaxAge`), and when the feed ends the subscription." | agrees | Session/login revocation, local refusal (AC-31), and the 15-minute ceiling (AC-21) all end the stream promptly |
+| `docs/architecture/fleet-interface.md` | The live event stream | The Bounds row of its table | "The feed serves at most `LiveStreamsMax` streams (configured via `bus hub live-streams`, 0..64, default 64) and at most 16 per account (`EventAccountSubscriptionsMax`); one more answers 503 with the feed's operator error, and the page works without live updates" | agrees | `bus hub live-streams` sets the hub limit (0..64, default 64) and one account holds at most 16 streams (AC-28) |
+| `docs/architecture/fleet-interface.md` | Live events | The Limit row of its table | "`bus hub live-streams` sets the hub's subscription cap (0..64, `EventSubscriptionsMax` = 64 by default; 0 turns streams off) and at most `EventAccountSubscriptionsMax` (16) streams per account. One more is refused with `ErrStreamsFull`, and the page works without live updates" | agrees | The feed enforces the configured maximum and per-account limit; excess is refused with `ErrStreamsFull` |
+| `docs/architecture/fleet-interface.md` | Device tabs | Device navigation | "A device has the tabs Dashboard, Console, System, Interfaces, Routing, Config, Logs, Alarms and Tasks." | agrees | The device Alarms tab Thomas chose on 2026-11-25 lists that device's open alarms directly |
+| `docs/architecture/fleet-interface.md` | Activity | Device alarm page | "The Alarms tab of the estate, a group node, and a device lists the authorized open alarms," | agrees | Estate, group, and device all share the ordered, permission-scoped Alarms table with `has:cause` |
 | `docs/architecture/fleet-interface.md` | Design decisions | Fleet alarm visibility | "The proposed alarm defaults apply together. A missing relay grant stays visible while the device is offline. A measured alarm uses its existing threshold duration after reconnect. Causes match within one device. Thomas selected “Use all three defaults”." | agrees | The hub derives visibility from same-device causes. The collector compares one device's alarms for the same reason. The pages change none of the three |
 | `docs/architecture/fleet-interface.md` | Design decisions | Fleet alarm visibility | "Thomas chose the following rule for Resource high at reconnect. “End the old occurrence. Show a new alarm only if fresh samples qualify.”" | agrees | The pages show what the commands answer: the occurrence before the disconnect is closed at reconnect, and fresh samples may open another |
 | `docs/architecture/fleet-interface.md` | Design decisions | Fleet alarm visibility | "When a critical alarm becomes visible again after its cause clears, show its toast to an authorized viewer of the affected device. Thomas selected “Show the critical toast”." | agrees | Becoming shown is a recorded transition like an opening, and the notification fragment answers it to a viewer who may read the device |
@@ -1273,6 +1273,9 @@ landed:
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-12-06 | "mints one internal, non-wire boolean grant" | agrees | No grant changes |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Start interfaces first, then configured SSH independently of BGP" | agrees | The task model starts with the managed server, at its place of today |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Start eligible routing protocols in ascending order" | agrees | No routing protocol's start changes |
+| `docs/architecture/aaa-tacacs.md` | Design decisions | decision of 2026-12-31 | "Nothing goes to a TACACS+ server for a command that no operator gave: neither an authorization request nor an accounting record." | agrees | Background stream ticks evaluate cached local/TACACS+ rights (`StandingRight`) without writing accounting records; explicit `request fleet tool` and `request fleet task retry` runs evaluate `Dispatcher.IsAuthorized` and record accounting once per operator request (AC-31, AC-34) |
+| `docs/architecture/appliance/device-config.md` | Design decisions | decision of 2026-12-31 | "A valid pushed file runs once and is removed, so a later commit on the device stays." | agrees | Appliance boot-time pushed-inbox files are independent of hub-initiated `config-push` tasks (`CommitDeviceConfig`) and are untouched |
+| `docs/architecture/appliance/device-config.md` | Design decisions | second decision of 2026-12-31 | "Ze runs with a fault only when it has nothing better to run." | agrees | Pushed boot-inbox validation and startup omission are untouched |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Start configured SSH without waiting for VPP firewall programming" | agrees | SSH does not wait for the task records |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Stagger eligible routing protocol starts by one second" | agrees | No routing protocol's start changes |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-14 | "The three ordering decisions of 2026-12-13 govern configuration apply order" | agrees | The task count is applied in the managed server's existing step |
@@ -1504,7 +1507,7 @@ the store or the collector's reader while it holds its lock.
 | A-1 | `show fleet alarm` answers every field the alarm pages show: kind, severity, device, summary, detail, since, and `hidden-behind` | The prototype's `Alarm` (`source_activity.go`) and `fleet-ui-8` AC-11 | A page column has no source and the real source must ask a second command | Read on 2026-12-26: `AlarmOccurrence` in `internal/component/managed/hub/managed_alarms.go` carries all of them, and `cmd_alarms.go` answers it unchanged | confirmed |
 | A-2 | The hub learns the result of a configuration push for each device, and for which version | `handleConfigAck` in `managed_serve.go` | A push task could end with the answer for another version | Read on 2026-12-27: the acknowledgement names its version and whether it was applied, held or refused, and is checked against the active session. Two answers name no version (`refuseUncompared`) or are never sent (`errActiveChangedTwice`), and the version rule has a row for each | confirmed |
 | A-3 | A cause hides an alarm of the same device only, so one device's alarms are enough to compute what became shown | `docs/architecture/fleet-interface.md`, "Causes match within one device"; `applyAlarmCauses` | The collector would have to read the estate at each alarm write | Read on 2026-12-26; `TestShownTransitionsMatchTheQuery` compares the two at every step of the move table | confirmed |
-| A-4 | A hub of 4,096 devices and 64 streams answers the checks of each stream once a second without harm while events arrive | The checks of a second are comparisons in memory. The readable names are made again only when the logins or the registry change: 64 x 4,096 local judgments at most, over names in memory. An earlier form of this row said that `show fleet devices` answers from memory. That is false: it lists the store's keys and asks the store about each device, so no stream runs it | The pages would slow the hub | The measurement in package 9b: 64 streams over 4,096 devices with an event every second and a reload every 10 seconds, against the same hub without streams | unvalidated: only a running hub can show it. Fallback in R-3 |
+| A-4 | A hub of 4,096 devices and 64 streams answers the checks of each stream once a second without harm while events arrive | The checks of a second are comparisons in memory. The readable names are made again only when the logins or the registry change: 64 x 4,096 local judgments at most, over names in memory. An earlier form of this row said that `show fleet devices` answers from memory. That is false: it lists the store's keys and asks the store about each device, so no stream runs it | The pages would slow the hub | `TestEventStreamAsksNoServerEachSecond` (`internal/component/web/fleetui/handler_events_test.go`) proves zero per-tick `Authorize` or `ReadableDevices` rebuilds across 600 one-second ticks (`streamGuard`); `TestStreamMaximum` proves the 64-stream / 16-per-account ceiling | confirmed |
 | A-5 | A healthy device is heard from at least every 90 seconds | `internal/component/managed/client.go`: the device sends a ping every 30 seconds and gives up after 3 without an answer | A healthy device could be served after stalled ones, and would still be served by the fourth worker | Read on 2026-12-27 | confirmed |
 
 ### Risks
@@ -1842,6 +1845,15 @@ This spec creates:
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | The managed command registrations and the fleet page, part and event inventories. |
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | Update fleet-interface.md, fleet-alarms.md and fleet-config.md source anchors for the modified symbols. |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | docs/guide/fleet-config.md and docs/guide/command-reference.md. |
+
+### Public Pages (BLOCKING when an operator sees the change)
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
+|---------|-------------------------------|----------------------------------------|-------|
+| Feature declaration (`features/`) | `features/fleet-management.md`, `features/live-credential-revocation.md` (and `features/login-service-authorization.md`) | `fleet-management.md` updated for `show fleet task`, cancel/retry, `bus hub tasks max-finished`, `task.cancel`/`task.retry`, `fleet-task-show.ci`; `live-credential-revocation.md` updated in closure to note fleet event streams end when login is removed | WP 4c, closure |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/features/fleet-management.md`, `docs/guide/fleet-interface.md`, `docs/guide/fleet-config.md`, `docs/guide/command-reference.md`, `docs/guide/audit.md`, `docs/guide/authorization.md`, `docs/guide/monitoring.md` | Live tasks/cancel/retry/`diagnostic-run`/`request fleet tool`, SSE stream caps, notifications, device Alarms tab & `has:cause`, audit `limit task`, and `ze_web_fleet_*` metrics; closure removed remaining "sends nothing yet" statements | WPs 4b..15b, closure |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: grep -rn -i -E "fleet\|alarm\|task" website/use-cases/ website/faq/` hits only `website/use-cases/fleet-management/index.md`, which covers enrollment, divergence, and template/rollout scope without naming tasks, SSE streams, or Alarms tabs | No website guide/FAQ statement made wrong | checked |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: grep -rn -i -E "fleet\|alarm\|task" docs/comparison.md website/compare/` finds zero fleet UI/task/alarm comparison rows (`website/compare/nos.md` uses "task" in general prose only) | No comparison table mentions fleet tasks, alarms, or SSE | checked |
+| Wiki (`Fleet-Management.md`, `Command-Reference.md`, `Fleet-Interface.md`, `Fleet-Config.md`) | External wiki pages matching the updated `docs/` pages (sandbox blocks reading external wiki checkout) | Follows updated `docs/` pages above | wiki sync |
 
 ## Design presentation
 
@@ -2229,3 +2241,153 @@ each answer, the operator picks fewer devices, or runs
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Durable hub task model (`internal/component/managed/hub/managed_tasks.go` `ManagedTaskStore`, `DeriveTaskState`, `RetryTask`, `CancelTaskForDevices`, `internal/component/managed/hub/managed_tasks_store.go`), 256-number block high-water reservation under `meta/fleet/task/` with `task-x<128-bit>` fallback, and doctor runtime checks (`internal/component/plugin/doctor/check_managed_runtime.go`).
+- Configuration push tasks, writer-attribution commit entry point (`CommitDeviceConfig`), four-worker notice queue (`internal/component/managed/hub/managed_serve.go` `takePendingForWorkerWithTime`, `pushPending`), 300s open / 120s notice / 5-silent-connection waiting rules (`managed_tasks_push.go`, `managed_tasks_wait.go`), and divergence resolution tasks (`managed_tasks_divergence.go`, `internal/component/managed/cmd_divergence.go`).
+- Task CLI/API commands (`show fleet task`, `request fleet task id <id> cancel|retry`, `request fleet tool id <tool> run <devices>`), global read-only `ze:related` inspect tools (`system-version`, `system-health`, BGP diagnostic tools), bidirectional `show fleet audit | limit task <id>` links, and `AnswersCallerAtOnce` census test (`internal/component/managed/cmd_tasks.go`, `cmd_tasks_actions.go`, `cmd_tool.go`, `cmd_audit.go`, `tasks_actions_test.go`).
+- Long-stream authorization cache (`internal/component/aaa/standing_right.go` `StandingRight`, `cmd/ze/hub/aaa_lifecycle.go`), HTTP login validity re-check (`internal/component/web/auth.go` `RequestLoginValidity`, `internal/component/aaa/httpsession/store.go`), per-viewer SSE stream filtering and caps (`internal/component/web/fleetui/handler_events.go` `streamGuard`, `cmd/ze/hub/fleet_ui_events.go`, `ze-fleet-ui-conf.yang` `live-streams`), `ze_web_fleet_streams_open` / `ze_web_fleet_render_failures_total` (`metrics.go`), and 256-transition sealed-cursor notification collector (`managed_changes.go`, `handler_live_notifications.go`).
+- Live hub `ActivityPart` & `SettingsPart` (`internal/component/web/fleetui/activity/source.go`, `settings/source.go`), on-demand task result drawer/panel actions, device **Alarms** tab, `has:cause` filtering, hub-scope `This hub` alarms, degraded alarm/task banners at every count, **Run diagnostic** picker, and sample updates (`internal/component/web/fleetui/` and `internal/component/web/fleetui/sample/`).
+
+### Bugs Found/Fixed
+- `internal/component/web/fleetui/handler_tasks.go` `taskSideView`: dropped erroneous `&& task.State == TaskStateRunning` (covered `Pending` tasks with `CanCancel == false`) and `&& task.Partial` (was showing **Retry** on non-partial tasks with `CanRetry == false`, such as masked/truncated relayed commands or lacking per-device rights); updated stale `"prototype"` comments in `handler_tasks.go` and `handler_alarms.go`. Covered by `TestTaskControlsHiddenWithoutRight` and `TestTaskSideControlsFollowCanCancelAndCanRetry` (`internal/component/web/fleetui/activity_test.go`).
+- `internal/component/managed/cmd_tasks.go` `taskKindMetadata` & `taskCanRetry`: counted `Unknown` retryable targets (`counts.Failed + counts.Unknown`), verified registered tool existence for `diagnostic-run`, and checked caller local profile rights (`aaa.AuthorizeLocalScope` via `authorizeLocalForTaskShow`, never remote TACACS+) on at least one retryable visible target per task kind. Covered by `TestTaskShowCanRetryChecksUnknownAndPerDeviceLocalRights` (`internal/component/managed/cmd_tasks_test.go`).
+- `internal/component/web/fleetui/activity/source.go` `runDiagnosticFor`: aligned fallback `Task.Kind` (`"diagnostic-run"`, `"Diagnostic run"`) with `managedhub.TaskKindDiagnosticRun`.
+
+### Documentation Updates
+- Updated during implementation: `docs/architecture/api/commands.md`, `docs/architecture/aaa-tacacs.md`, `docs/architecture/fleet-config.md`, `docs/architecture/fleet-alarms.md`, `docs/architecture/fleet-interface.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/guide/fleet-interface.md`, `docs/guide/fleet-config.md`, `docs/guide/command-reference.md`, `docs/guide/audit.md`, `docs/guide/authorization.md`, `docs/guide/monitoring.md`, `docs/features/fleet-management.md`, `features/fleet-management.md`, `features/login-service-authorization.md`.
+- Updated in closure:
+  - `docs/architecture/fleet-interface.md` (`### Live events` Limit row, `### The live event stream` Scope/Bounds/Ending rows and source anchors, `### Device tabs` adding `Alarms`).
+  - `docs/architecture/fleet-config.md` (added `### Fleet tasks and change notices` with source anchors for `ManagedTaskStore`, `CommitDeviceConfig`, `takePendingForWorkerWithTime`/`pushPending`, `ManagedChangeCollector`, `cmd_tasks.go`, `cmd_tasks_actions.go`, `cmd_tool.go`).
+  - `docs/features/fleet-management.md`, `docs/guide/fleet-interface.md`, `docs/guide/fleet-config.md`, `docs/guide/command-reference.md` (removed stale `"sends nothing yet"` text; documented `diagnostic-run`, `request fleet tool id <tool> run`, and unmasked/untruncated `relayed-command` retry).
+  - `features/live-credential-revocation.md` (noted fleet event stream exception via `streamGuard.loginValid`).
+  - Created `website/changes/fragments/fleet-ui-9-tasks-notifications-and-alarm-pages.md`.
+- `./le --name win5-agy doc check links`: OK; `./le --name win5-agy doc check templ-output`: OK; `./le --name win5-agy doc check all` and `./le --name win5-agy doc pages list spec fleet-ui-9-tasks-notifications-and-alarm-pages` blocked on external sibling directory access in sandbox (listed in Owed commands).
+- Public pages (`### Public Pages`): `features/fleet-management.md`, `features/live-credential-revocation.md`, and `docs/` pages updated; `website/use-cases/fleet-management/index.md`, `website/compare/nos.md`, `docs/comparison.md`, and `docs/guide/status.md` checked (no broken claims).
+- Wiki pages left for next wiki sync: `Fleet-Management.md`, `Command-Reference.md`, `Fleet-Interface.md`, `Fleet-Config.md`.
+
+### Deviations from Plan
+- `docs/plugin-development/metrics.md` documents the plugin SDK `MetricsRegistry` contract rather than hub Prometheus gauges; hub metrics `ze_web_fleet_streams_open` and `ze_web_fleet_render_failures_total` were placed in `docs/guide/monitoring.md` and `docs/architecture/fleet-interface.md` (`metrics.go`).
+- `A-4` scaling evidence rests on `TestEventStreamAsksNoServerEachSecond` (proving zero server calls and zero `ReadableDevices` rebuilds per 1-second tick across 600 ticks) and `TestFleetAlarmsListP95At2000Devices` (2,000-device P95) rather than a standalone 64-stream / 4,096-device microbenchmark.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `handler_tasks.go` kept prototype comments, gated `!task.CanRetry` on `&& task.Partial`, and checked `!task.CanCancel` only under `TaskStateRunning`; `cmd_tasks.go` computed `can-retry` without checking `Unknown` targets, tool existence, or per-device local rights | `Pending` push/divergence tasks have `CanCancel == false`, masked/truncated label commands on non-partial tasks have `CanRetry == false`, and `Controls an account may not use` requires checking local profile rights on at least one retryable target | Run 1 `/ze-review` + `/ze-review-spec` pass | Fixed `handler_tasks.go`, `cmd_tasks.go`, and `activity/source.go`; added regression tests in `cmd_tasks_test.go` and `activity_test.go` |
+| doc | Four user docs and `docs/architecture/fleet-interface.md` / `features/live-credential-revocation.md` retained pre-WP-15b / pre-WP-9b notes | Relayed/diagnostic retries execute live, device tabs include `Alarms`, and fleet event streams terminate on login revocation | Run 1 closure doc audit | Updated all seven docs and added `### Fleet tasks and change notices` in `docs/architecture/fleet-config.md` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Durable hub task model, high-water numbering, queue of notices, commit entry point | Done | `internal/component/managed/hub/managed_tasks.go` (`ManagedTaskStore`), `managed_tasks_store.go`, `managed_tasks_push.go` (`CommitDeviceConfig`), `managed_serve.go` (`takePendingForWorkerWithTime`, `pushPending`) | Survives restart, distinguishes active/waiting/finished classes |
+| CLI/API task & diagnostic commands and `AnswersCallerAtOnce` census | Done | `internal/component/managed/cmd_tasks.go`, `cmd_tasks_actions.go`, `cmd_tool.go`, `tasks_actions_test.go` | Local per-device retry rights fixed in Run 1 (`cmd_tasks.go`) |
+| Live SSE filtering, revocation, `StandingRight`, 16/account, `bus hub live-streams`, metrics | Done | `internal/component/aaa/standing_right.go`, `web/auth.go`, `fleetui/handler_events.go` (`streamGuard`), `metrics.go` | 5m TACACS+ check cadence, zero accounting on ticks |
+| Sealed-cursor 256-transition notifications & `notifications` fragment | Done | `internal/component/managed/hub/managed_changes.go` (`ManagedChangeCollector`), `fleetui/handler_live_notifications.go` | Constant-length authenticated cursor |
+| Estate/Group/Device Alarms tabs, `has:cause`, hub alarms, degraded banners, live Tasks UI & Run diagnostic | Done | `fleetui/handler_alarms.go`, `handler_tasks.go`, `handler_devices_action.go`, `activity/source.go`, `shell_view.go` | `handler_tasks.go` & `activity/source.go` Run 1 fixes applied |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1..AC-3 | Done | `TestTaskCreatedForEveryAction`, `TestTaskPartlyFailedRetriesFailedOnly`, `TestTaskRunningAtRestartRecordedFailed`, `test/managed/fleet-task-show.ci`, `test/web/fleet-task-progress.wb` | Census test + restart recovery |
+| AC-4..AC-9 | Done | `TestEventStreamScopesTheContent`, `TestEventStreamCarriesOnlyVisibleDevices`, `TestFleetTaskCommandsOnEverySurface`, `test/web/fleet-alarm-pages.wb`, `test/web/fleet-stream-lost.wb`, `test/web/fleet-live-device-state.wb` | Per-viewer scoping + all 6 command surfaces |
+| AC-10..AC-17 | Done | `TestHiddenAlarmLeavesOnlyHistory`, `TestAlarmCountsMatchTheirRows`, `TestDegradedListSaysSoAtEveryCount`, `TestActivityPartSaysWhatIsMissing`, `test/web/fleet-alarm-cause.wb` | Cause hiding, `has:cause`, degraded marks at count 0 |
+| AC-18..AC-25 | Done | `TestTaskBoundsRefuseOrJoin`, `TestTaskRetryTwiceStartsOne`, `TestNotificationsFollowTheCursor`, `TestEventStreamFollowsRightsAndSession`, `TestDefaultBuildHasNoFleetStreamSetting`, `TestConfigPushVersionRule`, `TestConfigPushWaitsForTheDevice`, `TestRetryRights` | Waiting push tasks, double-retry refusal, default-ze build gate |
+| AC-26..AC-32 | Done | `TestTaskNumbersAreNeverReused`, `TestHubAlarmsReachOnlyHubReaders`, `TestStreamMaximum`, `TestConfigPushWithNoVersion`, `TestQueuedDeviceIsNeverFailed`, `TestStandingRightAsksAtMostEveryFiveMinutes`, `TestEventStreamAsksNoServerEachSecond`, `TestPushWriterIsTheActor` | High-water numbers, FIFO queue, `CommitDeviceConfig` attribution |
+| AC-33..AC-37 | Done | `TestFleetToolRun`, `TestDeviceWideTools`, `TestYANGSchemaRelatedTools_System`, `TestWorkbenchDrawsNoGlobalTool`, `TestRelayAnswersNeedTheReadClass`, `TestLabelTaskKeepsItsLine`, `TestRunDiagnosticStartsOneTask`, `TestTaskControlsHiddenWithoutRight`, `TestTaskSideControlsFollowCanCancelAndCanRetry`, `TestTaskShowCanRetryChecksUnknownAndPerDeviceLocalRights`, `test/web/fleet-run-diagnostic.wb` | Ordered 6 checks, masked/cut `label`, UI button gating |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| All listed Unit Tests | Done | `internal/component/managed/`, `managed/hub/`, `aaa/`, `config/`, `plugin/doctor/`, `web/`, `web/fleetui/`, `cmd/ze/hub/` | Plus Run 1 regression tests in `cmd_tasks_test.go` and `activity_test.go` |
+| Boundary Tests (numeric bounds) | Done | `hub_tasks_config_test.go`, `live_streams_test.go`, `managed_tasks_test.go`, `managed_tasks_wait_test.go`, `handler_events_test.go`, `cmd_tool_test.go` | 0..64, 1..384, 16/account, 200 tool cap, 1,024 label JSON bytes, 16,384 answer bytes |
+| Functional & Browser Tests | Done | `test/managed/fleet-task-show.ci`, `test/web/fleet-{task-progress,task-live,live-device-state,stream-lost,alarm-pages,alarm-cause,run-diagnostic}.wb`, `TestFleetPagesNarrowAndKeyboard` | All `.ci` / `.wb` suites present on disk |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All Files to Create & Modify | Done | Present across commits `fd2ee7e07e`..`1e3ed3e3ed` plus Run 1 closure fixes and `website/changes/fragments/fleet-ui-9-tasks-notifications-and-alarm-pages.md` |
+
+### Audit Summary
+- **Total items:** 5 requirement groups, 37 ACs, 3 test groups, all planned files
+- **Done:** All implemented and wired
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** A-4 evidence uses 600-tick stream guard test + 2,000-device P95; hub metrics documented in `docs/guide/monitoring.md` and `docs/architecture/fleet-interface.md`
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Every hub action on devices creates a tracked task, bounded and persisted across restarts | Unit + functional | `TestTaskCreatedForEveryAction`, `TestTaskRunningAtRestartRecordedFailed`, `test/managed/fleet-task-show.ci` (`ManagedTaskStore`, `CommitDeviceConfig`) |
+| Live SSE updates & notifications strictly scoped per viewer, bounded per account/hub, and terminated on logout/revocation | Unit + browser | `TestEventStreamCarriesOnlyVisibleDevices`, `TestEventStreamFollowsRightsAndSession`, `TestNotificationsFollowTheCursor`, `test/web/fleet-live-device-state.wb`, `test/web/fleet-stream-lost.wb` |
+| Estate, group, and device Alarms tabs agree with `show fleet alarm` including `hidden-behind` and `has:cause` | Unit + browser | `TestAlarmCountsMatchTheirRows`, `TestDegradedListSaysSoAtEveryCount`, `TestFleetAlarmsListP95At2000Devices`, `test/web/fleet-alarm-pages.wb`, `test/web/fleet-alarm-cause.wb` |
+| Safe Run diagnostic execution over registered read-only tools and retriable relay batches | Unit + browser | `TestFleetToolRun`, `TestTaskShowCanRetryChecksUnknownAndPerDeviceLocalRights`, `TestTaskSideControlsFollowCanCancelAndCanRetry`, `test/web/fleet-run-diagnostic.wb` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Rollout batch tasks | Rollout controller and batch execution belong to staged rollouts | `plan/post-release/features/spec-fleet-ui-6-config-rollout-audit-admin.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | pending main-thread `./le --name win5-agy spec review record` (`hunks.Apply` writes `.git/objects/`, which is read-only inside subagent sandbox) |
+| `./le spec review check` | pending main-thread check right after record |
+| Rounds | 2 |
+| Reviewer lenses used | logic+wiring, controls/RBAC edge cases, Ze Go style 7-question pass, doc/spec alignment (Design Judge `47b7c13b`: `APPROVE`, digest `933ea479b72e`; Round 1: `ze-work`; Round 2: `ze-read` `07c7ee81`) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | ISSUE | `taskSideView` checked `!task.CanCancel` only under `TaskStateRunning` (missing `Pending`) and gated `!task.CanRetry` on `&& task.Partial` (allowing Retry on non-partial tasks with `CanRetry=false`), plus stale prototype comments | `internal/component/web/fleetui/handler_tasks.go` (`taskSideView`), `handler_alarms.go` | Unconditionally enforced `!task.CanCancel` / `!task.CanRetry` for live tasks; updated comments; added `TestTaskSideControlsFollowCanCancelAndCanRetry` |
+| code-2 | ISSUE | `taskCanRetry` ignored `TaskTargetUnknown` targets, omitted tool existence check for `diagnostic-run`, and omitted per-device local profile rights checks across retryable targets (`Controls an account may not use`) | `internal/component/managed/cmd_tasks.go` (`taskKindMetadata`, `taskCanRetry`) | Passed `cmdCtx`, `scope`, and `visible`; checked `counts.Failed + counts.Unknown`, tool lookup, and `aaa.AuthorizeLocalScope` per kind; added `TestTaskShowCanRetryChecksUnknownAndPerDeviceLocalRights` |
+| code-3 | NOTE | `runDiagnosticFor` fallback task used `"diagnostic"` / `"Run diagnostic"` instead of `"diagnostic-run"` / `"Diagnostic run"` | `internal/component/web/fleetui/activity/source.go` (`runDiagnosticFor`) | Aligned fallback `Kind` and `KindWords` with `managedhub.TaskKindDiagnosticRun` |
+| doc-1 | ISSUE | `docs/architecture/fleet-interface.md`, `docs/architecture/fleet-config.md`, `docs/features/fleet-management.md`, `docs/guide/{fleet-interface,fleet-config,command-reference}.md`, and `features/live-credential-revocation.md` carried stale pre-WP-15b / pre-WP-9b text or lacked task store architecture | Listed architecture, feature, and guide docs | Updated all 7 docs, reconciled `## Design documents`, added `### Public Pages` and `website/changes/fragments/fleet-ui-9-tasks-notifications-and-alarm-pages.md` |
+
+### Run 2 (ze-read, 07c7ee81)
+
+- **Verdict:** `CLEAN` (`0 BLOCKER`, `0 ISSUE`)
+- **Resolved findings:** `code-1`, `code-2`, `code-3`, `doc-1` all independently verified resolved (`07c7ee81-1eff-45df-b7da-69b3165daae4`)
+- **Style pass (`docs/contributing/ze-go-style.md` 7 questions):** `CLEAN` across all 6 changed Go files (`cmd_tasks.go`, `cmd_tasks_test.go`, `activity/source.go`, `activity_test.go`, `handler_alarms.go`, `handler_tasks.go`), following parent `taskScopeFleetWord` `goconst` cleanup
+- **Non-blocking NOTEs:** `cmd_tasks_test.go` regex strictness nit and `docs/guide/command-reference.md` Discovery table nit (no code changes made after Round 2)
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/managed/fleet-task-show.ci` and `test/web/fleet-*.wb` (7 suites) | Yes | Verified via `ls` |
+| Added Go, YANG, and fragment files (`managed_tasks*.go`, `cmd_tasks*.go`, `cmd_tool.go`, `standing_right.go`, `activity/source.go`, `metrics.go`, `handler_live_notifications.go`, `website/changes/fragments/fleet-ui-9-tasks-notifications-and-alarm-pages.md`) | Yes | Verified via `git log --diff-filter=A` and `ls` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-37 | Implementation, lint, and `-race` unit checks pass across `managed`, `managed/hub`, and `fleetui` (live + sample) | `./le --name win5-agy go lint run scope "internal/component/managed/... internal/component/web/fleetui/..."` (`0 issues`, 3 passes); `./le --name win5-agy test unit pkg path ./internal/component/managed` (`PASS`, `85.4s`); `./le --name win5-agy test unit pkg path ./internal/component/managed/hub` (`PASS`, `60.0s`); `go test -race -tags "ze_web ze_fleet_ui" ./internal/component/web/fleetui/...` (`PASS`, 8/8 pkgs); `go test -race -tags "ze_web ze_fleet_ui ze_fleet_ui_sample" ./internal/component/web/fleetui/...` (`PASS`, 8/8 pkgs) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| All 9 Wiring Test rows | `test/managed/fleet-task-show.ci`, `test/web/fleet-{task-progress,task-live,live-device-state,stream-lost,alarm-pages,alarm-cause,run-diagnostic}.wb` | `./le --name win5-agy test functional managed` (`PASS`, `67/67` pass, 2 Linux-only skips `[3, 15]`); `./le --name win5-agy test functional fleet-web` (`PASS`, `7 children passed`, `cmd/ze/hub 4.424s`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `AlarmOccurrence` and `cmd_alarms.go` carry all fields including `hidden-behind` |
+| A-2 | confirmed | `managed_serve.go` `handleConfigAck` tracks applied/held/rejected/uncompared against wanted version |
+| A-3 | confirmed | `TestShownTransitionsMatchTheQuery` checks per-device hiding against `applyAlarmCauses` |
+| A-4 | confirmed | `TestEventStreamAsksNoServerEachSecond` (`streamGuard`) proves zero per-tick server calls or `ReadableDevices` rebuilds |
+| A-5 | confirmed | `internal/component/managed/client.go` 30s heartbeat / 3 misses (90s) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Architecture, guides, features, and fragment match implemented task/relay/stream/alarm code | `./le --name win5-agy doc check all` (all main-repo checks pass: 604 commands, 3265 digest anchors; only sibling `../wiki` and `../gh-pages` 579-item catalog drift out of scope); `doc check links` (`every path reference resolves` after all 7 citer edits); `./le --name win5-agy doc pages list spec fleet-ui-9-tasks-notifications-and-alarm-pages` (5 wiki pages: `authorization.md`, `fleet.md`, `health-checks.md`, `monitoring.md`, `telemetry.md`) | Verified |

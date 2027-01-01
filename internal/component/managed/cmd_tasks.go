@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/command"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -33,8 +34,9 @@ const (
 	fleetTaskPageMax   = 128
 	taskCursorBytesMax = 512
 
-	taskActorHub     = "the hub"
-	taskActorSeveral = "several"
+	taskActorHub       = "the hub"
+	taskActorSeveral   = "several"
+	taskScopeFleetWord = "fleet"
 
 	colTaskCounts    = "counts"
 	colTaskTruncated = "truncated"
@@ -245,13 +247,13 @@ func handleFleetTask(ctx *plugindispatch.CommandContext, validated command.Valid
 	listRes := store.ListTasks()
 
 	if query.ID != "" {
-		return handleFleetTaskDetail(store, queuedSet, scope, listRes, query), nil
+		return handleFleetTaskDetail(ctx, store, queuedSet, scope, listRes, query), nil
 	}
 
 	rows := make([]fleetTaskRow, 0, len(listRes.Tasks))
 	var stateCounts fleetTaskStateCounts
 	for i := range listRes.Tasks {
-		projected, ok := projectTaskRowForScope(store, &listRes.Tasks[i], queuedSet, scope, query)
+		projected, ok := projectTaskRowForScope(ctx, store, &listRes.Tasks[i], queuedSet, scope, query)
 		if !ok {
 			continue
 		}
@@ -272,6 +274,7 @@ func handleFleetTask(ctx *plugindispatch.CommandContext, validated command.Valid
 }
 
 func handleFleetTaskDetail(
+	cmdCtx *plugindispatch.CommandContext,
 	store *managedhub.ManagedTaskStore,
 	queuedSet map[string]struct{},
 	scope managedhub.FleetDeviceScope,
@@ -285,7 +288,7 @@ func handleFleetTaskDetail(
 
 	// Filter only by readable targets before evaluating extra filters so an
 	// unreadable task gives the exact same unknown-task refusal.
-	projected, ok := projectTaskForScope(store, &task, queuedSet, scope)
+	projected, ok := projectTaskForScope(cmdCtx, store, &task, queuedSet, scope)
 	if !ok {
 		return unknownFleetTaskRefusal(query.ID)
 	}
@@ -356,13 +359,14 @@ type projectedFleetTask struct {
 }
 
 func projectTaskRowForScope(
+	cmdCtx *plugindispatch.CommandContext,
 	store *managedhub.ManagedTaskStore,
 	task *managedhub.FleetTask,
 	queuedSet map[string]struct{},
 	scope managedhub.FleetDeviceScope,
 	query fleetTaskQuery,
 ) (projectedFleetTask, bool) {
-	projected, ok := projectTaskForScope(store, task, queuedSet, scope)
+	projected, ok := projectTaskForScope(cmdCtx, store, task, queuedSet, scope)
 	if !ok {
 		return projectedFleetTask{}, false
 	}
@@ -404,6 +408,7 @@ func matchesTaskQuery(projected *projectedFleetTask, query fleetTaskQuery) bool 
 }
 
 func projectTaskForScope(
+	cmdCtx *plugindispatch.CommandContext,
 	store *managedhub.ManagedTaskStore,
 	task *managedhub.FleetTask,
 	queuedSet map[string]struct{},
@@ -518,7 +523,7 @@ func projectTaskForScope(
 		endedAt = time.Time{}
 	}
 
-	kindLabel, canCancel, canRetry := taskKindMetadata(store, task, derivedState, counts.Failed)
+	kindLabel, canCancel, canRetry := taskKindMetadata(cmdCtx, scope, store, task, visible, derivedState, counts.Failed+counts.Unknown)
 
 	row := fleetTaskRow{
 		ID:             task.ID,
@@ -567,10 +572,13 @@ func projectTaskForScope(
 }
 
 func taskKindMetadata(
+	cmdCtx *plugindispatch.CommandContext,
+	scope managedhub.FleetDeviceScope,
 	store *managedhub.ManagedTaskStore,
 	task *managedhub.FleetTask,
+	visible []*managedhub.FleetTaskTarget,
 	derivedState managedhub.FleetTaskState,
-	failedCount int,
+	retryableCount int,
 ) (kindLabel string, canCancel, canRetry bool) {
 	kindLabel = task.Kind
 	if store == nil {
@@ -588,29 +596,124 @@ func taskKindMetadata(
 	if !active {
 		canCancel = false
 	}
-	canRetry = taskCanRetry(spec, task, active, failedCount)
+	canRetry = taskCanRetry(cmdCtx, scope, spec, task, visible, active, retryableCount)
 	return kindLabel, canCancel, canRetry
 }
 
-func taskCanRetry(spec managedhub.FleetTaskKindSpec, task *managedhub.FleetTask, active bool, failedCount int) bool {
+func taskCanRetry(
+	cmdCtx *plugindispatch.CommandContext,
+	scope managedhub.FleetDeviceScope,
+	spec managedhub.FleetTaskKindSpec,
+	task *managedhub.FleetTask,
+	visible []*managedhub.FleetTaskTarget,
+	active bool,
+	retryableCount int,
+) bool {
 	if !spec.CanRetry {
 		return false
 	}
 	if active {
 		return false
 	}
-	if failedCount <= 0 {
+	if retryableCount <= 0 {
 		return false
 	}
-	if task.Kind != managedhub.TaskKindRelayedCommand {
+	toolCmd := ""
+	switch task.Kind {
+	case managedhub.TaskKindRelayedCommand:
+		if task.LabelMasked {
+			return false
+		}
+		if task.LabelTruncated {
+			return false
+		}
+		toolCmd = task.LabelLine
+	case managedhub.TaskKindDiagnosticRun:
+		if lookupDiagnosticToolCommandFn == nil {
+			return false
+		}
+		var ok bool
+		toolCmd, ok = lookupDiagnosticToolCommandFn(task.ToolID)
+		if !ok {
+			return false
+		}
+	}
+
+	return canRetryAnyVisibleTarget(cmdCtx, scope, task, visible, toolCmd)
+}
+
+func canRetryAnyVisibleTarget(
+	cmdCtx *plugindispatch.CommandContext,
+	scope managedhub.FleetDeviceScope,
+	task *managedhub.FleetTask,
+	visible []*managedhub.FleetTaskTarget,
+	toolCmd string,
+) bool {
+	for _, target := range visible {
+		if !target.State.IsRetryable() {
+			continue
+		}
+		if canRetryVisibleTarget(cmdCtx, scope, task, target.Device, toolCmd) {
+			return true
+		}
+	}
+	return false
+}
+
+func canRetryVisibleTarget(
+	cmdCtx *plugindispatch.CommandContext,
+	scope managedhub.FleetDeviceScope,
+	task *managedhub.FleetTask,
+	device string,
+	toolCmd string,
+) bool {
+	switch task.Kind {
+	case managedhub.TaskKindConfigPush:
+		return authorizeLocalForTaskShow(cmdCtx, "config", []string{"set", managedhub.ClientConfigKey(device)})
+	case managedhub.TaskKindDivergenceResolution:
+		switch task.DivergenceAction {
+		case managedhub.DivergenceActionRevert:
+			return authorizeLocalForTaskShow(cmdCtx, "request", []string{
+				taskScopeFleetWord, "divergence", leafDivergenceName, device, "revert",
+				leafDivergenceVersion, task.DivergenceDeviceVersion, leafDivergenceHubVersion, task.DivergenceHubVersion,
+			})
+		case managedhub.DivergenceActionAdopt:
+			return authorizeLocalForTaskShow(cmdCtx, "update", []string{
+				taskScopeFleetWord, "divergence", leafDivergenceName, device, "adopt",
+				leafDivergenceVersion, task.DivergenceDeviceVersion,
+			})
+		default:
+			return false
+		}
+	case managedhub.TaskKindRelayedCommand, managedhub.TaskKindDiagnosticRun:
+		if !scope.AllowsRelayClass(device, managedhub.FleetRelayClassRead) {
+			return false
+		}
+		return authorizeLocalForTaskShow(cmdCtx, "request", []string{
+			taskScopeFleetWord, leafRelayCommand, "device", device, "run", toolCmd,
+		})
+	default:
 		return true
 	}
-	if task.LabelMasked {
+}
+
+func authorizeLocalForTaskShow(cmdCtx *plugindispatch.CommandContext, cmd string, args []string) bool {
+	if cmdCtx == nil {
 		return false
 	}
-	if task.LabelTruncated {
+	auth, username, ok := cmdCtx.FleetScopeAuth()
+	if !ok {
 		return false
 	}
+	// refuse-by-default: guards authorizeLocalForTaskShow -- explicit no-RBAC installs run with nil authorizer.
+	if auth == nil {
+		return true
+	}
+	allowed, supported := aaa.AuthorizeLocalScope(auth, username, cmd, args, false)
+	if supported {
+		return allowed
+	}
+	// Remote-only authorizers (such as TACACS+ without local profiles) draw Retry and verify on POST.
 	return true
 }
 

@@ -1150,13 +1150,14 @@ the device reports the sequence gap (`fleet.receipt.gap`) on reconnect.
 ### Fleet Tasks
 
 The hub keeps a task for each piece of work it does on its devices, with one
-result for each device. Three kinds of work open a task:
+result for each device. Four kinds of work open a task:
 
 | Kind | Opened by |
 |------|-----------|
 | `config-push` | A new version of a device's configuration on the hub. Changes to several devices within five minutes can share one task |
 | `divergence-resolution` | `update fleet divergence name <client> adopt` and `request fleet divergence name <client> revert` |
-| `relayed-command` | `request fleet command label <key=value> run`, recorded when the devices have answered |
+| `diagnostic-run` | `request fleet tool id <tool> run <devices>` and the Fleet UI **Run diagnostic** action (at most 200 devices) |
+| `relayed-command` | `request fleet command label <key=value> run`, recorded with per-device answers |
 
 List the tasks, newest first, or open one to read its result for each device:
 
@@ -1196,9 +1197,12 @@ devices it left out and why. A device that a newer retry already covers is not t
 twice. A divergence is retried only while the device and the hub still hold the
 versions that the decision named.
 
-Do not retry a `relayed-command` task: Ze opens the new task and sends no command, so it
-stays `pending`. That part is not built yet. Type the `request fleet command label` line
-again. `request fleet task id <id> cancel` ends such a task. It does not stop a
+`request fleet task id <id> retry` re-runs a `diagnostic-run` task using the
+tool's current registered command (refused if the tool no longer exists), and
+re-runs a `relayed-command` task when its kept command line was neither masked
+nor truncated at 1,024 JSON bytes (at most 200 devices; otherwise type
+`request fleet command label` again). `request fleet task id <id> cancel` stops
+an active `diagnostic-run` or `relayed-command` task; it does not stop a
 configuration push or a divergence decision.
 <!-- source: internal/component/managed/cmd_tasks_actions.go -- handleFleetTaskRetry, handleFleetTaskCancel, checkRetryDeviceRightAndPrecondition, executeRetrySideEffect -->
 <!-- source: internal/component/managed/hub/managed_tasks.go -- RetryTask, CancelTaskForDevices, IsRetryable -->

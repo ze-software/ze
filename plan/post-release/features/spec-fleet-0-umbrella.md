@@ -116,7 +116,7 @@ dashboards and charts to `spec-fleet-ui-3-dashboards-and-charts.md`, the
 device System tab to `spec-fleet-ui-4-device-tabs-and-console.md`, the device
 Config tab to `spec-fleet-ui-6-config-rollout-audit-admin.md`, the task model
 and panel, notifications, live page updates and the alarm pages to
-`spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md` (split from
+`spec-fleet-ui-9-tasks-notifications-and-alarm-pages` (closed 2027-01-01; documented in `docs/architecture/fleet-interface.md`; split from
 `fleet-ui-5`, whose alarm list and commands are built). Where a row below says
 "web", that part is the `fleet-ui` spec's, except the web parts `fleet-2` and
 `fleet-5` carry themselves, which wait for `fleet-ui-2`.

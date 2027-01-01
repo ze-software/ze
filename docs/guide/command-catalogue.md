@@ -12,7 +12,7 @@
 - [help](#help) (3)
 - [monitor](#monitor) (10)
 - [plugin](#plugin) (9)
-- [request](#request) (121)
+- [request](#request) (122)
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
@@ -1771,6 +1771,7 @@ Usage: `plugin session ready`
 | `request fleet enable` | daemon, offline | Rejoin the fleet: follow the hub again. |
 | `request fleet task id <id> cancel` | daemon | Cancel outstanding work for a fleet task. |
 | `request fleet task id <id> retry` | daemon | Retry failed targets of a fleet task. |
+| `request fleet tool id <id> run <devices>` | daemon | Run a registered read-only diagnostic tool on managed devices. |
 | `request halt` | daemon | Dump goroutine stacks to stderr, then shut down as 'request shutdown' does. |
 | `request l2tp outgoing-call remote <remote> called <called>` | daemon | Place an LNS-side outgoing call (RFC 2661 S10.4). |
 | `request log level <logger> <disabled\|debug\|info\|warn\|err>` | daemon | Change a subsystem's log level without restarting. |
@@ -3458,6 +3459,24 @@ Column orders: `id`, `retry-of`, `state`, `retried`, `devices`, `left-out`, `cov
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `id` | `string` | yes |  | Fleet task identifier. | Fleet task identifier (task-\<n\> or task-x\<32 hex\>). |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `request fleet tool id run`
+
+Runs one registered read-only diagnostic tool on 1 to 200 managed devices as one diagnostic-run fleet task. Pass one device name or a quoted space-separated list of device names.
+
+Mode: daemon | Wire: `ze-managed:fleet-tool-run`
+Usage: `request fleet tool id <id> run <devices>`
+Answer shape: `doc`
+Column orders: `id`, `tool`, `command`, `state`, `targets`, `devices`, `failed-without-read`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `id` | `string` | yes |  | Diagnostic tool identifier. | Registered read-only diagnostic tool identifier (1 to 64 bytes). |
+| `devices` | `string` | yes |  | Target managed device names. | One device name or a quoted space-separated list of 1 to 200 managed device names. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -10560,7 +10579,7 @@ Usage: `update system firmware rollback`
 
 ---
 
-*565 commands total.*
+*566 commands total.*
 
 ## Hidden commands
 

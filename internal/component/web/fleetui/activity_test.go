@@ -880,3 +880,33 @@ func TestAdminSettingsRendersUnreportedThresholds(t *testing.T) {
 	assert.Contains(t, body, "Storage alarm threshold")
 	assert.Contains(t, body, "Not reported")
 }
+
+// TestTaskSideControlsFollowCanCancelAndCanRetry verifies that live-hub tasks
+// with CanCancel=false in Pending state hide Cancel and non-partial failed
+// tasks with CanRetry=false hide Retry.
+func TestTaskSideControlsFollowCanCancelAndCanRetry(t *testing.T) {
+	src := newActivitySource()
+	src.details = append(src.details,
+		activityTask{
+			task: Task{
+				ID: "t-push-pending", Kind: "config-push", KindWords: "Config push",
+				Actor: "hub", Target: edgeLon01, State: TaskStatePending,
+				CanCancel: false, Devices: []string{edgeLon01}, Started: testNow,
+			},
+		},
+		activityTask{
+			task: Task{
+				ID: "t-label-masked", Kind: "relayed-command", KindWords: "Relayed command",
+				Actor: "thomas", Target: "show secret", State: TaskStateFailed,
+				CanRetry: false, Partial: false, Devices: []string{edgeLon01},
+				Finished: 1, Failed: 1, Started: testNow.Add(-time.Minute), Ended: testNow,
+			},
+		},
+	)
+
+	pendingBody := activityFragment(t, src, "/fleet/fragment/panel/tasks/?id=t-push-pending")
+	assert.NotContains(t, pendingBody, `value="cancel t-push-pending"`)
+
+	maskedBody := activityFragment(t, src, "/fleet/fragment/panel/tasks/?id=t-label-masked")
+	assert.NotContains(t, maskedBody, `value="retry t-label-masked"`)
+}

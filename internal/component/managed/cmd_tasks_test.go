@@ -659,3 +659,121 @@ func TestRetryRights(t *testing.T) {
 	assert.True(t, retryAuditFound, "retry must record per-device task.retry audit entry")
 	_ = strings.Contains
 }
+
+// VALIDATES: spec-fleet-ui-9 (Controls an account may not use) -- show fleet task
+// sets can-retry from unknown targets, tool existence, and local profile rights on
+// at least one retryable visible device without contacting remote authorizers.
+func TestTaskShowCanRetryChecksUnknownAndPerDeviceLocalRights(t *testing.T) {
+	t0 := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	clk := sim.NewFakeClock(t0)
+	srv, _ := startAuditCommandsServer(t, clk, "edge-01", "edge-02")
+	store := srv.Tasks()
+
+	authStore := authz.NewStore()
+	authStore.AddProfile(authz.Profile{
+		Name: "push-edge01",
+		Run: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "^show fleet task($| \\|.*)$", Regex: true},
+				{Number: 20, Action: authz.Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
+			},
+		},
+		Edit: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "config set client-edge-01.conf", Regex: false},
+			},
+		},
+	})
+	authStore.AddProfile(authz.Profile{
+		Name: "reader-only",
+		Run: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "^show fleet task($| \\|.*)$", Regex: true},
+				{Number: 20, Action: authz.Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
+			},
+		},
+	})
+	authStore.AddProfile(authz.Profile{
+		Name: "diag-edge01",
+		Run: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "^show fleet task($| \\|.*)$", Regex: true},
+				{Number: 20, Action: authz.Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
+			},
+		},
+		Edit: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "request fleet command device edge-01 run", Regex: false},
+				{Number: 20, Action: authz.Allow, Match: "^request fleet command device edge-01 run show version$", Regex: true},
+			},
+		},
+	})
+	authStore.AssignProfiles("push-01", []string{"push-edge01"})
+	authStore.AssignProfiles("reader", []string{"reader-only"})
+	authStore.AssignProfiles("diag-01", []string{"diag-edge01"})
+
+	server := registryDispatcher(t)
+	server.Dispatcher().SetAuthorizer(authz.StoreAuthorizer{Store: authStore})
+
+	unknownPush, err := store.StartOperatorTask(managedhub.FleetTaskStartSpec{
+		Kind:    managedhub.TaskKindConfigPush,
+		Actor:   "alice",
+		RetryOf: "task-0",
+		Targets: []managedhub.FleetTaskTargetInput{
+			{Device: "edge-01", Writer: "alice", State: managedhub.TaskTargetUnknown, WantedVersion: "abc"},
+		},
+	})
+	require.NoError(t, err)
+
+	readTaskDetail := func(user, id string) fleetTaskDetailDoc {
+		t.Helper()
+		resp := dispatchTaskCommand(t, server, user, "show fleet task | limit id "+id)
+		require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
+		raw, mErr := json.Marshal(resp.Data)
+		require.NoError(t, mErr)
+		var doc fleetTaskDetailDoc
+		require.NoError(t, json.Unmarshal(raw, &doc))
+		return doc
+	}
+
+	assert.True(t, readTaskDetail("push-01", unknownPush.ID).CanRetry, "unknown target must be retryable when caller holds kind right")
+	assert.False(t, readTaskDetail("reader", unknownPush.ID).CanRetry, "caller lacking config set right must see can-retry=false")
+
+	diagMissingTool, err := store.StartOperatorTask(managedhub.FleetTaskStartSpec{
+		Kind:   managedhub.TaskKindDiagnosticRun,
+		Actor:  "alice",
+		ToolID: "removed-diagnostic-tool",
+		Targets: []managedhub.FleetTaskTargetInput{
+			{Device: "edge-01", State: managedhub.TaskTargetFailed, Reason: "timeout"},
+		},
+	})
+	require.NoError(t, err)
+	assert.False(t, readTaskDetail("diag-01", diagMissingTool.ID).CanRetry, "deleted tool must yield can-retry=false")
+
+	diagOnEdge02, err := store.StartOperatorTask(managedhub.FleetTaskStartSpec{
+		Kind:   managedhub.TaskKindDiagnosticRun,
+		Actor:  "alice",
+		ToolID: "system-version",
+		Targets: []managedhub.FleetTaskTargetInput{
+			{Device: "edge-02", State: managedhub.TaskTargetFailed, Reason: "timeout"},
+		},
+	})
+	require.NoError(t, err)
+	assert.False(t, readTaskDetail("diag-01", diagOnEdge02.ID).CanRetry, "caller lacking relay class on edge-02 must see can-retry=false")
+
+	diagOnEdge01, err := store.StartOperatorTask(managedhub.FleetTaskStartSpec{
+		Kind:   managedhub.TaskKindDiagnosticRun,
+		Actor:  "alice",
+		ToolID: "system-version",
+		Targets: []managedhub.FleetTaskTargetInput{
+			{Device: "edge-01", State: managedhub.TaskTargetFailed, Reason: "timeout"},
+		},
+	})
+	require.NoError(t, err)
+	assert.True(t, readTaskDetail("diag-01", diagOnEdge01.ID).CanRetry, "caller with relay read and run right on edge-01 must see can-retry=true")
+}

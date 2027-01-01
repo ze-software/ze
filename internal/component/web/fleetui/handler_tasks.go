@@ -8,9 +8,8 @@
 // estate, the devices of a group node, or one device. The task list page
 // lists every task the hub keeps. Each row is a task and event row that
 // expands to the answer of each device, and its eye opens the task in the
-// side panel, where a running task can be canceled and a failed one retried.
-// Nothing changes anything in the prototype: both actions are confirmed and
-// answer a toast saying so.
+// side panel, where a cancellable active task can be canceled and a failed
+// retryable one retried through the registered ActivityPart.
 
 package fleetui
 
@@ -52,9 +51,8 @@ const (
 // tasksSubject names the rows of the task tables in a refusal and a count.
 const tasksSubject = "tasks"
 
-// taskActionName is the registered action that answers a confirmed task
-// action with the prototype's toast. Its item field is the verb, one space,
-// the task.
+// taskActionName is the registered action that dispatches confirmed cancel and
+// retry task requests. Its item field is the verb, one space, the task.
 const taskActionName = "task"
 
 // The verbs of a task action, as its item spells them.
@@ -467,8 +465,8 @@ func taskSideView(ctx context.Context, request *PageRequest, detail *TaskDetail)
 	}
 
 	allowCancel := task.State.Active() && canCancel
-	if request.Source.ActivityPart != nil && task.Kind != "" && !task.CanCancel && task.State == TaskStateRunning {
-		// Push tasks set CanCancel=false on live hub.
+	if request.Source.ActivityPart != nil && task.Kind != "" && !task.CanCancel {
+		// Hub-reported kind rules determine whether an active task may be canceled.
 		allowCancel = false
 	}
 
@@ -487,7 +485,7 @@ func taskSideView(ctx context.Context, request *PageRequest, detail *TaskDetail)
 	}
 
 	allowRetry := taskFailed(task.State) && canRetry
-	if request.Source.ActivityPart != nil && task.Kind != "" && !task.CanRetry && task.Partial {
+	if request.Source.ActivityPart != nil && task.Kind != "" && !task.CanRetry {
 		allowRetry = false
 	}
 
@@ -617,9 +615,8 @@ func failedDevices(detail *TaskDetail) []string {
 	return failed
 }
 
-// taskActionAnswer answers a confirmed task action. The prototype changes
-// nothing, so the answer is the toast that says so, or the toast of the
-// refusal when the action does not apply.
+// taskActionAnswer runs a confirmed task action through ActivityPart and answers
+// the resulting toast or operator refusal.
 func taskActionAnswer(ctx context.Context, request *PageRequest, form url.Values) (ToastView, error) {
 	return taskActionToast(ctx, request, form.Get(paramItem)), nil
 }

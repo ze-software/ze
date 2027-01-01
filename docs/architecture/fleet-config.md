@@ -1531,6 +1531,50 @@ mismatches follow one hub-to-client synchronization path:
 <!-- source: internal/component/managed/chain.go -- newClientChainMetrics, NewChainAccess, RecordActiveChainAnchor -->
 <!-- source: internal/component/managed/alarm_resync.go -- AlarmKindConfigResyncFailed, registerResyncFailedAlarm, evaluateResyncFailedAlarm -->
 
+### Fleet tasks and change notices
+
+The hub owns a bounded in-memory task store and async ZeFS writer
+(`ManagedTaskStore`), a four-worker config-push notification queue
+(`takePendingForWorkerWithTime`, `pushPending`), and a 256-transition live
+change collector (`ManagedChangeCollector`).
+
+- **Task kinds and state derivation:** Built-in kinds register at startup
+  (`defaultTaskKinds`): `config-push`, `divergence-resolution`, `diagnostic-run`,
+  `relayed-command`, `rollout-batch`, and `software-update`. Task aggregate
+  state is derived from target counts via `DeriveTaskState` (`pending`,
+  `running`, `waiting`, `succeeded`, `failed`, `partly-failed`, `canceled`).
+  Operations on a single device that answer the caller immediately carry
+  `AnswersCallerAtOnce` on `RPCRegistration` instead of creating tasks.
+- **Bounds and durability:** At most 24 active operator tasks, 8 active push
+  tasks (4 open to join within the 5-minute window and 4 closed), 32 waiting push
+  tasks, 64 waiting operator tasks, 1..384 finished tasks (`bus hub tasks
+  max-finished`, default 200), 512 total (`TasksMax`), 4,096 targets per task
+  (200 per diagnostic run or diagnostic/relay retry), and 16 KiB per target answer
+  (4 MiB per task, falling back to 1 KiB caps). Sequence numbers reserve
+  256-ID blocks via a durable high-water mark (`KeyFleetTaskMark`); store failures
+  fall back to `task-x<128-bit>` IDs and set `NotSaved`.
+- **Commit attribution and push queue:** `CommitDeviceConfig` places a scoped
+  writer mark before calling a write so `observeClientConfigWrite` attributes
+  pushes to their operator without blocking commit or delivery. Three of four
+  notify workers prefer connected devices heard from within `managedHeardWindow`
+  (`takePendingForWorkerWithTime`, `pushPending`), while the fourth serves the
+  oldest queued device FIFO; answers carry a 120-second deadline from notice send.
+- **Notifications and command surface:** `ManagedChangeCollector` records
+  alarm openings/visible recoveries and task completions in a 256-entry ring
+  with sealed constant-length cursors and per-device/account drop tracking
+  (4,096 devices, 1,024 accounts). `show fleet task` enforces per-device read
+  scoping, `can-cancel`/`can-retry` local eligibility, and `AnswerVisibility`.
+  `request fleet task id cancel/retry` and `request fleet tool id run` enforce
+  local and request authorizer rights and record per-device audit entries.
+<!-- source: internal/component/managed/hub/managed_tasks.go -- ManagedTaskStore, DeriveTaskState, defaultTaskKinds, RetryTask, CancelTaskForDevices -->
+<!-- source: internal/component/managed/hub/managed_tasks_store.go -- Start, Stop, Flush, reserveBlockSync -->
+<!-- source: internal/component/managed/hub/managed_tasks_push.go -- CommitDeviceConfig -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- takePendingForWorkerWithTime, takePendingForWorker, pushPending, pushDone -->
+<!-- source: internal/component/managed/hub/managed_changes.go -- ManagedChangeCollector, RecordAlarmChange, RecordTaskEnded -->
+<!-- source: internal/component/managed/cmd_tasks.go -- handleFleetTask, taskKindMetadata, taskCanRetry -->
+<!-- source: internal/component/managed/cmd_tasks_actions.go -- handleFleetTaskCancel, handleFleetTaskRetry -->
+<!-- source: internal/component/managed/cmd_tool.go -- handleFleetToolRun, DeviceWideTools -->
+
 ### Fleet audit trail
 
 The hub records centralized fleet operations in an append-only, bounded audit

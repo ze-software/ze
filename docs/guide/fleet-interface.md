@@ -282,8 +282,10 @@ per-device answers on demand; long device lists paginate inside the row. Open a
 task's side panel to **Cancel** an active task or **Retry** a task that failed or
 partly failed, when your profile permits it. A retry covers only the devices that
 failed or whose result is not known, and leaves out a device that a newer retry
-already covers. A configuration push and a divergence decision cannot be canceled,
-and the retry of a relayed command sends nothing yet: see
+already covers. A configuration push and a divergence decision cannot be canceled.
+Retrying a diagnostic tool task re-runs that registered tool's command, and retrying
+a relayed label command task re-runs its saved line when it was neither masked nor
+cut at 1,024 bytes; both are bounded to 200 devices. See
 [Fleet Tasks](fleet-config.md#fleet-tasks). A task dot in the header marks
 whether any task ended failed or partly failed since you last opened the **Tasks**
 drawer on this hub; an incomplete or trimmed task store shows a warning banner at

@@ -6,8 +6,8 @@
 // An Alarms tab lists the alarms open on the devices of its object, the
 // estate's own included on the estate, in a table: severity, device, alarm,
 // detail, since, duration. The default order is the most severe first, then
-// the oldest. A device has no Alarms tab: its alarms are the estate's tab
-// filtered with device:<name>. A row's side panel shows the alarm's history
+// the oldest. Each estate, group node and device has an Alarms tab showing
+// the open alarms of its scope. A row's side panel shows the alarm's history
 // on its device over the last week and links to the device tab where the
 // condition can be examined.
 

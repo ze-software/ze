@@ -721,7 +721,7 @@ again what the event made stale.
 |------|--------|
 | Goroutines | None. `Publish` runs on the publisher's goroutine and never blocks |
 | Buffer | `EventBufferSize` events per subscription. A subscription with no room left is ended and marked as having fallen behind, so the page fetches every live fragment again when it subscribes anew |
-| Limit | `EventSubscriptionsMax` subscriptions per feed. One more is refused with `ErrStreamsFull`, and the page works without live updates |
+| Limit | `bus hub live-streams` sets the hub's subscription cap (0..64, `EventSubscriptionsMax` = 64 by default; 0 turns streams off) and at most `EventAccountSubscriptionsMax` (16) streams per account. One more is refused with `ErrStreamsFull`, and the page works without live updates |
 | Ownership | The feed creates each subscription's channel and is the only one that closes it, once: when the subscriber calls `Close`, when it falls behind, or when the feed is closed. A subscriber calls `Close` when it stops reading; a source that stops closes its feed |
 <!-- source: internal/component/web/fleetui/source_events.go -- Feed, Subscription, EventKind -->
 
@@ -956,10 +956,10 @@ waits (Hold, below).
 
 | Rule | Detail |
 |------|--------|
-| Scope | The content region is stale for a change of a device the page shows: every device for the estate, the task list and the administration; the devices of the node for a group; the device itself for a device. The members of a group are read again after any event, at most once a second: a device outside it may have joined, and a page that fetched its content again may show the state of a part that stopped answering. The stream of a group whose members nobody can tell opens with no member, and the content is stale once the hub starts or stops being able to tell them. The tree, the task panel and the header show the whole estate on every page, so a device change always names the tree, and a task event names every region |
+| Scope | The content region is stale for a change of a device the page shows: every device for the estate, the task list and the administration; the devices of the node for a group; the device itself for a device. Each live event is filtered against the viewer's readable devices and hub-scope authorization (`streamGuard.filterEvent`), so hidden devices mark nothing stale outside a group whose members cannot be resolved. The members of a group are read again after any event, at most once a second: a device outside it may have joined, and a page that fetched its content again may show the state of a part that stopped answering. The stream of a group whose members nobody can tell opens with no member, and the content is stale once the hub starts or stops being able to tell them. The tree, the task panel and the header show the whole estate on every page, so a device change always names the tree, and a task event names every region |
 | Coalescing | Events are collected and written once a second, so a burst is one event per stale region per second |
-| Bounds | One subscription per stream, whose buffer the feed bounds (`EventBufferSize`). The feed serves `EventSubscriptionsMax` streams; one more answers 503 with the feed's operator error, and the page works without live updates |
-| Ending | The stream ends when the browser leaves, when a write does not complete in ten seconds, and when the feed ends the subscription. In the last case it first names every region, so the page fetches them again and subscribes anew |
+| Bounds | One subscription per stream, whose buffer the feed bounds (`EventBufferSize`). The feed serves at most `LiveStreamsMax` streams (configured via `bus hub live-streams`, 0..64, default 64) and at most 16 per account (`EventAccountSubscriptionsMax`); one more answers 503 with the feed's operator error, and the page works without live updates. `ze_web_fleet_streams_open` tracks currently open streams and `ze_web_fleet_render_failures_total` counts render failures |
+| Ending | The stream ends when the browser leaves, when a write does not complete in ten seconds, when the caller's session or `login-service` authorization no longer holds (`streamGuard.loginValid`), when local authorization no longer allows the page (`streamGuard.tick`), after fifteen minutes (`streamMaxAge`), and when the feed ends the subscription. On feed termination or 15-minute expiry, it first names every region, so the page fetches them again and subscribes anew |
 | Goroutines | None. The stream runs on the goroutine of its request |
 | Loss | The script shows a banner with the time the updates stopped, tries again after one second and then twice as long each time, up to thirty seconds and eight attempts, and fetches every region once when the stream is back |
 | Open | While the page's stream is open the root element carries `data-fleet-stream="open"`; closing the stream removes it. The hub subscribes the stream before it answers, so from then on every event reaches the page, and a browser test waits for the attribute, never for a time, before it steps the estate |
@@ -972,7 +972,9 @@ waits (Hold, below).
 | Back-forward | A page the browser restores from its back-forward cache runs no script again, and `pagehide` closed its stream: on `pageshow` the script opens the stream again and fetches every region once, as after any lost stream |
 | Header controls | Over a source whose event part is a `Stepper`, the header carries Step and Hold beside the "Sample data" tag (`headerScript`, ids `fleet-proto-step` and `fleet-proto-hold`), so the owner can move the estate one event at a time from any page while reviewing it. Each is a button of its own form, posting to its route with `hx-swap="none"`: the page swaps nothing, the toast lands out of band, and the event reaches every region through the page's stream. Over any other source the header draws no control, because the routes are not mounted |
 <!-- source: internal/component/web/fleetui/handler_live_notifications.go -- notificationsFragment -->
-<!-- source: internal/component/web/fleetui/handler_events.go -- eventStream.ServeHTTP, eventStream.run, eventScope.stale, eventScope.settle, Stepper, newStepHandler, newHoldHandler -->
+<!-- source: internal/component/web/fleetui/handler_events.go -- eventStream.ServeHTTP, eventStream.run, eventScope.stale, eventScope.settle, streamGuard.loginValid, streamGuard.tick, streamGuard.filterEvent, Stepper, newStepHandler, newHoldHandler -->
+<!-- source: internal/component/web/fleetui/metrics.go -- enterFleetStream, countFleetRenderFailure -->
+<!-- source: internal/component/web/fleetui/settings/source.go -- LiveStreamsMax -->
 <!-- source: internal/component/web/fleetui/assets/fleet.js -- openStream, closeStream, streamFailed, refreshRegion, refreshElement, holdsState, hold, markHeld, releaseHeld, applyHeld, HELD, STREAM_OPEN, start (pageshow) -->
 <!-- source: internal/component/web/fleetui/shell.templ -- heldBanner -->
 <!-- source: internal/component/web/fleetui/handler_action.go -- actionSelectionDoneHeader, actionHandler.ServeHTTP -->
@@ -1078,7 +1080,7 @@ Connection card holds the profile the device grants to relayed commands.
 ### Device tabs
 
 A device has the tabs Dashboard, Console, System, Interfaces, Routing, Config,
-Logs and Tasks. A tab with sub-tabs names the one shown in `sub`
+Logs, Alarms and Tasks. A tab with sub-tabs names the one shown in `sub`
 (`subTabsView`). Each section is a fragment, and a section that shows what the
 device reports now refreshes itself on a timer. The Console posts each
 command to `POST /fleet/console/`, under the mutation wrap, and appends the

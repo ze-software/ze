@@ -12,7 +12,7 @@ Session of 2026-11-23. Thomas's words below are voice-transcribed.
 |--------|------|
 | 4d5236a783, e54bba27d9 | ai/META-DECISIONS.md: fleet registry, health, metric history, alarm list, alarm causes and drift detection ship in the first release, through commands only; web pages, tasks, notifications and live updates after it |
 | 4fe5c04f84 | le: plan/release/features category |
-| 7af7e45c4d, 5a0bd0e762, 4fc6a60e92 | Six fleet specs moved to plan/release/features; fleet-ui-5 split (alarms in release, plan/post-release/features/spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md after); web ACs moved to fleet-ui-2/3/4 |
+| 7af7e45c4d, 5a0bd0e762, 4fc6a60e92 | Six fleet specs moved to plan/release/features; fleet-ui-5 split (alarms in release, spec-fleet-ui-9-tasks-notifications-and-alarm-pages after); web ACs moved to fleet-ui-2/3/4 |
 | ae6ace9720, b3fcbb150e, ac0154d5f1, bd5b977372 | fleet-1 design: Design documents and presentation; issued leaf follows reload addresses; C-10 decided (c) "on commit we can perform the certificate change on the listener" (recorded in docs/architecture/fleet-config.md Design decisions); doctor coverage for failed hub certificate checks |
 
 ## Outstanding, every item
