@@ -274,9 +274,16 @@ func TestAdoptionWithoutResultUsesStoredList(t *testing.T) {
 }
 
 // VALIDATES: AC-22: when nobody can say what the running VPP was given, it stays
-// in use, is asked nothing, is reported, and "not checked" is stored.
+// in use, is asked nothing, is reported, and "not checked" is stored. With systemd and
+// without, where the VPP of an earlier ze is no child of this one either.
 // PREVENTS: an outage because of a file that is gone.
 func TestAdoptionWithoutListKeepsVPP(t *testing.T) {
+	mode := forcedVPPSystemdModeFn
+	t.Cleanup(func() { forcedVPPSystemdModeFn = mode })
+	hosts := map[string]struct{ mode, unit, fix string }{
+		"with systemd":    {mode: "on", unit: commitTestUnit, fix: "sudo systemctl restart " + commitTestUnit},
+		"without systemd": {mode: "off", fix: zeRestartFix},
+	}
 	for name, prepare := range map[string]func(*testing.T, checkRig){
 		"both absent": func(*testing.T, checkRig) {},
 		"both of another process": func(t *testing.T, rig checkRig) {
@@ -297,22 +304,40 @@ func TestAdoptionWithoutListKeepsVPP(t *testing.T) {
 			}
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			rig := newCheckRig(t, map[string]string{})
-			prepare(t, rig)
-			if err := rig.settle(t); err != nil {
-				t.Fatalf("the running VPP was refused: %v", err)
-			}
-			if len(*rig.asked) != 0 {
-				t.Fatalf("VPP was asked %q", *rig.asked)
-			}
-			if got := rig.verdict(t); got != startVerdictNotChecked {
-				t.Fatalf("stored verdict %s, want not-checked", got)
-			}
-			if !hasWarningWithCode(doctorVPPNotCheckedCode) {
-				t.Fatal("the report bus does not carry doctor-vpp-not-checked")
-			}
-		})
+		for hostName, host := range hosts {
+			t.Run(name+"/"+hostName, func(t *testing.T) {
+				forcedVPPSystemdModeFn = func() string { return host.mode }
+				rig := newCheckRig(t, map[string]string{})
+				rig.manager.unitName = host.unit
+				rig.owned.spawned = false // As bindUnitProcess answers for a VPP that ran before.
+				prepare(t, rig)
+				if err := rig.settle(t); err != nil {
+					t.Fatalf("the running VPP was refused: %v", err)
+				}
+				if len(*rig.asked) != 0 {
+					t.Fatalf("VPP was asked %q", *rig.asked)
+				}
+				if got := rig.verdict(t); got != startVerdictNotChecked {
+					t.Fatalf("stored verdict %s, want not-checked", got)
+				}
+				requireNotCheckedReport(t, host.fix)
+			})
+		}
+	}
+}
+
+// requireNotCheckedReport checks that Ze reports a VPP that was not checked, with the
+// command that restarts it.
+func requireNotCheckedReport(t *testing.T, fix string) {
+	t.Helper()
+	if !hasWarningWithCode(doctorVPPNotCheckedCode) {
+		t.Fatal("the report bus does not carry doctor-vpp-not-checked")
+	}
+	warnings := report.Warnings()
+	for i := range warnings {
+		if warnings[i].Code == doctorVPPNotCheckedCode && warnings[i].Fix != fix {
+			t.Errorf("the report has the fix %q, want %q", warnings[i].Fix, fix)
+		}
 	}
 }
 

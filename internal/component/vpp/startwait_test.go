@@ -20,11 +20,13 @@ import (
 	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 )
 
-// VALIDATES: without systemd, a VPP that the start record proves to be of another Ze
-// release and that runs before Ze started one is ended through its pidfd, and VPP is
-// started after that.
-// PREVENTS: a second VPP that fails on the sockets of the first, and a plugin that
-// stays down for good after ze died once.
+// VALIDATES: without systemd, the manager that finds a VPP of another Ze release on the
+// socket goes on to its start and does not wait for that VPP to leave by itself, and
+// settleOldVPP ends that VPP through its pidfd.
+// The stand-in for startVPP calls settleOldVPP itself, so this test does not prove that Ze
+// makes that call before a start. TestOwnerlessVPPOfAnotherReleaseIsReplacedOnce proves it,
+// with the real startVPPInstance.
+// PREVENTS: a plugin that stays down for good after ze died once.
 func TestOwnerlessVPPIsEndedBeforeTheStart(t *testing.T) {
 	events := captureVPPEvents(t)
 	m := newLifecycleTestManager(t, testRecoverySettings())
@@ -126,6 +128,30 @@ func TestOwnerlessVPPThatStaysStopsTheStart(t *testing.T) {
 				}
 				if got := rig.starts.Load(); got != 0 {
 					t.Errorf("Ze started %d VPPs beside the one that stays", got)
+				}
+			})
+		})
+		t.Run(name+", tried again", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Longer than one try, which takes 35 seconds at most, and the longest pause.
+				const tries = 3 * time.Minute
+				rig := newOldVPPRig(t)
+				why := prepare(t, rig)
+				rig.run(t)
+				time.Sleep(tries)
+				signals := rig.old.kills.Load()
+				if signals < 2 {
+					t.Errorf("the manager tried %d times in %s to end that VPP, want at least 2", signals, tries)
+				}
+				time.Sleep(tries)
+				if got := rig.old.kills.Load(); got <= signals {
+					t.Errorf("the manager made %d tries and no other one in the next %s, so it runs no more", got, tries)
+				}
+				if got := rig.starts.Load(); got != 0 {
+					t.Errorf("Ze started %d VPPs beside the one that stays", got)
+				}
+				if got, found := startFailureReport(); !found || got.Fix != "sudo kill -KILL 4711" || !strings.Contains(got.Message, why) {
+					t.Errorf("the report is %+v, want the reason %q and the command that ends that VPP", got, why)
 				}
 			})
 		})

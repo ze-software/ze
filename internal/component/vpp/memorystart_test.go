@@ -69,9 +69,30 @@ func refusalOf(t *testing.T, err error) *bundleRefusalError {
 	return refusal
 }
 
+// damageInstalledPlugin changes acl_plugin.so of the bundle in dir and keeps its size, so
+// that only its checksum tells. The function that it answers checks that nobody repaired
+// the file since.
+func damageInstalledPlugin(t *testing.T, dir string) (requireStillDamaged func()) {
+	t.Helper()
+	plugin := filepath.Join(dir, vppPluginDir, "acl_plugin.so")
+	damaged := []byte("ACL-plugin-bytes")
+	if err := os.WriteFile(plugin, damaged, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		now, err := os.ReadFile(plugin)
+		if err != nil || !bytes.Equal(now, damaged) {
+			t.Errorf("the damaged plugin holds %q with %v, want it as it was", now, err)
+		}
+	}
+}
+
 // VALIDATES: the three cases of "Where VPP comes from", for the one function that
-// the daemon, the start command, the doctor and the version line ask.
-// PREVENTS: a folder that ZE_FOLDER names and that is silently passed over.
+// the daemon, the start command, the doctor and the version line ask. AC-13: with a
+// damaged file in the folder of ZE_FOLDER the daemon refuses at each try, and uses
+// neither the VPP inside ze nor a file that it wrote itself.
+// PREVENTS: a folder that ZE_FOLDER names and that is silently passed over or filled.
 func TestVPPSourceOrder(t *testing.T) {
 	folder := t.TempDir()
 	setupTestZeFolder(t, folder)
@@ -79,11 +100,39 @@ func TestVPPSourceOrder(t *testing.T) {
 	if refusal := refusalOf(t, func() error { _, err := resolveVPPSource(); return err }()); refusal.Code != doctorVPPBundleMissingCode {
 		t.Fatalf("an empty ZE_FOLDER gives %s, want %s and never memory", refusal.Code, doctorVPPBundleMissingCode)
 	}
+	if entries, err := os.ReadDir(folder); err != nil || len(entries) != 0 {
+		t.Fatalf("the refusal left %v in ZE_FOLDER with %v, want an empty folder", entries, err)
+	}
 
 	installed := filepath.Join(folder, componentVPP)
 	writeTestVPPBundleDir(t, installed, PinnedBundleIdentity(), false)
 	if bundle, err := resolveVPPSource(); err != nil || bundle.dir != installed {
 		t.Fatalf("ZE_FOLDER gives %q and %v, want %q", bundle.dir, err, installed)
+	}
+
+	// resolveVPPSource does not read the files. resolveVPPBundle, which the daemon calls
+	// before a start, does.
+	if bundle, err := resolveVPPBundle(); err != nil || bundle.dir != installed {
+		t.Fatalf("the whole folder gives %q and %v, want %q", bundle.dir, err, installed)
+	}
+	requireStillDamaged := damageInstalledPlugin(t, installed)
+	var first string
+	for try := range 2 {
+		bundle, err := resolveVPPBundle()
+		refusal := refusalOf(t, err)
+		if refusal.Code != doctorVPPBundleDamagedCode || !strings.Contains(refusal.reason(), "acl_plugin.so") {
+			t.Errorf("try %d: a damaged file gives %s and %q, want %s that names acl_plugin.so", try, refusal.Code, refusal.reason(), doctorVPPBundleDamagedCode)
+		}
+		if bundle.manifest != nil {
+			t.Errorf("try %d: the refusal comes with the VPP of %q, want none", try, bundle.pluginDir())
+		}
+		if try == 0 {
+			first = refusal.Error()
+		}
+		if refusal.Error() != first {
+			t.Errorf("try %d says %q, and the first one said %q", try, refusal.Error(), first)
+		}
+		requireStillDamaged()
 	}
 
 	setupTestZeFolder(t, "")
@@ -103,7 +152,7 @@ func TestVPPSourceOrder(t *testing.T) {
 
 // VALIDATES: AC-13: with no ZE_FOLDER in its environment the start command takes the
 // folder of the path line, or memory for /ze-memory, and refuses every other path. A
-// folder without VPP is a refusal, and never memory.
+// folder without VPP, or with a damaged file, is a refusal, and never memory.
 // PREVENTS: a unit of VPP that starts another VPP than the daemon chose.
 func TestStartCommandFollowsTheDaemonsChoice(t *testing.T) {
 	setupTestZeFolder(t, "")
@@ -141,6 +190,45 @@ func TestStartCommandFollowsTheDaemonsChoice(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("damaged folder", func(t *testing.T) {
+		conf := writeTestStartupConf(t, installed+"/lib/vpp_plugins", "acl_plugin.so")
+		var ran []string
+		prevExec := execProcessFn
+		t.Cleanup(func() { execProcessFn = prevExec })
+		execProcessFn = func(program string, _, _ []string) error {
+			ran = append(ran, program)
+			return errors.New("the test keeps its process")
+		}
+		notFromMemory := func() { t.Error("VPP was loaded into memory") }
+
+		// The whole folder is recorded and started, so the same command can do both.
+		whole := vppStartFiles{dir: t.TempDir()}
+		runStartCommand(t, conf, whole.path(vppStartRecordFile), notFromMemory)
+		if _, err := readStartRecord(whole.path(vppStartRecordFile)); err != nil {
+			t.Errorf("the start from a whole folder left no record: %v", err)
+		}
+		if want := []string{filepath.Join(installed, "bin", "vpp")}; !slices.Equal(ran, want) {
+			t.Fatalf("a whole folder starts %q, want %q", ran, want)
+		}
+
+		ran = nil
+		requireStillDamaged := damageInstalledPlugin(t, installed)
+		damaged := vppStartFiles{dir: t.TempDir()}
+		refusal := runStartCommand(t, conf, damaged.path(vppStartRecordFile), notFromMemory)
+		if refusal.Code != doctorVPPBundleDamagedCode || !strings.Contains(refusal.Why, "acl_plugin.so") {
+			t.Errorf("the refusal is %+v, want %s that names acl_plugin.so", refusal, doctorVPPBundleDamagedCode)
+		}
+		for _, name := range []string{vppStartRecordFile, vppStartModulesFile} {
+			if _, err := os.Stat(damaged.path(name)); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the refused start left %s: %v", name, err)
+			}
+		}
+		if len(ran) != 0 {
+			t.Errorf("the refused start ran %q", ran)
+		}
+		requireStillDamaged()
+	})
 
 	setupTestEmbedDir(t, "")
 	_, err := startCommandBundle("", "/run/ze-vpp/startup.conf", startupChoice{pluginDir: "/ze-memory/lib/vpp_plugins"})

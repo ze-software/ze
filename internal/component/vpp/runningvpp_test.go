@@ -327,6 +327,30 @@ func TestOwnerlessVPPIsAdopted(t *testing.T) {
 	}
 }
 
+// VALIDATES: AC-22: without systemd, a ze that comes back and finds neither the list nor the
+// result of the check uses that VPP all the same. It asks that VPP nothing, and stores and
+// reports "not checked".
+// PREVENTS: the VPP of an earlier ze that is ended as one that Ze started just now.
+func TestOwnerlessVPPWithoutListIsKept(t *testing.T) {
+	rig := newOldVPPRig(t)
+	if err := rig.files.remove(vppStartModulesFile, vppStartCheckFile); err != nil {
+		t.Fatal(err)
+	}
+	active, err := rig.start(t)
+	if err != nil || active == nil || !active.adopted {
+		t.Fatalf("the start gives %+v and %v, want that the running VPP is adopted", active, err)
+	}
+	rig.requireUntouched(t)
+	if got := rig.commands(); len(got) != 0 {
+		t.Errorf("that VPP was asked %q", got)
+	}
+	check, err := rig.files.readCheck(checkTestInode)
+	if err != nil || check.Verdict != startVerdictNotChecked {
+		t.Errorf("start-check holds %+v and %v, want %s", check, err, startVerdictNotChecked)
+	}
+	requireNotCheckedReport(t, zeRestartFix)
+}
+
 // startFailureReport answers the report of a start that failed under doctor-vpp-process.
 func startFailureReport() (report.Issue, bool) {
 	warnings := report.Warnings()
