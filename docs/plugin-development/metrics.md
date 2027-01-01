@@ -142,27 +142,6 @@ running Netdata instance: renaming an OS metric or label breaks external
 dashboards, and guides must not publish a hand-counted fixed metric total that
 drifts from the exporter.
 
-### Subject Rules
-
-The subject is always a **singular noun** describing the category of thing measured.
-When the metric counts a quantity of that noun, the grammatical plural appears
-naturally in the detail.
-
-| Subject (singular) | Gauge (current count) | Counter (cumulative events) |
-|--------------------|-----------------------|-----------------------------|
-| route | `routes_installed` | `route_installs_total` |
-| peer | `peers_up` | `peer_flaps_total` |
-| vrp | `vrps_cached` | |
-| session | `sessions_active` | `session_teardowns_total` |
-
-### Detail Rules
-
-For **counters**, the detail is the event that happened, as a noun or past participle:
-`inserts`, `withdrawals`, `expired`, `installs`, `removals`, `errors`.
-
-For **gauges**, the detail is a qualifier distinguishing this gauge from others
-in the same scope: `installed`, `active`, `up`, `cached`, `in`, `out`.
-
 ### Label Rules
 
 Use labels for runtime dimensions. Never encode variable data in metric names.
