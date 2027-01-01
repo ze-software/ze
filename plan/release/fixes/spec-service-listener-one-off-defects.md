@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | ready |
 | Scope | protocol |
 | Priority | P1 |
 | Subsystem | mgmt-security |
@@ -114,24 +114,24 @@ Existing specs checked first:
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Shared server TLS configuration | `internal/core/selfcert/selfcert.go` (`NewTLSConfig`, `DefaultCurvePreferences`) | Serves Web and DNS listeners with TLS 1.2+ defaults and curve preferences | Extends with shared BCP 195 TLS 1.2 AEAD `CipherSuites` helper and per-listener ALPN (`C-1`, `C-2`) |
-| BCP 195 TLS probe | `internal/test/tlsprobe/bcp195.go` (`AssertBCP195`, `forbiddenECDSA`, `forbiddenRSA`) | Verifies rejection of weak ECDSA/RSA suites | Extends to probe ECDHE-CBC suites, ALPN selection, and TLS 1.3 version preference |
+| Shared server TLS configuration | `internal/core/selfcert/selfcert.go` (`NewTLSConfig`, `DefaultCurvePreferences`) | Serves Web and DNS listeners with TLS 1.2+ defaults and curve preferences | Extends with shared BCP 195 TLS 1.2 AEAD `CipherSuites` helper and per-listener ALPN (`C-1(a)`, `C-2(a)`) |
+| BCP 195 TLS probe | `internal/test/tlsprobe/bcp195.go` (`AssertBCP195`, `forbiddenECDSA`, `forbiddenRSA`) | Verifies rejection of weak ECDSA/RSA suites | Extends to probe ECDHE-CBC suites, ALPN selection, and TLS 1.3 version preference (`AC-4`) |
 | Pre-auth gRPC metadata limit | `internal/component/api/grpc/server.go` (`NewGRPCServer`, `headerOctetsMax`) | Bounds unauthenticated request metadata to 16 KiB (`16 << 10`) | Extends the same 16 KiB ceiling to `internal/component/gnmi/server.go` (`Serve`) |
 | Listen-device length guard | `internal/component/iface/listen_device.go` (`ListenDevice`, `LongListenDevice`, `listenLengthError`) | Rejects interface names exceeding Linux 15-byte `IFNAMSIZ` with actionable fix | Extends to `bfd/transport/udp_linux.go`, `dhcpserver/register.go`, `dhcpserver/doctor.go`, and `iface/doctor_linux.go` |
-| Source-access tree/plugin split | `internal/plugins/dhcpserver` vs `internal/plugins/dnsresolver` (`validateResolverAccess`, `verifyResolverConfig`) & `tftpserver` (`verifyTFTPConfig`) | DHCP splits validation cleanly; DNS resolver and TFTP re-validate tree-checked constraints | Extends the single-owner split to `dnsresolver` and `tftpserver` (`C-3`) |
+| Source-access tree/plugin split | `internal/plugins/dhcpserver` vs `internal/plugins/dnsresolver` (`validateResolverAccess`, `verifyResolverConfig`) & `tftpserver` (`verifyTFTPConfig`) | DHCP splits validation cleanly; DNS resolver and TFTP re-validate tree-checked constraints | Extends the single-owner split to `dnsresolver` and `tftpserver` (`C-3(a)`) |
 | RADIUS attribute length enforcement | `internal/component/radius/attribute_length.go` (`attributeLengths`, `AttrChargeableUserID`) | Enforces RFC length bounds on known RADIUS attributes for operator and L2TP logins | Extends by assigning RFC 4372 length bounds to `AttrChargeableUserID` (`type 89`) after importing RFC 4372 full text |
-| Loginless listener address refusal | `internal/plugins/imageserver/listen_interface.go` (`errNoListenInterface`), `dhcpserver`, `tftpserver` | Refuses enabled unauthenticated service with no bind location and emits remediation command | Extends to BMP receiver (`C-4`), looking glass (`C-4`, `C-5`), and optionally `update-cmd` (`C-6`) |
+| Loginless listener address refusal | `internal/plugins/imageserver/listen_interface.go` (`errNoListenInterface`), `dhcpserver`, `tftpserver` | Refuses enabled unauthenticated service with no bind location and emits remediation command | Extends to BMP receiver (`C-4(a)`), looking glass across all modes (`C-4(a)`, `C-5(a)`), and `update-cmd` `update serve` (`C-6(a)`) |
 
 ## Design documents
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `ai/doors/system.md` | The core knows nothing, and everything registers | covering door (`internal/`, `test/`) | "Always-on code MUST NOT import a gated package." | agrees | All TLS, gNMI, BFD, DHCP, DNS resolver, RADIUS, BMP, and LG changes stay within existing registration and feature-gate boundaries (`internal/test/tlsprobe` remains test-only). |
-| `standards/rfc/short/rfc9728.md` | Compliance Checklist | RFC 9728 MCP BCP 195 requirement | "[RFC9728-7.1-2] [MUST] They MUST follow the guidance in [BCP195], which provides recommendations and requirements for improving the security of deployed services that use TLS. (§7.1)" | agrees | AC-1..AC-4 bring `loadMCPTLSConfig` (`cmd/ze/hub/service_mcp.go`) and `AssertBCP195` into compliance with RFC 9325 §3.1.1, §3.8, and §4.2, and re-judge `RFC9728-7.1-2`. |
-| `standards/rfc/short/rfc7858.md` | Compliance Checklist | RFC 7858 DoT BCP 195 requirement | "[RFC7858-8-1] [MUST] Clients and servers MUST adhere to the TLS implementation recommendations and security considerations of [BCP195]. (§8)" | agrees | AC-1..AC-4 tighten `selfcert.NewTLSConfig`, split DoT vs DoH `*tls.Config` in `internal/core/dnsserver/secure.go`, extend `AssertBCP195`, and re-judge `RFC7858-8-1`. |
+| `standards/rfc/short/rfc9728.md` | Compliance Checklist | RFC 9728 MCP BCP 195 requirement | "[RFC9728-7.1-2] [MUST] They MUST follow the guidance in [BCP195], which provides recommendations and requirements for improving the security of deployed services that use TLS. (§7.1)" | agrees | AC-1..AC-4 bring `loadMCPTLSConfig` (`cmd/ze/hub/service_mcp.go`) and `AssertBCP195` into compliance with RFC 9325 §3.1.1, §3.8, and §4.2, and re-judge `RFC9728-7.1-2` directly against `standards/rfc/full/rfc9325.txt` (`C-7(a)`). |
+| `standards/rfc/short/rfc7858.md` | Compliance Checklist | RFC 7858 DoT BCP 195 requirement | "[RFC7858-8-1] [MUST] Clients and servers MUST adhere to the TLS implementation recommendations and security considerations of [BCP195]. (§8)" | agrees | AC-1..AC-4 tighten `selfcert.NewTLSConfig`, split DoT vs DoH `*tls.Config` in `internal/core/dnsserver/secure.go`, extend `AssertBCP195`, and re-judge `RFC7858-8-1` directly against `standards/rfc/full/rfc9325.txt` (`C-7(a)`). |
 | `standards/rfc/short/rfc2865.md` | Compliance Checklist | RFC 2865 invalid-length attribute handling | "[RFC2865-5-6] [MUST] If an Attribute is received in an Access-Accept, Access-Reject or Access-Challenge packet with an invalid length, the packet MUST either be treated as an Access-Reject or else silently discarded. (§5)" | agrees | AC-9 imports RFC 4372 full text, assigns CUI minimum wire length to `AttrChargeableUserID`, rejects/discards 0-octet CUI in operator and subscriber logins, and re-judges `RFC2865-5-6`. |
 | `standards/rfc/short/rfc5881.md` | Compliance Checklist | RFC 5881 single-hop BFD path binding | "[RFC5881-6-1] [MUST] Implementations MUST ensure that all BFD Control packets are transmitted over the one-hop path being protected by BFD. (§6)" | agrees | AC-6 enforces the 15-byte Linux `SO_BINDTODEVICE` limit via `iface.LongListenDevice` in `bfd/transport` so BFD never silently binds a truncated parent/wrong VLAN device. |
-| `docs/architecture/dns/secure-transports.md` | TLS policy is BCP 195 | Required Reading TLS policy doc | "Every server TLS configuration comes from `selfcert.NewTLSConfig`, which sets TLS 1.2 as the floor and leaves the cipher suites to Go's defaults. Those defaults already meet RFC 9325 section 4.1" | departs | Go's TLS 1.2 defaults allow ECDHE+AES-CBC without `encrypt_then_mac` and omit ALPN; Phase 2 restricts TLS 1.2 suites to ECDHE+AEAD, sets per-protocol `NextProtos`, splits DoT vs DoH configs, and updates this doc. |
+| `docs/architecture/dns/secure-transports.md` | TLS policy is BCP 195 | Required Reading TLS policy doc | "Every server TLS configuration comes from `selfcert.NewTLSConfig`, which sets TLS 1.2 as the floor and leaves the cipher suites to Go's defaults. Those defaults already meet RFC 9325 section 4.1" | departs | Go's TLS 1.2 defaults allow ECDHE+AES-CBC without `encrypt_then_mac` and omit ALPN; Phase 2 restricts TLS 1.2 suites across the six TLS 1.2-capable listeners to the six RFC 9325 Section 4.2.1 ECDHE+AEAD suites (`C-1(a)`), sets per-protocol `NextProtos` including `["ze-ipc"]` on `plugin/ipc` (`C-2(a)`), splits DoT vs DoH configs, and updates this doc. |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Start interfaces first, then configured SSH independently of BGP, then routing protocols in routing priority order." | agrees | Orthogonal to service-listener TLS, metadata caps, device-length validation, DNS/TFTP validation dedup, RADIUS CUI bounds, and BMP/LG default removal; existing `hub-architecture.md` decisions stay preserved. |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Start eligible routing protocols in ascending order of configured `rib distance`." | agrees | Orthogonal to service-listener TLS, metadata caps, device-length validation, DNS/TFTP validation dedup, RADIUS CUI bounds, and BMP/LG default removal; existing `hub-architecture.md` decisions stay preserved. |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Start configured SSH without waiting for VPP firewall programming. Enforce service access rules from the first connection." | agrees | Orthogonal to service-listener TLS, metadata caps, device-length validation, DNS/TFTP validation dedup, RADIUS CUI bounds, and BMP/LG default removal; existing `hub-architecture.md` decisions stay preserved. |
@@ -294,6 +294,7 @@ Existing specs checked first:
 | `docs/architecture/plugin/feature-gates.md` | Design decisions | decision of 2026-12-19 | "`ze_exabgp` is a dependent gate of `ze_bgp`: the ExaBGP plugin and its `ze exabgp` dispatch root are linked only when both tags are set, the dependency is declared once in the gate manifest, and every BGP package ExaBGP imports is listed under `ze_bgp`. Thomas (typed)" | agrees | Orthogonal to service-listener TLS, metadata caps, device-length validation, DNS/TFTP validation dedup, RADIUS CUI bounds, and BMP/LG default removal; existing `feature-gates.md` decisions stay preserved. |
 | `docs/architecture/plugin/feature-gates.md` | Design decisions | decision of 2026-12-21 | "Every shipped optional feature is default-on and compile-out-able: it lives in `feature-gates.txt` under its own `ze_<feature>` build tag so standard `ze` builds include it automatically while stripped custom builds can omit it" | agrees | Orthogonal to service-listener TLS, metadata caps, device-length validation, DNS/TFTP validation dedup, RADIUS CUI bounds, and BMP/LG default removal; existing `feature-gates.md` decisions stay preserved. |
 | `docs/architecture/appliance/device-config.md` | Design decisions | decision of 2026-12-31 | "A valid pushed file runs once and is removed, so a later commit on the device stays." | agrees | Orthogonal to service-listener TLS, metadata caps, device-length validation, DNS/TFTP validation dedup, RADIUS CUI bounds, and BMP/LG default removal; existing `device-config.md` decisions stay preserved. |
+| `docs/architecture/appliance/device-config.md` | Design decisions | decision of 2026-12-31 | "Ze runs with a fault only when it has nothing better to run. A pushed file with one faulty service is refused whole, and the stored configuration runs. A start with the stored configuration keeps the rule of 2026-11-26 in `../core-design.md`: it leaves out the faulty service and runs the others." | agrees | Orthogonal to service-listener TLS, metadata caps, device-length validation, DNS/TFTP validation dedup, RADIUS CUI bounds, and BMP/LG default removal; existing `device-config.md` decisions stay preserved. |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "The short form at the edge of the tree is a screen display only. On a screen an operator reads (the editor's `show`, `show config`, the web config view), the hierarchical printer drops the braces where a block holds one statement with nothing beneath it: a list entry with a key and nothing inside it prints as `hop 192.0.2.1`, and a non-presence container whose only statement is such an entry prints on its line, `next hop 192.0.2.1`. `show \| compare`, the editor's change view and every saved or file form (a commit, a backup, an archive, `ze config migrate`, `ze config fmt` with or without `-w`) print the full YANG block form. The parser accepts both forms. In Thomas's words (voice-transcribed)" | agrees | Orthogonal to service-listener TLS, metadata caps, device-length validation, DNS/TFTP validation dedup, RADIUS CUI bounds, and BMP/LG default removal; existing `syntax.md` decisions stay preserved. |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "A list the printer groups into one multi-entry block prints its entry on the list's own line, on a screen an operator reads, values included, when it holds exactly one and the line reads back to the same tree. The container around it folds onto that line under the edge rule: the screen shows a static route through one interface as `next interface ppp0` or `next interface ppp0 2`, and two interfaces keep `next { interface { ppp0 2; eth0 } }`. The rule covers every grouped list in the configuration, not only static routes, and amends the edge rule above for them. Like the edge rule, it is a screen display only: `show \| compare`, the editor's change view and every saved or file form print the group in its block, `next { interface { ppp0 2 } }`. A deactivated entry or value in a grouped list keeps its own block in every form. In Thomas's words (voice-transcribed)" | agrees | Orthogonal to service-listener TLS, metadata caps, device-length validation, DNS/TFTP validation dedup, RADIUS CUI bounds, and BMP/LG default removal; existing `syntax.md` decisions stay preserved. |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A validation hint whose line is the line that opens a context (`peer edge {`, for a missing mandatory field or a duplicate remote address) is not shown in the view under that context's path, such as a `show` after `edit bgp peer edge`. The view starts after that line; the status line already names `show \| errors`, and `top show` draws the hint on its line. Thomas was asked what the view under a context's path does with a hint on that context's own header line, and option A was that the view does not show it. His answer, voice-transcribed" | agrees | Orthogonal to service-listener TLS, metadata caps, device-length validation, DNS/TFTP validation dedup, RADIUS CUI bounds, and BMP/LG default removal; existing `syntax.md` decisions stay preserved. |
@@ -311,7 +312,7 @@ Existing specs checked first:
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-25 | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect every subscribed network event losslessly" | agrees | Orthogonal to service-listener TLS, metadata caps, device-length validation, DNS/TFTP validation dedup, RADIUS CUI bounds, and BMP/LG default removal; existing `process-protocol.md` decisions stay preserved. |
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-28 | "At boot, a plugin that only an optional dependency edge loads (one the config does not name) is dropped when it fails, and ze starts without it under `doctor-plugin-stopped`; a written block, a hard dependency, a `fatal` policy and every reload stay fail-closed" | agrees | Orthogonal to service-listener TLS, metadata caps, device-length validation, DNS/TFTP validation dedup, RADIUS CUI bounds, and BMP/LG default removal; existing `process-protocol.md` decisions stay preserved. |
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-12-06 | "Narrow exception to the 2026-11-23 bus-filter profile rule: `process.NewProcess` mints one internal, non-wire boolean grant (`AllowsASSetOrigination`) on `process.Process` solely when spawning a verified direct `ze exabgp plugin` external endpoint, so only migrated ExaBGP scripts may originate RFC 9774 Section 3 `AS_SET` segments" | agrees | Orthogonal to service-listener TLS, metadata caps, device-length validation, DNS/TFTP validation dedup, RADIUS CUI bounds, and BMP/LG default removal; existing `process-protocol.md` decisions stay preserved. |
-| `docs/architecture/appliance/ota-push.md` | Design decisions | decision of 2026-12-31 | "An appliance that has accepted an update refuses another one until it reboots. Asked" | agrees | Preserves appliance push-update refusal semantics; `C-6` decides explicitly whether `update-cmd` `update serve` (`updateServeListenDefault`) binds loopback or requires a flag. |
+| `docs/architecture/appliance/ota-push.md` | Design decisions | decision of 2026-12-31 | "An appliance that has accepted an update refuses another one until it reboots. Asked" | agrees | Preserves appliance push-update refusal semantics; `C-6(a)` requires an explicit `--listen` / `listen` address for `update-cmd` `update serve`. |
 | `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-11-25 | "The proposed alarm defaults apply together. A missing relay grant stays visible while the device is offline. A measured alarm uses its existing threshold duration after reconnect. Causes match within one device. Thomas selected “Use all three defaults”" | agrees | Orthogonal to service-listener TLS, metadata caps, device-length validation, DNS/TFTP validation dedup, RADIUS CUI bounds, and BMP/LG default removal; existing `fleet-interface.md` decisions stay preserved. |
 | `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-11-25 | "Thomas chose the following rule for Resource high at reconnect. “End the old occurrence. Show a new alarm only if fresh samples qualify.”" | agrees | Orthogonal to service-listener TLS, metadata caps, device-length validation, DNS/TFTP validation dedup, RADIUS CUI bounds, and BMP/LG default removal; existing `fleet-interface.md` decisions stay preserved. |
 | `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-11-25 | "When a critical alarm becomes visible again after its cause clears, show its toast to an authorized viewer of the affected device. Thomas selected “Show the critical toast”" | agrees | Orthogonal to service-listener TLS, metadata caps, device-length validation, DNS/TFTP validation dedup, RADIUS CUI bounds, and BMP/LG default removal; existing `fleet-interface.md` decisions stay preserved. |
@@ -416,7 +417,24 @@ Existing specs checked first:
 3. Interface config -> `iface.ListenDevice` / `LongListenDevice` validates byte length `<= 15` before `SO_BINDTODEVICE`, and failure paths preserve `LongListenDevice` for reload and `ze doctor`.
 4. `ze config validate` -> YANG tree validation reports source-list membership/empty errors once while plugin verification validates runtime/system dependencies without duplicating address/parse failures.
 5. RADIUS response -> `InvalidAttributeLength` inspects `AttrChargeableUserID` against RFC 4372 minimum length (`>= 3` wire octets) before permitting login.
-6. BMP / looking-glass config -> validated bind address/interface (`C-4`) replaces silent `0.0.0.0` default (`ze-bmp-conf.yang`, `ze-lg-conf.yang`, `config/loader_extract.go`, `config/environment.go`), starting without the misconfigured listener at boot and refusing reload/commit.
+6. BMP / looking-glass / `update-cmd` config -> explicit `ip` (`C-4(a)`, `C-5(a)`) and explicit `--listen` / `listen` (`C-6(a)`) replace silent `0.0.0.0` / `:8080` defaults (`ze-bmp-conf.yang`, `ze-lg-conf.yang`, `config/loader_extract.go`, `config/environment.go`, `update-cmd/cmd/serve.go`), starting without a misconfigured daemon listener at boot and refusing validate, reload, commit, and `update serve` without a bind address.
+
+### Changed-Wire Census
+
+**Search evidence:** Inspected every TLS server config (`selfcert`, `dnsserver`, `web`, `lg`, `gnmi`, `api/grpc`, `cmd/ze/hub`, `plugin/ipc`, `managed`), `gnmi` gRPC server options, `radius` attribute length table and operator/subscriber callers, and every listener default in `ze-bmp-conf.yang`, `ze-lg-conf.yang`, `loader_extract.go`, `environment.go`, and `update-cmd/cmd/serve.go` on HEAD (2026-12-31).
+
+| Wire | Role (writer / reader) | Carrier (file + symbol, or script entry) | Source evidence | Migration or preservation disposition |
+|------|------------------------|------------------------------------------|-----------------|---------------------------------------|
+| Server TLS handshake (RFC 9325 `CipherSuites`, TLS 1.3 priority) | writer | `internal/core/selfcert/selfcert.go` (`NewTLSConfig`), `internal/core/dnsserver/secure.go`, `cmd/ze/hub/service_mcp.go` (`loadMCPTLSConfig`), `internal/component/web/server.go` (`NewWebServer`), `internal/component/lg/server.go` (`NewLGServer`), `internal/component/gnmi/tls.go` (`loadTLSCredentials`), `internal/component/api/grpc/server.go` (`NewGRPCServer`) | Shared BCP 195 policy sets the 6 TLS 1.2 ECDHE+AEAD suites (`C-1(a)`); `plugin/ipc` keeps `MinVersion: tls.VersionTLS13` | Tightened TLS 1.2 cipher suites; ECDHE+AEAD and TLS 1.3 clients preserved |
+| Server TLS handshake (RFC 9325 `CipherSuites`, TLS 1.3 priority) | reader | External TLS clients, `internal/test/tlsprobe/bcp195.go` (`AssertBCP195`) | Extended `AssertBCP195` probes ECDHE-CBC refusal and TLS 1.3 preference over TLS 1.2 | CBC-only legacy TLS 1.2 clients refused; ECDHE+AEAD and TLS 1.3 preserved |
+| Server TLS ALPN (`NextProtos`) | writer | Cloned `bindDoT` (`["dot"]`), cloned `bindDoH` / `web` / `lg` / `mcp` (`["h2", "http/1.1"]`), `gnmi` / `api/grpc` (`["h2"]`), `internal/component/plugin/ipc/tls.go` (`["ze-ipc"]`) | Protocol-specific `NextProtos` set on every TLS server (`C-2(a)`); `dnsserver/secure.go` clones `l.TLSConfig` per DoT/DoH listener | Mismatched ALPN rejected; omitted client ALPN remains allowed |
+| Server TLS ALPN (`NextProtos`) | reader | `internal/test/tlsprobe/bcp195.go` (`AssertBCP195`), `internal/component/plugin/ipc`, `internal/component/managed` (`clientTLSConfig`) | `plugin/ipc` and `managed` IPC dialers advertise `["ze-ipc"]`; `tlsprobe` verifies ALPN selection and mismatch alert | Coordinated dialer upgrade in Phase 2 (`C-2(a)`) |
+| gNMI HTTP/2 gRPC metadata headers | writer | Authenticated and unauthenticated gNMI clients | Clients sending HTTP/2 HPACK header lists prior to auth interceptor | Unchanged sender format; headers > 16 KiB hit transport limit |
+| gNMI HTTP/2 gRPC metadata headers | reader | `internal/component/gnmi/server.go` (`Serve`) | Sets `grpc.MaxHeaderListSize(16 << 10)` matching `internal/component/api/grpc/server.go` (`headerOctetsMax`) | Pre-auth metadata bounded to 16 KiB; normal requests unaffected |
+| RADIUS Access Attribute 89 (`AttrChargeableUserID`) | writer | External RADIUS servers emitting `Access-Accept`, `Access-Reject`, or `Access-Challenge` | Wire Attribute 89 (`Chargeable-User-Identity`, RFC 4372) | Unchanged wire encoding; RFC 4372 requires value >= 1 octet (Length >= 3) |
+| RADIUS Access Attribute 89 (`AttrChargeableUserID`) | reader | `internal/component/radius/attribute_length.go` (`attributeLengths`), consumed by operator `internal/component/radius` and subscriber `internal/component/l2tp/plugins/authradius` | Replaces `unknown: true` with RFC 4372 min length >= 3 (`atLeastOne`) | Empty CUI (`Length == 2`) triggers reject/discard per RFC 2865 §5 |
+| BMP, Looking Glass, and `update serve` bind address | writer | `ze-bmp-conf.yang`, `ze-lg-conf.yang`, `ze.looking-glass.listen`, `ze update serve --listen`, `update serve start listen` | Operator config, env vars, and CLI flags specifying listener endpoints | Removes silent `0.0.0.0` / `:8080` defaults (`C-4(a)`, `C-5(a)`, `C-6(a)`) |
+| BMP, Looking Glass, and `update serve` bind address | reader | `internal/component/bgp/plugins/bmp/receiver.go` (`wantedListeners`), `internal/component/config/loader_extract.go` (`extractLGServerList`), `internal/component/config/environment.go`, `internal/component/lg/server.go`, `internal/plugins/update-cmd/cmd/serve.go` | Config validation, commit, reload, and CLI refuse unnamed endpoints; daemon start skips broken listener with fix | Explicit `ip` (including explicit `0.0.0.0` / `::`) preserved uniformly |
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -426,21 +444,26 @@ Existing specs checked first:
 | RADIUS server <-> Ze AAA/L2TP | UDP Access-Accept attribute decoding (`AttrChargeableUserID`) | No (wired by AC-9 tests) |
 
 ### Integration Points
-- All mechanisms listed under `## Existing Mechanisms`, plus `internal/core/dnsserver/secure.go` split of DoT vs DoH `*tls.Config` cloning when ALPN differs (`"dot"` vs `"h2"`, `"http/1.1"`).
+- All mechanisms listed under `## Existing Mechanisms`, plus `internal/core/dnsserver/secure.go` split of DoT vs DoH `*tls.Config` cloning when ALPN differs (`"dot"` vs `"h2"`, `"http/1.1"`), and `plugin/ipc` / `managed` dialers advertising `["ze-ipc"]`.
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No duplicated functionality (extends existing, does not recreate) | Yes (by design; runtime proof owed at implementation) | Shared TLS/ALPN helper in `selfcert`, `16 << 10` constant pattern in `gnmi`, `iface.LongListenDevice` reuse in `bfd`/`dhcpserver`/`iface`, deduplicated tree vs plugin validation |
+| No bypassed layers | Yes | Config parsing/tree validators keep schema/syntax validation; plugin startup (`bmp`, `lg`, `dnsresolver`, `dhcpserver`) enforces bind/runtime checks without bypassing YANG or tree layers |
+| No unintended coupling | Yes | Shared `selfcert` policy helper and `iface.LongListenDevice` live in core/component leaf helpers; `tlsprobe` remains `internal/test`-only with zero production imports |
+| No duplicated functionality | Yes | Single BCP 195 helper in `selfcert`, `16 << 10` limit reused in `gnmi`, `iface.LongListenDevice` reused in `bfd`/`dhcpserver`/`iface`, and tree-vs-plugin source validation deduplicated in `dnsresolver`/`tftpserver` |
+| Zero-copy preserved where applicable | Yes | No BGP UPDATE/RIB hot-path allocation is added; gNMI caps pre-auth header allocation at 16 KiB and TLS/RADIUS inspection reads existing handshake/attribute buffers |
+| Registration over hardcoding, outbound | Yes | Feature-gated endpoints (`gnmi`, `mcp`, `bmp`, `lg`, `authradius`) keep existing registration and build-tag gates without cross-component hard imports |
+| Registration over hardcoding, inbound | Yes | CLI/config schema and doctor diagnostic codes (`dhcpserver`, `iface`, `bmp`, `lg`, `update-cmd`) use existing component/plugin registration points |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Go 1.27.5 `crypto/tls` still enables ECDHE-AES-CBC suites by default on TLS 1.2 when `CipherSuites` is nil | Observed missing `CipherSuites` in all 6 TLS 1.2 listeners and absent probe in `bcp195.go` | AC-1 CBC cipher tightening is unnecessary (ALPN + TLS 1.3 probes still remain required) | Red run of extended `AssertBCP195` | unvalidated |
-| A-2 | vendored `grpc-go` accepts up to 16 MB request headers when `grpc.MaxHeaderListSize` is omitted in `gnmi/server.go` | Contrast between `api/grpc/server.go` (`headerOctetsMax = 16 << 10`) and `gnmi/server.go` | Default cap is lower or bounded elsewhere | Red run of `TestGNMIRefusesOversizedMetadata` | unvalidated |
-| A-3 | RFC 4372 Section 2.2 sets Chargeable-User-Identity minimum Length >= 3 (>= 1 value octet) | Noted in `standards/rfc/audit/rfc2865/RFC2865-5-6.json`; `standards/rfc/full/` lacks RFC 4372 text | Adjust `attributeLengths[AttrChargeableUserID]` to exact RFC 4372 bound | Fetching/adding `standards/rfc/full/rfc4372.txt` before code change | unvalidated |
+| A-1 | Go 1.27.5 `crypto/tls` still enables ECDHE-AES-CBC suites by default on TLS 1.2 when `CipherSuites` is nil | Observed missing `CipherSuites` in all 6 TLS 1.2 listeners and absent probe in `bcp195.go` | AC-1 CBC cipher tightening is unnecessary (ALPN + TLS 1.3 probes still remain required) | Red run of extended `AssertBCP195` | pending implementation |
+| A-2 | vendored `grpc-go` accepts up to 16 MB request headers when `grpc.MaxHeaderListSize` is omitted in `gnmi/server.go` | Contrast between `api/grpc/server.go` (`headerOctetsMax = 16 << 10`) and `gnmi/server.go` | Default cap is lower or bounded elsewhere | Red run of `TestGNMIRefusesOversizedMetadata` | pending implementation |
+| A-3 | RFC 4372 Section 2.2 sets Chargeable-User-Identity minimum Length >= 3 (>= 1 value octet) | Noted in `standards/rfc/audit/rfc2865/RFC2865-5-6.json`; `standards/rfc/full/` lacks RFC 4372 text | Adjust `attributeLengths[AttrChargeableUserID]` to exact RFC 4372 bound | Fetching/adding `standards/rfc/full/rfc4372.txt` before code change | pending implementation |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -464,21 +487,32 @@ Existing specs checked first:
 | `ze config validate` | -> | BMP receiver unnamed listener refusal | `test/parse/bmp-receiver-names-no-address.ci` |
 | `ze config validate` | -> | Looking glass unnamed listener refusal | `test/parse/lg-open-names-no-address.ci` |
 
+## End-to-End User Stories
+
+| # | User does | Path through system | Test proving it works |
+|---|-----------|---------------------|-----------------------|
+| 1 | Connects to MCP, DoT, DoH, Web, LG, gNMI, gRPC, or plugin IPC over TLS | Listener applies shared BCP 195 ECDHE+AEAD suites (`C-1(a)`) and protocol-specific `NextProtos` including `["ze-ipc"]` (`C-2(a)`) | `TestRFC9728MCPListenerNegotiatesOnlyBCP195Suites`, `TestRFC7858DoTNegotiatesOnlyBCP195Suites`, `TestEveryTLSListenerFollowsTheSharedPolicy` |
+| 2 | Sends oversized unauthenticated gNMI request headers | `gnmi.Serve` rejects metadata > `16 << 10` bytes (`C-3(a)` path) before auth handlers run | `TestGNMIRefusesOversizedMetadata` |
+| 3 | Configures a BFD session or DHCP server with interface name > 15 bytes | `bfd/transport` and `dhcpserver`/`iface` check byte length before Linux truncates, reporting limit and fix in reload and `ze doctor` | `TestBFDRefusesLongDeviceName`, `TestDHCPReloadNamesTheLongDeviceName`, `TestDoctorNamesTheLongDeviceName` |
+| 4 | Runs `ze config validate` on invalid DNS resolver or TFTP source access | Tree validator emits one error per distinct fault; plugin runtime verifier skips redundant address/prefix errors (`C-3(a)`) | `test/parse/dns-resolver-access-refused-once.ci` |
+| 5 | Logs in over RADIUS when server returns empty CUI attribute (type 89) | `attribute_length.go` enforces RFC 4372 >= 3 wire octets; operator and subscriber logins reject/discard packet | `TestEmptyChargeableUserIdentityRejectsTheLogin`, `TestEmptyChargeableUserIdentityRefusesTheLogin` |
+| 6 | Enables BMP receiver, Looking Glass (any mode), or `ze update serve` without a bind address | Config validation, commit, reload, and `update serve` refuse unnamed endpoints; daemon boot skips broken listener and logs fix (`C-4(a)`..`C-6(a)`) | `test/parse/bmp-receiver-names-no-address.ci`, `test/parse/lg-open-names-no-address.ci`, `test/ui/start-leaves-out-listener-with-no-address.ci` |
+
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | TLS 1.2 client offers each TLS listener only ECDHE+AES-CBC suites | Handshake fails with TLS alert; TLS 1.2 client with ECDHE+AEAD suite succeeds | Any listener explicitly exempted by C-1/C-2 |
-| AC-2 | Client offers ALPN matching protocol (or mismatched ALPN) to each TLS listener | Listener selects matching ALPN token (and rejects mismatched ALPN) | Client omitting ALPN continues connecting unless C-2 mandates strict ALPN |
-| AC-3 | Client offers TLS 1.3 and TLS 1.2 to each TLS listener | Session negotiates TLS 1.3 | Client offering only TLS 1.2 gets TLS 1.2 (except `plugin/ipc` TLS 1.3-only) |
-| AC-4 | `AssertBCP195`, RFC9728-7.1-2, RFC7858-8-1 | `AssertBCP195` tests AC-1..AC-3 (including red proof); both RFC audits re-judged cleanly | None |
+| AC-1 | TLS 1.2 client offers any TLS 1.2-capable server listener (`selfcert`, MCP, `web`, `lg`, `gnmi`, `api/grpc`) only ECDHE+AES-CBC suites | Handshake fails with TLS alert; TLS 1.2 client with any of the 6 RFC 9325 Section 4.2.1 ECDHE+AEAD suites succeeds (`C-1(a)`) | `plugin/ipc` keeps `MinVersion: tls.VersionTLS13` (negotiates TLS 1.3 only, never TLS 1.2) |
+| AC-2 | Client offers matching or mismatched ALPN across every TLS listener (split DoT `["dot"]`, DoH/Web/LG/MCP `["h2", "http/1.1"]`, gNMI/gRPC `["h2"]`, and `plugin/ipc` `["ze-ipc"]`) | Listener selects matching ALPN token and rejects mismatched ALPN (`C-2(a)`); `dnsserver` clones `l.TLSConfig` per listener | Client omitting ALPN continues connecting as permitted by Go `crypto/tls` |
+| AC-3 | Client offers TLS 1.3 and TLS 1.2 to each TLS listener | Session negotiates TLS 1.3 | Client offering only TLS 1.2 gets TLS 1.2 on TLS 1.2-capable listeners (`plugin/ipc` rejects TLS 1.2) |
+| AC-4 | `AssertBCP195`, RFC9728-7.1-2, RFC7858-8-1 | `AssertBCP195` tests AC-1..AC-3 (including red proof); both RFC audits re-judged cleanly directly against `standards/rfc/full/rfc9325.txt` without creating `standards/rfc/short/rfc9325.md` (`C-7(a)`) | None |
 | AC-5 | Unauthenticated gNMI client sends > 16 KiB metadata | `gnmi.Serve` rejects request at `16 << 10` matching `api/grpc`; authenticated normal headers succeed | None |
 | AC-6 | BFD session uses interface device name > 15 bytes | `bfd/transport` refuses opening socket without Linux silent truncation; refusal names device, 15-byte limit, and fix | 15-byte names still bind |
 | AC-7 | DHCP reload and `ze doctor` (`dhcpserver` + `iface`) meet > 15-byte name | Cause names 15-byte device limit with concrete fix | Interfaces absent for other reasons keep existing diagnostic |
-| AC-8 | `ze config validate` on empty enabled DNS resolver source list or invalid DNS/TFTP source prefix | Each distinct fault emits one error + fix | Two distinct faults in one list emit two errors |
+| AC-8 | `ze config validate` on empty enabled DNS resolver source list or invalid DNS/TFTP source prefix | Tree validator emits one error + fix per distinct fault; plugin runtime verifier skips re-emitting tree-checked errors (`C-3(a)`) | Two distinct faults in one list emit two errors |
 | AC-9 | RADIUS `Access-Accept` with 0-octet CUI (Length 2) on operator or subscriber login | Login rejected/discarded per RFC 2865 §5 after adding RFC 4372 full text; RFC2865-5-6 re-judged cleanly | CUI >= 1 octet accepted; unknown attributes not declared in `dict.go` remain ignored per RFC 2865 |
-| AC-10 | Enabled BMP receiver `server` entry omits bind address/interface (`C-4`) | `ze config validate` / commit / reload refuse with remediation; daemon boot skips only BMP and logs fix | Disabled receiver, empty `server` list, explicit configured endpoints |
-| AC-11 | Enabled looking glass (`open` mode, plus `secret`/`user` per `C-5`) omits bind location or has empty `server` list | Same refusal/skip behavior across config and `ze.looking-glass.listen` env path | Disabled looking glass, explicit configured endpoints, authenticated modes if exempted by `C-5` |
+| AC-10 | Enabled BMP receiver `server` entry omits explicit `ip` (`C-4(a)`), or `ze update serve` / `update serve start` omits `--listen` / `listen` (`C-6(a)`) | `ze config validate` / commit / reload and `update serve` refuse with remediation naming how to set an explicit address; daemon boot skips only BMP and logs fix | Disabled receiver, empty BMP `server` list, explicit configured endpoints (including explicit operator-written `0.0.0.0` or `::`) |
+| AC-11 | Enabled looking glass (`open`, `user`, or `secret` mode, `C-5(a)`) omits explicit `ip` on a `server` entry or has an empty `server` list, including `ze.looking-glass.listen` env path | Same refusal/skip behavior uniformly across `open`, `user`, and `secret` modes and `ze.looking-glass.listen` env extraction (`C-4(a)`, `C-5(a)`) | Disabled looking glass and explicit configured endpoints |
 
 ## TDD Test Plan
 
@@ -511,45 +545,95 @@ Existing specs checked first:
 
 ## Subsystems changed
 
-- `internal/core/selfcert` - shared BCP 195 TLS helper (`C-1`)
-- `internal/core/dnsserver` - DoT vs DoH `*tls.Config` split and ALPN (`C-2`)
-- `cmd/ze/hub` - MCP listener TLS policy and ALPN (`C-1`, `C-2`)
-- `internal/component/web` - Web UI ALPN (`C-2`)
-- `internal/component/lg` - Looking glass TLS policy (`C-1`, `C-2`), YANG default removal, and bind validation (`C-4`, `C-5`)
-- `internal/component/gnmi` - gNMI TLS policy (`C-1`, `C-2`) and `MaxHeaderListSize` (`AC-5`)
-- `internal/component/api/grpc` - gRPC API TLS policy (`C-1`, `C-2`)
-- `internal/component/plugin/ipc` - IPC ALPN if selected in `C-2`
+- `internal/core/selfcert` - shared BCP 195 TLS helper (`C-1(a)`)
+- `internal/core/dnsserver` - DoT vs DoH `*tls.Config` split and ALPN (`C-2(a)`)
+- `cmd/ze/hub` - MCP listener TLS policy and ALPN (`C-1(a)`, `C-2(a)`)
+- `internal/component/web` - Web UI ALPN (`C-2(a)`)
+- `internal/component/lg` - Looking glass TLS policy (`C-1(a)`, `C-2(a)`), YANG default removal, and bind validation (`C-4(a)`, `C-5(a)`)
+- `internal/component/gnmi` - gNMI TLS policy (`C-1(a)`, `C-2(a)`) and `MaxHeaderListSize` (`AC-5`)
+- `internal/component/api/grpc` - gRPC API TLS policy (`C-1(a)`, `C-2(a)`)
+- `internal/component/plugin/ipc` - IPC ALPN `["ze-ipc"]` (`C-2(a)`) and dialer alignment (`internal/component/managed`)
 - `internal/test/tlsprobe` - `AssertBCP195` CBC, ALPN, and TLS 1.3 preference probes (`AC-4`)
 - `internal/component/bfd/transport` - 15-byte `SO_BINDTODEVICE` check (`AC-6`)
 - `internal/component/iface` - Linux sysfs/doctor 15-byte cause (`AC-7`)
 - `internal/plugins/dhcpserver` - preserve `LongListenDevice` in reload and doctor (`AC-7`)
-- `internal/plugins/dnsresolver` - single-error split (`AC-8`, `C-3`)
-- `internal/plugins/tftpserver` - single-error split if selected in `C-3`
+- `internal/plugins/dnsresolver` - single-error split (`AC-8`, `C-3(a)`)
+- `internal/plugins/tftpserver` - single-error split (`AC-8`, `C-3(a)`)
 - `internal/component/radius` - RFC 4372 CUI length enforcement (`AC-9`)
 - `internal/component/l2tp/plugins/authradius` - subscriber login test coverage (`AC-9`)
-- `internal/component/bgp/plugins/bmp` - YANG default removal and bind validation (`AC-10`, `C-4`)
-- `internal/component/config` - looking-glass extraction and `ze.looking-glass.listen` default removal (`AC-11`, `C-4`)
-- `internal/plugins/update-cmd` - `update serve` default if selected in `C-6`
+- `internal/component/bgp/plugins/bmp` - YANG default removal and bind validation (`AC-10`, `C-4(a)`)
+- `internal/component/config` - looking-glass extraction and `ze.looking-glass.listen` default removal (`AC-11`, `C-4(a)`, `C-5(a)`)
+- `internal/plugins/update-cmd` - explicit `--listen` / `listen` requirement for `update serve` (`C-6(a)`)
+
+### Integration Checklist
+
+| Integration point | Checked? | Location or "none" |
+|---|---|---|
+| Existing feature or config mechanism extended rather than duplicated | Yes | `internal/core/selfcert/selfcert.go`, `internal/component/iface/listen_device.go`, `internal/component/gnmi/server.go`, `internal/component/radius/attribute_length.go` |
+| YANG schema and config completion / migration (`./le yang glue update`) | Yes | `internal/component/bgp/plugins/bmp/yang/ze-bmp-conf.yang`, `internal/component/lg/yang/ze-lg-conf.yang` (plus `ze-config-tree` bindings during implementation) |
+| Config parsing, tree validators, and live reload | Yes | `internal/component/config`, `internal/plugins/dnsresolver`, `internal/plugins/tftpserver`, `internal/plugins/dhcpserver`, `internal/component/lg`, `internal/component/bgp/plugins/bmp` |
+| Plugin system / IPC / event and command bus | Yes | `internal/component/plugin/ipc/tls.go` ALPN `["ze-ipc"]` coordinated with `internal/component/managed` |
+| Daemon startup and `BindLenient` vs `BindStrict` reload isolation | Yes | Boot skips misconfigured optional listener with fix (`test/ui/start-leaves-out-listener-with-no-address.ci`); commit/reload stays strict |
+| CLI command grammar, flags, and operator remediation messages | Yes | `internal/plugins/update-cmd/cmd/serve.go` (`--listen` / `listen`), long device limit fix text, missing IP remediation text |
+| Diagnostic and health checks (`ze doctor`) | Yes | `internal/plugins/dhcpserver/doctor.go`, `internal/component/iface/doctor_linux.go` |
+| Feature-gate build tags and composition root | Yes | No new build tags; `internal/test/tlsprobe` stays test-only; gated components keep existing tags |
+| Operator auth & subscriber auth boundaries | Yes | `internal/component/radius` and `internal/component/l2tp/plugins/authradius` both use `internal/component/radius/attribute_length.go` |
+| RFC full texts, discrimination records, and audit stamps | Yes | `standards/rfc/full/rfc4372.txt`, `standards/rfc/full/rfc9325.txt`, `standards/rfc/audit/{rfc9728,rfc7858,rfc2865}/` |
+| Unit tests & `AssertBCP195` probes | Yes | Listed in `### Unit Tests`; `ze-test-judge` approval required for `TestAttributeOfAnUnknownLengthIsNotJudged` |
+| Functional `.ci` tests | Yes | Listed in `### Functional Tests` (`test/parse/*.ci`, `test/ui/*.ci`) |
+| Architecture and user-guide documentation | Yes | `docs/architecture/dns/secure-transports.md`, `docs/guide/self-update.md`, `docs/guide/command-catalogue.md`, `docs/guide/configuration.md` |
+
+### Documentation Update Checklist
+
+| Doc / Surface | Status | What changes in implementation |
+|---|---|---|
+| `docs/architecture/dns/secure-transports.md` | Required | Update `TLS policy is BCP 195` for explicit RFC 9325 Section 4.2.1 AEAD suites, per-protocol ALPN, and DoT/DoH config cloning |
+| `docs/architecture/pki/tls-listeners.md` | Reviewed (no edit expected) | Listener lifecycle and reload refusal rules remain aligned |
+| `docs/architecture/api/architecture.md` | Optional note | Note matching `16 << 10` pre-auth header limit on `gnmi` alongside `api/grpc` |
+| `docs/architecture/bfd.md` | Optional note | Note 15-byte `SO_BINDTODEVICE` refusal on Linux |
+| `docs/architecture/provisioning/dhcp-server.md` | Optional note | Note `LongListenDevice` error and doctor cause preservation |
+| `docs/architecture/dns/lan-resolver.md` | Reviewed (no edit expected) | Single-error split preserves documented validation rules |
+| `docs/architecture/provisioning/tftp-server.md` | Reviewed (no edit expected) | Single-error split preserves documented validation rules |
+| `docs/architecture/web-interface.md` | Optional note | Note uniform explicit `server` `ip` requirement across `open`, `user`, and `secret` modes |
+| `docs/architecture/appliance/ota-push.md` | Optional note | Note explicit `--listen` / `listen` requirement on `update serve` (`C-6(a)`) |
+| `docs/guide/self-update.md` | Required | Remove `:8080` default text and document required `--listen` / `listen` (`C-6(a)`) |
+| `docs/guide/command-catalogue.md` | Required | Update `update serve` `listen` parameter description to required (remove `:8080` fallback) |
+| `docs/guide/configuration.md` | Required | Remove implicit `0.0.0.0:8443` `ze.looking-glass.listen` fallback text (`C-4(a)`, `C-5(a)`) |
+| `docs/guide/bmp.md` | Reviewed (check examples) | Ensure enabled `server` examples include explicit `ip` |
+| `docs/guide/gnmi.md` | Reviewed (no edit expected) | Unchanged external client semantics within normal 16 KiB headers |
+| `standards/rfc/short/{rfc9728,rfc7858,rfc2865}.md` | Required if annotations shift | Re-judge `RFC9728-7.1-2`, `RFC7858-8-1`, and `RFC2865-5-6` audits against code and `rfc9325.txt`/`rfc4372.txt` |
+| Anchors citing changed code (`./le spec citation anchors`) | Checked (`237 document(s)` reference files under `## Subsystems changed`) | Run `./le spec citation anchors` during implementation: affected docs are listed above (`secure-transports.md`, `self-update.md`, `command-catalogue.md`, `configuration.md`); remaining advisory/design pages are orthogonal |
+| `docs/contributing/` / `plan/journal/` | Journal updates owed | Retire the 5 owned rows in `plan/journal/library-default-left-in-place.md` and `guard-added-to-one-half-of-a-pair.md` on closure |
+
+### Public Pages
+
+| Surface | Matches found | Update needed? |
+|---------|---------------|----------------|
+| `features/` | `features/self-update.md`, `features/looking-glass.md`, `features/bmp-delivery.md`, `features/named-service-listeners.md`, `features/gnmi.md`, `features/mcp-integration.md`, `features/radius-admin-aaa.md` | Update `features/self-update.md` / `features/looking-glass.md` / `features/bmp-delivery.md` if any text states implicit `0.0.0.0` or `:8080` defaults; keep all BCP 195 claims accurate |
+| `website/` | Release highlights / site index | No edit now; add release changelog fragment at closure |
+| `docs/comparison.md` | TLS / gNMI / service hardening capability rows | No edit needed; hardening brings shipped code into compliance with stated claims |
+| `../wiki/` | Searched (`0` matching `:8080` / `0.0.0.0:8443` / BCP 195 pages in checkout) | None |
+| `docs/guide/` | `docs/guide/self-update.md`, `docs/guide/command-catalogue.md`, `docs/guide/configuration.md` | Update those 3 guide pages in Phase 5 to match `C-4(a)`, `C-5(a)`, `C-6(a)` |
 
 ## Design presentation
 
 ### What changes
 
-- TLS policy & `AssertBCP195`: tighten TLS 1.2 cipher suites on TLS 1.2-capable server listeners (`selfcert`, MCP, and per C-1 web/lg/gnmi/api-grpc) to ECDHE+AEAD only, configure protocol ALPN tokens (`NextProtos`) while keeping `dnsserver` DoT vs DoH `*tls.Config` split, and extend `internal/test/tlsprobe/bcp195.go` (`AssertBCP195`) to test ECDHE-CBC rejection, ALPN, and TLS 1.3 preference before re-judging `RFC9728-7.1-2` and `RFC7858-8-1`.
+- TLS policy & `AssertBCP195`: apply `C-1(a)` and `C-2(a)` by sharing one `selfcert` policy helper across `selfcert.NewTLSConfig` (`dnsserver`, `web`), `cmd/ze/hub`, `lg`, `gnmi`, and `api/grpc` enforcing the six RFC 9325 Section 4.2.1 ECDHE+AEAD suites; clone `l.TLSConfig` per listener in `dnsserver/secure.go` so DoT advertises `["dot"]` and DoH advertises `["h2", "http/1.1"]`; set `["h2", "http/1.1"]` on Web/LG/MCP, `["h2"]` on gNMI/gRPC, and `["ze-ipc"]` on `plugin/ipc` (`MinVersion: tls.VersionTLS13`, coordinated with `managed` IPC dialers); extend `AssertBCP195` (`internal/test/tlsprobe/bcp195.go`) for ECDHE-CBC refusal, ALPN, and TLS 1.3 preference; and re-judge `RFC9728-7.1-2` and `RFC7858-8-1` directly against `standards/rfc/full/rfc9325.txt` (`C-7(a)`).
 - Pre-auth gNMI & Linux `IFNAMSIZ`: enforce `grpc.MaxHeaderListSize(16 << 10)` in `internal/component/gnmi/server.go` (`Serve`) matching `api/grpc`, enforce 15-byte `iface.LongListenDevice` in `bfd/transport/udp_linux.go` (`applySocketOptions`, `applySocketOptionsV6`), preserve `LongListenDevice` in `dhcpserver/register.go`, and report length-exceeds-15-bytes diagnostics in `dhcpserver/doctor.go` and `iface/doctor_linux.go`.
-- Single-error source validation & RADIUS CUI: stop re-reporting tree-validated source-access failures in `dnsresolver` and `tftpserver` (`C-3`); add `standards/rfc/full/rfc4372.txt`, assign CUI length bounds to `AttrChargeableUserID` (`type 89`) in `internal/component/radius/attribute_length.go` (updating `TestAttributeOfAnUnknownLengthIsNotJudged` with `ze-test-judge`), add operator/subscriber login rejection tests, and re-judge `RFC2865-5-6`.
-- Explicit loginless listener endpoints: remove silent `default "0.0.0.0"` in `ze-bmp-conf.yang`, `ze-lg-conf.yang`, `config/loader_extract.go`, and `config/environment.go` (`ze.looking-glass.listen`), refuse unnamed endpoints on validate/commit/reload while skipping only misconfigured listeners at daemon boot, and settle `C-4`..`C-7` for BMP, LG modes, `ze update serve`, and `rfc9325.md` summary scope.
+- Single-error source validation & RADIUS CUI: apply `C-3(a)` so tree validators own source-access non-empty/prefix syntax errors in `dnsresolver` and `tftpserver` while plugin runtime verifiers skip re-emitting tree-checked errors; add `standards/rfc/full/rfc4372.txt`, assign CUI length bounds to `AttrChargeableUserID` (`type 89`) in `internal/component/radius/attribute_length.go` (updating `TestAttributeOfAnUnknownLengthIsNotJudged` with `ze-test-judge`), add operator/subscriber login rejection tests, and re-judge `RFC2865-5-6`.
+- Explicit loginless listener endpoints: apply `C-4(a)`, `C-5(a)`, and `C-6(a)` by removing silent `default "0.0.0.0"` in `ze-bmp-conf.yang`, `ze-lg-conf.yang`, `config/loader_extract.go`, and `config/environment.go` (`ze.looking-glass.listen`) uniformly across `open`, `user`, and `secret` LG modes, requiring explicit `--listen` / `listen` on `ze update serve` / `update serve start`, refusing unnamed endpoints on validate/commit/reload while skipping only misconfigured daemon listeners at boot, and updating affected architecture/guide docs.
 
 ### Before and after
 
 | Surface | Before (HEAD 2026-12-31) | After |
 |---------|--------------------------|-------|
-| TLS 1.2 suites & ALPN | `CipherSuites` and `NextProtos` nil across all 6 TLS 1.2 listeners; `bindDoT`/`bindDoH` share `l.TLSConfig`; `plugin/ipc` `NextProtos` nil | Explicit ECDHE+AEAD suites (`C-1`), split DoT/DoH configs, per-protocol ALPN tokens (`C-2`), and red-proven `AssertBCP195` |
+| TLS 1.2 suites & ALPN | `CipherSuites` and `NextProtos` nil across all 6 TLS 1.2 listeners; `bindDoT`/`bindDoH` share `l.TLSConfig`; `plugin/ipc` `NextProtos` nil | Explicit ECDHE+AEAD suites (`C-1(a)`), split DoT/DoH configs, per-protocol ALPN tokens including `["ze-ipc"]` on `plugin/ipc` (`C-2(a)`), and red-proven `AssertBCP195` |
 | gNMI request metadata | `gnmi.Serve` omits `MaxHeaderListSize` (16 MB grpc-go default) | `grpc.MaxHeaderListSize(16 << 10)` (16 KiB, matching `api/grpc`) |
 | Long interface names | `bfd/transport` truncates at `SO_BINDTODEVICE`; DHCP reload & doctor say interface missing | Refused up front with 15-byte limit & fix across BFD, DHCP, and `iface` doctor |
-| Source-access errors | `dnsresolver` and `tftpserver` re-check tree rules in plugin verification | Single validation owner (`C-3`); one fault produces one error |
+| Source-access errors | `dnsresolver` and `tftpserver` re-check tree rules in plugin verification | Single validation owner (`C-3(a)`); one fault produces one error |
 | RADIUS CUI type 89 | `AttrChargeableUserID` marked `unknown: true`; 0-octet value accepted | RFC 4372 length enforced (`>= 3` wire octets); empty CUI rejected/discarded |
-| BMP / LG default bind | Empty `ip` or empty LG `server` list silently binds `0.0.0.0` (`:8443` / BMP) | Explicit bind location required (`C-4`, `C-5`), reload refused, boot isolates broken endpoint |
+| BMP / LG / `update serve` defaults | Empty `ip` or empty LG `server` list silently binds `0.0.0.0` (`:8443` / BMP); `update serve` defaults to `:8080` | Explicit bind address required across BMP (`C-4(a)`), all LG modes (`C-5(a)`), and `update serve` (`C-6(a)`), reload refused, boot isolates broken daemon listener |
 
 ### Alternatives set aside
 
@@ -558,55 +642,55 @@ Existing specs checked first:
 
 ### Documents departed from
 
-- `docs/architecture/dns/secure-transports.md` (`TLS policy is BCP 195`): currently asserts Go's default TLS 1.2 cipher suites already satisfy RFC 9325 Section 4.1. Tightening TLS 1.2 suites to ECDHE+AEAD and setting per-protocol ALPN departs from that paragraph, so that doc page will be updated alongside Phase 2.
+- `docs/architecture/dns/secure-transports.md` (`TLS policy is BCP 195`):
+  - **Before:** "Every server TLS configuration comes from `selfcert.NewTLSConfig`, which sets TLS 1.2 as the floor and leaves the cipher suites to Go's defaults. Those defaults already meet RFC 9325 section 4.1..."
+  - **After:** `selfcert` provides the shared BCP 195 helper restricting TLS 1.2 to the six RFC 9325 Section 4.2.1 ECDHE+AEAD suites (`C-1(a)`), every TLS server configures protocol-specific ALPN `NextProtos` (`["dot"]` for cloned `bindDoT`, `["h2", "http/1.1"]` for cloned `bindDoH`/Web/LG/MCP, `["h2"]` for gNMI/gRPC, and `["ze-ipc"]` for `plugin/ipc`) under `C-2(a)`, and `AssertBCP195` tests ECDHE-CBC refusal, ALPN selection, and TLS 1.3 preference. That doc page will be updated in Phase 2/5.
 
 ### Choices for Thomas
 
-The seven choices below must be decided before moving this spec from `skeleton` to `ready` and implementing:
+All seven choices were approved by Thomas on 2026-12-31 (`Option (a)` selected for every choice; `plugin/ipc` ALPN explicitly pinned to `["ze-ipc"]` in `C-2(a)`):
 
-- **C-1 (TLS 1.2 AEAD suites and shared builder across listeners).** Which explicit TLS 1.2 `CipherSuites` list should BCP 195 / non-CBC endpoints enforce, and should all non-IPC listeners (`selfcert`, MCP, looking glass, gNMI, gRPC API) call one shared `selfcert` policy helper (`NewTLSConfig` / `ApplyBCP195Defaults`) while `plugin/ipc` keeps `MinVersion: tls.VersionTLS13`?
-  - **(a, Recommended)** Share one `selfcert` policy helper across all six TLS 1.2+ server listeners (`selfcert.NewTLSConfig`, MCP, looking glass, gNMI, gRPC API) setting TLS 1.2 ECDHE+AEAD only (`TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256`, `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256`, `TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384`, `TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384`, `TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256`, `TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256`), and keep `plugin/ipc` (`managed` / hub IPC) on `MinVersion: tls.VersionTLS13` while still setting ALPN if C-2 applies it.
-  - **(b)** Leave non-claimed endpoints (`lg`, `web`, `gnmi`, `api/grpc`) on TLS 1.2 defaults and tighten only `mcp` and `dnsserver` (the two RFC-claimed endpoints).
+- **C-1 (TLS 1.2 AEAD suites and shared builder across listeners) - Option (a) chosen (Thomas approval, 2026-12-31).**
+  - **Decision:** Share one `selfcert` policy helper across all six TLS 1.2+ server listeners (`selfcert.NewTLSConfig`, MCP, looking glass, gNMI, gRPC API) setting TLS 1.2 ECDHE+AEAD only (`TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256`, `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256`, `TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384`, `TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384`, `TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256`, `TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256`), and keep `plugin/ipc` (`managed` / hub IPC) on `MinVersion: tls.VersionTLS13` while still setting ALPN per `C-2(a)`.
+  - **Set aside (Option b):** Tightening only MCP and DNS while leaving Web, LG, gNMI, and gRPC on Go TLS 1.2 defaults.
 
-- **C-2 (ALPN `NextProtos` per listener and `plugin/ipc`).** What exact `NextProtos` list should each TLS listener advertise, and should clients that send no ALPN continue to connect?
-  - **(a, Recommended)** Set explicit protocol-specific `NextProtos` on every TLS listener while still allowing clients that send no ALPN: DNS over TLS (`["dot"]` in cloned `bindDoT`), DNS over HTTPS (`["h2", "http/1.1"]` in cloned `bindDoH`), Web UI & Looking Glass (`["h2", "http/1.1"]`), MCP HTTPS (`["h2", "http/1.1"]`), gNMI & gRPC API (`["h2"]`), and plugin IPC (`["ze-ipc"]` or matching IPC/managed client ALPN, coordinated across client dialers); also require `internal/core/dnsserver/secure.go` to clone `l.TLSConfig` per DoT/DoH listener.
-  - **(b)** Only set `NextProtos` on public-facing endpoints (`dnsserver`, `web`, `lg`, `mcp`, `gnmi`, `api/grpc`) and leave internal mTLS `plugin/ipc` (`MinVersion: tls.VersionTLS13`) without ALPN until mTLS dialers advertise one.
+- **C-2 (ALPN `NextProtos` per listener and `plugin/ipc`) - Option (a) chosen with `plugin/ipc` pinned to `["ze-ipc"]` (Thomas approval, 2026-12-31).**
+  - **Decision:** Set explicit protocol-specific `NextProtos` on every TLS listener while still allowing clients that send no ALPN: DNS over TLS (`["dot"]` in cloned `bindDoT`), DNS over HTTPS (`["h2", "http/1.1"]` in cloned `bindDoH`), Web UI & Looking Glass (`["h2", "http/1.1"]`), MCP HTTPS (`["h2", "http/1.1"]`), gNMI & gRPC API (`["h2"]`), and `plugin/ipc` pinned to `["ze-ipc"]` (coordinated across `plugin/ipc` and `managed` IPC dialers); `internal/core/dnsserver/secure.go` clones `l.TLSConfig` per DoT/DoH listener.
+  - **Set aside (Option b):** Leaving internal mTLS `plugin/ipc` without ALPN.
 
-- **C-3 (DNS resolver & TFTP single-error split in AC-8).** Should `dnsresolver` follow `dhcpserver`'s split (tree validator owns required `allow-from`/`requireAddress` + `allow-from`/`deny-from` address syntax errors; plugin `verifyResolverConfig` skips re-emitting source-access errors already validated by `validateResolverAccess`), and apply the same deduplication to `tftpserver/register.go` (`verifyTFTPConfig`)?
-  - **(a, Recommended)** Yes: tree validators (`dnsresolver/source_access.go` and TFTP tree validator) own static source-list non-empty and prefix syntax checks; runtime plugin `verifyResolverConfig` and `verifyTFTPConfig` check only runtime/bind/system concerns without re-parsing invalid source prefixes already reported by the tree validator.
-  - **(b)** Keep `verifyResolverConfig` / `verifyTFTPConfig` checking both and remove `validateResolverAccess`.
+- **C-3 (DNS resolver & TFTP single-error split in AC-8) - Option (a) chosen (Thomas approval, 2026-12-31).**
+  - **Decision:** Tree validators (`dnsresolver/source_access.go` and TFTP tree validator) own static source-list non-empty and prefix syntax checks; runtime plugin `verifyResolverConfig` and `verifyTFTPConfig` check only runtime/bind/system concerns without re-parsing invalid source prefixes already reported by the tree validator.
+  - **Set aside (Option b):** Removing tree validation and keeping both checks in plugin verification.
 
-- **C-4 (BMP and looking-glass bind-location grammar in AC-10 and AC-11).** Both `ze-bmp-conf.yang` and `ze-lg-conf.yang` use `zt:listener` (`internal/component/config/yang/coreyang/ze-types.yang`), which currently defines `ip`, `port`, and `network-instance` (no `interface` / `listen-interface` leaf). When removing `default "0.0.0.0"`, what makes a `server` entry validly bound, and does an explicit user-configured `"0.0.0.0"` or `"::"` pass or fail?
-  - **(a, Recommended)** Remove `default "0.0.0.0"` from `ze-bmp-conf.yang` and `ze-lg-conf.yang` (plus the empty-list fallback in `config/loader_extract.go` and `config/environment.go`) and require every enabled `server` entry to explicitly set `ip` (allowing an explicit operator-written `"0.0.0.0"` or `"::"`, while refusing an omitted `ip` or an empty looking-glass `server` list).
-  - **(b)** Also add an optional `interface` / `listen-interface` leaf alongside `ip` (matching TFTP/DHCP/image servers) so an operator can bind BMP or looking glass by interface or by IP.
-  - **(c)** Require explicit bind location AND refuse even explicit `"0.0.0.0"` / `"::"` when no login is configured.
+- **C-4 (BMP and looking-glass bind-location grammar in AC-10 and AC-11) - Option (a) chosen (Thomas approval, 2026-12-31).**
+  - **Decision:** Remove `default "0.0.0.0"` from `ze-bmp-conf.yang` and `ze-lg-conf.yang` (plus the empty-list fallback in `config/loader_extract.go` and `config/environment.go`) and require every enabled `server` entry to explicitly set `ip` (allowing an explicit operator-written `"0.0.0.0"` or `"::"`, while refusing an omitted `ip` or an empty looking-glass `server` list).
+  - **Set aside (Options b, c):** Adding an `interface` leaf to `zt:listener` or refusing explicit operator-written `"0.0.0.0"` / `"::"`.
 
-- **C-5 (Authenticated looking-glass modes `secret` and `user` in AC-11).** Defect 7 targets services that answer without a login; should `secret` and `user` looking-glass modes also require an explicit `ip` / `server`, or keep/drop `default "0.0.0.0"` uniformly across all modes?
-  - **(a, Recommended)** Apply the same explicit-address requirement uniformly across `open`, `user`, and `secret` looking-glass modes in YANG/config validation so changing `mode` never creates an unconfigured wildcard listener and `ze-lg-conf.yang` stays simple.
-  - **(b)** Restrict the mandatory named bind location strictly to `mode open`, keeping `0.0.0.0:8443` permitted when `user` or `secret` authentication is configured.
+- **C-5 (Authenticated looking-glass modes `secret` and `user` in AC-11) - Option (a) chosen (Thomas approval, 2026-12-31).**
+  - **Decision:** Apply the same explicit-address requirement uniformly across `open`, `user`, and `secret` looking-glass modes in YANG/config validation so changing `mode` never creates an unconfigured wildcard listener and `ze-lg-conf.yang` stays simple.
+  - **Set aside (Option b):** Restricting the requirement strictly to `mode open`.
 
-- **C-6 (`ze update serve` / `update serve start` `--listen` default `:8080` in `internal/plugins/update-cmd/cmd/serve.go`).** Both commands bind `updateServeListenDefault = ":8080"` when no `--listen` flag is passed. Should this spec change that default?
-  - **(a, Recommended)** Require an explicit `--listen` address when starting `ze update serve` or `update serve start` (refusing startup without it).
-  - **(b)** Change `updateServeListenDefault` from `":8080"` to loopback `"127.0.0.1:8080"`.
-  - **(c)** Leave `":8080"` out of scope as an ad-hoc operator CLI command.
+- **C-6 (`ze update serve` / `update serve start` `--listen` default `:8080` in `internal/plugins/update-cmd/cmd/serve.go`) - Option (a) chosen (Thomas approval, 2026-12-31).**
+  - **Decision:** Require an explicit `--listen` / `listen` address when starting `ze update serve` or `update serve start` (refusing startup without it).
+  - **Set aside (Options b, c):** Changing the default to `"127.0.0.1:8080"` or leaving `":8080"` unchanged.
 
-- **C-7 (`standards/rfc/short/rfc9325.md` short summary).** `standards/rfc/short/` currently has no summary file for RFC 9325. Should this spec author one?
-  - **(a, Recommended)** Keep `standards/rfc/short/rfc9325.md` creation out of this fix spec and re-judge `RFC9728-7.1-2` and `RFC7858-8-1` directly against `standards/rfc/full/rfc9325.txt`.
-  - **(b)** Author `standards/rfc/short/rfc9325.md` first as part of this spec.
+- **C-7 (`standards/rfc/short/rfc9325.md` short summary) - Option (a) chosen (Thomas approval, 2026-12-31).**
+  - **Decision:** Keep `standards/rfc/short/rfc9325.md` creation out of this fix spec and re-judge `RFC9728-7.1-2` and `RFC7858-8-1` directly against `standards/rfc/full/rfc9325.txt`.
+  - **Set aside (Option b):** Authoring `standards/rfc/short/rfc9325.md` first inside this fix spec.
 
 ## Implementation Steps
 
-1. **Phase: Wiring (MANDATORY FIRST)** -- write the wiring tests and observe each red at HEAD.
-2. **Phase: TLS & BCP 195** -- apply `C-1`/`C-2`/`C-7`, extend `AssertBCP195`, and re-judge `RFC9728-7.1-2` and `RFC7858-8-1`.
-3. **Phase: gNMI, device names, and source-access validation** -- AC-5 through AC-8 under `C-3`.
+1. **Phase: Wiring (MANDATORY FIRST)** -- write the wiring tests (`### Unit Tests` and `### Functional Tests`) and observe each red at HEAD.
+2. **Phase: TLS & BCP 195** -- apply `C-1(a)`/`C-2(a)`/`C-7(a)` (with `plugin/ipc` ALPN `["ze-ipc"]`), extend `AssertBCP195`, and re-judge `RFC9728-7.1-2` and `RFC7858-8-1` directly against `standards/rfc/full/rfc9325.txt`.
+3. **Phase: gNMI, device names, and source-access validation** -- AC-5 through AC-8 under `C-3(a)`.
 4. **Phase: RADIUS CUI** -- add `standards/rfc/full/rfc4372.txt`, get `ze-test-judge` approval for `TestAttributeOfAnUnknownLengthIsNotJudged`, update `attributeLengths`, and re-judge `RFC2865-5-6`.
-5. **Phase: Named loginless listeners & doc sync** -- AC-10, AC-11 under `C-4`/`C-5`/`C-6`, plus updating `docs/architecture/dns/secure-transports.md` and affected guides.
+5. **Phase: Named loginless listeners & doc sync** -- AC-10, AC-11 under `C-4(a)`/`C-5(a)`/`C-6(a)`, plus updating `docs/architecture/dns/secure-transports.md`, `docs/guide/self-update.md`, `docs/guide/command-catalogue.md`, and `docs/guide/configuration.md`.
 
 ## Checklist
 
 ### Goal Gates (MUST pass)
 - [ ] AC-1 to AC-11 all demonstrated
-- [ ] Every A-N confirmed or broken, none `unvalidated`
+- [ ] Every A-N confirmed or broken, none outstanding
 
 ### TDD
 - [ ] Tests written
@@ -627,5 +711,4 @@ The seven choices below must be decided before moving this spec from `skeleton` 
 
 ## Known Limitations
 
-- Seven design choices (`C-1`..`C-7`) remain open for Thomas; `Status` remains `skeleton` until resolved and judged by `ze-design-judge`.
-- `standards/rfc/short/` has no summary of RFC 9325; `C-7` decides whether `RFC9728-7.1-2` and `RFC7858-8-1` referencing `standards/rfc/full/rfc9325.txt` suffice.
+- Per `C-7(a)`, `standards/rfc/short/rfc9325.md` is not added by this fix spec; `RFC9728-7.1-2` and `RFC7858-8-1` prove BCP 195 compliance directly against `standards/rfc/full/rfc9325.txt`.
