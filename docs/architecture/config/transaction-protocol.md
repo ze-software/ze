@@ -20,6 +20,7 @@ individual plugins beyond publishing events.
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | A commit or a reload that fails leaves everything as it was, so everything is checked before anything is changed. Thomas said (typed): "Yes, we should always have things left as they were if the commits fail. So we should check things beforehand to ensure that it's fine. I believe the protocol we have allows us to do multiple passes of checks if required". The rest of this row is the main session's reading, not his words: the rule holds for the kernel, VPP and every plugin, a plugin that the commit starts included; a check has no side effect, so a further pass is added where one pass cannot see everything; and a failure during the apply is undone to the same state | A plugin that programs the kernel, VPP or the network with a candidate that another plugin has not checked yet, its own startup included; a refused commit that leaves a rule, a route, an address or a listener behind; a check that changes state; an apply that starts early because one pass of checks could not see a fault | plan/records/ruling-refused-commit-changes-nothing.md | 2027-01-01 |
+| Plugins apply a configuration change in the order they depend on each other, and undo it in the reverse order. A plugin starts to apply only after the plugins it depends on have finished. Plugins that do not depend on each other can apply at the same time. This is the design of 2026-04-07. On 2027-01-01 Thomas ordered (typed): "Put your design back where it should be and let's make sure that we have code, we follow the design". The wording of the order is the one of the page of 2026-04-07, shortened by the main session | An apply ordered by plugin name, or by anything that ignores the dependencies; a plugin that applies before one it depends on has finished; taking this order out of the page because the code does not follow it | plan/records/ruling-plugins-apply-in-dependency-order.md, 4c17ad0b34 | 2026-04-07 |
 
 ## 1. Design Principles
 
@@ -691,10 +692,22 @@ anyway. What the sum over-counts is a decomposing plugin that emits nothing
 this time, which no reading of the participants can tell before the planner has
 run, and the over-count only lengthens the wait for a plugin that has hung.
 
-Until 2026-09-11 the engine took the max budget within each dependency tier
-from `registry.TopologicalTiers` and summed the tiers, on the premise that a
-tier applied concurrently. No tier ever did. Tiers still decide the order
-rollback acks are drained in, which is a different question.
+### Apply order
+
+Plugins apply in the order of their dependencies ("Design decisions" above). The
+engine derives tiers from the `Dependencies` field of each registration
+(`registry.TopologicalTiers`). Plugins in tier 0 have no dependencies in the
+participant set; tier `k` plugins depend (transitively) on plugins in tiers
+`0..k-1`. Plugins within a tier can run concurrently. Tiers are serialized: tier
+`k+1` can only start after tier `k` finishes. The undo runs through the tiers in
+the reverse order.
+
+Example: bgp (tier 0) and rib (tier 0) can apply at the same time. fib-kernel
+(tier 1) depends on rib, and starts when both have finished.
+
+**The code does not do this yet.** It applies one node at a time, and orders the
+sections by participant name. So the deadline above is the sum of all budgets.
+When the tiers run, it is the sum over the tiers of the largest budget in each.
 
 ### The commit bound
 
@@ -1233,11 +1246,9 @@ matching accepted `config-complete` callback, after durable publication.
 ## 9. Dependency Waiting
 
 Plugins that depend on side effects from other plugins handle this internally
-during the apply phase. The engine reads no dependency graph for the deadline,
-which is a flat sum over the participants (section 4), and it does not
-coordinate inter-plugin dependencies during apply itself; plugins subscribe to
-whatever side-effect events they need. Dependency TIERS still decide the order
-rollback acks are drained in, which is a different question.
+during the apply phase: they subscribe to whatever side-effect events they need.
+The order in which plugins apply comes from their dependencies (section 3,
+"Apply order"). The engine does not wait for a side effect on behalf of a plugin.
 
 **Pattern:** A plugin subscribes to both its own `(config, apply-<self>)` event
 and the side-effect events it depends on. It only finishes its apply when both
@@ -1801,7 +1812,8 @@ static, RSVP-TE) are each one coarse node. Each `Participant` can declare
 `IsRouting` and `RoutingPriority` (populated from `rib distance` by the server's
 `buildTxInputs`, checked with `HasRoutingPriority`). `placeZone3Nodes` places
 non-routing coarse nodes and decomposed starts in Phase 5a once Zone 2 address
-operations complete, ordered by participant name. It then places Phase 5b routing nodes
+operations complete. Today it orders them by participant name, which departs from the
+design (section 3, "Apply order"). It then places Phase 5b routing nodes
 grouped by owner in ascending `(RoutingPriority, ownerName)` order. A non-routing
 operation that depends on a routing one, directly or through others, runs in the
 group of the last routing owner it waits for (`zone3Groups`). An operation

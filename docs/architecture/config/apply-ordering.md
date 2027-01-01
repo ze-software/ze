@@ -936,10 +936,11 @@ default" above says they cost: reading a provider as a binder puts every coarse
 section before the addresses, which is the failure the requirement exists to
 prevent, and reading a binder as a provider costs one session restart.
 
-Two coarse nodes are ordered against each other by participant name. Nothing in
-the requirement orders one uncovered participant against another, and the order
-the orchestrator is handed comes from a map walk, so the name is what makes one
-commit apply its sections the same way twice.
+Two coarse nodes are ordered against each other by their dependencies: a plugin
+applies after the plugins it depends on
+([transaction-protocol.md](transaction-protocol.md#design-decisions)). **The code
+does not do this yet.** It orders them by participant name, so that one commit
+applies its sections the same way twice.
 
 A single `SectionApplyNode` still carries only Phase 5 for surviving and added
 config, while non-decomposed participants that declare `OperationSectionRetire`
