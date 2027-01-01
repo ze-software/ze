@@ -632,9 +632,9 @@ func vppSPDEntryMetaFor(p SPParams) vppSPDEntryMeta {
 }
 
 // installSPDEntry creates and binds the SPD when needed, installs one
-// template-free (BYPASS or DISCARD) entry using add-before-delete upsert by
-// selector, records it without duplicating identical entries, and deletes any
-// superseded entries sharing the selector. b.mu is held.
+// template-free (BYPASS or DISCARD) entry using add-before-delete upsert within
+// its role scope, records it without duplicating identical entries, and deletes
+// any superseded entries in that scope. b.mu is held.
 func (b *vppBackend) installSPDEntry(swIfIndex uint32, wantAddrs []netip.Addr, entry ipsec_types.IpsecSpdEntryV2, meta vppSPDEntryMeta) (ipsec_types.IpsecSpdEntryV2, bool, error) {
 	spdID, made, addedWANBypass, err := b.ensureSPD(swIfIndex, wantAddrs)
 	if err != nil {
@@ -674,7 +674,7 @@ func (b *vppBackend) installSPDEntry(swIfIndex uint32, wantAddrs []netip.Addr, e
 		b.spdMeta = make(map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta)
 	}
 	b.spdMeta[entry] = meta
-	return entry, true, b.deleteSupersededSPDEntries(entry)
+	return entry, true, b.deleteSupersededSPDEntries(entry, meta)
 }
 
 // installProtectEntry is installSPDEntry for a PROTECT entry: the IKE BYPASS
@@ -773,31 +773,58 @@ func (b *vppBackend) installProtectEntry(
 		b.spdMeta = make(map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta)
 	}
 	b.spdMeta[entry] = meta
-	return entry, true, b.deleteSupersededSPDEntries(entry)
+	return entry, true, b.deleteSupersededSPDEntries(entry, meta)
+}
+
+// vppSameSPDScope reports whether held and a candidate/probe entry belong to
+// the same replacement/fallback scope on VPP (Option 1C). PolicyRoleCatchAll
+// (-2147483648) is kept disjoint from operator and Child SA rules sharing a
+// wildcard selector so VPP v26.06 (with patch 0109) evaluates both layers by
+// descending priority without mutual deletion. Named distinct roles
+// (PolicyRoleOperator vs PolicyRoleChildSA) also stay separate so overlapping
+// rules and tunnels coexist by priority, while same-role edits and unattributed
+// calls continue upserting within their own scope.
+func vppSameSPDScope(held ipsec_types.IpsecSpdEntryV2, heldRole, targetRole PolicyRole, targetIsCatchAll bool) bool {
+	heldIsCatchAll := heldRole == PolicyRoleCatchAll || held.Priority == math.MinInt32
+	if heldIsCatchAll != targetIsCatchAll {
+		return false
+	}
+	if targetIsCatchAll {
+		return true
+	}
+	if heldRole != PolicyRoleUnspecified && targetRole != PolicyRoleUnspecified {
+		return heldRole == targetRole
+	}
+	return true
 }
 
 // supersededSPDEntries returns the recorded entries in b.spdEntries that
-// installing next supersedes.
+// installing next with metadata nextMeta supersedes.
 //
 //   - Outbound entries (any action) and template-free entries (BYPASS/DISCARD,
-//     inbound or outbound) upsert by selector: every distinct entry with the
-//     same selector (held != next) is superseded.
+//     inbound or outbound) upsert within the same role scope
+//     (vppSameSPDScope): PolicyRoleCatchAll never supersedes or is superseded
+//     by PolicyRoleOperator or PolicyRoleChildSA.
 //   - Inbound PROTECT entries coexist per (selector, SaID) while the older SA
 //     is still live (RFC 7296 Section 2.8.1: "When there are two SAs eligible
 //     to receive packets, a node MUST accept incoming packets through either
-//     SA"). An entry with the same selector whose SaID equals next.SaID (e.g.
+//     SA"). An entry in the same role scope whose SaID equals next.SaID (e.g.
 //     priority edit), whose SA is already gone (stranded orphan), or that is
 //     template-free is superseded.
 //
 // b.mu is held.
-func (b *vppBackend) supersededSPDEntries(next ipsec_types.IpsecSpdEntryV2) []ipsec_types.IpsecSpdEntryV2 {
+func (b *vppBackend) supersededSPDEntries(next ipsec_types.IpsecSpdEntryV2, nextMeta vppSPDEntryMeta) []ipsec_types.IpsecSpdEntryV2 {
 	inboundProtect := !next.IsOutbound && next.Policy == ipsec_types.IPSEC_API_SPD_ACTION_PROTECT
+	nextCatchAll := nextMeta.role == PolicyRoleCatchAll || next.Priority == math.MinInt32
 	var superseded []ipsec_types.IpsecSpdEntryV2
 	for _, held := range b.spdEntries {
 		if held == next {
 			continue
 		}
 		if !vppSameSPDSelector(held, next) {
+			continue
+		}
+		if !vppSameSPDScope(held, b.spdMeta[held].role, nextMeta.role, nextCatchAll) {
 			continue
 		}
 		if inboundProtect {
@@ -816,8 +843,8 @@ func (b *vppBackend) supersededSPDEntries(next ipsec_types.IpsecSpdEntryV2) []ip
 
 // deleteSupersededSPDEntries removes every entry superseded by next after next
 // has already been added and recorded (add-before-delete). b.mu is held.
-func (b *vppBackend) deleteSupersededSPDEntries(next ipsec_types.IpsecSpdEntryV2) error {
-	superseded := b.supersededSPDEntries(next)
+func (b *vppBackend) deleteSupersededSPDEntries(next ipsec_types.IpsecSpdEntryV2, nextMeta vppSPDEntryMeta) error {
+	superseded := b.supersededSPDEntries(next, nextMeta)
 	var errs []error
 	for _, old := range superseded {
 		if _, err := b.removeRecordedSPDEntry(old); err != nil {
@@ -1491,11 +1518,18 @@ func (b *vppBackend) recordedEntry(p SPParams) (ipsec_types.IpsecSpdEntryV2, err
 			}
 		}
 		// Template-free entries (BYPASS/DISCARD) on the same bound WAN SPD and
-		// direction are uniquely identified by selector, so deletions and upserts
-		// match by selector even if the caller passes a differing disposition or
-		// priority (for example removing a DISCARD catch-all via a BYPASS template).
+		// direction match within the caller's role scope (vppSameSPDScope) so
+		// an absent operator wildcard never falls back to delete PolicyRoleCatchAll,
+		// while removing a catch-all still matches regardless of disposition or priority.
+		wantCatchAll := p.Role == PolicyRoleCatchAll
 		for _, held := range b.spdEntries {
-			if held.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT && vppSameSPDSelector(held, probe) {
+			if held.Policy == ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
+				continue
+			}
+			if !vppSameSPDSelector(held, probe) {
+				continue
+			}
+			if vppSameSPDScope(held, b.spdMeta[held].role, p.Role, wantCatchAll) {
 				return held, nil
 			}
 		}

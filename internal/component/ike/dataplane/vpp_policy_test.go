@@ -727,3 +727,212 @@ func TestVPPPriorityUnmatchedRanksBelowMaxOperatorOrder(t *testing.T) {
 		t.Errorf("readback Action = %v, want SPActionDiscard", gotCatchAll.Action)
 	}
 }
+
+// VALIDATES: Option 1C (spec-ipsec-refused-commit-restores-the-spd, required by
+// spec-ipsec-vpp-final-entry-before-bind) -- VPP keeps PolicyRoleCatchAll final
+// entries (-2147483648), overlapping PolicyRoleOperator wildcard entries, and
+// overlapping wildcard PolicyRoleChildSA PROTECT entries separate by role/priority
+// so installs, re-assertions, and absent-operator RemovePolicyParams probes never
+// delete each other.
+// PREVENTS: operator wildcard rules or wildcard Child SA PROTECT tunnels deleting
+// PolicyRoleCatchAll, or re-asserting PolicyRoleCatchAll (e.g. timed retry) deleting
+// active operator wildcards or wildcard peer PROTECT tunnels.
+func TestVPPWildcardOperatorAndProtectCoexistWithFinal(t *testing.T) {
+	_, any4, _ := net.ParseCIDR("0.0.0.0/0")
+	wanIP := netip.MustParseAddr("192.0.2.1")
+
+	countRole := func(policies []PolicyInfo, role PolicyRole, dir SADir) int {
+		n := 0
+		for i := range policies {
+			if policies[i].Role == role && policies[i].Dir == dir {
+				n++
+			}
+		}
+		return n
+	}
+
+	t.Run("operator wildcard bypass and catch-all coexist across installs, toggles, and absent remove", func(t *testing.T) {
+		ch := &readbackTestChannel{}
+		b := &vppBackend{
+			ch:                    ch,
+			resolveVPPIndex:       func(string) (uint32, error) { return 3, nil },
+			resolveInterfaceAddrs: func(string) ([]netip.Addr, error) { return []netip.Addr{wanIP}, nil },
+		}
+		if err := b.SetPolicyInterface("wan0"); err != nil {
+			t.Fatalf("SetPolicyInterface: %v", err)
+		}
+
+		catchDiscardIn := SPParams{
+			Src: any4, Dst: any4, Dir: SADirIn, Action: SPActionDiscard,
+			Role: PolicyRoleCatchAll, Priority: PriorityUnmatched,
+		}
+		opWildcardBypassIn := SPParams{
+			Src: any4, Dst: any4, Dir: SADirIn, Action: SPActionBypass,
+			Role: PolicyRoleOperator, Priority: 1000,
+		}
+		if err := b.InstallPolicy(catchDiscardIn); err != nil {
+			t.Fatalf("InstallPolicy(catchDiscardIn): %v", err)
+		}
+		if err := b.InstallPolicy(opWildcardBypassIn); err != nil {
+			t.Fatalf("InstallPolicy(opWildcardBypassIn): %v", err)
+		}
+
+		policies, err := b.ListPolicies()
+		if err != nil {
+			t.Fatalf("ListPolicies after catch-all + op: %v", err)
+		}
+		if got := countRole(policies, PolicyRoleCatchAll, SADirIn); got != 1 {
+			t.Fatalf("catch-all IN count = %d, want 1; policies=%+v", got, policies)
+		}
+		if got := countRole(policies, PolicyRoleOperator, SADirIn); got != 1 {
+			t.Fatalf("operator IN count = %d, want 1; policies=%+v", got, policies)
+		}
+
+		// Re-asserting catch-all (or toggling DISCARD -> BYPASS) preserves operator wildcard.
+		catchBypassIn := catchDiscardIn
+		catchBypassIn.Action = SPActionBypass
+		if err := b.InstallPolicy(catchBypassIn); err != nil {
+			t.Fatalf("InstallPolicy(catchBypassIn): %v", err)
+		}
+		policies, err = b.ListPolicies()
+		if err != nil {
+			t.Fatalf("ListPolicies after catch-all toggle: %v", err)
+		}
+		if got := countRole(policies, PolicyRoleCatchAll, SADirIn); got != 1 {
+			t.Fatalf("catch-all IN count after toggle = %d, want 1", got)
+		}
+		if got := countRole(policies, PolicyRoleOperator, SADirIn); got != 1 {
+			t.Fatalf("operator IN count after catch-all toggle = %d, want 1", got)
+		}
+
+		// Removing operator wildcard removes only operator entry, then repeating
+		// RemovePolicyParams returns ErrNotSupported without touching PolicyRoleCatchAll.
+		if err := b.RemovePolicyParams(opWildcardBypassIn); err != nil {
+			t.Fatalf("RemovePolicyParams(opWildcardBypassIn): %v", err)
+		}
+		if err := b.RemovePolicyParams(opWildcardBypassIn); !errors.Is(err, ErrNotSupported) {
+			t.Fatalf("second RemovePolicyParams(opWildcardBypassIn) = %v, want ErrNotSupported", err)
+		}
+		policies, err = b.ListPolicies()
+		if err != nil {
+			t.Fatalf("ListPolicies after operator remove: %v", err)
+		}
+		if got := countRole(policies, PolicyRoleCatchAll, SADirIn); got != 1 {
+			t.Fatalf("catch-all IN count after operator remove = %d, want 1", got)
+		}
+		if got := countRole(policies, PolicyRoleOperator, SADirIn); got != 0 {
+			t.Fatalf("operator IN count after remove = %d, want 0", got)
+		}
+	})
+
+	t.Run("wildcard peer PROTECT and catch-all coexist through tunnel install, retry, and teardown", func(t *testing.T) {
+		ch := &readbackTestChannel{}
+		b := &vppBackend{
+			ch:                    ch,
+			resolveVPPIndex:       func(string) (uint32, error) { return 3, nil },
+			resolveInterfaceAddrs: func(string) ([]netip.Addr, error) { return []netip.Addr{wanIP}, nil },
+		}
+		if err := b.SetPolicyInterface("wan0"); err != nil {
+			t.Fatalf("SetPolicyInterface: %v", err)
+		}
+
+		outSA := testSAParams()
+		outSA.SPI = 0x10101010
+		inSA := testSAParams()
+		inSA.Dir = SADirIn
+		inSA.SPI = 0x20202020
+		inSA.Src, inSA.Dst = inSA.Dst, inSA.Src
+		if err := b.InstallSA(outSA); err != nil {
+			t.Fatalf("InstallSA(outSA): %v", err)
+		}
+		if err := b.InstallSA(inSA); err != nil {
+			t.Fatalf("InstallSA(inSA): %v", err)
+		}
+
+		for _, dir := range []SADir{SADirIn, SADirOut} {
+			if err := b.InstallPolicy(SPParams{
+				Src: any4, Dst: any4, Dir: dir, Action: SPActionDiscard,
+				Role: PolicyRoleCatchAll, Priority: PriorityUnmatched,
+			}); err != nil {
+				t.Fatalf("InstallPolicy(catch-all dir=%v): %v", dir, err)
+			}
+		}
+
+		protectOut := SPParams{
+			Src: any4, Dst: any4, Dir: SADirOut, Proto: ProtoESP, Mode: ModeTunnel,
+			Action: SPActionProtect, Owner: "peer-wildcard", Role: PolicyRoleChildSA,
+			Priority: PriorityChildSA, TunnelSrc: net.ParseIP("192.0.2.1"),
+			TunnelDst: net.ParseIP("198.51.100.1"), SAID: outSA.SPI,
+		}
+		protectIn := SPParams{
+			Src: any4, Dst: any4, Dir: SADirIn, Proto: ProtoESP, Mode: ModeTunnel,
+			Action: SPActionProtect, Owner: "peer-wildcard", Role: PolicyRoleChildSA,
+			Priority: PriorityChildSA, TunnelSrc: net.ParseIP("198.51.100.1"),
+			TunnelDst: net.ParseIP("192.0.2.1"), SAID: inSA.SPI,
+		}
+		if err := b.InstallPolicy(protectOut); err != nil {
+			t.Fatalf("InstallPolicy(protectOut): %v", err)
+		}
+		if err := b.InstallPolicy(protectIn); err != nil {
+			t.Fatalf("InstallPolicy(protectIn): %v", err)
+		}
+
+		policies, err := b.ListPolicies()
+		if err != nil {
+			t.Fatalf("ListPolicies with wildcard PROTECT + catch-all: %v", err)
+		}
+		for _, dir := range []SADir{SADirIn, SADirOut} {
+			if got := countRole(policies, PolicyRoleCatchAll, dir); got != 1 {
+				t.Fatalf("catch-all dir=%v count = %d, want 1", dir, got)
+			}
+			if got := countRole(policies, PolicyRoleChildSA, dir); got != 1 {
+				t.Fatalf("child SA dir=%v count = %d, want 1", dir, got)
+			}
+		}
+
+		// Re-asserting catch-all (simulating retry) keeps wildcard peer PROTECT alive.
+		for _, dir := range []SADir{SADirIn, SADirOut} {
+			if err := b.InstallPolicy(SPParams{
+				Src: any4, Dst: any4, Dir: dir, Action: SPActionDiscard,
+				Role: PolicyRoleCatchAll, Priority: PriorityUnmatched,
+			}); err != nil {
+				t.Fatalf("re-assert InstallPolicy(catch-all dir=%v): %v", dir, err)
+			}
+		}
+		policies, err = b.ListPolicies()
+		if err != nil {
+			t.Fatalf("ListPolicies after catch-all retry: %v", err)
+		}
+		for _, dir := range []SADir{SADirIn, SADirOut} {
+			if got := countRole(policies, PolicyRoleCatchAll, dir); got != 1 {
+				t.Fatalf("catch-all dir=%v after retry = %d, want 1", dir, got)
+			}
+			if got := countRole(policies, PolicyRoleChildSA, dir); got != 1 {
+				t.Fatalf("child SA dir=%v after retry = %d, want 1", dir, got)
+			}
+		}
+
+		// Tearing down the wildcard peer leaves both catch-all entries intact.
+		if err := b.RemovePolicyParams(protectOut); err != nil {
+			t.Fatalf("RemovePolicyParams(protectOut): %v", err)
+		}
+		if err := b.RemoveSA(outSA.SPI, outSA.Dst, outSA.Proto); err != nil {
+			t.Fatalf("RemoveSA(outSA): %v", err)
+		}
+		if err := b.RemoveSA(inSA.SPI, inSA.Dst, inSA.Proto); err != nil {
+			t.Fatalf("RemoveSA(inSA): %v", err)
+		}
+		policies, err = b.ListPolicies()
+		if err != nil {
+			t.Fatalf("ListPolicies after wildcard peer teardown: %v", err)
+		}
+		for _, dir := range []SADir{SADirIn, SADirOut} {
+			if got := countRole(policies, PolicyRoleCatchAll, dir); got != 1 {
+				t.Fatalf("catch-all dir=%v after peer teardown = %d, want 1", dir, got)
+			}
+			if got := countRole(policies, PolicyRoleChildSA, dir); got != 0 {
+				t.Fatalf("child SA dir=%v after peer teardown = %d, want 0", dir, got)
+			}
+		}
+	})
+}
