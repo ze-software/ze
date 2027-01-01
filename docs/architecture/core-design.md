@@ -5313,10 +5313,13 @@ daemon-backed live modules (`event-ring`, `plugins`, `reload-history`) during
 remote fan-out hook (`RegisterRemoteCollector`, `RegisterRemoteLister`) wired by
 `plugin/server` so `show system drift` and `show doctor` reach internal and
 forked plugins over `ze-plugin-callback:drift-check` without upward imports.
+`Register`, its undo and `plugin/server` call `DeclarationsChanged` when the set of
+declared dataplanes can have changed. It carries no names: the background monitor of
+the leaf then reads the set itself.
 
 <!-- source: internal/core/supportreg/registry.go -- Register, Names, Snapshot, Collector, CollectOptions -->
 <!-- source: internal/component/plugin/server/support_modules.go -- registerSupportModules, unregisterSupportModules -->
-<!-- source: internal/core/drift/drift.go -- Register, RegisterRemoteCollector, RegisterRemoteLister, CheckAll -->
+<!-- source: internal/core/drift/drift.go -- Register, RegisterRemoteCollector, RegisterRemoteLister, DeclarationsChanged, CheckAll -->
 <!-- source: internal/component/plugin/server/drift.go -- collectPluginDrift, listPluginDriftSubsystems -->
 
 **Local authentication data** and the base `system.authentication.user` schema

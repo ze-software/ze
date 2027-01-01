@@ -1098,7 +1098,7 @@ module ze-system-conf {
                              raises the warning doctor-dataplane-drift. 0 turns the
                              background checks off, and show system drift still checks on
                              demand. Overridden by ze.system.diagnostics.drift-interval and
-                             by --system-diagnostics-drift-interval.";
+                             by the command-line option of the same path.";
                 ze:help "Seconds between background dataplane drift checks, 0 for none (default: 300).";
             }
         }
