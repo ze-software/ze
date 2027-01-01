@@ -621,6 +621,20 @@ threshold rather than the path (`plan/post-release/features/spec-ike-fragmentati
   cookie challenge under load and the initiator retries the IKE_SA_INIT with the
   cookie. The inbound rate limiter, 100 packets per second with a burst of 200,
   is a floor under that, not a replacement for it.
+- One connection attempt makes at most three IKE_SA_INIT retries
+  (`maxSAInitRetries`), and COOKIE and INVALID_KE_PAYLOAD share them. A notify that
+  asks for what the outstanding request already carries, the same cookie or the group
+  of its KE payload, is ignored (`requestAlreadyCarries`). It sends nothing, spends no
+  retry, and leaves the retransmission schedule alone. RFC 7296 Section 2.1 makes the
+  initiator retransmit, so a link that holds the copies back and then delivers them
+  together draws one equal answer for each copy. Before this, four such answers spent
+  the whole budget within a millisecond, and the initiator had dropped the SA when the
+  responder accepted the retry.
+- A different cookie, or a different group that Ze proposed, is a new challenge and
+  spends a retry. Section 2.6 asks for that limit because an attacker can forge the
+  notify. The comparison is with the outstanding request only, not with every cookie of
+  the attempt: after a forged cookie the responder sends its own again, and Ze must
+  answer it although it used that cookie before.
 - RFC 7296 Section 2.15 governs the AUTH payload, and the signed octets differ
   by role. See `docs/architecture/ike/ipsec-14-responder.md`.
 - RFC 7296 Section 2.23 detects a NAT by comparing the peer's NAT_DETECTION
@@ -703,7 +717,8 @@ threshold rather than the path (`plan/post-release/features/spec-ike-fragmentati
 
 <!-- source: internal/component/ike/engine/cookie.go -- cookie generation and validation -->
 <!-- source: internal/component/ike/engine/doctor_cookie.go -- cookie readiness check -->
-<!-- source: internal/component/ike/engine/sa_init_retry.go -- retry on COOKIE and on INVALID_KE_PAYLOAD -->
+<!-- source: internal/component/ike/engine/sa_init_retry.go -- retrySAInit, requestAlreadyCarries, maxSAInitRetries -->
+<!-- test: internal/component/ike/engine/rfc7296_sa_init_burst_test.go -- TestBurstOfEqualCookiesDrawsOneRetry, TestBurstOfEqualInvalidKEDrawsOneRetry, TestDifferentCookiesStillEndAtTheBudget, TestGenuineCookieIsAnsweredAfterAForgedOne -->
 
 ## MOBIKE owner state
 

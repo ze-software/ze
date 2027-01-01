@@ -3,12 +3,12 @@
     "rid": "RFC7296-2.6.1-1",
     "polarity": "negative",
     "unit": "internal/component/ike/engine/rfc7296_cookie_test.go::TestCkeCookieAndInvalidKECombineWithoutFailing",
-    "unit-sha": "f8557e289c5e2232",
+    "unit-sha": "bc68565f1cfb4fb5",
     "claim-sha": "189d0d408189a733",
     "route": "mutant",
     "producer": "internal/component/ike/engine/sa_init_retry.go::retrySAInit",
-    "producer-sha": "7ee950b373201a43",
-    "break": "line 138: \"if sa.SAInitRetries \u003e maxSAInitRetries {\" -\u003e \"if false \u0026\u0026 sa.SAInitRetries \u003e maxSAInitRetries {\""
+    "producer-sha": "b0118fa8df65c5e9",
+    "break": "line 207: \"if sa.SAInitRetries \u003e maxSAInitRetries {\" -\u003e \"if false \u0026\u0026 sa.SAInitRetries \u003e maxSAInitRetries {\""
   },
   {
     "rid": "RFC7296-2.6.1-1",

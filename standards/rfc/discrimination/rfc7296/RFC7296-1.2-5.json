@@ -20,5 +20,16 @@
     "producer": "internal/component/ike/engine/sa_init_retry.go::retrySAInit",
     "producer-sha": "7ee950b373201a43",
     "break": "line 185: \"sa.LocalDH = dh\" -\u003e \"_ = dh\""
+  },
+  {
+    "rid": "RFC7296-1.2-5",
+    "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc7296_sa_init_burst_test.go::TestBurstOfEqualInvalidKEDrawsOneRetry",
+    "unit-sha": "594b7e94507ad83a",
+    "claim-sha": "de39a110468510a9",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/sa_init_retry.go::requestAlreadyCarries",
+    "producer-sha": "9855990a2df28ab6",
+    "break": "line 145: \"return sa.LocalDH.GroupID == crypto.DHGroupID(group)\" -\u003e \"return false \u0026\u0026 sa.LocalDH.GroupID == crypto.DHGroupID(group)\""
   }
 ]

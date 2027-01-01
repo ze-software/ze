@@ -18,6 +18,7 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/binary"
 	"log/slog"
 	"time"
@@ -34,6 +35,9 @@ import (
 // tries before giving up, possibly using exponential back-off. An attacker can forge
 // multiple cookie responses to the initiator's IKE_SA_INIT message, and each of those
 // forged cookie replies will cause two packets to be sent."
+//
+// It counts retries, not answers received: a notify that repeats what the outstanding
+// request already carries spends nothing (requestAlreadyCarries).
 //
 // A retry is sent only in DIRECT answer to a received notify, never on a timer, so this
 // node's send rate can never exceed the rate of notifies it receives. Three retries plus
@@ -109,11 +113,50 @@ func groupIsProposed(ikeGroup ipsec.IKEGroup, g ipsec.DHGroup) bool {
 	return false
 }
 
+// requestAlreadyCarries reports whether the outstanding IKE_SA_INIT request already
+// carries what the notify asks for: the same cookie, or a key in the named group.
+//
+// Such a notify answers an EARLIER copy of the request. RFC 7296 Section 2.1 makes the
+// initiator retransmit, so a link that holds the copies back and then delivers them
+// together draws one equal answer for each. Ze acted on the first, and the others ask for
+// nothing new.
+//
+// The comparison is with the outstanding request alone, never with every value this cycle
+// has seen. RFC 7296 Section 2.6 says a forged cookie draws "one response from responder
+// to initiator that includes the correct cookie". That correct cookie can be one Ze used
+// before the forged one displaced it, and it must be answered again.
+//
+// An unreadable notify answers false, so retrySAInit refuses it with the cause named.
+func requestAlreadyCarries(sa *SA, cause retryCause, data []byte) bool {
+	switch cause {
+	case retryCookie:
+		if len(sa.Cookie) == 0 {
+			return false
+		}
+		return bytes.Equal(data, sa.Cookie)
+	case retryInvalidKE:
+		group, ok := parseInvalidKEGroup(data)
+		if !ok {
+			return false
+		}
+		if sa.LocalDH == nil {
+			return false
+		}
+		return sa.LocalDH.GroupID == crypto.DHGroupID(group)
+	case retryCauseNone:
+		return false
+	default:
+		panic("BUG: unknown IKE retry cause")
+	}
+}
+
 // retrySAInit rebuilds and re-sends an IKE_SA_INIT request after a COOKIE or an
 // INVALID_KE_PAYLOAD, and reports whether the retry went out.
 //
-// A false return leaves the SA untouched, and the caller kills it exactly as it would
-// have without a retry path.
+// A false return means one of two things, and sa.State tells them apart. StateDead: the
+// notify was refused or the budget is spent. StateSAInitSent: the notify repeats what the
+// outstanding request already carries, so it was ignored, and that request keeps its
+// retransmission schedule.
 //
 // It is scoped to the IKE_SA_INIT exchange alone. The CREATE_CHILD_SA rekey path sends
 // its own INVALID_KE_PAYLOAD (respondIKERekey, rekey.go) and RFC 7296 Section 1.3 phrases
@@ -131,8 +174,34 @@ func retrySAInit(
 		return false
 	}
 
-	// Bound first, so a forged-notify flood spends this node's budget rather than its
-	// time. RFC 7296 Section 2.6 describes exactly that attack.
+	// RFC 7296 Section 2.6: "When the IKE_SA_INIT exchange does not result in the
+	// creation of an IKE SA due to INVALID_KE_PAYLOAD, NO_PROPOSAL_CHOSEN, or COOKIE,
+	// the responder's SPI will be zero also in the response message." A peer that
+	// nonetheless set one had it copied into the SA before the notify was classified
+	// (handleSAInitResponse), so the retry would claim an IKE SA that does not exist.
+	//
+	// It runs before the repeat check, because an ignored notify must leave the SA under
+	// its zero responder SPI too: the real answer carries another SPI, and
+	// SATable.lookupInbound would find no SA for it.
+	if sa.ResponderSPI != ([8]byte{}) {
+		if table != nil {
+			table.UpdateKey(sa.ResponderSPI, [8]byte{}, sa)
+		}
+		sa.ResponderSPI = [8]byte{}
+	}
+
+	// RFC 7296 Section 2.6.1: an initiator has to retry when "the responder requests a
+	// cookie or wants a different Diffie-Hellman group". A notify that asks for what the
+	// outstanding request already carries is neither. It spends no budget and sends
+	// nothing, so a flood of them costs less than the retry each one drew before.
+	if requestAlreadyCarries(sa, cause, data) {
+		log.Debug("ike: ignoring a repeated IKE_SA_INIT notify, the outstanding request already answers it",
+			"peer", sa.PeerName, "cause", cause.String())
+		return false
+	}
+
+	// Bound before any work, so a forged-notify flood spends this node's budget rather
+	// than its time. RFC 7296 Section 2.6 describes exactly that attack.
 	sa.SAInitRetries++
 	countSAInitRetry(sa.PeerName, cause)
 	if sa.SAInitRetries > maxSAInitRetries {
@@ -190,18 +259,6 @@ func retrySAInit(
 		return false
 	default:
 		panic("BUG: unknown IKE retry cause")
-	}
-
-	// RFC 7296 Section 2.6: "When the IKE_SA_INIT exchange does not result in the
-	// creation of an IKE SA due to INVALID_KE_PAYLOAD, NO_PROPOSAL_CHOSEN, or COOKIE,
-	// the responder's SPI will be zero also in the response message." A peer that
-	// nonetheless set one had it copied into the SA before the notify was classified
-	// (handleSAInitResponse), so the retry would claim an IKE SA that does not exist.
-	if sa.ResponderSPI != ([8]byte{}) {
-		if table != nil {
-			table.UpdateKey(sa.ResponderSPI, [8]byte{}, sa)
-		}
-		sa.ResponderSPI = [8]byte{}
 	}
 
 	msg, err := encodeSAInitRequest(sa, sa.IKEGroup)

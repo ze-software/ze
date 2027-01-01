@@ -20,5 +20,16 @@
     "producer": "internal/component/ike/engine/initiator.go::encodeSAInitRequest",
     "producer-sha": "5c44ca37885fea5d",
     "break": "line 73: \"if len(sa.Cookie) \u003e 0 {\" -\u003e \"if false \u0026\u0026 len(sa.Cookie) \u003e 0 {\""
+  },
+  {
+    "rid": "RFC7296-2.6-4",
+    "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc7296_sa_init_burst_test.go::TestBurstOfEqualCookiesDrawsOneRetry",
+    "unit-sha": "30bc0938c47a6ff4",
+    "claim-sha": "c3b10c4c814303ff",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/sa_init_retry.go::requestAlreadyCarries",
+    "producer-sha": "9855990a2df28ab6",
+    "break": "line 136: \"return bytes.Equal(data, sa.Cookie)\" -\u003e \"return false \u0026\u0026 bytes.Equal(data, sa.Cookie)\""
   }
 ]

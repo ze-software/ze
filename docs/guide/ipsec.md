@@ -1368,9 +1368,11 @@ suite carrying the responder's group. RFC 7296 Section 1.2 requires that, becaus
 rejection is unauthenticated and a narrowed re-offer would let an attacker who forges one
 notify choose the cipher. Ze also refuses a group it never proposed, which stops the same
 attacker choosing the group. Both COOKIE and INVALID_KE_PAYLOAD retries share one budget
-of three per connection attempt, so two peers can never oscillate between them.
+of three per connection attempt, so two peers can never oscillate between them. An answer
+that asks for the cookie or the group Ze already sends is a copy of an earlier answer: Ze
+ignores it, and it uses none of the budget.
 
-<!-- source: internal/component/ike/engine/sa_init_retry.go -- retrySAInit, parseInvalidKEGroup, groupIsProposed -->
+<!-- source: internal/component/ike/engine/sa_init_retry.go -- retrySAInit, requestAlreadyCarries, parseInvalidKEGroup, groupIsProposed -->
 
 ## Rekeying
 

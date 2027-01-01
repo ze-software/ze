@@ -378,13 +378,19 @@ func TestCkeCookieAndInvalidKECombineWithoutFailing(t *testing.T) {
 	}
 
 	// The tolerance is bounded. Two retries are spent; maxSAInitRetries allows one more,
-	// and the one after that must end the exchange.
-	respThird := ckeCookieResponse(sa.InitiatorSPI, [8]byte{}, cookie)
+	// and the one after that must end the exchange. Each challenge carries a new cookie:
+	// the third as a responder that folds KEi into its cookie sends after the group
+	// changed, the fourth as a peer that never accepts one.
+	respThird := ckeCookieResponse(sa.InitiatorSPI, [8]byte{}, []byte{0xc0, 0x03})
 	handleSAInitResponse(sa, parseMsg(t, respThird), respThird, table, nil, nil, log)
 	if sa.State != StateSAInitSent {
 		t.Fatalf("retry %d of %d was refused early", sa.SAInitRetries, maxSAInitRetries)
 	}
-	respFourth := ckeCookieResponse(sa.InitiatorSPI, [8]byte{}, cookie)
+	notify, ok = parseMsg(t, sa.LastSentMsg).Payloads[0].Payload.(*wire.PayloadNotify)
+	if !ok || notify.NotifyMsgType != wire.NotifyCookie || !bytes.Equal(notify.NotificationData, []byte{0xc0, 0x03}) {
+		t.Error("the request after the new cookie does not carry it in place of the retained one")
+	}
+	respFourth := ckeCookieResponse(sa.InitiatorSPI, [8]byte{}, []byte{0xc0, 0x04})
 	handleSAInitResponse(sa, parseMsg(t, respFourth), respFourth, table, nil, nil, log)
 	if sa.State != StateDead {
 		t.Errorf("state = %v after %d retries, want dead; the retry budget is unbounded",
