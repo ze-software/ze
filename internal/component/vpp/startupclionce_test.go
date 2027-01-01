@@ -40,9 +40,14 @@ func writeStartupCLI(t *testing.T, path, text string) {
 // ran it gets no command, also when the file was changed since. Another VPP process runs
 // it again.
 // PREVENTS: an adopted VPP that stays out of use, because it refuses a command that it
-// already ran.
+// already ran, and a warning that asks for a restart of VPP when nothing changed.
 func TestStartupCLIRunsOnceInAVPP(t *testing.T) {
 	rig, path := newStartupCLIRig(t)
+	before := logger()
+	t.Cleanup(func() { setVPPLogger(before) })
+	var log bytes.Buffer
+	setVPPLogger(slog.New(slog.NewTextHandler(&log, nil)))
+	const changed = "changed after the running VPP ran it"
 	command := "exec " + path
 	settle := func(want ...string) {
 		t.Helper()
@@ -55,8 +60,14 @@ func TestStartupCLIRunsOnceInAVPP(t *testing.T) {
 	}
 	settle(command)
 	settle(command)
+	if strings.Contains(log.String(), changed) {
+		t.Errorf("an unchanged file is reported as changed:\n%s", log.String())
+	}
 	writeStartupCLI(t, path, "create loopback interface\nshow version\n")
 	settle(command)
+	if !strings.Contains(log.String(), changed) {
+		t.Errorf("a changed file is not reported:\n%s", log.String())
+	}
 
 	rig.owned.physical.inode++
 	if err := rig.files.writeCheck(startCheck{PidfdInode: rig.owned.physical.inode, Verdict: startVerdictUsable}); err != nil {
