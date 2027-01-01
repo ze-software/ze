@@ -19,7 +19,6 @@ import (
 	"go.fd.io/govpp/binapi/bond"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip_types"
-	"go.fd.io/govpp/binapi/ipsec_types"
 	"go.fd.io/govpp/binapi/l2"
 	"go.fd.io/govpp/binapi/lacp"
 	"go.fd.io/govpp/binapi/qos"
@@ -78,13 +77,6 @@ type vppStubURPFKey struct {
 	af        ip_types.AddressFamily
 }
 
-type vppStubIPsecSPDEntryKey struct {
-	spdID      uint32
-	priority   int32
-	isOutbound bool
-	saID       uint32
-}
-
 type vppStubVRRPKey struct {
 	swIfIndex interface_types.InterfaceIndex
 	vrID      uint8
@@ -103,16 +95,18 @@ type vppStubProtocolTable struct {
 	qosMarks    map[vppStubQoSMarkKey]qos.QosMark
 	qosRecords  map[vppStubQoSRecordKey]qos.QosRecord
 	urpfs       map[vppStubURPFKey]urpf.UrpfInterfaceDetails
-	sadEntries  map[uint32]*ipsec_types.IpsecSadEntryV3
-	spds        map[uint32]bool
-	spdEntries  map[vppStubIPsecSPDEntryKey]ipsec_types.IpsecSpdEntryV2
-	spdIfaces   map[interface_types.InterfaceIndex]uint32
+	sadEntries  map[uint32]*vppStubIPsecSA
+	spds        map[uint32]*vppStubIPsecSPD
+	spdIfaces   map[interface_types.InterfaceIndex]uint32 // The number of the SPD on each interface.
 	pppoeSess   map[interface_types.InterfaceIndex]pppoe.PppoeSessionDetails
 	pppoeCP     map[interface_types.InterfaceIndex]interface_types.InterfaceIndex
 	vrrps       map[vppStubVRRPKey]vrrp.VrrpVrDetails
 	vrrpTracked map[vppStubVRRPKey][]vrrp.VrrpVrTrackIf
 }
 
+// clearInterface drops what VPP drops with an interface. VPP keeps the SPD of the
+// interface number, so spdIfaces stays: a new interface with that number is listed as
+// bound, although its IPsec features are off (vppStubTrafficTable.clearInterface).
 func (table *vppStubProtocolTable) clearInterface(swIfIndex interface_types.InterfaceIndex) {
 	table.mu.Lock()
 	defer table.mu.Unlock()
@@ -139,7 +133,6 @@ func (table *vppStubProtocolTable) clearInterface(swIfIndex interface_types.Inte
 			delete(table.urpfs, k)
 		}
 	}
-	delete(table.spdIfaces, swIfIndex)
 	delete(table.pppoeSess, swIfIndex)
 	delete(table.pppoeCP, swIfIndex)
 	for k := range table.vrrps {
@@ -154,6 +147,7 @@ func (table *vppStubProtocolTable) mutate(
 	name string,
 	body []byte,
 	ifaces *vppStubInterfaceTable,
+	traffic *vppStubTrafficTable,
 ) (map[string]any, []byte, interface_types.InterfaceIndex, error) {
 	switch name {
 	case "bond_create2":
@@ -181,11 +175,11 @@ func (table *vppStubProtocolTable) mutate(
 	case "ipsec_sad_entry_add_del_v3":
 		return table.ipsecSADAddDel(body)
 	case "ipsec_spd_add_del":
-		return table.ipsecSPDAddDel(body)
+		return table.ipsecSPDAddDel(body, traffic)
 	case "ipsec_spd_entry_add_del_v2":
 		return table.ipsecSPDEntryAddDel(body)
 	case "ipsec_interface_add_del_spd":
-		return table.ipsecInterfaceAddDelSPD(body)
+		return table.ipsecInterfaceAddDelSPD(body, ifaces, traffic)
 	case "pppoe_add_del_session":
 		return table.pppoeAddDelSession(body, ifaces)
 	case "pppoe_add_del_cp":

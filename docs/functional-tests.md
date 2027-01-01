@@ -3997,7 +3997,8 @@ policies and steering (`sr_policy_add`, `sr_policy_del`, `sr_policies_dump`,
 `add_node_next`), QoS/policing/classify/feature/uRPF (`policer_*`,
 `classify_*`, `feature_*`, `qos_*`, `urpf_*`), NAT44-ED (`nat44_*`), and
 Bond/LACP/L2/IPsec/PPPoE/VRRP (`bond_*`, `bridge_domain_*`,
-`sw_interface_set_l2_bridge`, `ipsec_*`, `pppoe_*`, `vrrp_vr_*`). WireGuard and
+`sw_interface_set_l2_bridge`, `ipsec_*`, `pppoe_*`, `vrrp_vr_*`; the IPsec
+answers are in "What the stub refuses for IPsec" below). WireGuard and
 IPsec private/preshared/crypto/integrity key bytes are redacted from the stub's
 JSONL log. Pass `--strict` to exit non-zero on shutdown if any request hit the
 generic fallback rather than an explicit handler. The emulator core lives in
@@ -4017,7 +4018,7 @@ a stub handler or binapi import under `internal/test/vppstub/vppstub*.go`.
 <!-- source: internal/test/vppstub/vppstub_traffic_nat.go -- vppStubTrafficTable, serveTrafficDump -->
 <!-- source: internal/test/vppstub/vppstub_nat44.go -- vppStubNAT44Table, serveNAT44Dump -->
 <!-- source: internal/test/vppstub/vppstub_protocols.go -- vppStubProtocolTable, serveProtocolDump -->
-<!-- source: internal/test/vppstub/vppstub_ipsec_pppoe_vrrp.go -- vppStubProtocolTable.ipsecSADAddDel, vppStubProtocolTable.pppoeAddDelSession, vppStubProtocolTable.vrrpVRAddDel, serveIPsecPPPoEVRRPDump -->
+<!-- source: internal/test/vppstub/vppstub_ipsec_pppoe_vrrp.go -- vppStubProtocolTable.pppoeAddDelSession, vppStubProtocolTable.vrrpVRAddDel, serveIPsecPPPoEVRRPDump -->
 <!-- source: internal/le/repo/vpp_stub_parity.go -- checkVPPStubParity -->
 <!-- test: internal/test/vppstub/vppstub_test.go TestVPPStubRoutesAndInterfaceEvents -->
 <!-- test: internal/test/vppstub/vppstub_acl_test.go TestVPPStubACLRoundTripAndLogging, TestVPPStubACLEdgeCasesAndInterfaceDeleteCleanup, TestVPPStubVLANSubifIPIPAndClassifyTableIDs -->
@@ -4025,6 +4026,42 @@ a stub handler or binapi import under `internal/test/vppstub/vppstub*.go`.
 <!-- test: internal/test/vppstub/vppstub_protocols_test.go TestVPPStubTunnelsWireguardTrafficNAT44Protocols -->
 <!-- test: internal/le/repo/vpp_stub_parity_test.go TestVPPStubParityFailsOnMissingAndIgnoresNonRequest -->
 <!-- source: internal/test/cli/cmd_vpp.go -- CmdVpp -->
+
+#### What the stub refuses for IPsec
+
+The stub gives the answers that the Facts of
+[ipsec-8-ikev2-child-xfrm.md](architecture/ike/ipsec-8-ikev2-child-xfrm.md)
+record for VPP v26.06. Its log holds the `retval` of each of these changes.
+
+| Request | Answer |
+|---------|--------|
+| Add an SPD or an SA with a number in use | -116 |
+| Delete an unknown SPD or SA | -6 |
+| Delete an SA that a `PROTECT` entry names | 0. The SA stays until the entry goes |
+| Delete an SPD | 0. The SPD leaves each interface, and the SAs of its entries stay |
+| Add a `PROTECT` entry whose SA is absent | -11 |
+| Add a `RESOLVE` entry | -9 |
+| Bind an SPD to an interface that has one, the same SPD too | -12 |
+| Bind to, or unbind from, a number that no interface has | -2 |
+
+Entries are compared by their whole content, so the final entries of IPv4 and IPv6
+are two entries. `ipsec_spd_dump` answers "IPv4" for an IPv6 address whose first 12
+octets are zero. `ipsec_spd_interface_dump` answers the place of the SPD in the pool
+of VPP, and not its number.
+
+A bind turns on the four IPsec features of the interface, which `feature_is_enabled`
+answers. An interface that is deleted leaves its binding. A new interface with the
+same number is then listed as bound while its features are off.
+
+`vpp-ipsec-takeover` kills ze alone, leaves the stub running and starts ze again. The
+next ze must show the same rules in force, and the log must show one SPD that never
+left its interface.
+<!-- source: internal/test/vppstub/vppstub_ipsec.go -- ipsecSADAddDel, ipsecSPDAddDel, ipsecSPDEntryAddDel, ipsecInterfaceAddDelSPD, serveIPsecSPDInterfaceDump -->
+<!-- source: internal/test/vppstub/vppstub_traffic_nat.go -- setIPsecFeatures -->
+<!-- source: internal/test/fixture/vpp_ipsec_takeover_fixture.go -- vppIPsecTakeoverDriver, judgeVPPTakeoverLog -->
+<!-- test: internal/test/vppstub/vppstub_ipsec_test.go TestVPPStubIPsecSPDNumbers, TestVPPStubIPsecSAReferences, TestVPPStubIPsecBindings, TestVPPStubIPsecDeadBinding -->
+
+#### Faults on demand
 
 To inject deterministic VPP faults per message, start the stub with `--inject`:
 

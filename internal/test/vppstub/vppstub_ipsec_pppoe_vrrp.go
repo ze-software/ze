@@ -1,6 +1,7 @@
-// Design: docs/functional-tests.md -- VPP stub IPsec, PPPoE, and VRRP state.
-// Related: cmd_vpp_stub_protocols.go -- dispatches shared protocol mutations and dumps.
-// Related: cmd_vpp_stub_interfaces.go -- registers synthetic PPPoE sw_if_index entries.
+// Design: docs/functional-tests.md -- VPP stub PPPoE and VRRP state, and the IPsec dumps.
+// Related: vppstub_ipsec.go -- the IPsec state and its mutations.
+// Related: vppstub_protocols.go -- dispatches shared protocol mutations and dumps.
+// Related: vppstub_interfaces.go -- registers synthetic PPPoE sw_if_index entries.
 // Upstream: https://github.com/FDio/vpp/blob/v26.06/src/vnet/ipsec/ipsec.api,
 // src/plugins/pppoe/pppoe.api, and src/plugins/vrrp/vrrp.api.
 
@@ -21,160 +22,6 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane/vpp/binapi/pppoe"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
-
-func (table *vppStubProtocolTable) ipsecSADAddDel(body []byte) (map[string]any, []byte, interface_types.InterfaceIndex, error) {
-	var request ipsec.IpsecSadEntryAddDelV3
-	if len(body) < request.Size() {
-		return nil, nil, 0, fmt.Errorf("short ipsec_sad_entry_add_del_v3 body: %d", len(body))
-	}
-	if err := request.Unmarshal(body); err != nil {
-		return nil, nil, 0, err
-	}
-	reply := ipsec.IpsecSadEntryAddDelV3Reply{}
-
-	table.mu.Lock()
-	if table.sadEntries == nil {
-		table.sadEntries = make(map[uint32]*ipsec_types.IpsecSadEntryV3)
-	}
-	switch {
-	case !request.IsAdd:
-		if _, exists := table.sadEntries[request.Entry.SadID]; exists {
-			delete(table.sadEntries, request.Entry.SadID)
-		} else {
-			reply.Retval = int32(api.NO_SUCH_ENTRY)
-		}
-	case len(table.sadEntries) >= vppStubProtocolsMax && table.sadEntries[request.Entry.SadID] == nil:
-		reply.Retval = int32(api.LIMIT_EXCEEDED)
-	default:
-		entry := request.Entry
-		entry.CryptoKey.Data = slices.Clone(request.Entry.CryptoKey.Data)
-		entry.IntegrityKey.Data = slices.Clone(request.Entry.IntegrityKey.Data)
-		table.sadEntries[request.Entry.SadID] = &entry
-		reply.StatIndex = request.Entry.SadID
-	}
-	table.mu.Unlock()
-
-	// Omit IPsec crypto and integrity key material from stub logs.
-	fields := map[string]any{
-		vppStubFieldIsAdd:   request.IsAdd,
-		"sad_id":            request.Entry.SadID,
-		"spi":               request.Entry.Spi,
-		"has_crypto_key":    request.Entry.CryptoKey.Length > 0,
-		"has_integrity_key": request.Entry.IntegrityKey.Length > 0,
-	}
-	encoded, err := reply.Marshal(nil)
-	return fields, encoded, 0, err
-}
-
-func (table *vppStubProtocolTable) ipsecSPDAddDel(body []byte) (map[string]any, []byte, interface_types.InterfaceIndex, error) {
-	var request ipsec.IpsecSpdAddDel
-	if len(body) < request.Size() {
-		return nil, nil, 0, fmt.Errorf("short ipsec_spd_add_del body: %d", len(body))
-	}
-	if err := request.Unmarshal(body); err != nil {
-		return nil, nil, 0, err
-	}
-	reply := ipsec.IpsecSpdAddDelReply{}
-
-	table.mu.Lock()
-	if table.spds == nil {
-		table.spds = make(map[uint32]bool)
-	}
-	switch {
-	case request.IsAdd && !table.spds[request.SpdID] && len(table.spds) >= vppStubProtocolsMax:
-		reply.Retval = int32(api.LIMIT_EXCEEDED)
-	case request.IsAdd:
-		table.spds[request.SpdID] = true
-	case table.spds[request.SpdID]:
-		delete(table.spds, request.SpdID)
-		for key := range table.spdEntries {
-			if key.spdID == request.SpdID {
-				delete(table.spdEntries, key)
-			}
-		}
-		for swIf, spdID := range table.spdIfaces {
-			if spdID == request.SpdID {
-				delete(table.spdIfaces, swIf)
-			}
-		}
-	default:
-		reply.Retval = int32(api.NO_SUCH_ENTRY)
-	}
-	table.mu.Unlock()
-
-	encoded, err := reply.Marshal(nil)
-	return map[string]any{vppStubFieldIsAdd: request.IsAdd, vppStubFieldSpdID: request.SpdID}, encoded, 0, err
-}
-
-func (table *vppStubProtocolTable) ipsecSPDEntryAddDel(body []byte) (map[string]any, []byte, interface_types.InterfaceIndex, error) {
-	var request ipsec.IpsecSpdEntryAddDelV2
-	if len(body) < request.Size() {
-		return nil, nil, 0, fmt.Errorf("short ipsec_spd_entry_add_del_v2 body: %d", len(body))
-	}
-	if err := request.Unmarshal(body); err != nil {
-		return nil, nil, 0, err
-	}
-	key := vppStubIPsecSPDEntryKey{
-		spdID:      request.Entry.SpdID,
-		priority:   request.Entry.Priority,
-		isOutbound: request.Entry.IsOutbound,
-		saID:       request.Entry.SaID,
-	}
-	reply := ipsec.IpsecSpdEntryAddDelV2Reply{}
-
-	table.mu.Lock()
-	if table.spdEntries == nil {
-		table.spdEntries = make(map[vppStubIPsecSPDEntryKey]ipsec_types.IpsecSpdEntryV2)
-	}
-	switch {
-	case !table.spds[request.Entry.SpdID]:
-		reply.Retval = int32(api.NO_SUCH_ENTRY)
-	case !request.IsAdd:
-		if _, exists := table.spdEntries[key]; exists {
-			delete(table.spdEntries, key)
-		} else {
-			reply.Retval = int32(api.NO_SUCH_ENTRY)
-		}
-	case table.spdEntries[key].SpdID == 0 && len(table.spdEntries) >= vppStubProtocolsMax:
-		reply.Retval = int32(api.LIMIT_EXCEEDED)
-	default:
-		table.spdEntries[key] = request.Entry
-	}
-	table.mu.Unlock()
-
-	encoded, err := reply.Marshal(nil)
-	return map[string]any{vppStubFieldIsAdd: request.IsAdd, vppStubFieldSpdID: request.Entry.SpdID, "sa_id": request.Entry.SaID}, encoded, 0, err
-}
-
-func (table *vppStubProtocolTable) ipsecInterfaceAddDelSPD(body []byte) (map[string]any, []byte, interface_types.InterfaceIndex, error) {
-	var request ipsec.IpsecInterfaceAddDelSpd
-	if len(body) < request.Size() {
-		return nil, nil, 0, fmt.Errorf("short ipsec_interface_add_del_spd body: %d", len(body))
-	}
-	if err := request.Unmarshal(body); err != nil {
-		return nil, nil, 0, err
-	}
-	reply := ipsec.IpsecInterfaceAddDelSpdReply{}
-
-	table.mu.Lock()
-	if table.spdIfaces == nil {
-		table.spdIfaces = make(map[interface_types.InterfaceIndex]uint32)
-	}
-	switch {
-	case !request.IsAdd:
-		delete(table.spdIfaces, request.SwIfIndex)
-	case !table.spds[request.SpdID]:
-		reply.Retval = int32(api.NO_SUCH_ENTRY)
-	case len(table.spdIfaces) >= vppStubProtocolsMax && table.spdIfaces[request.SwIfIndex] != request.SpdID:
-		reply.Retval = int32(api.LIMIT_EXCEEDED)
-	default:
-		table.spdIfaces[request.SwIfIndex] = request.SpdID
-	}
-	table.mu.Unlock()
-
-	encoded, err := reply.Marshal(nil)
-	return map[string]any{vppStubFieldIsAdd: request.IsAdd, vppStubFieldSwIfIndex: request.SwIfIndex, vppStubFieldSpdID: request.SpdID}, encoded, 0, err
-}
 
 func (table *vppStubProtocolTable) pppoeAddDelSession(
 	body []byte,
@@ -427,10 +274,11 @@ func (state *vppStubState) serveIPsecPPPoEVRRPDump(
 		}
 		state.protocols.mu.Lock()
 		var rows []ipsec.IpsecSaV3Details
-		for saID, entry := range state.protocols.sadEntries {
+		for saID, sa := range state.protocols.sadEntries {
 			if request.SaID != ^uint32(0) && request.SaID != saID {
 				continue
 			}
+			entry := &sa.entry
 			rows = append(rows, ipsec.IpsecSaV3Details{
 				Entry:     *entry,
 				SwIfIndex: entry.Tunnel.SwIfIndex,
@@ -457,10 +305,11 @@ func (state *vppStubState) serveIPsecPPPoEVRRPDump(
 		}
 		state.protocols.mu.Lock()
 		var rows []ipsec.IpsecSaV5Details
-		for saID, entry := range state.protocols.sadEntries {
+		for saID, sa := range state.protocols.sadEntries {
 			if request.SaID != ^uint32(0) && request.SaID != saID {
 				continue
 			}
+			entry := &sa.entry
 			rows = append(rows, ipsec.IpsecSaV5Details{
 				Entry: ipsec_types.IpsecSadEntryV4{
 					SadID:              entry.SadID,
@@ -500,16 +349,14 @@ func (state *vppStubState) serveIPsecPPPoEVRRPDump(
 		}
 		state.protocols.mu.Lock()
 		var rows []ipsec.IpsecSpdDetails
-		for _, entry := range state.protocols.spdEntries {
-			if entry.SpdID != request.SpdID {
-				continue
+		if spd := state.protocols.spds[request.SpdID]; spd != nil {
+			for i := range spd.entries {
+				entry := &spd.entries[i].content
+				if request.SaID != ^uint32(0) && entry.SaID != request.SaID {
+					continue
+				}
+				rows = append(rows, ipsec.IpsecSpdDetails{Entry: vppStubEntryAsDumped(entry)})
 			}
-			if request.SaID != ^uint32(0) && entry.SaID != request.SaID {
-				continue
-			}
-			rows = append(rows, ipsec.IpsecSpdDetails{
-				Entry: ipsec_types.IpsecSpdEntry(entry),
-			})
 		}
 		state.protocols.mu.Unlock()
 		if err := state.writeLog(name, contextID, map[string]any{vppStubFieldCount: len(rows)}); err != nil {
@@ -531,14 +378,11 @@ func (state *vppStubState) serveIPsecPPPoEVRRPDump(
 		}
 		state.protocols.mu.Lock()
 		var rows []ipsec.IpsecSpdsDetails
-		for spdID := range state.protocols.spds {
-			var count uint32
-			for key := range state.protocols.spdEntries {
-				if key.spdID == spdID {
-					count++
-				}
-			}
-			rows = append(rows, ipsec.IpsecSpdsDetails{SpdID: spdID, Npolicies: count})
+		for spdID, spd := range state.protocols.spds {
+			rows = append(rows, ipsec.IpsecSpdsDetails{
+				SpdID:     spdID,
+				Npolicies: uint32(len(spd.entries)), //nolint:gosec // bounded by vppStubProtocolsMax
+			})
 		}
 		state.protocols.mu.Unlock()
 		if err := state.writeLog(name, contextID, map[string]any{vppStubFieldCount: len(rows)}); err != nil {
@@ -550,6 +394,8 @@ func (state *vppStubState) serveIPsecPPPoEVRRPDump(
 			}
 		}
 		return nil
+	case "ipsec_spd_interface_dump":
+		return state.serveIPsecSPDInterfaceDump(writer, name, contextID, body)
 	case "pppoe_session_dump":
 		var request pppoe.PppoeSessionDump
 		if len(body) < request.Size() {

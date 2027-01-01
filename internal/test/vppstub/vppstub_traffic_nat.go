@@ -350,23 +350,48 @@ func (table *vppStubTrafficTable) policerBindName(body []byte) (map[string]any, 
 	return fields, encoded, err
 }
 
+const (
+	vppStubArcIP4Output = "ip4-output"
+	vppStubArcIP6Output = "ip6-output"
+)
+
 func (table *vppStubTrafficTable) setOutputArcLocked(swIfIndex interface_types.InterfaceIndex, apply bool) {
-	if table.features == nil {
-		table.features = make(map[vppStubFeatureKey]int)
+	for _, arc := range [2]string{vppStubArcIP4Output, vppStubArcIP6Output} {
+		table.countFeatureLocked(vppStubFeatureKey{swIfIndex: swIfIndex, arc: arc, name: "policer-output"}, apply)
 	}
-	for _, arc := range [2]string{"ip4-output", "ip6-output"} {
-		key := vppStubFeatureKey{swIfIndex: swIfIndex, arc: arc, name: "policer-output"}
-		if apply {
-			table.features[key]++
-			continue
-		}
-		if table.features[key] > 0 {
-			table.features[key]--
-			if table.features[key] == 0 {
-				delete(table.features, key)
-			}
-		}
+}
+
+// setIPsecFeatures turns the four features on or off that make VPP judge the packets of
+// an interface by its SPD: outbound where a packet leaves, inbound where it arrives.
+// feature_is_enabled reads them, and an interface delete clears them.
+func (table *vppStubTrafficTable) setIPsecFeatures(swIfIndex interface_types.InterfaceIndex, enable bool) {
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	for _, key := range [4]vppStubFeatureKey{
+		{swIfIndex: swIfIndex, arc: vppStubArcIP4Output, name: "ipsec4-output-feature"},
+		{swIfIndex: swIfIndex, arc: vppStubArcIP6Output, name: "ipsec6-output-feature"},
+		{swIfIndex: swIfIndex, arc: "ip4-unicast", name: "ipsec4-input-feature"},
+		{swIfIndex: swIfIndex, arc: "ip6-unicast", name: "ipsec6-input-feature"},
+	} {
+		table.countFeatureLocked(key, enable)
 	}
+}
+
+// countFeatureLocked adds or drops one enable of a feature. A drop of a feature that is
+// off changes nothing. Caller MUST hold table.mu.
+func (table *vppStubTrafficTable) countFeatureLocked(key vppStubFeatureKey, enable bool) {
+	if enable {
+		if table.features == nil {
+			table.features = make(map[vppStubFeatureKey]int)
+		}
+		table.features[key]++
+		return
+	}
+	if table.features[key] > 1 {
+		table.features[key]--
+		return
+	}
+	delete(table.features, key)
 }
 
 func (table *vppStubTrafficTable) classifyTableIDs(body []byte) (map[string]any, []byte, error) {

@@ -1057,6 +1057,7 @@ func (state *vppStubState) serveConnectionScopedOrDump(
 	case "sw_bond_interface_dump", "sw_member_interface_dump", "sw_interface_lacp_dump",
 		"bridge_domain_dump", "l2_xconnect_dump", "qos_record_dump", "urpf_interface_dump",
 		"ipsec_sa_v3_dump", "ipsec_sa_v5_dump", "ipsec_spd_dump", "ipsec_spds_dump",
+		"ipsec_spd_interface_dump",
 		"pppoe_session_dump", "pppoe_cp_binding_dump", "vrrp_vr_dump":
 		return true, state.serveProtocolDump(connection, name, contextID, body)
 	default:
@@ -1213,7 +1214,7 @@ func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([
 		"vrrp_vr_add_del", "vrrp_vr_start_stop", "vrrp_vr_track_if_add_del":
 		var deletedIdx interface_types.InterfaceIndex
 		var err error
-		fields, replyBody, deletedIdx, err = state.protocols.mutate(name, body, &state.interfaces)
+		fields, replyBody, deletedIdx, err = state.protocols.mutate(name, body, &state.interfaces, &state.traffic)
 		if err != nil {
 			return nil, false, nil, err
 		}

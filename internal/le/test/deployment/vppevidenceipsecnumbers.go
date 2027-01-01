@@ -128,7 +128,7 @@ var vppIPsecNumberGroups = []vppNumberGroup{
 	{
 		"ipsec-dead-binding",
 		"VPP takes one SPD for each interface. It keeps the binding of a deleted interface, and lists the next interface with that number as bound " +
-			"while its four IPsec features are off. It then refuses a bind with -12 until the old binding is taken away, and the bind after that turns the features on",
+			"while its four IPsec features are off. Before the first bind only the inbound ones answer that they are off. It then refuses a bind with -12 until the old binding is taken away, and the bind after that turns the features on",
 		deadBindingAnswers(),
 	},
 	{
@@ -150,7 +150,7 @@ func deadBindingAnswers() []vppNumberAnswer {
 		{"interface-spd-add", "the SPD 2000000001", vppAnswerDone},
 		{"interface-second-spd-add", "the SPD 2000000002", vppAnswerDone},
 	}
-	answers = append(answers, featureAnswers(vppFeaturesUnbound, vppNo)...)
+	answers = append(answers, unboundFeatureAnswers()...)
 	answers = append(answers, vppNumberAnswer{"bind", "the bind of the SPD 2000000001", vppAnswerDone})
 	answers = append(answers, featureAnswers(vppFeaturesBound, vppYes)...)
 	answers = append(answers,
@@ -177,6 +177,20 @@ func featureAnswers(when string, want int64) []vppNumberAnswer {
 		answers = append(answers, vppNumberAnswer{
 			featureAnswerName(when, feature), tbDetail("whether ", feature.name, " is on (", when, ")"), want,
 		})
+	}
+	return answers
+}
+
+// unboundFeatureAnswers is what VPP answers for an interface that never had an SPD. The two
+// outbound features are off, and VPP says that they are on: its answer makes a yes of the
+// error for an interface number that the list of the arc does not reach. So a yes for them
+// proves nothing, and the inbound ones tell whether VPP judges packets there.
+func unboundFeatureAnswers() []vppNumberAnswer {
+	answers := featureAnswers(vppFeaturesUnbound, vppNo)
+	for i, feature := range vppIPsecFeatures {
+		if strings.HasSuffix(feature.arc, "-output") {
+			answers[i].want = vppYes
+		}
 	}
 	return answers
 }
