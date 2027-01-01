@@ -2,9 +2,20 @@
   {
     "rid": "RFC4486-4-1",
     "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease",
+    "unit-sha": "2ce8d74a8acf479a",
+    "claim-sha": "f4b9a985260cad8b",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_read.go::processValidatedMessage",
+    "producer-sha": "503fd43b6191696b",
+    "break": "line 670: \"prefixNotif.ErrorSubcode\" -\u003e \"message.NotifyCeasePeerDeconfigured\""
+  },
+  {
+    "rid": "RFC4486-4-1",
+    "polarity": "positive",
     "unit": "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown",
-    "unit-sha": "f1f65e6561bd251c",
-    "claim-sha": "8a2ee3dd4d89648e",
+    "unit-sha": "f3278b288e3b668f",
+    "claim-sha": "4ac306521c69f23d",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_prefix.go::buildPrefixNotification",
     "producer-sha": "8eb9d5f941a7abff",
@@ -14,11 +25,11 @@
     "rid": "RFC4486-4-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixWarningThreshold",
-    "unit-sha": "54627867756023a9",
-    "claim-sha": "e23e9d3ed25fef9f",
+    "unit-sha": "5f5e67ba3c29cf4a",
+    "claim-sha": "3d2c0ce8130f8e6d",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_prefix.go::applyPrefixCheck",
     "producer-sha": "154f77a4c9691bd5",
-    "break": "line 867: \"current \u003e int64(maximum)\" -\u003e \"current \u003e= int64(warning)\""
+    "break": "line 867: \"current \u003e int64(maximum)\" -\u003e \"current \u003e= int64(maximum)\""
   }
 ]

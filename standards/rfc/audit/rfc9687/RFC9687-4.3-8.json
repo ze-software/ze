@@ -4,7 +4,7 @@
   "tests": {
     "internal/component/bgp/reactor/rfc9687_emission_test.go::TestRFC9687EmissionRestartsExactSendHoldDeadline": "983019cfdfb5e379",
     "internal/component/bgp/reactor/rfc9687_emission_test.go::TestRFC9687SuppressedAttemptsDoNotRestartSendHold": "983019cfdfb5e379",
-    "internal/component/bgp/reactor/rfc9687_reactor_b_test.go::TestRFC9687EveryWriterRestartsTheSendHoldTimer": "5ca1572bb1671a6d",
+    "internal/component/bgp/reactor/rfc9687_reactor_b_test.go::TestRFC9687EveryWriterRestartsTheSendHoldTimer": "5b5ffa1a5cb315d9",
     "internal/component/bgp/reactor/rfc9687_remaining_writers_test.go::TestRFC9687RemainingWritersRestartSendHold": "fcc3f3d70cfc0c0a",
     "internal/component/bgp/reactor/rfc9687_test.go::TestRFC9687SendRestartsTheSendHoldTimer": "a442764bdb7e95a3",
     "internal/component/bgp/reactor/rfc9687_test.go::TestRFC9687SilenceDoesNotRestartTheSendHoldTimer": "a442764bdb7e95a3"

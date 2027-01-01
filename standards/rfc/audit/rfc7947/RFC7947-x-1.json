@@ -1,9 +1,9 @@
 {
-  "note": "Independent source rejudgment 2026-11-25 against RFC 7947 Section 2.2.2.1 (rfc/full/rfc7947.txt): \"the route server SHOULD NOT prepend its own AS number to the AS_PATH segment nor modify the AS_PATH segment in any other way.\" Verified all changes since 109395f25d: f6710d6e5f migrated ProcessBindings to Bus and setTestPeerBus in TestReactorForwardRSEBGPPrepend and makeRSPeer (TestReactorForwardRSTransparent); b1eba99cf9 migrated bgp-rs-relay-aspath-transparency.ci from plugin/attach blocks to bus (bgp-rs for rs-client-receiver, bgp-rib for plain-ebgp-receiver with local IP 127.0.0.13 and NEXT_HOP 7F00000D, static 1.1.1.1/32 via lo); 1f82b2727d reworded only the Linux-only netlink comment in bgp-rs-relay-aspath-transparency.ci. All assertions stand: RS-client receiver gets byte-identical AS_SEQUENCE[65001] with no local AS 65000 (both fast-path unit, RelayStoredRoute unit, BIRD interop checkRouteServerASPath, and bgp-rs-relay-aspath-transparency.ci conn=2), while non-RS eBGP receivers get local AS 65000 prepended (AS_SEQUENCE[65000, 65001]). Source rejudgment only; no test or gate executed.",
+  "note": "Independent rejudgment 2027-01-01 against RFC 7947 Section 2.2.2.1: \"the route server SHOULD NOT prepend its own AS number to the AS_PATH segment nor modify the AS_PATH segment in any other way.\" No defect found: every rail reads rsClient before it prepends. The changed negative, TestReactorForwardRSEBGPPrepend, is now sound: it decodes the forwarded body and requires exactly AS_SEQUENCE 65000, 65001 with the NLRI still announced, where it read a length before. Two rails are proven in both polarities: the fast path (reactorForwardRSSectionResult, forward_rs.go) and the general rail (forwardUpdateCore, reactor_api_forward.go), which cached forwards, relay recovery, RelayStoredRoute and a fresh replay share. MISSING: two further rails hold a prepend gate of their own, and no test tagged for this row reaches them. Both carry a received route that became long-lived stale: bgp-gr asks bgp-rib to readvertise it, readvertiseRoute offers it to every destination bgp-rib does not choose for, route-server clients included, and executeReplayTransition (replay_transition.go) picks the rail. (1) evaluateStaleForwardWholeChain (stale_readvertise_chain.go), when the export policy changed since the route was sent. (2) planOriginatedReplay to planBatchAttrs and prependApplies (reactor_api_batch.go), when it did not. A prepend there reaches an IXP client as a longer path through the route server, and every tagged test stays green. TestEstablishedAnnounce_ExplicitASPath_RSClientVerbatim pins the gate of (2) with a hand-built path and carries no tag. To close: an external rs-client and an ordinary eBGP peer each offered one long-lived stale received route on each rail, comparing the decoded AS_PATH. Source audit; no test run by the auditor.",
   "requirement_sha": "d53a5657709f4770",
   "tests": {
-    "internal/component/bgp/reactor/rfc7947_forward_rs_test.go::TestReactorForwardRSEBGPPrepend": "c5fb4ef7883380a3",
-    "internal/component/bgp/reactor/rfc7947_forward_rs_test.go::TestReactorForwardRSTransparent": "c5fb4ef7883380a3",
+    "internal/component/bgp/reactor/rfc7947_forward_rs_test.go::TestReactorForwardRSEBGPPrepend": "79bbec0ba22fa74e",
+    "internal/component/bgp/reactor/rfc7947_forward_rs_test.go::TestReactorForwardRSTransparent": "79bbec0ba22fa74e",
     "internal/component/bgp/reactor/rfc7947_reactor_api_relay_test.go::TestRelayStoredRoutePlainEBGPPrependsLocalAS": "9cef04575a66ecfb",
     "internal/component/bgp/reactor/rfc7947_reactor_api_relay_test.go::TestRelayStoredRouteRSClientPreservesASPath": "9cef04575a66ecfb",
     "internal/le/interoplab/bgp/check_rfc.go::checkRouteServerASPath": "d2ce087ca86db220",
@@ -11,7 +11,7 @@
     "test/plugin/bgp-rs-relay-aspath-transparency.ci#2": "259d64c5d0f55ffa"
   },
   "units": {
-    "internal/component/bgp/reactor/rfc7947_forward_rs_test.go::TestReactorForwardRSEBGPPrepend": "30c26fed00747af5",
+    "internal/component/bgp/reactor/rfc7947_forward_rs_test.go::TestReactorForwardRSEBGPPrepend": "1de1b97e0ffe8cbe",
     "internal/component/bgp/reactor/rfc7947_forward_rs_test.go::TestReactorForwardRSTransparent": "5db9c0d60e46ade8",
     "internal/component/bgp/reactor/rfc7947_reactor_api_relay_test.go::TestRelayStoredRoutePlainEBGPPrependsLocalAS": "3b4fbb087fcf2d9c",
     "internal/component/bgp/reactor/rfc7947_reactor_api_relay_test.go::TestRelayStoredRouteRSClientPreservesASPath": "3ef63e3764265834",
@@ -19,5 +19,5 @@
     "test/plugin/bgp-rs-relay-aspath-transparency.ci": "259d64c5d0f55ffa",
     "test/plugin/bgp-rs-relay-aspath-transparency.ci#2": "259d64c5d0f55ffa"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

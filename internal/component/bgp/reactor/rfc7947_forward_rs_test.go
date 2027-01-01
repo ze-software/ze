@@ -19,8 +19,10 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -331,7 +333,8 @@ func TestReactorForwardRSFallback(t *testing.T) {
 //
 // RFC requirement: RFC7947-x-1 negative -- the "SHOULD NOT prepend own AS" transparency is
 // confined to RS clients: a plain (non-RS-client) EBGP destination DOES get the local AS
-// prepended (the forwarded body grows), so the no-prepend behavior is specific to RS clients,
+// prepended (the route received with AS_SEQUENCE 65001 is forwarded, still announced, with the
+// single AS_SEQUENCE 65000, 65001), so the no-prepend behavior is specific to RS clients,
 // not a blanket disable of AS-path prepending.
 func TestReactorForwardRSEBGPPrepend(t *testing.T) {
 	ctx := bgpctx.EncodingContextForASN4(true)
@@ -432,6 +435,17 @@ func TestReactorForwardRSEBGPPrepend(t *testing.T) {
 	// The modified payload should be longer than original (AS prepended).
 	assert.Greater(t, len(item.rawBodies[0]), len(payload),
 		"EBGP wire should have AS_PATH prepended (longer than original)")
+
+	// A longer body does not say which AS was added, or where. Decode what the
+	// destination is sent.
+	assert.Same(t, dst, item.peer, "the item goes to the plain EBGP destination")
+	sections, err := wire.ParseUpdateSections(item.rawBodies[0])
+	require.NoError(t, err)
+	path := forwardBodyFindASPath(t, sections.Attrs(item.rawBodies[0]), true)
+	require.NotNil(t, path, "the forwarded body must carry an AS_PATH")
+	assert.Equal(t, []attribute.ASPathSegment{{Type: attribute.ASSequence, ASNs: []uint32{65000, 65001}}}, path.Segments,
+		"the local AS 65000 is prepended once, in front of the received AS 65001")
+	assert.Equal(t, []byte{24, 192, 0, 2}, sections.NLRI(item.rawBodies[0]), "192.0.2.0/24 is still announced")
 }
 
 // rsTransparencyBody is an UPDATE body carrying AS_PATH [65001] (4-byte ASN), NEXT_HOP

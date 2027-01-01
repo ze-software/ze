@@ -3,7 +3,7 @@
   "requirement_sha": "91cb65f9bb46cfd0",
   "tests": {
     "internal/component/bgp/reactor/forward_med_test.go::TestForwardKeepsMEDForRouteServerClient": "e2ddf92a893ba162",
-    "internal/component/bgp/reactor/rfc7947_forward_rs_test.go::TestReactorForwardRSTransparent": "c5fb4ef7883380a3",
+    "internal/component/bgp/reactor/rfc7947_forward_rs_test.go::TestReactorForwardRSTransparent": "79bbec0ba22fa74e",
     "test/plugin/med-not-propagated-across-as.ci": "f7a147539468a51a",
     "test/plugin/med-not-propagated-across-as.ci#2": "f7a147539468a51a"
   },

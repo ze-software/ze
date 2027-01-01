@@ -112,7 +112,7 @@ func (n *PeerSettings) peerASAccepted(advertised uint32) bool {
 		// The widening is exactly those two values and no more, which is what keeps an
 		// attacker-supplied AS from being accepted on a migrating session. PeerAS is not
 		// consulted because the two named here already contain it: PeersFromConfigTree
-		// refuses a config whose remote AS is neither (validateMigrationAS, config.go).
+		// refuses a config whose remote AS is neither (setMigrationAS, above).
 		return advertised == n.LocalAS || advertised == n.MigrationAS
 	}
 

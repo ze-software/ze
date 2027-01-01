@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
@@ -112,23 +113,26 @@ func TestRFC9687EveryWriterRestartsTheSendHoldTimer(t *testing.T) {
 // Goal: prove the SendHoldTimer is stopped on transitions out of Established
 // that neither its own expiry nor a local Cease drives.
 // Method: from Established, the peer sends a NOTIFICATION, or the peer closes
-// the transport; wait for Run to return and read the timer.
+// the transport; wait for Run to return and check that it names that cause. Then
+// read the timer from the session and from the clock, move the clock past the
+// SendHoldTime, and check that nothing recorded a close reason.
 //
 // VALIDATES: RFC 9687 Section 4.3, the SendHoldTimer stopped following any
 // transition out of Established.
 // PREVENTS: a teardown path that skips the release and leaves the timer armed.
 //
-// RFC requirement: RFC9687-4.3-10 positive -- after a NOTIFICATION received from the peer, and after the peer closes the TCP connection, Run returns, the session leaves Established, and the SendHoldTimer is stopped.
+// RFC requirement: RFC9687-4.3-10 positive -- after a NOTIFICATION received from the peer, and after the peer closes the TCP connection, Run returns that cause, the session leaves Established, and the SendHoldTimer is stopped: its deadline is cleared, the session holds no timer, the clock no longer holds the expiry it was armed with, and moving the clock past the SendHoldTime leaves the close reason unset, as the teardown left it.
 func TestRFC9687PeerDrivenTeardownStopsTheSendHoldTimer(t *testing.T) {
 	cases := []struct {
 		name     string
+		ended    error
 		teardown func(client net.Conn)
 	}{
-		{name: "notification-received", teardown: func(client net.Conn) {
+		{name: "notification-received", ended: ErrNotificationRecv, teardown: func(client net.Conn) {
 			notification := message.PackTo(&message.Notification{ErrorCode: message.NotifyCease, ErrorSubcode: 2}, nil)
 			go func() { _, _ = client.Write(notification) }()
 		}},
-		{name: "tcp-closed", teardown: func(client net.Conn) {
+		{name: "tcp-closed", ended: ErrConnectionClosed, teardown: func(client net.Conn) {
 			require.NoError(t, client.Close())
 		}},
 	}
@@ -136,14 +140,35 @@ func TestRFC9687PeerDrivenTeardownStopsTheSendHoldTimer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p, client := rfc9687EstablishedWithClient(t)
 			require.True(t, p.armed(), "precondition: the Send Hold Timer must be armed")
+			// The deadline is stored before the timer exists. sendHoldArmed waits for
+			// the lock that both are written under, so the clock holds the timer after it.
+			require.True(t, sendHoldArmed(p.session), "precondition: the session must hold its Send Hold Timer")
+			// Every other timer of the session is due later than the SendHoldTime
+			// (rfc9687SendHold), so the next one on the clock is the SendHoldTimer.
+			expiry := p.clock.Now().Add(rfc9687SendHold)
+			next, pending := p.clock.NextTimer()
+			require.True(t, pending, "precondition: the clock holds the Send Hold Timer")
+			require.True(t, next.Equal(expiry), "precondition: the next timer is due at %s, want the Send Hold expiry %s", next, expiry)
 			tc.teardown(client)
 			select {
-			case <-p.runResult: //nolint:errcheck // Join both peer teardown paths before checking state and timer release; their Run errors differ and are not the release predicate.
+			case err := <-p.runResult:
+				require.ErrorIs(t, err, tc.ended, "the cause under test ended the session")
 			case <-time.After(runExitDeadline):
 				t.Fatal("the session did not leave Established")
 			}
 			require.NotEqual(t, fsm.StateEstablished, p.session.State())
 			require.False(t, p.armed(), "the transition out of Established stops the SendHoldTimer")
+
+			// The deadline alone does not show that the timer stopped.
+			next, pending = p.clock.NextTimer()
+			if pending {
+				assert.False(t, next.Equal(expiry), "the clock still holds the SendHoldTimer after the session left Established")
+			}
+			assert.False(t, sendHoldArmed(p.session), "the session still holds its SendHoldTimer")
+			// The first close reason wins, so an expiry can only show while none is set.
+			require.Nil(t, p.session.closeReason.Load(), "precondition: this teardown records no close reason")
+			p.clock.Add(rfc9687SendHold + time.Nanosecond)
+			assert.Nil(t, p.session.closeReason.Load(), "a clock past the SendHoldTime recorded a close reason")
 		})
 	}
 }

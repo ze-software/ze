@@ -3,12 +3,12 @@
     "rid": "RFC7947-x-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc7947_forward_rs_test.go::TestReactorForwardRSEBGPPrepend",
-    "unit-sha": "f0456ab9cd16464c",
-    "claim-sha": "ea166aed1ccb77c4",
+    "unit-sha": "9e05b73699d38d36",
+    "claim-sha": "7a455edc7c7d1501",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_rs.go::reactorForwardRSSectionResult",
     "producer-sha": "b8639cbdfe16f7c8",
-    "break": "line 708: \"prependBuf[:1]\" -\u003e \"prependBuf[:0]\""
+    "break": "line 707: \"facts.localAS\" -\u003e \"facts.peerAS\""
   },
   {
     "rid": "RFC7947-x-1",

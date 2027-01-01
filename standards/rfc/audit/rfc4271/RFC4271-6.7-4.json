@@ -1,17 +1,17 @@
 {
-  "note": "Peer level: running Peer Established with ipv4/unicast maximum 2 and teardown default, far end announces 3 prefixes -> exactly one NOTIFICATION 6/1 (Cease, Maximum Number of Prefixes Reached) read off the socket, then EOF (TestRFC4271PrefixLimitTeardownSendsCease). Negative: teardown false, same 3 prefixes -> no NOTIFICATION in 500 ms, connection up, Established, so the Cease is bound to the decision to terminate. checkPrefixLimits break observed red both polarities. Closes 'the send to the neighbor is not exercised'. HEAD units TestPrefixExceedTeardown/TestPrefixExceedDrop stay supplementary (return-value level). Re-read 2026-10-01 (c10 judge): the only change under this verdict is a tag comment line for another id (RFC4271-6.7-1 / RFC4271-Security-1 added, RFC4271-9.1.2.1-1 removed) in the unit's doc comment; every assertion is byte-identical, so the judgement stands.",
+  "note": "Independent rejudgment 2027-01-01 against RFC 4271 Section 6.7: \"If the BGP speaker decides to terminate its BGP connection with a neighbor because the number of address prefixes received from the neighbor exceeds the locally-configured, upper bound, then the speaker MUST send the neighbor a NOTIFICATION message with the Error Code Cease.\" Ze decides in two places: the offered tally (applyPrefixCheck) and the route set (applyPrefixSetSections), which judges a family with count installed and every family with a maximum on an rs-client. Both reach the same decision and the same message: reportPrefixExceeded, buildPrefixNotification, and the one send and close in processMessage. The tagged tests break each of those, so a termination without Cease, or with another code, is red whichever count decided. The set decision itself has no tagged test, and the rule starts after the decision, so that does not lower the verdict; TestPrefixCountInstalledTeardownStillStopsTheSession covers it untagged. Positive: TestRFC4271PrefixLimitTeardownSendsCease reads exactly one NOTIFICATION 6/1, now as numbers and not through the constant of the producer, and then the close, off a real socket. TestPrefixExceedTeardown reads the returned message with its whole Data field and now has a well-formed UPDATE. Negative: teardown off, same three prefixes, no NOTIFICATION in 500 ms and the session Established; the silence has no fence of its own, and TestPrefixExceedDrop shows on the same decision that the UPDATE was judged and dropped. The corrected claims name functions that exist and say that the unit tests have no connection. Source audit; no test run by the auditor.",
   "requirement_sha": "4c4d0951b7909646",
   "tests": {
-    "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease": "d109d15cc2cda90d",
-    "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitWithoutTeardownSendsNoCease": "d109d15cc2cda90d",
-    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedDrop": "f1b42b9ea9c48d33",
-    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown": "f1b42b9ea9c48d33"
+    "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease": "72015425029b77f9",
+    "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitWithoutTeardownSendsNoCease": "72015425029b77f9",
+    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedDrop": "845c33bfdc6d0ff8",
+    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown": "845c33bfdc6d0ff8"
   },
   "units": {
-    "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease": "132a6b151f557edb",
+    "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease": "08394b42a3ee39a7",
     "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitWithoutTeardownSendsNoCease": "3f0d289b74c4d3c0",
-    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedDrop": "18016f5fdf8f3a8a",
-    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown": "aedcd5f0ac08ce83"
+    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedDrop": "376b56c4c3dfdcd2",
+    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown": "8205dd2009470929"
   },
   "verdict": "enforced"
 }

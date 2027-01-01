@@ -69,12 +69,12 @@
     "rid": "RFC4271-6.7-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease",
-    "unit-sha": "1448456242c71469",
+    "unit-sha": "2ce8d74a8acf479a",
     "claim-sha": "6dc57ce0c7010c6c",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/session_prefix.go::checkPrefixLimits",
-    "producer-sha": "6e99930d558328ce",
-    "break": "line 646: \"if n, d := s.applyPrefixCheck(sec.fk, delta); n != nil || d {\" -\u003e \"if n, d := s.applyPrefixCheck(sec.fk, delta); (n != nil || d) \u0026\u0026 false {\""
+    "producer": "internal/component/bgp/reactor/session_read.go::processValidatedMessage",
+    "producer-sha": "503fd43b6191696b",
+    "break": "line 670: \"prefixNotif.ErrorCode\" -\u003e \"message.NotifyUpdateMessage\""
   },
   {
     "rid": "RFC4271-6.7-1",
@@ -86,5 +86,16 @@
     "producer": "internal/component/bgp/reactor/session_handlers.go::refuseUnexpectedOpenLocked",
     "producer-sha": "3c71b2a3dd9bd718",
     "break": "line 138: \"s.notifyFSMMessageError(s.fsm.State(), msgtype.TypeOPEN)\" -\u003e \"s.logNotifyErr(s.Conn(), message.NotifyCease, 0, nil)\""
+  },
+  {
+    "rid": "RFC4271-6.7-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown",
+    "unit-sha": "f3278b288e3b668f",
+    "claim-sha": "f2dae93a39aa10e5",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_prefix.go::buildPrefixNotification",
+    "producer-sha": "8eb9d5f941a7abff",
+    "break": "line 991: \"message.NotifyCease\" -\u003e \"message.NotifyUpdateMessage\""
   }
 ]

@@ -2,6 +2,7 @@
 // Related: session_prefix_test.go — checkPrefixLimits on a bare Session
 // Related: rfc4271_opensent_error_peer_test.go — the dial-only harness this file configures
 // RFC: standards/rfc/short/rfc4271.md — Section 6.7, prefix upper bound
+// RFC: standards/rfc/short/rfc4486.md — Section 4, the subcode of that Cease
 
 package reactor
 
@@ -88,6 +89,7 @@ func threePrefixUpdate() []byte {
 //
 // RFC requirement: RFC4271-6.7-4 positive -- a running Peer in Established with an IPv4 unicast upper bound of 2 and teardown enabled that receives an UPDATE announcing 3 prefixes writes exactly one NOTIFICATION with Error Code Cease (6/1) on the wire and then closes the TCP connection.
 // RFC requirement: RFC4271-6.7-1 positive -- a prefix-limit teardown, where no fatal error of Section 6 exists, is the case Cease is for: a running Established Peer writes exactly one NOTIFICATION 6/1 and closes the TCP connection.
+// RFC requirement: RFC4486-4-1 positive -- a running Peer in Established with an IPv4 unicast upper bound of 2 and teardown enabled that receives an UPDATE announcing 3 prefixes writes exactly one NOTIFICATION on the wire, with the Error Code Cease (6) and the Error Subcode 1, "Maximum Number of Prefixes Reached", and then closes the TCP connection. The optional Data field is not read here.
 func TestRFC4271PrefixLimitTeardownSendsCease(t *testing.T) {
 	n := startLimitedEstablishedNeighbor(t, func(settings *PeerSettings) {
 		settings.PrefixMaximum = map[string]uint32{"ipv4/unicast": 2}
@@ -97,7 +99,8 @@ func TestRFC4271PrefixLimitTeardownSendsCease(t *testing.T) {
 	require.NoError(t, err)
 	wire, closed := n.readUntil(t, 5*time.Second)
 
-	assert.Equal(t, [][2]byte{{6, message.NotifyCeaseMaxPrefixes}}, notifications(t, wire),
+	// RFC 4486 Section 3 assigns Cease subcode 1 to "Maximum Number of Prefixes Reached".
+	assert.Equal(t, [][2]byte{{6, 1}}, notifications(t, wire),
 		"exactly one Cease, Maximum Number of Prefixes Reached")
 	assert.True(t, closed, "the speaker terminates the connection")
 }

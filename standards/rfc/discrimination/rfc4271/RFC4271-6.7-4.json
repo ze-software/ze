@@ -3,12 +3,12 @@
     "rid": "RFC4271-6.7-4",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease",
-    "unit-sha": "1448456242c71469",
+    "unit-sha": "2ce8d74a8acf479a",
     "claim-sha": "b3a50cb3a38d1cb9",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/session_prefix.go::checkPrefixLimits",
-    "producer-sha": "6e99930d558328ce",
-    "break": "line 642: \"if delta \u003c 0 || !hasLimits {\" -\u003e \"if delta \u003c 0 || !hasLimits || true {\""
+    "producer": "internal/component/bgp/reactor/session_read.go::processValidatedMessage",
+    "producer-sha": "503fd43b6191696b",
+    "break": "line 670: \"s.logNotifyErr(conn, prefixNotif.ErrorCode, prefixNotif.ErrorSubcode, prefixNotif.Data)\" -\u003e \"_ = conn\""
   },
   {
     "rid": "RFC4271-6.7-4",
@@ -20,5 +20,27 @@
     "producer": "internal/component/bgp/reactor/session_prefix.go::checkPrefixLimits",
     "producer-sha": "6e99930d558328ce",
     "break": "line 647: \"return n, d\" -\u003e \"if n == nil { n = buildPrefixNotification(sec.fk, 0) }; return n, d\""
+  },
+  {
+    "rid": "RFC4271-6.7-4",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedDrop",
+    "unit-sha": "473170a096605788",
+    "claim-sha": "71f48e2afbb8ed46",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_prefix.go::reportPrefixExceeded",
+    "producer-sha": "0ceee507e76d4309",
+    "break": "line 922: \"return nil, true\" -\u003e \"return buildPrefixNotification(fk, maximum), true\""
+  },
+  {
+    "rid": "RFC4271-6.7-4",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown",
+    "unit-sha": "f3278b288e3b668f",
+    "claim-sha": "0c8058410ba50fb9",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_prefix.go::reportPrefixExceeded",
+    "producer-sha": "0ceee507e76d4309",
+    "break": "line 918: \"return buildPrefixNotification(fk, maximum), false\" -\u003e \"return nil, false\""
   }
 ]

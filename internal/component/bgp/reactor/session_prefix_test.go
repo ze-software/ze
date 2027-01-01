@@ -87,16 +87,18 @@ func TestPrefixCountReset(t *testing.T) {
 	assert.Equal(t, int64(0), s2.prefixCounts.counts[ipv4UKey])
 }
 
-// TestPrefixWarningThreshold verifies warning logged at threshold without teardown.
+// TestPrefixWarningThreshold verifies no teardown at the warning threshold or at the maximum.
 //
-// VALIDATES: AC-5 "Warning logged" when count reaches warning threshold. Session stays up.
-// PREVENTS: Warning mechanism silently broken.
+// VALIDATES: AC-5, the half without the warning: the UPDATE is accepted and no NOTIFICATION is returned.
+// PREVENTS: Warning threshold or maximum enforced one prefix or more too early.
 // ste: ignore
 // RFC requirement: RFC4486-4-1 negative -- a count at the warning threshold is no decision to
-// stop the peering. So subcode 1 goes out on no NOTIFICATION at all. checkOK asserts both
+// stop the peering, and neither is a count equal to the maximum, which does not exceed it. So
+// checkPrefixLimits returns no NOTIFICATION that could carry subcode 1. checkOK asserts both
 // halves. notif is nil, and the UPDATE is not dropped. That is what binds subcode 1 to the
-// teardown rather than to the counter moving.
-// Producer: internal/component/bgp/reactor/session_prefix.go:399 tests count > maximum.
+// bound being exceeded rather than to the counter moving.
+// Producer: applyPrefixCheck (internal/component/bgp/reactor/session_prefix.go) tests
+// count > maximum.
 func TestPrefixWarningThreshold(t *testing.T) {
 	ps := newTestPeerSettingsWithPrefix(5, 3)
 	s := NewSession(ps)
@@ -104,29 +106,42 @@ func TestPrefixWarningThreshold(t *testing.T) {
 	// Send 3 prefixes (at warning=3, below maximum=5).
 	checkOK(t, s, []byte{0, 0, 0, 0, 24, 10, 0, 0, 24, 10, 0, 1, 24, 10, 0, 2})
 	assert.Equal(t, int64(3), s.prefixCounts.counts[ipv4UKey])
+
+	// Send 2 more (at maximum=5, which does not exceed it).
+	checkOK(t, s, []byte{0, 0, 0, 0, 24, 10, 0, 3, 24, 10, 0, 4})
+	assert.Equal(t, int64(5), s.prefixCounts.counts[ipv4UKey])
 }
 
-// TestPrefixExceedTeardown verifies NOTIFICATION sent when maximum exceeded.
+// TestPrefixExceedTeardown verifies NOTIFICATION returned when maximum exceeded.
 //
-// VALIDATES: AC-3 "NOTIFICATION Cease/MaxPrefixes sent, session torn down."
-// PREVENTS: Session staying up after prefix maximum exceeded.
-// RFC requirement: RFC4271-6.7-4 positive -- terminating a peering because the configured upper
-// bound on prefixes was exceeded sends a NOTIFICATION with Error Code Cease
-// (internal/component/bgp/reactor/session_prefix.go:448-463).
+// VALIDATES: AC-3, the NOTIFICATION: Cease/MaxPrefixes is returned for the caller to send.
+// PREVENTS: No NOTIFICATION returned after prefix maximum exceeded.
+// RFC requirement: RFC4271-6.7-4 positive -- when the configured upper bound on prefixes is
+// exceeded and teardown is on, checkPrefixLimits returns a NOTIFICATION with Error Code Cease
+// for its caller to send (reportPrefixExceeded, internal/component/bgp/reactor/session_prefix.go).
+// This test has no connection. TestRFC4271PrefixLimitTeardownSendsCease reads the message on the
+// wire.
 // RFC requirement: RFC4271-6.7-1 positive -- Cease is used here precisely because no fatal
-// protocol error exists: the peer's UPDATE was well formed and only a local policy limit was
-// reached (internal/component/bgp/reactor/session_prefix.go:399-416).
+// protocol error exists: the UPDATE is well formed, with ORIGIN, AS_PATH and NEXT_HOP, and only a
+// local policy limit was exceeded (applyPrefixCheck), so the NOTIFICATION that is returned
+// carries Error Code Cease (buildPrefixNotification,
+// internal/component/bgp/reactor/session_prefix.go).
 // ste: ignore
 // RFC requirement: RFC4486-4-1 positive -- RFC 4486 section 4 names the SUBCODE this asserts.
 // RFC 4271 section 6.7 requires only the error CODE. Subcode 1 is 4486's, and so is the
-// optional AFI/SAFI/upper-bound Data field of Figure 1 that the last four assertions pin.
-// Producers: message.NotifyCeaseMaxPrefixes == 1 at
-// internal/component/bgp/message/notification.go:121, built at session_prefix.go:448-465.
+// optional AFI/SAFI/upper-bound Data field of Figure 1 that the last five assertions pin.
+// Producers: message.NotifyCeaseMaxPrefixes == 1
+// (internal/component/bgp/message/notification.go), put in the NOTIFICATION that
+// checkPrefixLimits returns by buildPrefixNotification
+// (internal/component/bgp/reactor/session_prefix.go).
 func TestPrefixExceedTeardown(t *testing.T) {
 	ps := newTestPeerSettingsWithPrefix(3, 2)
 	s := NewSession(ps)
 
-	body := []byte{0, 0, 0, 0, 24, 10, 0, 0, 24, 10, 0, 1, 24, 10, 0, 2, 24, 10, 0, 3}
+	// RFC 4271 Section 6.3: an UPDATE that carries NLRI without the mandatory
+	// attributes is an UPDATE Message Error, so the fixture carries all three.
+	body := makeUpdateBody(nil, firstASAttrs(4, ps.PeerAS),
+		[]byte{24, 10, 0, 0, 24, 10, 0, 1, 24, 10, 0, 2, 24, 10, 0, 3})
 	notif, drop := s.checkPrefixLimits(testWireUpdate(body))
 
 	require.NotNil(t, notif, "AC-3: should trigger NOTIFICATION on exceed")
@@ -138,18 +153,20 @@ func TestPrefixExceedTeardown(t *testing.T) {
 	assert.Equal(t, byte(1), notif.Data[1]) // AFI low (IPv4)
 	assert.Equal(t, byte(1), notif.Data[2]) // SAFI (unicast)
 	assert.Equal(t, byte(3), notif.Data[6]) // Prefix upper bound = maximum 3
+	assert.Equal(t, []byte{0, 1, 1, 0, 0, 0, 3}, notif.Data, "AFI 1, SAFI 1, upper bound 3 in four octets")
 }
 
 // TestPrefixExceedDrop verifies UPDATE is dropped when teardown=false and maximum exceeded.
 //
-// VALIDATES: AC-4 "further prefixes for that family rejected, session stays."
+// VALIDATES: AC-4 "further prefixes for that family rejected", with no NOTIFICATION returned.
 //
 //	AC-27 "NLRIs beyond maximum are not installed in RIB or forwarded."
 //
 // PREVENTS: Over-limit routes reaching RIB/forwarding when operator chose warn-only mode.
-// RFC requirement: RFC4271-6.7-4 negative -- when the speaker does not terminate the peering, no
-// Cease NOTIFICATION is sent, so the Cease is bound to the termination and not to the limit
-// being crossed (internal/component/bgp/reactor/session_prefix.go:399-415).
+// RFC requirement: RFC4271-6.7-4 negative -- when teardown is off for the family, exceeding the
+// limit makes checkPrefixLimits return no NOTIFICATION and drop the UPDATE, so the Cease is bound
+// to the decision to terminate and not to the limit being exceeded (reportPrefixExceeded,
+// internal/component/bgp/reactor/session_prefix.go). This test has no connection.
 func TestPrefixExceedDrop(t *testing.T) {
 	ps := newTestPeerSettingsWithPrefix(3, 2)
 	ps.PrefixTeardown = map[string]bool{"ipv4/unicast": false}
