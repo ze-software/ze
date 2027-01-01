@@ -415,17 +415,17 @@ func TestUnitThatDoesNotStopIsARefusal(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-26: a normal stop of ze without systemd also ends a VPP that its manager
-// did not use yet. With systemd, and while the configuration has no VPP, none is ended.
+// VALIDATES: AC-26: every stop of ze without systemd also ends a VPP that its manager did
+// not use yet. A planned restart with systemd, and a configuration without VPP, end none.
 // PREVENTS: a VPP that outlives a normal stop, because ze still waited for it.
 func TestNormalStopEndsTheVPPThatWasNotUsedYet(t *testing.T) {
 	for name, tc := range map[string]struct {
 		systemd, disabled bool
 		signals           int32
 	}{
-		"without systemd": {signals: 1},
-		"with systemd":    {systemd: true},
-		"VPP disabled":    {disabled: true},
+		"without systemd":      {signals: 1},
+		"restart with systemd": {systemd: true},
+		"VPP disabled":         {disabled: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rig := newOldVPPRig(t)
@@ -441,7 +441,7 @@ func TestNormalStopEndsTheVPPThatWasNotUsedYet(t *testing.T) {
 				<-ctx.Done()
 				return nil
 			})
-			lifecycle.endLeftVPP = endVPPLeftByManager
+			lifecycle.endLeftVPP = endVPPLeftByManager(func() bool { return tc.systemd })
 			if err := errors.Join(lifecycle.Install(rig.m.settings), lifecycle.Start()); err != nil {
 				t.Fatal(err)
 			}

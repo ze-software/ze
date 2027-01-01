@@ -400,7 +400,7 @@ func (m *VPPManager) replaceForPlugins(ctx context.Context, old oldVPP, needed [
 func (m *VPPManager) stopOldVPP(ctx context.Context, old oldVPP) error {
 	var err error
 	if old.unit != "" {
-		err = stopVPPUnitForCommit(ctx, old.unit)
+		err = stopVPPUnit(ctx, old.unit, vppReadsAtStart)
 	}
 	if err == nil {
 		err = endVPPProcess(ctx, old.process.kill, old.process.exit, unusableVPPExitTimeout)
@@ -475,14 +475,58 @@ func endAdoptedVPP(ctx context.Context, lease *ProcessLease) error {
 // when this ze started.
 func endRecordedVPP(ctx context.Context) error { return endOwnVPP(ctx, vppReadsAtStart) }
 
-// endVPPLeftByManager ends, at a normal stop of ze on a host without systemd, the VPP that
-// the manager did not use yet: it still waited for it, or was adopting it. The manager MUST
-// have ended. ze stops, so ctx is over already and the wait has a limit of its own.
-func endVPPLeftByManager(ctx context.Context) error {
-	if vppUsesSystemdUnit() {
-		return nil // VPP runs on in its unit.
+// vppStopsWithZe is why a stop of ze ends VPP.
+const vppStopsWithZe = "VPP stops when Ze stops. This one runs on without Ze, and the next ze uses it or ends it."
+
+// endVPPLeftByManager ends, when ze stops, the VPP that its manager left: the one in its
+// systemd unit, and without systemd the one that the manager did not use yet, because it
+// still waited for it or was adopting it. The manager MUST have ended.
+//
+// restarts says that ze announced a planned restart. Then a VPP in its unit forwards on
+// until the next ze takes it over. Every other end of ze stops VPP, also one that was not
+// announced, because nobody would control a VPP that is left. ze stops, so ctx is over
+// already and each wait has a limit of its own.
+func endVPPLeftByManager(restarts func() bool) vppStop {
+	return func(ctx context.Context) error {
+		ctx = context.WithoutCancel(ctx)
+		if !vppUsesSystemdUnit() {
+			return endOwnVPP(ctx, vppStopsWithZe)
+		}
+		if restarts() {
+			return nil
+		}
+		return endVPPOfUnit(ctx)
 	}
-	return endOwnVPP(context.WithoutCancel(ctx), "Without systemd a normal stop of Ze ends its VPP. This one runs on, and the next ze uses it or ends it.")
+}
+
+// endVPPOfUnit ends Ze's VPP on a host with systemd: through the unit that holds it, which
+// after an upgrade can be the one of the release before, and through its process when no
+// unit holds it. A VPP that is not Ze's own is left alone.
+func endVPPOfUnit(ctx context.Context) error {
+	process, _, release, err := runningVPP()
+	if err != nil {
+		err = opererr.Wrap(err, "Ze cannot tell whether its VPP runs", vppStopsWithZe, processReportFix)
+	}
+	defer release()
+	if process != nil {
+		unit, cgroupErr := zeVPPUnitOf(process)
+		if unit != "" {
+			return stopVPPUnit(ctx, unit, vppStopsWithZe)
+		}
+		if !processGone(process) {
+			if cgroupErr != nil {
+				logger().Warn("vpp: Ze cannot read which unit holds its VPP, and ends the process",
+					"code", codeDoctorVPPProcess, "fix", processReportFix, "error", cgroupErr)
+			}
+			return endOwnVPP(ctx, vppStopsWithZe)
+		}
+	}
+	// A VPP that only begins to load has no record yet, and its unit ends it too.
+	own, nameErr := resolveVPPUnitName()
+	if nameErr != nil {
+		return err // This ze started no unit.
+	}
+	return errors.Join(err, stopVPPUnit(ctx, own, vppStopsWithZe))
 }
 
 // endOwnVPP ends the VPP that runningOwnVPP finds, and answers once it is gone. why tells

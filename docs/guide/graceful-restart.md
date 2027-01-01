@@ -289,7 +289,7 @@ On a router with VPP, what happens to the routes in VPP depends on who runs VPP
 
 | VPP runs | While Ze restarts |
 |----------|-------------------|
-| In its systemd unit | VPP keeps running and forwards by the routes it has, until BGP has chosen its routes again ([The Routes Ze Keeps While It Restarts](#the-routes-ze-keeps-while-it-restarts)). Ze does not check them against the ones it installed, so the bit is 0. The peers drop the routes of Ze when the session is back, also the ones that VPP still forwards, until Ze sends them again |
+| In its systemd unit | After `ze request restart`, VPP keeps running and forwards by the routes it has, until BGP has chosen its routes again ([The Routes Ze Keeps While It Restarts](#the-routes-ze-keeps-while-it-restarts)). Ze does not check them against the ones it installed, so the bit is 0. The peers drop the routes of Ze when the session is back, also the ones that VPP still forwards, until Ze sends them again |
 | As a child of Ze: on the appliance, in a container, on a host without systemd | VPP stops with Ze, and its routes are gone |
 <!-- source: internal/component/vpp/lifecycle.go -- stopAndCleanupActive, startSystemdVPPInstance, startExecVPPInstance -->
 <!-- source: internal/plugins/fib/vpp/register.go -- init, runFibVPPWithOpeners -->

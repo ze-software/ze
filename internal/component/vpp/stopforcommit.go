@@ -24,8 +24,8 @@ func nothingToStop(context.Context) error { return nil }
 
 // prepareVPPStopForCommit answers how to stop the VPP that runs now, or refuses the
 // commit when that VPP is in no unit of Ze on a host with systemd. The manager of such a
-// host leaves VPP running when it ends, because a VPP that forwards MUST survive a stop
-// and a restart of Ze. So only a commit may call this.
+// host leaves VPP running when it ends, because a VPP that forwards MUST survive a planned
+// restart of Ze. Only a commit may call this: endVPPLeftByManager is for a stop of ze.
 //
 // It MUST be called before the manager ends: after an upgrade that kept VPP, the process
 // tells in which unit it is, the one of the release before.
@@ -74,7 +74,7 @@ func stopOwnUnit(unit string, nameErr error) vppStop {
 }
 
 func stopUnit(unit string) vppStop {
-	return func(ctx context.Context) error { return stopVPPUnitForCommit(ctx, unit) }
+	return func(ctx context.Context) error { return stopVPPUnit(ctx, unit, vppReadsAtStart) }
 }
 
 // runningVPP answers the process of Ze's VPP and its PID, and nil when none runs. The
@@ -101,9 +101,9 @@ func runningVPP() (process *processWitness, pid int, release func(), failure err
 	return process, record.PID, func() { _ = process.release() }, nil
 }
 
-// stopVPPUnitForCommit stops unit and waits until systemd reports it as ended, which
-// is after the last process of it is gone.
-func stopVPPUnitForCommit(ctx context.Context, unit string) error {
+// stopVPPUnit stops unit and waits until systemd reports it as ended, which is after the
+// last process of it is gone. why tells the operator what it means when that fails.
+func stopVPPUnit(ctx context.Context, unit, why string) error {
 	bounded, cancel := context.WithTimeout(ctx, unitPrepareTimeout)
 	defer cancel()
 	ended, err := vppUnitEnded(bounded, unit)
@@ -116,7 +116,7 @@ func stopVPPUnitForCommit(ctx context.Context, unit string) error {
 	if err == nil {
 		return nil
 	}
-	return opererr.Wrap(err, "Ze cannot stop the VPP in "+unit, vppReadsAtStart, "systemctl status "+unit)
+	return opererr.Wrap(err, "Ze cannot stop the VPP in "+unit, why, "systemctl status "+unit)
 }
 
 // awaitVPPUnitEnd waits until systemd reports unit as ended.

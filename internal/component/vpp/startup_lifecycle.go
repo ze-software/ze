@@ -30,8 +30,8 @@ type vppLifecycle struct {
 	// prepareStop answers how to stop the VPP that runs now, which a manager can leave
 	// running, or refuses the commit. It is nil where no VPP outlives its manager.
 	prepareStop func() (vppStop, error)
-	// endLeftVPP ends the VPP that runs although the manager ended, when ze stops as it
-	// should. It is nil where no VPP outlives its manager.
+	// endLeftVPP ends the VPP that runs although the manager ended, when ze stops and
+	// plans no restart. It is nil where no VPP outlives its manager.
 	endLeftVPP vppStop
 	// startedFor holds the settings that the running VPP can have read at its start.
 	// It is nil before the first start, where a VPP that an earlier daemon left is
@@ -234,7 +234,7 @@ func (r *vppLifecycle) replace(settings *VPPSettings, stopVPP vppStop, retryRefu
 		return err
 	}
 	if stopVPP != nil {
-		// A daemon that ends leaves VPP running, also in the middle of a commit.
+		// Once ze ends, Stop decides what becomes of VPP, also in the middle of a commit.
 		if err := r.ctx.Err(); err != nil {
 			return err
 		}

@@ -1337,6 +1337,55 @@ test "$(sudo readlink /proc/$new_pid/exe)" = "` + vppUnitMemoryExe + `"
 sudo test ! -e /usr/lib/ze/` + vppUnitNextRel + `/vpp
 echo DEB_NEXT_RELEASE_OK`
 
+	// Here the ze of the package runs VPP itself. A stop ends VPP. A planned restart and a
+	// killed ze leave the process, and the next ze uses it. VPP runs again at the end, so
+	// the removal of the package still has one to stop.
+	stopWithZeCmd := `set -e
+unit=ze-vpp@` + vppUnitNextRel + `.service
+conf=/run/ze-vpp-stop/ze.conf
+as_ze() { sudo -u ze -- env ZE_CONFIG_DIR=/etc/ze HOME=/etc/ze XDG_RUNTIME_DIR=/run/ze "$@"; }
+vpp_pid() { systemctl show --property=MainPID --value $unit; }
+ze_pid() { systemctl show --property=MainPID --value ze.service; }
+fail() { echo "FAIL:$1"; as_ze ze show vpp 2>&1 | head -30; sudo journalctl -u ze.service --no-pager -n 60; exit 1; }
+used() {
+  for _i in $(seq 1 120); do
+    _now=$(ze_pid)
+    if [ "$_now" != "$1" ] && [ "$_now" != 0 ] && as_ze ze show vpp 2>/dev/null | grep -qw ready; then return 0; fi
+    sleep 0.5
+  done
+  fail "$2: ze does not use VPP"
+}
+sudo -u ze -- systemctl --no-ask-password stop $unit
+sudo sysctl -q -w net.core.rmem_max=67108864
+sudo install -d -o ze -g ze /run/ze-vpp-stop
+as_ze ze config list
+as_ze ze config cat ze.conf | sudo tee $conf >/dev/null
+echo 'vpp { enabled true; }' | sudo tee -a $conf >/dev/null
+sudo systemctl stop ze.service
+as_ze ze config import --yes $conf
+sudo systemctl start ze.service
+used 0 start
+v=$(vpp_pid); z=$(ze_pid)
+as_ze ze request restart || fail "ze request restart is refused"
+used "$z" "planned restart"
+[ "$(vpp_pid)" = "$v" ] || fail "a planned restart replaced VPP"
+z=$(ze_pid)
+sudo kill -KILL "$z"
+used "$z" "killed ze"
+[ "$(vpp_pid)" = "$v" ] || fail "VPP ended with a killed ze"
+z=$(ze_pid)
+sudo systemctl restart ze.service
+used "$z" "systemctl restart"
+[ "$(vpp_pid)" != "$v" ] || fail "systemctl restart left VPP running"
+v=$(vpp_pid)
+sudo systemctl stop ze.service
+[ "$(systemctl show --property=ActiveState --value $unit)" = inactive ] || fail "VPP runs on after the stop of ze"
+if sudo kill -0 "$v" 2>/dev/null; then fail "the process of VPP is still there"; fi
+sudo systemctl start ze.service
+used 0 "last start"
+sudo rm -r /run/ze-vpp-stop
+echo VPP_STOPS_WITH_ZE`
+
 	removeCmd := `set -e
 ` + dpkgHelper + `
 run_dpkg -r ze
@@ -1381,6 +1430,11 @@ echo DEB_REMOVE_PURGE_OK`
 			name:    "the new release starts VPP from its own ze, with no vpp folder (AC-11, AC-12)",
 			command: nextReleaseCmd,
 			judge:   judgeAllSubstrings("DEB_NEXT_RELEASE_OK"),
+		},
+		{
+			name:    "VPP stops with ze, and runs on through a planned restart and a killed ze",
+			command: stopWithZeCmd,
+			judge:   judgeAllSubstrings("VPP_STOPS_WITH_ZE"),
 		},
 		{
 			name:    "DEB remove stops ze-vpp and removes /usr/lib/ze and runtime dirs while keeping /etc/ze (AC-35)",

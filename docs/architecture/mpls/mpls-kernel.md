@@ -541,7 +541,7 @@ in VPP CLI completion, and excluded alone under `LoadConfigForStart` while
 
 ### Label routes a previous run left in VPP
 
-VPP keeps its FIB when Ze stops, and `fib-vpp` does not flush on stop, so the
+A VPP that runs on without Ze keeps its FIB, and `fib-vpp` does not flush on stop, so the
 label routes a previous writer installed in MPLS table 0 survive a Ze restart
 and keep forwarding while no source remembers them. A new writer removes them
 with fib-kernel's stale-mark-then-sweep (`startupSweep`, `sweepInstance`) applied

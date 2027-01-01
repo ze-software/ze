@@ -397,8 +397,8 @@ Then look at two settings:
 behind those of Linux until then, and the Linux devices stay where they are. Where Ze
 starts VPP as its own child process, VPP stops and starts with Ze. When `ze` died and left
 its VPP running there, the next `ze` uses that VPP, and replaces it only when it belongs to another Ze release. On a systemd host
-`ze-vpp@<release>.service` keeps VPP running while Ze restarts, and Ze replaces it only
-when the new release ships another VPP. If an earlier VPP process remained running,
+a planned restart of Ze (`ze request restart`) keeps the VPP of `ze-vpp@<release>.service`
+running, and Ze replaces it only when the new release ships another VPP. If an earlier VPP process remained running,
 [restart it](#restarting-vpp-by-hand) so it forwards with Ze's route priority. While the restart is owed,
 `ze show doctor` reports `doctor-fib-vpp-source-priority`.
 <!-- source: internal/component/vpp/config.go -- LCPNetnsDefault -->
@@ -470,10 +470,22 @@ systemd and ze is PID 1 for the data plane.
 
 ### When Ze restarts and VPP does not
 
-With systemd, VPP runs on while Ze stops or restarts. Without systemd, a normal stop of Ze
-ends VPP, and a Ze that was killed leaves it running. On both, the next Ze finds that VPP
-and uses it again, with the same process, so packets keep flowing. It ends that VPP and
-starts another one in these cases alone:
+VPP stops when Ze stops, with systemd and without:
+
+| What happens to Ze | What happens to VPP |
+|--------------------|---------------------|
+| It stops: `systemctl stop ze`, `ze request shutdown`, or a failure that makes Ze end itself | VPP stops, and so does the traffic through it |
+| `systemctl restart ze`, which the upgrade of a package also does | VPP stops and starts again with Ze. systemd sends Ze the same signal as for a stop |
+| `ze request restart` | With systemd, VPP runs on. Without systemd, it stops and starts again with Ze |
+| The restart at the end of a [self-update](self-update.md) | VPP runs on, until the new Ze finds that its release carries another VPP |
+| It is killed or crashes | VPP runs on |
+
+To restart Ze on a systemd host without a pause in the traffic, use `ze request restart`.
+<!-- source: internal/component/vpp/runningvpp.go -- endVPPLeftByManager, endVPPOfUnit -->
+<!-- source: internal/component/vpp/register.go -- runVPPEngineWithOptions -->
+
+When VPP ran on, the next Ze finds it and uses it again, with the same process, so packets
+keep flowing. It ends that VPP and starts another one in these cases alone:
 
 | Ze ends the VPP that it finds | Why |
 |-------------------------------|-----|
@@ -808,8 +820,9 @@ and uses VPP without that engine.
 
 **Upgrades.** There is no VPP folder to fill, to clean up or to wait for. A running VPP
 does not need the `ze` file that it came from, so it goes on when an upgrade deletes
-that file. The new Ze then keeps that VPP, or replaces it once when the new release carries
-another VPP ([When Ze restarts and VPP does not](#when-ze-restarts-and-vpp-does-not)).
+that file. The upgrade of a package then restarts Ze with `systemctl restart`, which stops
+VPP and starts it again. After a self-update the new Ze keeps that VPP, or replaces it once
+when the new release carries another VPP ([When Ze restarts and VPP does not](#when-ze-restarts-and-vpp-does-not)).
 <!-- source: internal/component/vpp/lifecycle.go -- startSystemdVPPInstance, probeExistingVPPSocket -->
 
 **Security tools.** Some tools raise an alert for a program that runs from memory, or
@@ -827,7 +840,7 @@ files that are gone: to read it, use the files of the VPP bundle of the same ver
 
 | Where | What was shown |
 |-------|----------------|
-| A Debian 13 guest with systemd | After the installation from the package, `ze-vpp@<release>.service` starts VPP. An upgrade of the package leaves VPP running, with the same process. The unit of the next release starts VPP from the new `ze` |
+| A Debian 13 guest with systemd | After the installation from the package, `ze-vpp@<release>.service` starts VPP. A VPP runs on, with the same process, when the `ze` file that it came from is deleted. The unit of the next release starts VPP from the new `ze` |
 | A container without systemd | The fast encryption engines are in use. 5 of 5 echoes cross an IPsec tunnel with AES-GCM, both ways. Ze refuses a VPP without its engines |
 
 These are not proven yet:

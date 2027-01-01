@@ -6,6 +6,7 @@ package vpp
 import (
 	"context"
 	"net"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
@@ -203,9 +204,11 @@ func runVPPEngineWithOptions(conn net.Conn, runner vppRun, checkLiveStartMethod 
 		runner = runConfiguredVPP
 	}
 	runtime := newVPPLifecycle(ctx, runner)
+	// restarts is set when ze announces a planned restart, and never cleared: ze ends.
+	var restarts atomic.Bool
 	if ownRunner {
 		runtime.prepareStop = prepareVPPStopForCommit
-		runtime.endLeftVPP = endVPPLeftByManager
+		runtime.endLeftVPP = endVPPLeftByManager(restarts.Load)
 	}
 	cfgTx := newVPPConfigTx(runtime)
 	cfgTx.Register(p)
@@ -215,6 +218,13 @@ func runVPPEngineWithOptions(conn net.Conn, runner vppRun, checkLiveStartMethod 
 	}
 	registerVPPOperationCallbacks(p, cfgTx)
 	p.OnStarted(func(context.Context) error { return runtime.Start() })
+	// VPP drains nothing. The drain is where ze says how it ends.
+	p.OnDrain(func(_ context.Context, input rpc.DrainInput) error {
+		if !input.IsInstanceScoped() {
+			restarts.Store(input.Kind == rpc.DrainKindRestart)
+		}
+		return nil
+	})
 	rc := 0
 	if err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:      startupConfigRoots(),
@@ -224,6 +234,7 @@ func runVPPEngineWithOptions(conn net.Conn, runner vppRun, checkLiveStartMethod 
 		// the stop of a VPP in its systemd unit before each of them. The remaining
 		// allowance covers their cancellation and joined stops.
 		ApplyBudget: 210,
+		DrainBudget: 1,
 	}); err != nil {
 		lg.Error("vpp plugin failed", "code", diagnostic.CodeDoctorPluginStopped, "error", err)
 		rc = 1

@@ -179,12 +179,13 @@ func TestRefusedCommitRestoresTheVPPOfBefore(t *testing.T) {
 	}
 }
 
-// VALIDATES: the stop and the next start of the daemon leave the VPP of the unit
-// running, also when the configuration changed in between.
+// VALIDATES: a planned restart of ze leaves the VPP of the unit running, also when the
+// configuration changed in between.
 // PREVENTS: traffic that stops because Ze restarts.
 func TestDaemonRestartKeepsTheVPPInItsUnit(t *testing.T) {
 	host := newUnitHost(t)
 	lc := startedUnitLifecycle(t, host, "1G")
+	lc.endLeftVPP = endVPPLeftByManager(func() bool { return true })
 	host.stopError = errors.New("nobody may stop this VPP")
 	if err := lc.Stop(); err != nil {
 		t.Fatal(err)
@@ -192,6 +193,68 @@ func TestDaemonRestartKeepsTheVPPInItsUnit(t *testing.T) {
 	startedUnitLifecycle(t, host, "2G")
 	if got := host.heap(commitTestUnit); got != "1G" {
 		t.Errorf("the VPP that forwards was replaced: its heap is %q", got)
+	}
+}
+
+// VALIDATES: a stop of ze ends its VPP in the systemd unit, also when the unit needs time
+// to end, and says so when systemd refuses.
+// PREVENTS: a VPP that forwards although nobody controls it, with the rules of IPsec gone.
+func TestStopOfZeEndsTheVPPInItsUnit(t *testing.T) {
+	host := newUnitHost(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	setupTestRunDir(t, t.TempDir())
+	lc := newVPPLifecycle(ctx, host.manage)
+	lc.endLeftVPP = endVPPLeftByManager(func() bool { return false })
+	if err := errors.Join(lc.Install(heapSettings("1G")), lc.Start()); err != nil {
+		t.Fatal(err)
+	}
+	cancel() // The signal that stops ze comes before the stop of the plugin.
+	host.stopError = errors.New("polkit says no")
+	refusal, ok := errors.AsType[*opererr.Error](lc.Stop())
+	if !ok {
+		t.Fatal("a stop that left VPP running says nothing")
+	}
+	if want := "Ze cannot stop the VPP in " + commitTestUnit; refusal.Problem() != want || refusal.Why() != vppStopsWithZe {
+		t.Errorf("the stop answers %q and %q", refusal.Problem(), refusal.Why())
+	}
+	host.stopError, host.stopping = nil, 3
+	if err := lc.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if got := host.heap(commitTestUnit); got != "" {
+		t.Errorf("ze stopped, and VPP runs on with the heap %q", got)
+	}
+}
+
+// VALIDATES: a stop of ze ends its VPP where it runs: in the unit of the release before
+// after an upgrade, and by its process when no unit holds it.
+// PREVENTS: a stop that ends an empty unit while VPP runs on elsewhere.
+func TestStopOfZeEndsTheVPPOutsideTheUnitOfItsRelease(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cgroup  string
+		signals int32
+	}{
+		"unit of the release before": {cgroup: "/system.slice/" + commitTestOldUnit},
+		"no unit":                    {cgroup: "/user.slice/user-1000.slice/session-1.scope", signals: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			host := newUnitHost(t)
+			setupTestRunDir(t, t.TempDir())
+			old := outsideUnitVPP(t)
+			peerCgroupFn = func(*processWitness) (string, error) { return tc.cgroup, nil }
+			if tc.signals == 0 {
+				host.running[commitTestOldUnit] = "1G"
+			}
+			if err := endVPPLeftByManager(func() bool { return false })(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := host.heap(commitTestOldUnit); got != "" {
+				t.Errorf("the VPP in %s still runs", commitTestOldUnit)
+			}
+			if got := old.kills.Load(); got != tc.signals {
+				t.Errorf("that VPP got %d signals, want %d", got, tc.signals)
+			}
+		})
 	}
 }
 

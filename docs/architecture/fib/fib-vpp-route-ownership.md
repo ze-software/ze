@@ -84,11 +84,11 @@ route installed, no table is asked.
 
 ## The sweep
 
-VPP keeps its FIB when Ze stops, and `fib-vpp` does not flush on stop, so the
+A VPP that runs on without Ze keeps its FIB, and `fib-vpp` does not flush on stop, so the
 routes a previous writer installed keep forwarding after a restart. The writer
 removes them with `fib-kernel`'s stale-mark-then-sweep. This is about a VPP in its
-systemd unit: a stop of Ze closes the connection and leaves the process alone. A VPP
-that Ze spawned as its child is killed with Ze, and its FIB goes with it. `fib-vpp`
+systemd unit when Ze restarts as planned, and about any VPP whose Ze was killed. A stop of
+Ze ends VPP, and its FIB goes with it. `fib-vpp`
 does not compare what VPP kept with what Ze installed, so it has no
 `PreservesForwardingState`, and BGP claims no preserved forwarding for a router that
 runs it.
