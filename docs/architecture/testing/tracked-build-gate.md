@@ -125,10 +125,12 @@ the piece, the one with the most feature tags, with the `go list` arguments
 Staticcheck's own load passes, in the same environment (`warmBuildCache`). The
 rows differ only by tags, so that row compiles nearly every package the others
 load; one row and not seven, because a warm load still hashes the whole module
-(about 26s a row on 2026-10-16). The compile has its own 30-minute bound, the
-job registry's default stall window, and the per-row deadline then measures the
-type check. A compile that fails is left to Staticcheck, which repeats the load
-and reports the failure as its verdict.
+(about 26s a row on 2026-10-16). The compile has its own 45-minute bound
+(`compileDeadline`), and the per-row deadline then measures the type check. The
+bound was 30 minutes until ten of the 42 pieces of seven verify runs reached it,
+on rows that compiled and reached their verdict in other runs. A compile that
+fails is left to Staticcheck, which repeats the load and reports the failure as
+its verdict.
 <!-- source: internal/le/go/staticcheck/judge.go -- warmBuildCache -->
 
 Staticcheck stops after package and test-variant type checking.

@@ -373,11 +373,22 @@ func Judge(tree string, matrix Matrix, scope Scope, deadline time.Duration) (Ver
 }
 
 // compileDeadline bounds the compile warmBuildCache runs before the Staticcheck
-// deadline starts. The all-features row alone measured 495.7s cold on
-// 2026-10-16, and 30 minutes is the job registry's default stall window
-// (ZE_JOB_STALL_SECONDS, internal/le/job): a compile still running past it is
-// hung, and the verify slot holding it can be broken anyway.
-const compileDeadline = 30 * time.Minute
+// deadline starts.
+//
+// It was 30 minutes, the default stall window of the job registry, until ten of
+// the 42 pieces of seven verify runs (52979216238 to 53113173789, 3619475225 to
+// 8ae5da6c6c) reached it. Those compiles were slow and not hung: the row
+// without_ze_ai was stopped in four of the runs and reached its verdict in the
+// other three, and each of pieces 1 to 5 was stopped in some runs and finished
+// in others. In every run that stopped one, all six pieces had restored the same
+// build cache. In run 53113173789 one identical step, the YANG generator, took
+// 17s on the fastest runner and 28s on the slowest. 45 minutes is half as much
+// again; no run has measured how long a stopped compile would have taken. A hung
+// piece then ends after 130 minutes at the latest with deadlineCold behind it,
+// and the other stages of a shard that judges a piece took under 8 minutes in
+// that run, inside the 150 minutes a verify shard gives its stages
+// (.github/workflows/verify.yml).
+const compileDeadline = 45 * time.Minute
 
 // warmBuildCache compiles every package and test variant of the widest row
 // Staticcheck is about to load, so the Staticcheck deadline bounds the type
