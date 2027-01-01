@@ -238,7 +238,20 @@ type Counters struct {
 	Report     func(reason string)
 	denied     atomic.Uint64
 	notAllowed atomic.Uint64
+	limited    atomic.Uint64
 }
+
+// overLimit counts an admitted source that found no free place.
+func (c *Counters) overLimit(reason string) {
+	c.limited.Add(1)
+	if c.Report != nil {
+		c.Report(reason)
+	}
+}
+
+// Limited counts refusals of a listener or a source that held its most
+// connections.
+func (c *Counters) Limited() uint64 { return c.limited.Load() }
 
 // Admit counts a refusal once, by the first check that refused this source.
 func (c *Counters) Admit(p *Policy, src netip.Addr) bool {

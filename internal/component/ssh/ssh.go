@@ -626,6 +626,7 @@ func (s *Server) Start(ctx context.Context, _ ze.EventBus, _ ze.ConfigProvider) 
 		// OpenSSH) or a bare TCP listener. See internal/component/cli/sshclient.
 		wish.WithVersion(sshclient.ServerSoftwareVersion),
 		wish.WithIdleTimeout(time.Duration(s.config.IdleTimeout)*time.Second),
+		withLoginGrace,
 		// Wish composes middleware from first to last: last = outermost = runs first.
 		// Order: panic → maxSessions → exec → sessionClose → bubbletea → activeterm (innermost).
 		// The panic boundary is outermost so a Ze defect anywhere in a session's
@@ -895,6 +896,16 @@ func (s *Server) Stop(ctx context.Context) error {
 	s.endpoints = nil
 	s.mu.Unlock()
 	return err
+}
+
+// loginGrace is how long a connection may take to log in, as long as OpenSSH
+// gives. The idle timeout does not bound it, because one octet renews that.
+const loginGrace = 2 * time.Minute
+
+// withLoginGrace closes a connection that did not log in within loginGrace.
+func withLoginGrace(srv *ssh.Server) error {
+	srv.HandshakeTimeout = loginGrace
+	return nil
 }
 
 // withCryptoServerConfig returns an ssh.Option configuring KEX preference order

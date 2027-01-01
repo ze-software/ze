@@ -175,6 +175,7 @@ func InsecureMiddleware(next http.Handler) http.Handler {
 	wrapped := AccountMiddleware(insecureAccount, next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		addSecurityHeaders(w)
+		admitSlowBody(w)
 		wrapped.ServeHTTP(w, r)
 	})
 }
@@ -349,6 +350,7 @@ func AuthMiddlewareWithAudit(store *SessionStore, authenticator authz.Authentica
 					return LoginValidityInvalid
 				})
 				ctx = plugin.WithCallerAuthorizer(ctx, session.Authorizer)
+				admitSlowBody(w)
 				next.ServeHTTP(w, r.WithContext(ctx))
 
 				return
@@ -371,6 +373,7 @@ func AuthMiddlewareWithAudit(store *SessionStore, authenticator authz.Authentica
 			}
 			if accepted {
 				logger.Debug("basic auth accepted", "username", username)
+				admitSlowBody(w)
 				addSecurityHeaders(w)
 				facts := httpsession.LoginFactsFromResult(username, result)
 				ctx := withProfiles(withUsername(r.Context(), username), result.Profiles)

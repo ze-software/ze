@@ -178,7 +178,7 @@ func NewWebServer(cfg WebConfig) (*WebServer, error) {
 			ErrorLog: stdlog.New(io.Discard, "", 0),
 		},
 	}
-	srv.server.Handler = srv.serveRequest(serverHandler(mux))
+	srv.server.Handler = srv.serveRequest(limitStrangerBody(strangerBodyMax, serverHandler(mux)))
 
 	// Move certificate selection behind a per-handshake lookup. crypto/tls
 	// consults GetCertificate for every handshake, picking either the named

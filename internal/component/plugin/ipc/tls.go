@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/certpath"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/taskguard"
@@ -423,10 +424,11 @@ func StartListeners(addrs []string, getCertificate func(*tls.ClientHelloInfo) (*
 			}
 			return nil, fmt.Errorf("listen %s: %w", addr, err)
 		}
-		// Wrap the raw TCP socket with sourceaccess.NewListener BEFORE TLS so
-		// refused sources are closed before any TLS handshake begins.
+		// Wrap the raw TCP socket BEFORE TLS so refused sources are closed before
+		// any TLS handshake begins. Devices of one fleet can share one address, so
+		// the accept loop bounds the connections that did not log in instead.
 		counts := &sourceaccess.Counters{Report: countHubSourceRefusal}
-		saLn := sourceaccess.NewListener(rawLn, openHubPolicy(), counts)
+		saLn := sourceaccess.NewUnboundedListener(rawLn, openHubPolicy(), counts)
 		tlsLn := tls.NewListener(saLn, tlsConf)
 		listeners = append(listeners, &sourceAccessTLSListener{
 			Listener: tlsLn,
@@ -474,7 +476,7 @@ func NewPluginAcceptor(listener net.Listener, secret string, rootPEM []byte) *Pl
 		counts = wrapped.counts
 	default:
 		counts = &sourceaccess.Counters{Report: countHubSourceRefusal}
-		access = sourceaccess.NewListener(listener, openHubPolicy(), counts)
+		access = sourceaccess.NewUnboundedListener(listener, openHubPolicy(), counts)
 		listener = access
 	}
 	return &PluginAcceptor{
@@ -645,6 +647,7 @@ func (pa *PluginAcceptor) combinedLookup() func(string) (string, bool) {
 }
 
 func (pa *PluginAcceptor) acceptLoop() {
+	var retry network.AcceptRetry
 	for {
 		conn, err := pa.listener.Accept()
 		if err != nil {
@@ -652,8 +655,12 @@ func (pa *PluginAcceptor) acceptLoop() {
 				return // Acceptor stopped.
 			}
 			slog.Debug("acceptor: accept error", "error", err)
+			if !retry.Wait(pa.ctx.Done()) {
+				return // Acceptor stopped during the pause.
+			}
 			continue
 		}
+		retry.Accepted()
 
 		// Disable Nagle's algorithm for plugin IPC. Plugin RPCs are
 		// small request-response messages; Nagle adds latency without

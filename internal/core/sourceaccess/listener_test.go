@@ -39,13 +39,22 @@ func client(src string) *pending {
 	return &pending{peer: &net.TCPAddr{IP: net.ParseIP(src)}}
 }
 
+// socketOf answers the socket that Accept wrapped to count it.
+func socketOf(conn net.Conn) net.Conn {
+	placed, ok := conn.(*placedConn)
+	if !ok {
+		return nil
+	}
+	return placed.Conn
+}
+
 // VALIDATES: a refusal closes the socket before returning the next client.
 func TestListenerClosesRefusedAndReturnsNext(t *testing.T) {
 	first, second := client(host), client(other)
 	var c Counters
 	l := NewListener(&arrivals{queue: []*pending{first, second}}, build(t, nil, []string{host}), &c)
 	got, err := l.Accept()
-	if err != nil || got != second || second.closed || !first.closed || c.Denied() != 1 {
+	if err != nil || socketOf(got) != second || second.closed || !first.closed || c.Denied() != 1 {
 		t.Fatalf("Accept = %v, %v, closed %t/%t, denied %d", got, err, first.closed, second.closed, c.Denied())
 	}
 }
@@ -73,11 +82,11 @@ func TestListenerRefusesUnreadableSource(t *testing.T) {
 func TestListenerSwapsPolicyWithoutRebind(t *testing.T) {
 	session, blocked, next := client(host), client(host), client(other)
 	l := NewListener(&arrivals{queue: []*pending{session, blocked, next}}, build(t, []string{host}, nil), new(Counters))
-	if got, err := l.Accept(); err != nil || got != session {
+	if got, err := l.Accept(); err != nil || socketOf(got) != session {
 		t.Fatalf("first Accept = %v, %v", got, err)
 	}
 	l.SetPolicy(build(t, []string{other}, nil))
-	if got, err := l.Accept(); err != nil || got != next || session.closed || !blocked.closed || next.closed {
+	if got, err := l.Accept(); err != nil || socketOf(got) != next || session.closed || !blocked.closed || next.closed {
 		t.Fatalf("after swap Accept = %v, %v, closed %t/%t/%t", got, err, session.closed, blocked.closed, next.closed)
 	}
 }

@@ -222,6 +222,11 @@ func (s *server) startWithContext(ctx context.Context, registry *metrics.Prometh
 		Addr:              endpoints[0].Address(),
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
+		// A scrape has no body and its answer goes out at once, so a client that
+		// sends, reads or asks nothing for this long does not keep its connection.
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: 60 * time.Second,
+		IdleTimeout:  120 * time.Second,
 	}
 
 	lnMap := make(map[vrfnet.Endpoint]*sourceaccess.Listener, len(endpoints))
