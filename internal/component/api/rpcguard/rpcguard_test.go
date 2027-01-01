@@ -131,3 +131,31 @@ func TestAStopDoesNotWaitForACallThatNeverEnds(t *testing.T) {
 		t.Fatal("the unfinished call was answered")
 	}
 }
+
+// VALIDATES: a stop ends about StopGrace after it starts while a client is connected
+// and sends nothing.
+// PREVENTS: one silent connection holding up the stop of the daemon for two minutes,
+// because grpc-go waits for its handshake before it closes anything.
+func TestAStopDoesNotWaitForASilentConnection(t *testing.T) {
+	srv, conn := serve(t)
+	ctx := metadata.AppendToOutgoingContext(t.Context(), "token", "t")
+	if _, err := gpb.NewGNMIClient(conn).Get(ctx, &gpb.GetRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	silent, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", conn.Target())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = silent.Close() })
+	// A later call proves that the server accepted the silent connection first.
+	if _, err := gpb.NewGNMIClient(conn).Get(ctx, &gpb.GetRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+
+	start := time.Now()
+	StopServer(srv, StopGrace)
+	if took := time.Since(start); took > StopGrace+2*time.Second {
+		t.Errorf("the stop took %s, want about %s", took, StopGrace)
+	}
+}

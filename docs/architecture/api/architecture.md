@@ -1037,7 +1037,8 @@ each call it opens and never finishes. Both servers register their services
 through `rpcguard.InterceptBeforeDecode`, which runs the interceptors first and
 gives them no request. Both servers also limit the metadata of a call to 16 KiB and
 one connection to 256 calls at once, and close a connection that runs no call for
-15 minutes. A stop waits five seconds for running calls, then ends them.
+15 minutes. A connection has five seconds to open. A stop waits five seconds for
+running calls, then ends them, and an opening connection does not make it longer.
 <!-- source: internal/component/api/rpcguard/rpcguard.go -- InterceptBeforeDecode, ServerOptions, StopServer -->
 
 gRPC limits refused logins through `internal/core/authlimit`: 10 per minute for

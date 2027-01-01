@@ -32,6 +32,10 @@ const (
 	idleConnectionMax = 15 * time.Minute
 	// StopGrace is how long StopServer waits for running calls to end.
 	StopGrace = 5 * time.Second
+	// handshakeMax is how long a connection may take to open. grpc-go allows two
+	// minutes when nothing is set, and a stop waits for every opening connection
+	// before it closes any other, so this must not pass StopGrace.
+	handshakeMax = StopGrace
 )
 
 // ServerOptions answers the limits that every gRPC server of Ze sets.
@@ -39,6 +43,7 @@ func ServerOptions() []grpc.ServerOption {
 	return []grpc.ServerOption{
 		grpc.MaxHeaderListSize(headerOctetsMax),
 		grpc.MaxConcurrentStreams(callsPerConnectionMax),
+		grpc.ConnectionTimeout(handshakeMax),
 		grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionIdle: idleConnectionMax}),
 	}
 }
