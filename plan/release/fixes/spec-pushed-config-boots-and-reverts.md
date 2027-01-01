@@ -795,9 +795,9 @@ plain key name.
 - [x] `docs/functional-tests.md` - the test key
 - [x] The ruling as a row of `## Design decisions` in `docs/architecture/appliance/device-config.md`
 - [x] The texts of "What each page will say" for the first five rows, in `655cdb47f5`
-- [ ] The "It forbids" cell of the second row of 2026-12-31 in `docs/architecture/appliance/device-config.md`, after the approval of this design
+- [x] The "It forbids" cell of the second row of 2026-12-31 in `docs/architecture/appliance/device-config.md`, in `a2f8da164f`
 - [x] The entry of `FatalOnConfigError` in `docs/architecture/plugin/plugin-system.md`, the same field in `docs/architecture/api/architecture.md`, and the paragraph on a plugin that refuses in `docs/architecture/appliance/device-config.md`, in `c6a92fcebe`
-- [ ] The Decision cell of 2026-11-28 in `docs/architecture/api/process-protocol.md`, after the approval of this design
+- [x] The Decision cell of 2026-11-28 in `docs/architecture/api/process-protocol.md`, in `a2f8da164f`
 
 ### Public Pages
 | Surface | Page, or `none: <search run>` | What the fix makes wrong or missing |
@@ -977,9 +977,7 @@ the same command, and no report says that it ran before.
 
 ## Implementation Summary
 
-A cell or a line that says PENDING waits for the run of `cmd/ze/hub` on Linux at `c6a92fcebe`, the
-edits of `process-protocol.md` and of the cell of `device-config.md` after the approval, the
-review artifact or the review check. The main session ran every command whose result is given here.
+The main session ran every command whose result is given here.
 The closing agent read the tests and the code.
 
 ### What Was Implemented
@@ -989,7 +987,7 @@ The closing agent read the tests and the code.
 - `cmd/ze/pushed_inbox_report.go`: the messages, the log lines and two event codes.
 - `internal/component/config/infra/store_text.go`: `ReadConfigToStore`, the load of a pushed text, before the boot and in it.
 - The monitor, its peer callback, its bootstrap field and the three store keys are deleted.
-- Commits: `3cbc081d9f` (the work), `05b8ab5736` (a comment), `13ed7414db` (fixes of the review), `20747487b9` (a test helper), `c302894d29` (the strict load of a try), `43d385d0d5` (the listener conflict and the plugin verifiers), `4026604bd0` (the BGP peers), `54dc0a044d` (the listeners without TLS, and the verdict about the host), `e83e4d0e37` (a finding with no reason, the environment of Ze for gNMI, and the missing kernel feature), `c15526ae0c` (the certificate block, the daemon user and the access lists of the plugin hub), `e1ebe76bf9` (the daemon user, at the first check), `e81c063810` (a page correction), `363ba2c460` (the certificate of the web server and of an open looking glass), `b10a88d86e` (a plugin that refuses its configuration, and the certificate of the managed listener), `8fe9d0b61e` (a page: what a refused file can leave on an interface), `b1dd1148d8` (this spec, with the design approved before the start setting was removed), `655cdb47f5` (the exceptions of a pushed file on six pages), `8510b5aa9b` and `4b4b064f00` (`pushed-config-plugin-refuses.ci`), `2b7c1d0461` (a nil check), `c6a92fcebe` (the start setting is removed, and the comment and the pages on `FatalOnConfigError` are corrected).
+- Commits: `3cbc081d9f` (the work), `05b8ab5736` (a comment), `13ed7414db` (fixes of the review), `20747487b9` (a test helper), `c302894d29` (the strict load of a try), `43d385d0d5` (the listener conflict and the plugin verifiers), `4026604bd0` (the BGP peers), `54dc0a044d` (the listeners without TLS, and the verdict about the host), `e83e4d0e37` (a finding with no reason, the environment of Ze for gNMI, and the missing kernel feature), `c15526ae0c` (the certificate block, the daemon user and the access lists of the plugin hub), `e1ebe76bf9` (the daemon user, at the first check), `e81c063810` (a page correction), `363ba2c460` (the certificate of the web server and of an open looking glass), `b10a88d86e` (a plugin that refuses its configuration, and the certificate of the managed listener), `8fe9d0b61e` (a page: what a refused file can leave on an interface), `b1dd1148d8` (this spec, with the design approved before the start setting was removed), `655cdb47f5` (the exceptions of a pushed file on six pages), `8510b5aa9b` and `4b4b064f00` (`pushed-config-plugin-refuses.ci`), `2b7c1d0461` (a nil check), `c6a92fcebe` (the start setting is removed, and the comment and the pages on `FatalOnConfigError` are corrected), `6f3311aaa6` (this spec, with the approved design), `a2f8da164f` (the cells of `process-protocol.md` and `device-config.md`).
 
 ### Bugs Found/Fixed
 - A forced stop during the record of a pushed file promised that the next start records it. `TestStopDuringPushedRecordSaysWhatForcingCosts`.
@@ -1008,7 +1006,7 @@ The closing agent read the tests and the code.
 - `pushed-config-plugin-refuses.ci` failed on Linux at `b10a88d86e`: SSH opens there before the plugin gives its verdict, so the SSH server of the try answered and the test took it for the stored configuration. `8510b5aa9b` gave the pushed file another port, and the test failed again, because `ready=` takes `$PORT2` literally. In `4b4b064f00` the pushed file has no SSH server. Ze did the right thing in each of these runs.
 
 ### Documentation Updates
-- Every page of the "Documentation Update Checklist" changed in `3cbc081d9f`, and `device-config.md` and `storage-backends.md` again in `13ed7414db`. `c302894d29`, `43d385d0d5`, `4026604bd0`, `54dc0a044d` and `e83e4d0e37` changed `device-config.md` with the load. `e1ebe76bf9`, `e81c063810`, `363ba2c460`, `b10a88d86e` and `8fe9d0b61e` changed the same page with the later refusals. `c15526ae0c` changed no page. `655cdb47f5` put the exceptions of a pushed file on six pages. `c6a92fcebe` corrected `plugin-system.md`, `device-config.md` and `docs/architecture/api/architecture.md`. The edits of `process-protocol.md` and of the "It forbids" cell of `device-config.md`, after the approval: PENDING.
+- Every page of the "Documentation Update Checklist" changed in `3cbc081d9f`, and `device-config.md` and `storage-backends.md` again in `13ed7414db`. `c302894d29`, `43d385d0d5`, `4026604bd0`, `54dc0a044d` and `e83e4d0e37` changed `device-config.md` with the load. `e1ebe76bf9`, `e81c063810`, `363ba2c460`, `b10a88d86e` and `8fe9d0b61e` changed the same page with the later refusals. `c15526ae0c` changed no page. `655cdb47f5` put the exceptions of a pushed file on six pages. `c6a92fcebe` corrected `plugin-system.md`, `device-config.md` and `docs/architecture/api/architecture.md`. After the approval, `a2f8da164f` put back the cell of `process-protocol.md` and changed the "It forbids" cell of `device-config.md`.
 - Public pages: `docs/guide/appliance.md` and `website/data/comparisons/nos.json`, both in `3cbc081d9f`. `features/config-rescue.md` is corrected by this closure.
 - `git grep -l config-pushed` names no other user page. `git grep` for each deleted name finds tests, audits and specs only.
 - Read against the change and still right: `docs/guide/operations.md` and `website/use-cases/fleet-management/index.md`.
@@ -1117,8 +1115,8 @@ The closing agent read the tests and the code.
 
 | Field | Value |
 |-------|-------|
-| Artifact | PENDING |
-| `./le spec review check` | PENDING |
+| Artifact | `tmp/review/pushed-config-boots-and-reverts-5ca80469-2242-42ac-a481-7680055d0b37.md`, verdict clean, 11 rounds, 48 files. Thomas recorded it from his own terminal on 2027-01-01, with his yes to eleven rounds |
+| `./le spec review check` | OK, run by `./le commit create` over every commit of this spec |
 | Rounds | 11. Run 10, the closing review, accepted the work. Run 11 accepted the commits after it, with one ISSUE: nothing needs the start setting. `c6a92fcebe` removes it |
 | Reviewer lenses used | logic and wiring, security and edge cases, removed behaviour, tests, documentation, style |
 
@@ -1178,6 +1176,10 @@ The reviewer accepted `655cdb47f5`, `8510b5aa9b`, `2b7c1d0461` and `4b4b064f00`:
 because a plugin that the configuration needs ends every start when it fails.
 `c6a92fcebe` removes the setting.
 
+The closing gate then asked for two test commits that no review had named. The same
+reviewer read them: "57e3ee87e8 and f9811e1b3a reviewed independently: accepted, no BLOCKER
+and no ISSUE."
+
 The round corrects the verdict of Run 9 on one half of `code-7`. Before `b10a88d86e`, a file
 that such a plugin refused gave exit 1. It did not become the active version.
 
@@ -1193,7 +1195,7 @@ that such a plugin refused gave exit 1. It did not become the active version.
 | design-2 | Not recorded here | A web server, or an open looking glass, whose certificate has no private key stayed down, and the file became the active version | `runYANGConfig` in `cmd/ze/hub/main.go`, `ReadConfigToStore` in `internal/component/config/infra/store_text.go` | `363ba2c460` |
 | code-7 | Not recorded here | A file whose managed listener has a certificate with no private key became the active version. A file that a plugin which the configuration needs refuses in its handshake ended the start with exit 1. The finding first said that this file became the active version too, which Run 11 corrects | `runYANGConfig` in `cmd/ze/hub/main.go` | `b10a88d86e` |
 | Run 11 | ISSUE | No pushed file needs the start setting that `b10a88d86e` added, and it could end the try of a valid file | `deliverConfigRPCWithRefresh` in `internal/component/plugin/server/startup.go`, `runYANGConfig` in `cmd/ze/hub/main.go` | `c6a92fcebe` |
-| Design judge, after Run 11 | The design was refused | The text for the second 2026-12-31 row of `device-config.md` named one exception, and the design has two: a plugin that only an optional dependency loads is left out of a pushed file too | "What each page will say" and the verdict on that row, in this spec | Resolved in this spec, in the words that the judge gave. The cell of the page: PENDING |
+| Design judge, after Run 11 | The design was refused | The text for the second 2026-12-31 row of `device-config.md` named one exception, and the design has two: a plugin that only an optional dependency loads is left out of a pushed file too | "What each page will say" and the verdict on that row, in this spec | Resolved in this spec, in the words that the judge gave, and approved (`6f3311aaa6`). The cell of the page: `a2f8da164f` |
 
 ## Pre-Commit Verification
 
@@ -1246,7 +1248,7 @@ Linux at `2b7c1d0461` the whole packages `internal/component/plugin/server` and
 Linux at `4b4b064f00` and at `c6a92fcebe`, `pushed-config-plugin-refuses.ci` passes five
 times of five alone, the eight functional tests pass together, and that test is red with
 the return in `runYANGConfig` broken. On Linux at `c6a92fcebe` the whole
-package `internal/component/plugin/server` passes. The run of `cmd/ze/hub` there: PENDING.
+packages `internal/component/plugin/server` and `cmd/ze/hub` pass, the second in 680 seconds.
 
 Red unit tests in these runs, none of them a test of this work:
 
@@ -1284,7 +1286,8 @@ Other runs:
 - `./le arch doctor-coverage check` and `./le arch operator-error check` pass.
 - The whole reload suite on Linux: 66 of 244 failed under its budget of 600 seconds on a loaded host, 60 of them cut off. Each of the 66 was then run alone: 60 pass. The six others also fail at the commit before this work. Two of them, `bgp-role-export-reload` and `ssh-survives-bgp-lifecycle`, pass on Linux since `57e3ee87e8` and `f9811e1b3a`, outside this spec. `boot-bgp-ibgp-distance-order`, `boot-management-before-routing` and `live-commit-management-before-routing` are still red there: their fixture raises log levels with variables that Ze no longer recognises, so the lines they wait for are never written. The sixth, `mgmt-guard-reload-refuses-nonloopback`, is an open journal row of 2026-08-12.
 - On Linux at `c15526ae0c`, which covers `54dc0a044d` and `e83e4d0e37` too, two breaks put in on purpose are each red. The third, "break-unit", never compiled there, nor at `b10a88d86e`, so it proved nothing. It was redone on macOS with a break that compiles: `TestPushedConfigRefusedKeepsTheFile` is red with it and green without.
-- Lint of `internal/component/plugin/server` on Linux at `2b7c1d0461` is clean.
+- Lint of `internal/component/plugin/server` on Linux at `2b7c1d0461`, and of it and `internal/component/plugin/registry` at `c6a92fcebe`, is clean.
+- `./le spec design check` fails on the row of `process-protocol.md` alone: `a2f8da164f` put the cell of the page back after the approval of digest fb98b90d1346, as the judge said it would.
 - The macOS build of `cmd/ze/hub` was red at the end of 2026-12-31 through `internal/component/vpp/startfiles.go`, another session's unfinished work.
 - A gap found on the way, and not of this work: a plugin that only an address family loads can fail at a start, and Ze runs on without it. It is on the page `plan/handover/2026-12-30-close-the-old-handovers.md`.
 
@@ -1321,5 +1324,5 @@ Other runs:
 | `docs/guide/appliance.md`: the inbox | `pushedInbox.take`, `pushedCorrect` | Yes |
 | Configuration syntax, CLI, API, plugin SDK, wire format, RFC | No YANG, command, RPC or codec file is in the commits of this work | None owed |
 | Doctor check for a runtime dependency | The inbox is optional. Both codes are registered in `cmd/ze/hub/register_pushed_config.go` | None owed |
-</content>
-</invoke>
+| `plugin-system.md` and `api/architecture.md`: `FatalOnConfigError` | `optionalOnlyStartups`, `configRefusalIsFatal` | Yes, at `c6a92fcebe` |
+| `process-protocol.md`, the row of 2026-11-28, and `device-config.md`, the second row of 2026-12-31 | `optionalOnlyStartups`, `runYANGConfig` | Yes, at `a2f8da164f` |
