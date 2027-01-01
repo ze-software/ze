@@ -443,7 +443,7 @@ func TestRunReloadWithoutAPIBlockPreservesAcceptedAPIToken(t *testing.T) {
 	}
 	lm.setREST(rest)
 	lm.markAuthenticated(svcREST)
-	registerMgmtAuthReloaders(lm, mgmtAuthInputs{apiCandidateUsers: resolveCandidate})
+	registerMgmtAuthReloaders(lm, &mgmtAuthInputs{apiCandidateUsers: resolveCandidate})
 	load := func() (map[string]any, *zeconfig.Tree, reloadSelection, error) {
 		return tree, treeFromMap(tree), nil, nil
 	}

@@ -173,7 +173,7 @@ func TestCommitClosesRemovedListener(t *testing.T) {
 		m.noticeOut = &bytes.Buffer{}
 		m.mcp = live
 		m.markAuthenticated(svcMCP)
-		registerMgmtAuthReloaders(m, mgmtAuthInputs{
+		registerMgmtAuthReloaders(m, &mgmtAuthInputs{
 			mcpConfigBase:    boot,
 			mcpEnabledAtBoot: true,
 			mcpFollowsConfig: true,

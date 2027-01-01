@@ -103,12 +103,12 @@ func markMgmtAuth(lm *listenerMigrator, classified map[string]bool) {
 // credential-mode TLS exposure is enforced by checkLGTransport. Running gNMI
 // auth, TLS, and enabled settings are likewise checked before apply by
 // checkGNMIAuthReload.
-func registerMgmtAuthReloaders(lm *listenerMigrator, in mgmtAuthInputs) {
-	lm.setAuthReloader(svcWeb, webAuthReloader(&in))
-	lm.setAuthReloader(svcMCP, mcpAuthReloader(&in))
+func registerMgmtAuthReloaders(lm *listenerMigrator, in *mgmtAuthInputs) {
+	lm.setAuthReloader(svcWeb, webAuthReloader(in))
+	lm.setAuthReloader(svcMCP, mcpAuthReloader(in))
 
 	// REST and gRPC read one api-server block, so they share one answer.
-	api := apiAuthReloader(&in)
+	api := apiAuthReloader(in)
 	lm.setAuthReloader(svcREST, api)
 	lm.setAuthReloader(svcGRPC, api)
 }

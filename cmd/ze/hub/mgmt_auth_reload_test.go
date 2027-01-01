@@ -36,7 +36,7 @@ func webTreeWithInsecure(insecure string) *zeconfig.Tree {
 // which is what made an auth-mode edit a silent no-op until a restart.
 func TestWebAuthReloaderFollowsConfigLeaf(t *testing.T) {
 	migrator := newListenerMigrator()
-	registerMgmtAuthReloaders(migrator, mgmtAuthInputs{webFollowsConfig: true})
+	registerMgmtAuthReloaders(migrator, &mgmtAuthInputs{webFollowsConfig: true})
 	reload := migrator.authReloaders["web"]
 	require.NotNil(t, reload)
 
@@ -57,7 +57,7 @@ func TestWebAuthReloaderFollowsConfigLeaf(t *testing.T) {
 // so the migrator reports a change the daemon would never make.
 func TestWebAuthReloaderIgnoresConfigWhenFlagDecided(t *testing.T) {
 	migrator := newListenerMigrator()
-	registerMgmtAuthReloaders(migrator, mgmtAuthInputs{webFollowsConfig: false})
+	registerMgmtAuthReloaders(migrator, &mgmtAuthInputs{webFollowsConfig: false})
 
 	_, ok, err := migrator.authReloaders["web"](webTreeWithInsecure("true"))
 	require.NoError(t, err)
@@ -71,7 +71,7 @@ func TestWebAuthReloaderIgnoresConfigWhenFlagDecided(t *testing.T) {
 // authenticated, the exact mismatch mcpListenerAuthenticated exists to close.
 func TestMCPAuthReloaderMirrorsServerPrecedence(t *testing.T) {
 	migrator := newListenerMigrator()
-	registerMgmtAuthReloaders(migrator, mgmtAuthInputs{
+	registerMgmtAuthReloaders(migrator, &mgmtAuthInputs{
 		mcpTokenBase:  "flag-token",
 		mcpConfigBase: zeconfig.MCPListenConfig{AuthMode: "none"},
 	})
@@ -171,7 +171,7 @@ func TestMCPAuthReloadRejectsFixedSettingsChanges(t *testing.T) {
 			migrator := newListenerMigrator()
 			migrator.mcp = live
 			migrator.markAuthenticated(svcMCP)
-			registerMgmtAuthReloaders(migrator, mgmtAuthInputs{
+			registerMgmtAuthReloaders(migrator, &mgmtAuthInputs{
 				mcpConfigBase:    boot,
 				mcpEnabledAtBoot: true,
 				mcpFollowsConfig: true,
@@ -203,7 +203,7 @@ func TestMCPAuthReloadEnvStartedIgnoresEnabledLeaf(t *testing.T) {
 	migrator := newListenerMigrator()
 	migrator.mcp = live
 	migrator.markUnauthenticated(svcMCP)
-	registerMgmtAuthReloaders(migrator, mgmtAuthInputs{
+	registerMgmtAuthReloaders(migrator, &mgmtAuthInputs{
 		mcpEnabledAtBoot: false,
 		mcpFollowsConfig: false,
 	})
@@ -219,7 +219,7 @@ func TestMCPAuthReloadEnvStartedIgnoresEnabledLeaf(t *testing.T) {
 	migrator = newListenerMigrator()
 	migrator.mcp = live
 	migrator.markUnauthenticated(svcMCP)
-	registerMgmtAuthReloaders(migrator, mgmtAuthInputs{mcpFollowsConfig: true})
+	registerMgmtAuthReloaders(migrator, &mgmtAuthInputs{mcpFollowsConfig: true})
 	_, err = migrator.reloadListeners(t.Context(), tree)
 	require.ErrorContains(t, err, "cannot serve a non-loopback address without authentication")
 	assert.Empty(t, live.calls, "a refused exposure must not migrate the listener")
@@ -243,7 +243,7 @@ func TestMCPAuthReloadPreservesFixedSettings(t *testing.T) {
 	migrator := newListenerMigrator()
 	migrator.mcp = live
 	migrator.markAuthenticated(svcMCP)
-	registerMgmtAuthReloaders(migrator, mgmtAuthInputs{
+	registerMgmtAuthReloaders(migrator, &mgmtAuthInputs{
 		mcpConfigBase:    boot,
 		mcpTokenBase:     "flag-secret",
 		mcpEnabledAtBoot: true,
@@ -306,7 +306,7 @@ func TestMCPAuthReloadJudgesListenerSettings(t *testing.T) {
 func TestAPIAuthReloaderResolvesConfiguredToken(t *testing.T) {
 	users := func() ([]authz.UserConfig, error) { return nil, nil }
 	migrator := newListenerMigrator()
-	registerMgmtAuthReloaders(migrator, mgmtAuthInputs{
+	registerMgmtAuthReloaders(migrator, &mgmtAuthInputs{
 		apiCandidateUsers: users,
 	})
 	intent, ok, err := migrator.authReloaders["rest"](apiTokenTree("reloaded-token"))
@@ -330,7 +330,7 @@ func TestAPIAuthReloaderAbsentBlockUsesCandidateUsersAndRetainedToken(t *testing
 	usersCalled := false
 	var candidateUsers []authz.UserConfig
 	migrator := newListenerMigrator()
-	registerMgmtAuthReloaders(migrator, mgmtAuthInputs{
+	registerMgmtAuthReloaders(migrator, &mgmtAuthInputs{
 		apiCandidateUsers: func() ([]authz.UserConfig, error) {
 			usersCalled = true
 			return candidateUsers, nil
@@ -394,7 +394,7 @@ func TestRunReloadEnvEnabledGRPCKeepsDormantAPISettings(t *testing.T) {
 	lm := newListenerMigrator()
 	lm.setGRPC(grpc)
 	lm.markAuthenticated(svcGRPC)
-	registerMgmtAuthReloaders(lm, mgmtAuthInputs{apiCandidateUsers: resolveCandidate})
+	registerMgmtAuthReloaders(lm, &mgmtAuthInputs{apiCandidateUsers: resolveCandidate})
 	load := func() (map[string]any, *zeconfig.Tree, reloadSelection, error) {
 		return tree, treeValue, nil, nil
 	}
@@ -466,7 +466,7 @@ func reloadRemovingLastAPICredential(t *testing.T, addr string) error {
 	lm := newListenerMigrator()
 	lm.setGRPC(grpc)
 	lm.markAuthenticated(svcGRPC)
-	registerMgmtAuthReloaders(lm, mgmtAuthInputs{apiCandidateUsers: resolveCandidate})
+	registerMgmtAuthReloaders(lm, &mgmtAuthInputs{apiCandidateUsers: resolveCandidate})
 	load := func() (map[string]any, *zeconfig.Tree, reloadSelection, error) {
 		return tree, treeValue, nil, nil
 	}

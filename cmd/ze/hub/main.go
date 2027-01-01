@@ -794,8 +794,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			if zeconfig.RefusesUnknownNode(err) && firstPassErr == nil {
 				schemaless := schemalessPlugins(firstPass.External, declarations)
 				unknownFromFailedPlugin = hasFailedDeclaration(declarations)
-				for _, declared := range schemaless {
-					stage1.ReportUndeclaredSchema(declared.Name, stage1.SchemalessRefusal(declared))
+				for i := range schemaless {
+					stage1.ReportUndeclaredSchema(schemaless[i].Name, stage1.SchemalessRefusal(schemaless[i]))
 				}
 				// The start ends here and the report bus with it: the
 				// last-stop record carries each such plugin to the next
@@ -1871,7 +1871,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 
 	// Resolve reload authentication with startup precedence. A surface that
 	// cannot apply a changed setting rejects it before listener migration.
-	registerMgmtAuthReloaders(lm, mgmtAuthInputs{
+	registerMgmtAuthReloaders(lm, &mgmtAuthInputs{
 		webFollowsConfig:  webAuthFollowsConfig,
 		mcpTokenBase:      mcpTokenBase,
 		mcpConfigBase:     mcpCfg,
