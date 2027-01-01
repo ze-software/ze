@@ -143,6 +143,7 @@ func (c *silentChannel) ReceiveReply(api.Message) (bool, error) {
 	if c.limit == 0 {
 		select {} // As in GoVPP: no limit waits for ever.
 	}
+	// sleep(test-clock): the limit that the doctor set runs out, as in GoVPP.
 	time.Sleep(c.limit)
 	return false, errors.New("no answer in time")
 }

@@ -505,7 +505,7 @@ After an upgrade that kept VPP, that VPP is in the unit of the release before. T
 stops it there.
 <!-- source: internal/component/vpp/startup_lifecycle.go -- vppLifecycle.Install, vppLifecycle.replace, vppStopFor, CheckStop -->
 <!-- source: internal/component/vpp/register.go -- refuseUnstoppableVPP -->
-<!-- source: internal/component/vpp/stopforcommit.go -- prepareVPPStopForCommit, runningVPP, stopVPPUnitForCommit -->
+<!-- source: internal/component/vpp/stopforcommit.go -- prepareVPPStopForCommit, runningVPP, stopVPPUnit -->
 <!-- source: internal/component/vpp/runningvpp.go -- endRecordedVPP, moveIntoUnitCommand -->
 <!-- source: internal/component/vpp/lifecycle.go -- connectStartedVPP, stopAndCleanupActive -->
 <!-- test: internal/component/vpp/stopforcommit_test.go TestCommitStopsTheVPPInItsUnit, TestCommitIsRefusedBesideAVPPOutsideItsUnit, TestCommitStopsTheVPPThatFollowsACrash -->

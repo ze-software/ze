@@ -814,8 +814,7 @@ with everything else that VPP prints. `vpp-output.before` beside it holds what t
 before this one printed. Ze keeps `vpp-output` small, because `/run` is memory: when it
 passes 1 MiB, only the last 256 KiB stay. The lines of the start, the memory figure among
 them, are then gone.
-<!-- source: internal/component/vpp/lifecycle.go -- openVPPOutput -->
-<!-- source: internal/component/vpp/vppoutput.go -- limitVPPOutput -->
+<!-- source: internal/component/vpp/vppoutput.go -- openVPPOutput, limitVPPOutput -->
 <!-- source: internal/component/vpp/register_doctor_codes.go -- doctorVPPMemoryShortCode -->
 <!-- source: internal/component/vpp/startcommand.go -- startVPPCommand.loadVPP -->
 
@@ -1160,7 +1159,7 @@ refuses the commit. Later changes to the same feature restart nothing, and
 neither does a commit that needs a plugin another feature already loaded.
 <!-- source: internal/plugins/traffic/vpp/register_startup.go -- policerPluginRequired -->
 <!-- source: internal/component/vpp/startup_requirements.go -- startsSameVPP -->
-<!-- source: internal/component/vpp/stopforcommit.go -- prepareVPPStopForCommit, stopVPPUnitForCommit -->
+<!-- source: internal/component/vpp/stopforcommit.go -- prepareVPPStopForCommit, stopVPPUnit -->
 
 Ze programs the interfaces, the firewall and the traffic control again after such
 a restart ([After VPP restarts](#after-vpp-restarts)).
