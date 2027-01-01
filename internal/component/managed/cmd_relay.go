@@ -3,6 +3,8 @@
 // Related: hub/managed_relay.go -- ManagedRelayExecute, hub admission bounds, capped drain, and audit
 // Related: hub/fleet_visibility.go -- ResolveFleetDeviceScope and AuthorizeFleetRelayClass
 // Related: register.go -- calls registerRelayCommands at init
+// Related: cmd_tool.go -- relayTaskExecution runs the group read
+// Related: cmd_tasks_actions.go -- startRelayedLabelTask and relayGroupTaskSpec
 
 package managed
 
@@ -648,11 +650,13 @@ type RelayGroupResult struct {
 	Truncated bool                     `json:"truncated,omitempty"`
 }
 
-// ExecuteRelayGroupRead fans a read-class command out across every declared
-// visible device matching label permitted to scope, keeping deterministic name
-// order, bounding concurrency to eight in-flight devices, and capping the total
-// result payload at 4 MiB. When srv is nil the currently serving ManagedServer
-// is used.
+// ExecuteRelayGroupRead opens one relayed-command task over every declared
+// visible device matching label permitted to scope, runs a read-class command on
+// them, and answers their rows in deterministic name order once the last device
+// ended. The task exists before the first device is asked, so an operator can
+// read it and cancel it while it runs. When srv is nil the currently serving
+// ManagedServer is used. A hub that cannot open the task runs nothing: an
+// unrecorded batch would pass the limit on active tasks.
 func ExecuteRelayGroupRead(
 	ctx context.Context,
 	srv *managedhub.ManagedServer,
@@ -686,124 +690,171 @@ func ExecuteRelayGroupRead(
 		return nil, refusal
 	}
 
-	results := make([]RelayGroupDeviceResult, len(targets))
-	work := make(chan relayGroupTarget, len(targets))
-	for i, device := range targets {
-		work <- relayGroupTarget{index: i, device: device}
+	store := relayGroupTaskStore(srv)
+	if store == nil {
+		recordGroupRefusal(srv, scope, actor, surface, label, "hub task store not serving")
+		return nil, notServingRelayRefusal()
 	}
-	close(work)
+	task, startErr := store.StartOperatorTask(relayGroupTaskSpec(actor, label, innerLine, targets))
+	if startErr != nil {
+		recordGroupRefusal(srv, scope, actor, surface, label, "fleet task could not start")
+		return nil, relayGroupTaskRefusal(startErr)
+	}
 
-	workerCount := min(len(targets), relayGroupMaxConcurrent)
-	pool := relayGroupPool{
-		ctx:       ctx,
-		srv:       srv,
-		scope:     scope,
-		actor:     actor,
-		surface:   surface,
-		label:     label,
-		innerLine: innerLine,
-		work:      work,
-		results:   results,
+	exec := &relayTaskExecution{
+		srv:          srv,
+		store:        store,
+		taskID:       task.ID,
+		cmdPath:      pathFleetCommandLabelRun,
+		label:        label,
+		innerCommand: innerLine,
+		scope:        scope,
+		actor:        actor,
+		surface:      surface,
+		devices:      targets,
+		group:        newRelayGroupAnswers(targets),
 	}
-	var wg sync.WaitGroup
-	wg.Add(workerCount)
-	for range workerCount {
-		go runRelayGroupWorker(&pool, &wg)
-	}
-	wg.Wait()
-
-	result := &RelayGroupResult{
-		Label:   label,
-		Command: innerLine,
-		Devices: results,
-	}
-	boundGroupResultBytes(result)
-	return result, nil
+	exec.register(ctx)
+	exec.runCoordinator()
+	return exec.group.result(label, innerLine), nil
 }
 
-type relayGroupTarget struct {
-	index  int
-	device string
+// relayGroupTaskStore answers the task store of srv, or of the serving hub when
+// srv is nil. Nil means that no hub task store is serving.
+func relayGroupTaskStore(srv *managedhub.ManagedServer) *managedhub.ManagedTaskStore {
+	if srv != nil {
+		return srv.Tasks()
+	}
+	store, _, err := managedhub.ManagedTasks()
+	// refuse-by-default: guards ExecuteRelayGroupRead -- ManagedTasks fails only when no hub is serving, which the caller refuses
+	if err != nil {
+		return nil
+	}
+	return store
 }
 
-type relayGroupPool struct {
-	ctx       context.Context //nolint:containedctx // bounded worker pool carries caller deadline/cancellation
-	srv       *managedhub.ManagedServer
-	scope     managedhub.FleetDeviceScope
-	actor     string
-	surface   string
-	label     string
-	innerLine string
-	work      <-chan relayGroupTarget
-	results   []RelayGroupDeviceResult
+func relayGroupTaskRefusal(cause error) *opererr.Error {
+	if refusal, ok := errors.AsType[*opererr.Error](cause); ok {
+		return refusal
+	}
+	return opererr.Wrap(cause,
+		pathFleetCommandLabelRun+": the hub could not open a fleet task for this command",
+		"a command on a group of devices runs only as a recorded task, so no device was asked",
+		"ze doctor")
 }
 
-func runRelayGroupWorker(pool *relayGroupPool, wg *sync.WaitGroup) {
-	defer wg.Done()
-	for target := range pool.work {
-		if pool.ctx.Err() != nil {
-			pool.results[target.index] = RelayGroupDeviceResult{
-				Device: target.device,
-				Status: plugin.StatusError,
-				Error:  "group command canceled before reaching device " + configtext.QuoteCommandWord(target.device),
-			}
-			continue
-		}
+// relayGroupAnswers holds the rows that one group command gives to its caller.
+// It keeps the rows a walk in device-name order would keep within
+// fleet.RelayOutputBytesMax, and drops the others while the workers still run,
+// so a large group never holds more than that limit beside the answers in
+// flight. Safe for concurrent use.
+type relayGroupAnswers struct {
+	index map[string]int
 
-		req := &managedhub.RelayExecuteRequest{
-			Scope:       pool.scope,
-			Actor:       pool.actor,
-			Surface:     pool.surface,
-			CommandPath: pathFleetCommandLabelRun,
-			Device:      target.device,
-			Label:       pool.label,
-			Class:       managedhub.FleetRelayClassRead,
-			Command:     pool.innerLine,
-		}
-		var resp *plugin.Response
-		var err error
-		if pool.srv != nil {
-			resp, err = pool.srv.RelayExecute(pool.ctx, req)
-		} else {
-			resp, err = managedhub.ManagedRelayExecute(pool.ctx, req)
-		}
-		pool.results[target.index] = groupDeviceResultFromResponse(target.device, resp, err)
+	mu        sync.Mutex
+	rows      []RelayGroupDeviceResult
+	rowBytes  []int64
+	keptBytes int64
+	// cutFrom is the first omitted row, and len(rows) while every row fits. It
+	// only decreases, so a device at or after it never needs to be asked.
+	cutFrom int
+}
+
+func newRelayGroupAnswers(devices []string) *relayGroupAnswers {
+	g := &relayGroupAnswers{
+		index:    make(map[string]int, len(devices)),
+		rows:     make([]RelayGroupDeviceResult, len(devices)),
+		rowBytes: make([]int64, len(devices)),
+		cutFrom:  len(devices),
+	}
+	for i, device := range devices {
+		g.index[device] = i
+		g.rows[i].Device = device
+	}
+	return g
+}
+
+// isCut reports whether the row of device is already omitted.
+func (g *relayGroupAnswers) isCut(device string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.index[device] >= g.cutFrom
+}
+
+// keep stores row, then omits rows from the end of the name order until the
+// kept ones fit the limit.
+func (g *relayGroupAnswers) keep(row *RelayGroupDeviceResult) {
+	size := groupRowBytes(row)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	at := g.index[row.Device]
+	if at >= g.cutFrom {
+		return
+	}
+	g.rows[at] = *row
+	g.rowBytes[at] = size
+	g.keptBytes += size
+	for g.keptBytes > fleet.RelayOutputBytesMax {
+		g.cutFrom--
+		g.keptBytes -= g.rowBytes[g.cutFrom]
+		g.rowBytes[g.cutFrom] = 0
+		g.rows[g.cutFrom] = truncatedGroupRow(g.rows[g.cutFrom].Device)
 	}
 }
 
+// result answers the rows. It MUST be called after the last worker ended.
+func (g *relayGroupAnswers) result(label, innerLine string) *RelayGroupResult {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return &RelayGroupResult{
+		Label:     label,
+		Command:   innerLine,
+		Devices:   g.rows,
+		Truncated: g.cutFrom < len(g.rows),
+	}
+}
+
+// groupRowBytes is the encoded size of row and its separator.
+func groupRowBytes(row *RelayGroupDeviceResult) int64 {
+	encoded, err := json.Marshal(row)
+	if err != nil {
+		return int64(len(row.Data) + len(row.Error) + len(row.Device) + 64)
+	}
+	return int64(len(encoded) + 1)
+}
+
+func groupDeviceFailure(device, problem string) RelayGroupDeviceResult {
+	return RelayGroupDeviceResult{Device: device, Status: plugin.StatusError, Error: problem}
+}
+
+// groupDeviceResultFromResponse turns one device answer into its row. A streamed
+// answer states its outcome only after its rows were walked, so the row takes
+// the status and the error after it encoded the data.
 func groupDeviceResultFromResponse(device string, resp *plugin.Response, err error) RelayGroupDeviceResult {
 	if errors.Is(err, managedhub.ErrManagedNotServing) {
-		return RelayGroupDeviceResult{
-			Device: device,
-			Status: plugin.StatusError,
-			Error:  notServingRelayRefusal().Error(),
-		}
+		return groupDeviceFailure(device, notServingRelayRefusal().Error())
 	}
 	if err != nil {
-		return RelayGroupDeviceResult{
-			Device: device,
-			Status: plugin.StatusError,
-			Error:  err.Error(),
-		}
+		return groupDeviceFailure(device, err.Error())
 	}
 	if resp == nil {
-		return RelayGroupDeviceResult{
-			Device: device,
-			Status: plugin.StatusError,
-			Error:  "empty answer from hub relay",
-		}
+		return groupDeviceFailure(device, "empty answer from hub relay")
 	}
-	row := RelayGroupDeviceResult{
-		Device: device,
-		Status: resp.Status,
-		Error:  resp.Error,
-	}
+	row := RelayGroupDeviceResult{Device: device}
 	if resp.Data != nil {
-		if raw, jsonErr := plugin.ResponseJSON(resp, nil); jsonErr == nil {
-			row.Data = json.RawMessage(raw)
-		} else {
-			if encoded, mErr := json.Marshal(resp.Data); mErr == nil {
-				row.Data = json.RawMessage(encoded)
+		encoded, encodeErr := json.Marshal(resp.Data)
+		if encodeErr != nil {
+			return groupDeviceFailure(device, "the hub could not read the answer of this device: "+encodeErr.Error())
+		}
+		row.Data = encoded
+	}
+	row.Status = resp.Status
+	row.Error = resp.Error
+	if _, streamed := plugin.RecordRows(resp); streamed {
+		if _, complete := resp.RecordAnswerMetadata(); !complete {
+			row.Status = rpc.VerdictTruncated
+			if row.Error == "" {
+				row.Error = "the answer of this device stopped before its end"
 			}
 		}
 	}
@@ -817,24 +868,15 @@ func groupDeviceResultFromResponse(device string, resp *plugin.Response, err err
 	return row
 }
 
-func boundGroupResultBytes(result *RelayGroupResult) {
-	var usedBytes int64
-	for i := range result.Devices {
-		if result.Truncated {
-			result.Devices[i] = truncatedGroupRow(result.Devices[i].Device)
-			continue
-		}
-		encoded, err := json.Marshal(result.Devices[i])
-		rowBytes := int64(len(encoded) + 1)
-		if err != nil {
-			rowBytes = int64(len(result.Devices[i].Data) + len(result.Devices[i].Error) + len(result.Devices[i].Device) + 64)
-		}
-		if usedBytes+rowBytes > fleet.RelayOutputBytesMax {
-			result.Truncated = true
-			result.Devices[i] = truncatedGroupRow(result.Devices[i].Device)
-			continue
-		}
-		usedBytes += rowBytes
+// relayRowSucceeded reports whether status says that the device gave its whole
+// answer. A warning qualifies a complete answer. Partial, aborted and truncated
+// answers are not complete.
+func relayRowSucceeded(status string) bool {
+	switch status {
+	case plugin.StatusDone, plugin.StatusWarning, "ok":
+		return true
+	default: // Open set: a device names its own status, and an unknown one is no success.
+		return false
 	}
 }
 
@@ -863,8 +905,6 @@ func recordGroupRefusal(srv *managedhub.ManagedServer, scope managedhub.FleetDev
 	managedhub.ManagedRecordRelayRefusal(req, managedhub.FleetAuditOutcomeDenied, reason)
 }
 
-var labelTaskStarter func(cmdCtx *plugindispatch.CommandContext, label, innerLine string) (*plugin.Response, error)
-
 func handleFleetCommandLabelRun(cmdCtx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	label, hasLabel := validated.Value(leafRelayLabel)
 	innerLine, hasLine := validated.Value(leafRelayCommandLine)
@@ -880,25 +920,5 @@ func handleFleetCommandLabelRun(cmdCtx *plugindispatch.CommandContext, validated
 			"specify a read-only command line inside quotes to run on matching devices",
 			"request fleet command label "+configtext.QuoteCommandWord(label)+" run \"show fleet\"")), nil
 	}
-	if labelTaskStarter != nil {
-		return labelTaskStarter(cmdCtx, label, innerLine)
-	}
-	return executeLabelBatchDirect(cmdCtx, label, innerLine)
-}
-
-func executeLabelBatchDirect(cmdCtx *plugindispatch.CommandContext, label, innerLine string) (*plugin.Response, error) {
-	actor, surface, ctx := relayCallerContext(cmdCtx)
-	result, refusal := ExecuteRelayGroupRead(
-		ctx,
-		nil,
-		managedhub.ResolveFleetDeviceScope(cmdCtx),
-		actor,
-		surface,
-		label,
-		innerLine,
-	)
-	if refusal != nil {
-		return plugin.OperatorErrorResponse(refusal), nil
-	}
-	return plugin.NewResponse(plugin.StatusDone, result), nil
+	return startRelayedLabelTask(cmdCtx, label, innerLine)
 }

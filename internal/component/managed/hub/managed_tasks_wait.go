@@ -113,6 +113,9 @@ func (s *ManagedTaskStore) closeOtherWaitingOrOpenTargetsLocked(
 		if task.ID == keepTaskID {
 			continue
 		}
+		if !isVersionTrackedTask(task) {
+			continue
+		}
 		idx, ok := task.lookupTargetIndex(device)
 		if !ok {
 			continue
@@ -284,7 +287,7 @@ func (s *ManagedTaskStore) ApplyPushReloadRemoved(declared map[string]bool, now 
 	var stageList []stagedTargetUpdate
 
 	for _, task := range s.order {
-		if !task.IsPush {
+		if !isVersionTrackedTask(task) {
 			continue
 		}
 		for _, t := range task.Targets {

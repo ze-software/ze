@@ -35,6 +35,17 @@ const (
 	HubRelayMonitorStallTimeout = 10 * time.Second
 	HubRelayCompletionTimeout   = 2 * time.Second
 
+	// hubRelayHeldBytesMax bounds the memory the records of one relayed answer
+	// take on the hub. hubRelayRecordOverhead is what each record costs beside
+	// its bytes: the rpc.Record (two slice headers, 48 bytes), the growth of the
+	// slice that keeps it, and the framing and rounding of its own buffer.
+	//
+	// Four times the output limit leaves room for that cost: a device that stays
+	// inside its own 4 MiB of encoded output reaches this bound only when its
+	// rows average less than about 20 bytes, over more than 140,000 rows.
+	hubRelayHeldBytesMax   = 4 * fleet.RelayOutputBytesMax
+	hubRelayRecordOverhead = 96
+
 	hubRelayDeviceErrorSummary = "device returned error"
 	hubRelayDevicesFix         = "show fleet devices"
 	hubRelayCanceledByCaller   = "canceled by caller"
@@ -564,11 +575,18 @@ func (s *ManagedServer) sendRelayCancel(mc *rpc.MuxConn, sessionDone <-chan stru
 	_, _ = mc.CallRPC(cancelCtx, fleet.VerbRelayCancel, fleet.RelayCancelRequest{ID: opID})
 }
 
+// drainRelayRecords keeps the records of answer until their bytes pass outputCap
+// or the memory they take passes hubRelayHeldBytesMax, and answers hubCut when
+// one of them did. Every finite relay answer is read through it.
 func drainRelayRecords(answer *rpc.Answer, outputCap int64) (kept []rpc.Record, hubCut bool) {
-	var totalBytes int64
+	var totalBytes, heldBytes int64
 	for rec := range answer.Records {
 		recBytes := int64(len(rec.Item) + len(rec.Fault))
 		if totalBytes+recBytes > outputCap {
+			return kept, true
+		}
+		heldBytes += recBytes + hubRelayRecordOverhead
+		if heldBytes > hubRelayHeldBytesMax {
 			return kept, true
 		}
 		totalBytes += recBytes
@@ -591,11 +609,31 @@ func (s *ManagedServer) handleCallAnswerError(
 			return plugin.OperatorErrorResponse(hubRelayUnsupportedRefusal(req.Device))
 		}
 		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, "device refused request")
-		return &plugin.Response{Status: plugin.StatusError, Error: rpcErr.Message}
+		return &plugin.Response{Status: plugin.StatusError, Error: relayDeviceText(rpcErr.Message)}
 	}
 	refusal, auditReason := relayInterruptionRefusal(req.Device, cause, opTimedOut, budget, err)
 	s.recordRelayAudit(opID, req, FleetAuditOutcomeError, auditReason)
-	return plugin.OperatorErrorResponse(refusal)
+	return relayRefusalResponse(refusal)
+}
+
+// relayRefusalResponse answers a refusal whose cause can quote what the device sent.
+func relayRefusalResponse(refusal *opererr.Error) *plugin.Response {
+	resp := plugin.OperatorErrorResponse(refusal)
+	resp.Error = monitorTerminalText(resp.Error)
+	return resp
+}
+
+// relayAnswerMetadata answers the end of answer with the text of the device made
+// safe to print, and nil for an answer that has no end.
+func relayAnswerMetadata(answer *rpc.Answer) *rpc.ExecuteCommandRecordAnswer {
+	meta, err := answer.RecordAnswerMetadata()
+	// refuse-by-default: guards buildDocumentResponse -- nil says that the answer has no end, which its verdict already reports
+	if err != nil {
+		return nil
+	}
+	meta.Message = relayDeviceText(meta.Message)
+	meta.Warnings = relayDeviceTexts(meta.Warnings)
+	return meta
 }
 
 func (s *ManagedServer) buildRelayResponse(
@@ -632,23 +670,51 @@ func (s *ManagedServer) buildRelayResponse(
 	return s.buildStreamedResponse(req, opID, answer, records)
 }
 
+// relayVerdictFault answers why an answer with verdict is not a complete one, in
+// the words of the audit, and "" for a complete answer.
+func relayVerdictFault(verdict string) string {
+	switch verdict {
+	case rpc.VerdictDone, rpc.VerdictWarning:
+		return ""
+	case rpc.VerdictPartial, rpc.VerdictError:
+		return hubRelayDeviceErrorSummary
+	case rpc.VerdictAborted:
+		return "device stopped the answer before its end"
+	case rpc.VerdictTruncated:
+		return "answer ended before it was complete"
+	default: // a verdict this build does not know is never a success
+		return "answer ended with an unknown outcome"
+	}
+}
+
+// recordRelayVerdict audits an answer that arrived: a success only when it is
+// complete.
+func (s *ManagedServer) recordRelayVerdict(opID uint64, req *RelayExecuteRequest, verdict string) {
+	if fault := relayVerdictFault(verdict); fault != "" {
+		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, fault)
+		return
+	}
+	s.recordRelayAudit(opID, req, FleetAuditOutcomeSuccess, "")
+}
+
 func (s *ManagedServer) buildDocumentResponse(req *RelayExecuteRequest, opID uint64, answer *rpc.Answer, records []rpc.Record) *plugin.Response {
 	verdict := answer.Verdict()
-	msg := answer.Message()
-	meta, _ := answer.RecordAnswerMetadata()
+	msg := relayDeviceText(answer.Message())
+	warnings := relayDeviceTexts(answer.Warnings())
+	meta := relayAnswerMetadata(answer)
 
 	if len(records) == 0 {
 		if verdict == rpc.VerdictError {
-			return s.emptyDocumentError(opID, req, msg, answer)
+			return s.emptyDocumentError(opID, req, msg, warnings, verdict)
 		}
 		if verdict == rpc.VerdictTruncated {
-			return s.emptyDocumentError(opID, req, msg, answer)
+			return s.emptyDocumentError(opID, req, msg, warnings, verdict)
 		}
 		if verdict == rpc.VerdictAborted {
-			return s.emptyDocumentError(opID, req, msg, answer)
+			return s.emptyDocumentError(opID, req, msg, warnings, verdict)
 		}
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeSuccess, "")
-		resp := &plugin.Response{Status: verdict, Warnings: answer.Warnings()}
+		s.recordRelayVerdict(opID, req, verdict)
+		resp := &plugin.Response{Status: verdict, Warnings: warnings}
 		if meta != nil && meta.Count == 0 && meta.Faults == 0 {
 			meta.DocumentAbsent = true
 			_ = resp.CompleteRecordAnswer(meta)
@@ -664,12 +730,8 @@ func (s *ManagedServer) buildDocumentResponse(req *RelayExecuteRequest, opID uin
 				"the hub discarded an unreadable payload from the device",
 				hubRelayDevicesFix))
 		}
-		resp := &plugin.Response{Status: verdict, Data: plugin.RawJSON(records[0].Item), Error: msg, Warnings: answer.Warnings()}
-		if verdict == rpc.VerdictError || verdict == rpc.VerdictPartial {
-			s.recordRelayAudit(opID, req, FleetAuditOutcomeError, hubRelayDeviceErrorSummary)
-		} else {
-			s.recordRelayAudit(opID, req, FleetAuditOutcomeSuccess, "")
-		}
+		resp := &plugin.Response{Status: verdict, Data: plugin.RawJSON(records[0].Item), Error: msg, Warnings: warnings}
+		s.recordRelayVerdict(opID, req, verdict)
 		if meta != nil {
 			meta.DocumentAbsent = false
 			if err := resp.CompleteRecordAnswer(meta); err != nil && verdict == rpc.VerdictError && resp.Error == "" {
@@ -682,17 +744,13 @@ func (s *ManagedServer) buildDocumentResponse(req *RelayExecuteRequest, opID uin
 	collapsed, err := rpc.CollapseRecords("", nil, slices.Values(records))
 	if err != nil {
 		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, "device returned unreadable records")
-		return plugin.OperatorErrorResponse(opererr.Wrap(err,
+		return relayRefusalResponse(opererr.Wrap(err,
 			"cannot decode the answer from device "+configtext.QuoteCommandWord(req.Device),
 			"the device returned record fragments the hub could not assemble",
 			hubRelayDevicesFix))
 	}
-	if verdict == rpc.VerdictError || verdict == rpc.VerdictPartial {
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, hubRelayDeviceErrorSummary)
-	} else {
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeSuccess, "")
-	}
-	resp := &plugin.Response{Status: verdict, Data: plugin.RawJSON(collapsed), Error: msg, Warnings: answer.Warnings()}
+	s.recordRelayVerdict(opID, req, verdict)
+	resp := &plugin.Response{Status: verdict, Data: plugin.RawJSON(collapsed), Error: msg, Warnings: warnings}
 	if meta != nil {
 		meta.DocumentAbsent = len(collapsed) == 0
 		_ = resp.CompleteRecordAnswer(meta)
@@ -702,12 +760,8 @@ func (s *ManagedServer) buildDocumentResponse(req *RelayExecuteRequest, opID uin
 
 func (s *ManagedServer) buildStreamedResponse(req *RelayExecuteRequest, opID uint64, answer *rpc.Answer, records []rpc.Record) *plugin.Response {
 	verdict := answer.Verdict()
-	if verdict == rpc.VerdictError || verdict == rpc.VerdictPartial {
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, hubRelayDeviceErrorSummary)
-	} else {
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeSuccess, "")
-	}
-	meta, _ := answer.RecordAnswerMetadata()
+	s.recordRelayVerdict(opID, req, verdict)
+	meta := relayAnswerMetadata(answer)
 	scalars := answer.EnvelopeScalars()
 	hasWarning := verdict == rpc.VerdictWarning
 	if meta != nil {
@@ -741,7 +795,7 @@ func (s *ManagedServer) buildStreamedResponse(req *RelayExecuteRequest, opID uin
 			}
 			finalMeta := meta
 			if finalMeta == nil {
-				finalMeta = &rpc.ExecuteCommandRecordAnswer{Count: count, Faults: faults, Message: answer.Message(), Warning: hasWarning, Warnings: answer.Warnings()}
+				finalMeta = &rpc.ExecuteCommandRecordAnswer{Count: count, Faults: faults, Message: relayDeviceText(answer.Message()), Warning: hasWarning, Warnings: relayDeviceTexts(answer.Warnings())}
 			}
 			_ = resp.CompleteRecordAnswer(finalMeta)
 		},
@@ -753,12 +807,12 @@ type relayFaultPayload struct {
 	Error string `json:"error"`
 }
 
-func (s *ManagedServer) emptyDocumentError(opID uint64, req *RelayExecuteRequest, msg string, answer *rpc.Answer) *plugin.Response {
+func (s *ManagedServer) emptyDocumentError(opID uint64, req *RelayExecuteRequest, msg string, warnings []string, verdict string) *plugin.Response {
 	if msg == "" {
 		msg = rpc.AnswerFailureUnstated
 	}
-	s.recordRelayAudit(opID, req, FleetAuditOutcomeError, hubRelayDeviceErrorSummary)
-	return &plugin.Response{Status: plugin.StatusError, Error: msg, Warnings: answer.Warnings()}
+	s.recordRelayVerdict(opID, req, verdict)
+	return &plugin.Response{Status: plugin.StatusError, Error: msg, Warnings: warnings}
 }
 
 func documentOrPlainRefusal(records []rpc.Record, message string) *plugin.Response {
@@ -776,6 +830,7 @@ func documentOrPlainRefusal(records []rpc.Record, message string) *plugin.Respon
 }
 
 func partialOrRefusalResponse(answer *rpc.Answer, records []rpc.Record, message string) *plugin.Response {
+	message = monitorTerminalText(message) // The cause of a broken read can quote the device.
 	if len(records) == 0 {
 		return &plugin.Response{Status: plugin.StatusError, Error: message}
 	}
@@ -1040,8 +1095,8 @@ func hubRelayBusyRefusal(device string, hitDevice, hitHub bool, maxDevice, maxHu
 
 func hubOutputCapRefusal(device string) *opererr.Error {
 	return opererr.New(
-		"this hub stopped the answer from "+configtext.QuoteCommandWord(device)+": it exceeded 4 MiB",
-		"the hub limits the output of each relayed command to 4 MiB regardless of what the device sends. Earlier output was kept and cut",
+		"this hub stopped the answer from "+configtext.QuoteCommandWord(device)+": it exceeded 4 MiB, or it has too many rows",
+		"the hub takes at most 4 MiB of output for each relayed command, and 16 MiB of memory for its rows, whatever the device sends. Earlier output was kept and cut",
 		"narrow the command with a pipe such as | first or | limit, then send it again")
 }
 

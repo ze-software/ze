@@ -33,6 +33,10 @@ type ManagedTaskStoreConfig struct {
 	Rand          io.Reader
 	OnChange      func(ManagedTaskChange)
 	ChangesActive func() bool
+	// HubVersion answers the configuration version the hub serves a device now,
+	// and false when it holds none. It reads storage, so the task store calls it
+	// unlocked. Nil leaves a retried push on the version of the first one.
+	HubVersion func(device string) (string, bool, error)
 }
 
 // ManagedTaskStore owns the hub's bounded in-memory fleet task model and its
@@ -44,6 +48,7 @@ type ManagedTaskStore struct {
 	randReader    io.Reader
 	onChange      func(ManagedTaskChange)
 	changesActive func() bool
+	hubVersion    func(device string) (string, bool, error)
 
 	kindsMu sync.RWMutex
 	kinds   map[string]FleetTaskKindSpec
@@ -97,32 +102,35 @@ type persistedTaskMark struct {
 }
 
 type persistedTaskHeader struct {
-	Version              int                 `json:"version"`
-	ID                   string              `json:"id"`
-	Kind                 string              `json:"kind"`
-	Actor                string              `json:"actor"`
-	ActorHash            string              `json:"actor-hash,omitempty"`
-	Node                 string              `json:"node,omitempty"`
-	Summary              string              `json:"summary,omitempty"`
-	Reason               string              `json:"reason,omitempty"`
-	ToolID               string              `json:"tool-id,omitempty"`
-	LabelLine            string              `json:"label-line,omitempty"`
-	LabelMasked          bool                `json:"label-masked,omitempty"`
-	LabelTruncated       bool                `json:"label-truncated,omitempty"`
-	RetryOf              string              `json:"retry-of,omitempty"`
-	State                FleetTaskState      `json:"state"`
-	IsPush               bool                `json:"is-push,omitempty"`
-	ClosedToNew          bool                `json:"closed-to-new,omitempty"`
-	InterruptedOnRestart bool                `json:"interrupted-on-restart,omitempty"`
-	CanceledByOperator   bool                `json:"canceled-by-operator,omitempty"`
-	CreatedSeq           uint64              `json:"created-seq"`
-	StartedAt            time.Time           `json:"started-at"`
-	UpdatedAt            time.Time           `json:"updated-at"`
-	WaitingSince         time.Time           `json:"waiting-since,omitzero"`
-	EndedAt              time.Time           `json:"ended-at,omitzero"`
-	TargetPages          int                 `json:"target-pages"`
-	TotalTargets         int                 `json:"total-targets"`
-	DroppedCounts        DroppedTargetCounts `json:"dropped-counts,omitzero"`
+	Version                 int                 `json:"version"`
+	ID                      string              `json:"id"`
+	Kind                    string              `json:"kind"`
+	Actor                   string              `json:"actor"`
+	ActorHash               string              `json:"actor-hash,omitempty"`
+	Node                    string              `json:"node,omitempty"`
+	Summary                 string              `json:"summary,omitempty"`
+	Reason                  string              `json:"reason,omitempty"`
+	ToolID                  string              `json:"tool-id,omitempty"`
+	LabelLine               string              `json:"label-line,omitempty"`
+	LabelMasked             bool                `json:"label-masked,omitempty"`
+	LabelTruncated          bool                `json:"label-truncated,omitempty"`
+	RetryOf                 string              `json:"retry-of,omitempty"`
+	DivergenceAction        string              `json:"divergence-action,omitempty"`
+	DivergenceDeviceVersion string              `json:"divergence-device-version,omitempty"`
+	DivergenceHubVersion    string              `json:"divergence-hub-version,omitempty"`
+	State                   FleetTaskState      `json:"state"`
+	IsPush                  bool                `json:"is-push,omitempty"`
+	ClosedToNew             bool                `json:"closed-to-new,omitempty"`
+	InterruptedOnRestart    bool                `json:"interrupted-on-restart,omitempty"`
+	CanceledByOperator      bool                `json:"canceled-by-operator,omitempty"`
+	CreatedSeq              uint64              `json:"created-seq"`
+	StartedAt               time.Time           `json:"started-at"`
+	UpdatedAt               time.Time           `json:"updated-at"`
+	WaitingSince            time.Time           `json:"waiting-since,omitzero"`
+	EndedAt                 time.Time           `json:"ended-at,omitzero"`
+	TargetPages             int                 `json:"target-pages"`
+	TotalTargets            int                 `json:"total-targets"`
+	DroppedCounts           DroppedTargetCounts `json:"dropped-counts,omitzero"`
 }
 
 type persistedTaskTargetsPage struct {
@@ -174,6 +182,7 @@ func NewManagedTaskStore(cfg ManagedTaskStoreConfig) (*ManagedTaskStore, error) 
 		randReader:      randReader,
 		onChange:        cfg.OnChange,
 		changesActive:   cfg.ChangesActive,
+		hubVersion:      cfg.HubVersion,
 		kinds:           kinds,
 		tasks:           make(map[string]*FleetTask),
 		retryingTargets: make(map[string]string),
@@ -1112,32 +1121,35 @@ func encodeTaskHeader(task *FleetTask) ([]byte, error) {
 		return nil, errors.New("tool identifier exceeds max bytes")
 	}
 	hdr := persistedTaskHeader{
-		Version:              FleetTaskStoreFormatVersion,
-		ID:                   task.ID,
-		Kind:                 task.Kind,
-		Actor:                actor,
-		ActorHash:            actorHash,
-		Node:                 node,
-		Summary:              summary,
-		Reason:               reason,
-		ToolID:               toolID,
-		LabelLine:            labelLine,
-		LabelMasked:          task.LabelMasked,
-		LabelTruncated:       task.LabelTruncated || labelCut,
-		RetryOf:              task.RetryOf,
-		State:                task.State,
-		IsPush:               task.IsPush,
-		ClosedToNew:          task.ClosedToNew,
-		InterruptedOnRestart: task.InterruptedOnRestart,
-		CanceledByOperator:   task.CanceledByOperator,
-		CreatedSeq:           task.CreatedSeq,
-		StartedAt:            task.StartedAt,
-		UpdatedAt:            task.UpdatedAt,
-		WaitingSince:         task.WaitingSince,
-		EndedAt:              task.EndedAt,
-		TargetPages:          taskPagesCount(len(task.Targets)),
-		TotalTargets:         len(task.Targets),
-		DroppedCounts:        task.DroppedCounts,
+		Version:                 FleetTaskStoreFormatVersion,
+		ID:                      task.ID,
+		Kind:                    task.Kind,
+		Actor:                   actor,
+		ActorHash:               actorHash,
+		Node:                    node,
+		Summary:                 summary,
+		Reason:                  reason,
+		ToolID:                  toolID,
+		LabelLine:               labelLine,
+		LabelMasked:             task.LabelMasked,
+		LabelTruncated:          task.LabelTruncated || labelCut,
+		RetryOf:                 task.RetryOf,
+		DivergenceAction:        task.DivergenceAction,
+		DivergenceDeviceVersion: task.DivergenceDeviceVersion,
+		DivergenceHubVersion:    task.DivergenceHubVersion,
+		State:                   task.State,
+		IsPush:                  task.IsPush,
+		ClosedToNew:             task.ClosedToNew,
+		InterruptedOnRestart:    task.InterruptedOnRestart,
+		CanceledByOperator:      task.CanceledByOperator,
+		CreatedSeq:              task.CreatedSeq,
+		StartedAt:               task.StartedAt,
+		UpdatedAt:               task.UpdatedAt,
+		WaitingSince:            task.WaitingSince,
+		EndedAt:                 task.EndedAt,
+		TargetPages:             taskPagesCount(len(task.Targets)),
+		TotalTargets:            len(task.Targets),
+		DroppedCounts:           task.DroppedCounts,
 	}
 	raw, err := json.Marshal(hdr)
 	if err != nil {
@@ -1311,29 +1323,32 @@ func hydrateLoadedTask(hdr *persistedTaskHeader, targets []*FleetTaskTarget, ans
 		}
 	}
 	task := &FleetTask{
-		ID:                   hdr.ID,
-		Kind:                 hdr.Kind,
-		Actor:                hdr.Actor,
-		Node:                 hdr.Node,
-		Summary:              hdr.Summary,
-		Reason:               hdr.Reason,
-		ToolID:               hdr.ToolID,
-		LabelLine:            hdr.LabelLine,
-		LabelMasked:          hdr.LabelMasked,
-		LabelTruncated:       hdr.LabelTruncated,
-		RetryOf:              hdr.RetryOf,
-		State:                hdr.State,
-		IsPush:               hdr.IsPush,
-		ClosedToNew:          hdr.ClosedToNew,
-		InterruptedOnRestart: hdr.InterruptedOnRestart,
-		CanceledByOperator:   hdr.CanceledByOperator,
-		CreatedSeq:           hdr.CreatedSeq,
-		StartedAt:            hdr.StartedAt,
-		UpdatedAt:            hdr.UpdatedAt,
-		WaitingSince:         hdr.WaitingSince,
-		EndedAt:              hdr.EndedAt,
-		DroppedCounts:        hdr.DroppedCounts,
-		Targets:              targets,
+		ID:                      hdr.ID,
+		Kind:                    hdr.Kind,
+		Actor:                   hdr.Actor,
+		Node:                    hdr.Node,
+		Summary:                 hdr.Summary,
+		Reason:                  hdr.Reason,
+		ToolID:                  hdr.ToolID,
+		LabelLine:               hdr.LabelLine,
+		LabelMasked:             hdr.LabelMasked,
+		LabelTruncated:          hdr.LabelTruncated,
+		RetryOf:                 hdr.RetryOf,
+		DivergenceAction:        hdr.DivergenceAction,
+		DivergenceDeviceVersion: hdr.DivergenceDeviceVersion,
+		DivergenceHubVersion:    hdr.DivergenceHubVersion,
+		State:                   hdr.State,
+		IsPush:                  hdr.IsPush,
+		ClosedToNew:             hdr.ClosedToNew,
+		InterruptedOnRestart:    hdr.InterruptedOnRestart,
+		CanceledByOperator:      hdr.CanceledByOperator,
+		CreatedSeq:              hdr.CreatedSeq,
+		StartedAt:               hdr.StartedAt,
+		UpdatedAt:               hdr.UpdatedAt,
+		WaitingSince:            hdr.WaitingSince,
+		EndedAt:                 hdr.EndedAt,
+		DroppedCounts:           hdr.DroppedCounts,
+		Targets:                 targets,
 	}
 	task.rebuildIndexes()
 	return task
@@ -1411,8 +1426,10 @@ func boundJSONText(s string, maxJSONBytes int) (string, bool) {
 	if maxJSONBytes <= 0 {
 		return "", s != ""
 	}
-	if jsonContentLen(s) <= maxJSONBytes {
-		return s, false
+	if len(s) <= maxJSONBytes {
+		if jsonContentLen(s) <= maxJSONBytes {
+			return s, false
+		}
 	}
 	suffix := fleetTaskAnswerTruncatedSuffix
 	suffixLen := jsonContentLen(suffix)
@@ -1421,7 +1438,8 @@ func boundJSONText(s string, maxJSONBytes int) (string, bool) {
 		limit = maxJSONBytes
 		suffix = ""
 	}
-	lo, hi := 0, len(s)
+	// JSON never makes a text shorter, so the cut lies within maxJSONBytes bytes.
+	lo, hi := 0, min(len(s), maxJSONBytes)
 	best := 0
 	for lo <= hi {
 		mid := (lo + hi) / 2

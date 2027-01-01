@@ -461,6 +461,7 @@ func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) { //nolin
 		Now:           srv.currentTime,
 		OnChange:      srv.recordTaskChange,
 		ChangesActive: srv.changes.IsStarted,
+		HubVersion:    srv.currentHubVersionForTask,
 	})
 	if err != nil {
 		return nil, err
@@ -965,6 +966,10 @@ func (s *ManagedServer) handleRequest(name string, mc *rpc.MuxConn, req *rpc.Req
 				return
 			}
 		}
+		if !deviceIdentifiersFit(fr.Version, fr.ChainHash) {
+			_ = mc.SendError(s.ctx, req.ID, "bad config-fetch payload: version or chain-hash is longer than 64 bytes")
+			return
+		}
 		if err := s.checkActiveSession(name, mc, "config-fetch"); err != nil {
 			s.mFetch.With("error").Inc()
 			_ = mc.SendError(s.ctx, req.ID, err.Error())
@@ -1010,6 +1015,10 @@ func (s *ManagedServer) handleRequest(name string, mc *rpc.MuxConn, req *rpc.Req
 		var ack fleet.ConfigAck
 		if err := json.Unmarshal(req.Params, &ack); err != nil {
 			_ = mc.SendError(s.ctx, req.ID, "bad config-ack payload")
+			return
+		}
+		if !deviceIdentifiersFit(ack.Version, ack.ChainHash, ack.RejectKind) {
+			_ = mc.SendError(s.ctx, req.ID, "bad config-ack payload: version, chain-hash or reject-kind is longer than 64 bytes")
 			return
 		}
 		expectedChain, err := s.handleConfigAck(name, mc, ack, session)
@@ -1071,6 +1080,22 @@ func (s *ManagedServer) handleRequest(name string, mc *rpc.MuxConn, req *rpc.Req
 		tb.Str("unknown method: ").Str(req.Method)
 		_ = mc.SendError(s.ctx, req.ID, tb.String())
 	}
+}
+
+// managedIdentifierMax bounds a version, a chain hash or a reject kind a device
+// names. The longest one a Ze device sends is the 40-character chain hash. A
+// longer one is refused and not cut: a cut identifier names something else.
+const managedIdentifierMax = 64
+
+// deviceIdentifiersFit reports whether every value is at most managedIdentifierMax
+// bytes, so the hub can keep it in the device record, the tasks and the audit.
+func deviceIdentifiersFit(values ...string) bool {
+	for _, value := range values {
+		if len(value) > managedIdentifierMax {
+			return false
+		}
+	}
+	return true
 }
 
 // managedConfigFetchFix is the executable YANG command operators run to inspect
@@ -1143,11 +1168,15 @@ func (s *ManagedServer) handleConfigAck(name string, mc *rpc.MuxConn, ack fleet.
 		session = &managedSession{}
 	}
 	ackAt := s.currentTime().UTC()
+	// A Ze device cuts its text before it sends it. Another one may not, and the
+	// hub keeps this one in the last answer of the device, a task and the log. The
+	// registry and doctor cut ack.Error to their own bound.
+	ackText := fleet.BoundAckError(ack.Error)
 	if ack.Version == "" && !ack.OK {
 		s.recordDevicePushAnswer(name, PushAnswerEvent{
 			Device:     name,
 			Uncompared: true,
-			Reason:     ack.Error,
+			Reason:     ackText,
 			At:         ackAt,
 		})
 	}
@@ -1208,7 +1237,7 @@ func (s *ManagedServer) handleConfigAck(name string, mc *rpc.MuxConn, ack fleet.
 				Device:  name,
 				Holding: true,
 				Version: ack.Version,
-				Reason:  ack.Error,
+				Reason:  ackText,
 				At:      ackAt,
 			})
 		}
@@ -1226,13 +1255,13 @@ func (s *ManagedServer) handleConfigAck(name string, mc *rpc.MuxConn, ack fleet.
 			Device:  name,
 			Holding: ack.Holding,
 			Version: ack.Version,
-			Reason:  ack.Error,
+			Reason:  ackText,
 			At:      ackAt,
 		})
 	}
 	if !ack.Holding && isResyncRejectKind(ack.RejectKind) {
 		s.doctor.clearRejected(name)
-		s.recordAckResyncFailure(name, ack, session, fleet.BoundAckError(ack.Error))
+		s.recordAckResyncFailure(name, ack, session, ackText)
 		s.refreshDeviceConfigAlarm(name)
 		expected, _ := s.svc.ExpectedChainHash(name)
 		return expected, nil
@@ -1241,7 +1270,7 @@ func (s *ManagedServer) handleConfigAck(name string, mc *rpc.MuxConn, ack fleet.
 	s.recordDeclaredRejection(name, ManagedRejectConfigRejected, ack.Error)
 	s.refreshDeviceConfigAlarm(name)
 	managedLogger().Warn("managed client rejected config", "code", CodeDoctorManagedClientRejected,
-		"name", name, "error", ack.Error)
+		"name", name, "error", ackText)
 	expected, _ := s.svc.ExpectedChainHash(name)
 	return expected, nil
 }
@@ -1628,8 +1657,10 @@ func (s *ManagedServer) pushConfigChangedWithTime(name string, takenAt time.Time
 		})
 		return // The server is stopping, which is not a fault of this client.
 	}
+	// The error can be the device's own answer, so its text is cut like an ack's.
+	sendErr := fleet.BoundAckError(strings.ToValidUTF8(err.Error(), "\uFFFD"))
 	var cause textbuf.Buffer
-	cause.Str("the push failed: ").Err(err)
+	cause.Str("the push failed: ").Str(sendErr)
 	closeErr := mc.Close()
 	closeErrText := ""
 	if closeErr == nil {
@@ -1645,7 +1676,7 @@ func (s *ManagedServer) pushConfigChangedWithTime(name string, takenAt time.Time
 			Device:        name,
 			NoticeVersion: changed.Version,
 			TakenAt:       takenAt,
-			SendErr:       err.Error(),
+			SendErr:       sendErr,
 			CloseErr:      closeErrText,
 		},
 	})

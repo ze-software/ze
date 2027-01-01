@@ -868,7 +868,8 @@ func TestRelayMonitorEvents(t *testing.T) {
 		defer worker.stop()
 
 		blocked := make(chan struct{})
-		t.Cleanup(sync.OnceFunc(func() { close(blocked) }))
+		releaseWrite := sync.OnceFunc(func() { close(blocked) })
+		t.Cleanup(releaseWrite)
 		stalledWriter := stallWriter{wait: blocked}
 
 		monErr := make(chan error, 1)
@@ -889,10 +890,6 @@ func TestRelayMonitorEvents(t *testing.T) {
 		require.Error(t, evErr)
 		assert.Contains(t, evErr.Error(), "stalled")
 
-		err := <-monErr
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "stalled")
-
 		select {
 		case gotCancel := <-canceled:
 			assert.Equal(t, opID, gotCancel)
@@ -900,7 +897,16 @@ func TestRelayMonitorEvents(t *testing.T) {
 			t.Fatal("hub did not send relay-cancel when consumer stalled")
 		}
 
-		// Session remains usable after stall cancellation.
+		// The device and the session are free, but the write still runs, and the
+		// consumer's stream may be closed as soon as RelayMonitor returns.
+		select {
+		case <-monErr:
+			t.Fatal("RelayMonitor returned while its write to the stalled consumer still ran")
+		case <-time.After(200 * time.Millisecond):
+			// The write ends only with releaseWrite, so the monitor must still wait.
+		}
+
+		// Session remains usable after stall cancellation, while the write still blocks.
 		resp, execErr := srv.RelayExecute(t.Context(), &RelayExecuteRequest{
 			Scope:       allowAllFleetScope(),
 			Actor:       "alice",
@@ -912,6 +918,11 @@ func TestRelayMonitorEvents(t *testing.T) {
 		})
 		require.NoError(t, execErr)
 		assert.Equal(t, plugin.StatusDone, resp.Status)
+
+		releaseWrite()
+		err := <-monErr
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stalled")
 	})
 
 	t.Run("hub 4 MiB cap truncates monitor stream and sends cancel", func(t *testing.T) {

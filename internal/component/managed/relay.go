@@ -646,9 +646,16 @@ func (s *relaySession) executeComplete(op *relayOperation, grant RelayGrant) *pl
 	return op.stoppedAnswer(answered, err)
 }
 
+// executeHelp answers the help of a command. Help only describes, so the granted
+// profile alone decides, as under operate. With the read limit, help on a command
+// that changes the device was refused with the advice to run that command.
 func (s *relaySession) executeHelp(op *relayOperation, grant RelayGrant) *plugin.Response {
+	class := relayClassOf(op.request.Class)
+	if class == RelayClassRead {
+		class = RelayClassOperate
+	}
 	admitted, refusal := AdmitRelayInspect(&RelayRequest{
-		Line: op.request.Command, Class: relayClassOf(op.request.Class), Client: s.client, HubAddress: s.hub,
+		Line: op.request.Command, Class: class, Client: s.client, HubAddress: s.hub,
 	}, grant, s.daemon.localAuthorizer(), s.daemon.dispatcher(), false)
 	if refusal != nil {
 		op.setAuditResult(audit.OutcomeDenied, "help refused before dispatch")

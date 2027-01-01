@@ -29,6 +29,10 @@ type DivergenceDecisionSpec struct {
 	WriteAt       time.Time
 }
 
+// isVersionTrackedTask reports whether the targets of task wait for a device to
+// take a configuration version. Only such a target may be closed by a
+// configuration write, by a device's answer to one, or by the end of its
+// declaration: a diagnostic run or a relayed command ends with its own result.
 func isVersionTrackedTask(task *FleetTask) bool {
 	if task == nil {
 		return false

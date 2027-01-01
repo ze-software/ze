@@ -157,7 +157,24 @@ type FleetTaskKindSpec struct {
 	CanCancel        bool
 	CanRetry         bool
 	MaxDevices       int
+	RetryMaxDevices  int // Zero means a retry has the bound of a start.
 	AnswerVisibility FleetTaskAnswerVisibility
+}
+
+// startDevicesMax answers how many devices one new task of this kind accepts.
+func (k *FleetTaskKindSpec) startDevicesMax() int {
+	if k.MaxDevices > 0 {
+		return k.MaxDevices
+	}
+	return FleetTaskTargetsMax
+}
+
+// retryDevicesMax answers how many devices one retry of this kind accepts.
+func (k *FleetTaskKindSpec) retryDevicesMax() int {
+	if k.RetryMaxDevices > 0 {
+		return k.RetryMaxDevices
+	}
+	return k.startDevicesMax()
 }
 
 // FleetTaskTargetInput describes one device target when starting a task.
@@ -309,7 +326,7 @@ type FleetTask struct {
 	IsPush                  bool                  `json:"is-push,omitempty"`
 	ClosedToNew             bool                  `json:"closed-to-new,omitempty"`
 	InterruptedOnRestart    bool                  `json:"interrupted-on-restart,omitempty"`
-	CanceledByOperator      bool                  `json:"canceled-by-operator,omitempty"`
+	CanceledByOperator      bool                  `json:"canceled-by-operator,omitempty"` // The whole task, not some of its devices.
 	NotSaved                bool                  `json:"not-saved,omitempty"`
 	CreatedSeq              uint64                `json:"created-seq"`
 	StartedAt               time.Time             `json:"started-at"`
@@ -499,11 +516,16 @@ type FleetTaskRetryLeftOut struct {
 }
 
 // FleetTaskRetryRequest describes a retry request for an existing failed or partly failed task.
+// RightCheck and Refuse run with the task store unlocked.
 type FleetTaskRetryRequest struct {
-	TaskID     string
-	Actor      string
-	Summary    string
+	TaskID  string
+	Actor   string
+	Summary string
+	// RightCheck says whether the retry may take one device, and why not.
 	RightCheck func(device string) (bool, string)
+	// Refuse is asked after each device. An error refuses the whole retry:
+	// RetryTask returns it, asks about no other device and creates no task.
+	Refuse func() error
 }
 
 // FleetTaskRetryResult describes the outcome of RetryTask.
@@ -579,6 +601,7 @@ var defaultTaskKinds = []FleetTaskKindSpec{
 		IsPush:           false,
 		CanCancel:        true,
 		CanRetry:         true,
+		RetryMaxDevices:  FleetTaskToolDevicesMax,
 		AnswerVisibility: TaskAnswerVisibilityRelayRead,
 	},
 	{
@@ -634,10 +657,7 @@ func (s *ManagedTaskStore) startTask(spec FleetTaskStartSpec, asPush bool) (Flee
 		}
 	}
 
-	limit := kindSpec.MaxDevices
-	if limit <= 0 {
-		limit = FleetTaskTargetsMax
-	}
+	limit := kindSpec.startDevicesMax()
 	if len(spec.Targets) == 0 {
 		return FleetTask{}, errors.New("cannot start a fleet task with no targets")
 	}
@@ -970,9 +990,68 @@ func (s *ManagedTaskStore) GetTask(id string) (FleetTask, error) {
 func (s *ManagedTaskStore) ListTasks() FleetTaskListResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := make([]FleetTask, 0, len(s.order))
+	return s.listTasksLocked(func(*FleetTask) bool { return true })
+}
+
+// FleetTaskFilter selects the tasks a reader wants a copy of.
+type FleetTaskFilter struct {
+	// Visible holds the devices the reader may see, and a task with none of them
+	// is not copied. It is data and no function, so that nothing asks an
+	// authorizer while the store is locked.
+	Visible map[string]bool
+	Kind    string // Empty selects every kind.
+	Device  string // Empty selects every device.
+}
+
+func (f *FleetTaskFilter) selects(task *FleetTask) bool {
+	if f.Kind != "" {
+		if task.Kind != f.Kind {
+			return false
+		}
+	}
+	if f.Device != "" {
+		if _, ok := task.lookupTargetIndex(f.Device); !ok {
+			return false
+		}
+	}
+	return slices.ContainsFunc(task.Targets, func(target *FleetTaskTarget) bool {
+		return f.Visible[target.Device]
+	})
+}
+
+// ListSelectedTasks is ListTasks for the tasks that filter selects. It copies no other one.
+func (s *ManagedTaskStore) ListSelectedTasks(filter FleetTaskFilter) FleetTaskListResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.listTasksLocked(filter.selects)
+}
+
+// ListStatus answers the truncation and degradation flags of ListTasks and copies no task.
+func (s *ManagedTaskStore) ListStatus() FleetTaskListResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.listTasksLocked(func(*FleetTask) bool { return false })
+}
+
+// TargetDevices answers the name of every device that a retained task targets.
+func (s *ManagedTaskStore) TargetDevices() map[string]struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	names := make(map[string]struct{})
+	for _, task := range s.order {
+		for _, target := range task.Targets {
+			names[target.Device] = struct{}{}
+		}
+	}
+	return names
+}
+
+func (s *ManagedTaskStore) listTasksLocked(selected func(*FleetTask) bool) FleetTaskListResult {
+	out := []FleetTask{}
 	for _, task := range slices.Backward(s.order) {
-		out = append(out, task.clone())
+		if selected(task) {
+			out = append(out, task.clone())
+		}
 	}
 	return FleetTaskListResult{
 		Tasks:             out,
@@ -1051,7 +1130,8 @@ func applyTargetUpdate(task *FleetTask, target *FleetTaskTarget, upd FleetTaskTa
 		target.AckVersion = upd.AckVersion
 	}
 	if upd.Reason != "" {
-		target.Reason = upd.Reason
+		// A device can choose this text, so it is cut to what the store keeps.
+		target.Reason, _ = boundJSONText(upd.Reason, FleetTaskReasonJSONMax)
 	}
 	if upd.NoVersionKind != "" {
 		target.NoVersionKind = upd.NoVersionKind
@@ -1166,8 +1246,10 @@ func (s *ManagedTaskStore) applyCancelDevicesLocked(taskID string, now time.Time
 		return nil, nil, ErrTaskCancelRefused
 	}
 	var canceled []string
+	wholeTask := true
 	for _, target := range task.Targets {
 		if allowed != nil && !allowed[target.Device] {
+			wholeTask = false
 			continue
 		}
 		switch target.State {
@@ -1192,7 +1274,11 @@ func (s *ManagedTaskStore) applyCancelDevicesLocked(taskID string, now time.Time
 		return nil, nil, ErrTaskCancelRefused
 	}
 	wasEnded := task.State.IsEnded()
-	task.CanceledByOperator = true
+	if wholeTask {
+		// Somebody who cancels some of the devices leaves the task to the others:
+		// their results decide how it ends.
+		task.CanceledByOperator = true
+	}
 	task.UpdatedAt = now
 	if allowed == nil {
 		task.EndedAt = now
@@ -1235,9 +1321,149 @@ func (s *ManagedTaskStore) ActiveTaskIDForDevice(device string) string {
 	return ""
 }
 
-// RetryTask atomically creates a new task over the retryable targets of an ended task unless a
+// taskRetryPlan is what one look at an ended task says about retrying it. It
+// holds copies only, so it stays readable after the store lock is released.
+type taskRetryPlan struct {
+	kindSpec  FleetTaskKindSpec
+	spec      FleetTaskStartSpec // Targets holds every device the retry may take.
+	coveredBy []string
+}
+
+// taskRetryVerdict is the judgement of one device of a retry.
+type taskRetryVerdict struct {
+	allowed       bool
+	reason        string
+	wantedVersion string
+}
+
+// planRetryLocked reads the targets of req.TaskID that no newer kept retry
+// covers, or refuses a task that cannot be retried. The caller MUST hold s.mu.
+func (s *ManagedTaskStore) planRetryLocked(req *FleetTaskRetryRequest) (taskRetryPlan, error) {
+	orig := s.tasks[req.TaskID]
+	if orig == nil {
+		return taskRetryPlan{}, ErrTaskNotFound
+	}
+	kindSpec, ok := s.LookupKind(orig.Kind)
+	if ok {
+		if !kindSpec.CanRetry {
+			return taskRetryPlan{}, ErrTaskRetryRefused
+		}
+	}
+	if orig.State.IsActive() {
+		return taskRetryPlan{}, ErrTaskRetryRefused
+	}
+
+	plan := taskRetryPlan{
+		kindSpec: kindSpec,
+		spec: FleetTaskStartSpec{
+			Kind:                    orig.Kind,
+			Actor:                   req.Actor,
+			Node:                    orig.Node,
+			Summary:                 req.Summary,
+			ToolID:                  orig.ToolID,
+			LabelLine:               orig.LabelLine,
+			LabelMasked:             orig.LabelMasked,
+			LabelTruncated:          orig.LabelTruncated,
+			RetryOf:                 orig.ID,
+			DivergenceAction:        orig.DivergenceAction,
+			DivergenceDeviceVersion: orig.DivergenceDeviceVersion,
+			DivergenceHubVersion:    orig.DivergenceHubVersion,
+		},
+	}
+	if plan.spec.Summary == "" {
+		plan.spec.Summary = "Retry of " + orig.ID
+	}
+	for _, target := range orig.Targets {
+		if !target.State.IsRetryable() {
+			continue
+		}
+		if blockerID, blocked := s.newestBlockingRetryLocked(orig.ID, target.Device); blocked {
+			plan.coveredBy = appendUnique(plan.coveredBy, blockerID)
+			continue
+		}
+		plan.spec.Targets = append(plan.spec.Targets, FleetTaskTargetInput{
+			Device:        target.Device,
+			Writer:        req.Actor,
+			State:         TaskTargetPending,
+			WantedVersion: target.WantedVersion,
+		})
+	}
+	return plan, nil
+}
+
+// judgeRetry asks req about each device of plan, and reads the configuration
+// version a configuration push has to deliver now. Both can take long (a remote
+// authorizer, the store), so the caller MUST NOT hold s.mu. It stops as soon as
+// the retry is refused or takes more devices than its kind allows.
+func (s *ManagedTaskStore) judgeRetry(req *FleetTaskRetryRequest, plan *taskRetryPlan) (map[string]taskRetryVerdict, error) {
+	limit := plan.kindSpec.retryDevicesMax()
+	verdicts := make(map[string]taskRetryVerdict, len(plan.spec.Targets))
+	allowedCount := 0
+	for i := range plan.spec.Targets {
+		target := &plan.spec.Targets[i]
+		verdict := taskRetryVerdict{allowed: true, wantedVersion: target.WantedVersion}
+		if req.RightCheck != nil {
+			verdict.allowed, verdict.reason = req.RightCheck(target.Device)
+		}
+		if req.Refuse != nil {
+			if err := req.Refuse(); err != nil {
+				return nil, err
+			}
+		}
+		if verdict.allowed && plan.spec.Kind == TaskKindConfigPush {
+			verdict = s.judgePushRetryVersion(target)
+		}
+		verdicts[target.Device] = verdict
+		if !verdict.allowed {
+			continue
+		}
+		allowedCount++
+		if allowedCount > limit {
+			return nil, opererr.New(
+				"the retry of "+req.TaskID+" takes more than "+formatIntString(limit)+" devices",
+				"one retry of this kind of task accepts at most "+formatIntString(limit)+
+					" devices: run the command again on a label that fewer devices carry. This command shows which devices failed",
+				"show fleet task "+req.TaskID,
+			)
+		}
+	}
+	return verdicts, nil
+}
+
+// judgePushRetryVersion answers the version a retried push has to deliver: the
+// one the hub serves the device now, because that is what the device fetches. A
+// store built with no reader of hub versions keeps the version of the first push.
+func (s *ManagedTaskStore) judgePushRetryVersion(target *FleetTaskTargetInput) taskRetryVerdict {
+	if s.hubVersion == nil {
+		return taskRetryVerdict{allowed: true, wantedVersion: target.WantedVersion}
+	}
+	version, known, err := s.hubVersion(target.Device)
+	if err != nil {
+		deviceConfigUnreadable(target.Device, err)
+		return taskRetryVerdict{reason: "the hub cannot read the configuration it holds for this device: run show doctor"}
+	}
+	if !known {
+		return taskRetryVerdict{reason: "the hub has no configuration for this device now: give it one, then retry"}
+	}
+	return taskRetryVerdict{allowed: true, wantedVersion: version}
+}
+
+// RetryTask creates a new task over the retryable targets of an ended task unless a
 // newer kept retry already holds a target open or settled it with a non-canceled result.
+// The devices are judged with the store unlocked, and the task is read again before the
+// retry is created, so what changed meanwhile decides.
 func (s *ManagedTaskStore) RetryTask(req FleetTaskRetryRequest) (FleetTaskRetryResult, error) {
+	s.mu.Lock()
+	plan, err := s.planRetryLocked(&req)
+	s.mu.Unlock()
+	if err != nil {
+		return FleetTaskRetryResult{}, err
+	}
+	verdicts, err := s.judgeRetry(&req, &plan)
+	if err != nil {
+		return FleetTaskRetryResult{}, err
+	}
+
 	now := s.currentTime().UTC()
 	if s.store != nil {
 		if err := s.reserveIfNeededForSync(); err != nil {
@@ -1246,95 +1472,42 @@ func (s *ManagedTaskStore) RetryTask(req FleetTaskRetryRequest) (FleetTaskRetryR
 	}
 
 	s.mu.Lock()
-	orig := s.tasks[req.TaskID]
-	if orig == nil {
+	plan, err = s.planRetryLocked(&req)
+	if err != nil {
 		s.mu.Unlock()
-		return FleetTaskRetryResult{}, ErrTaskNotFound
+		return FleetTaskRetryResult{}, err
 	}
-	kindSpec, ok := s.LookupKind(orig.Kind)
-	if ok {
-		if !kindSpec.CanRetry {
-			s.mu.Unlock()
-			return FleetTaskRetryResult{}, ErrTaskRetryRefused
-		}
-	}
-	if orig.State.IsActive() {
-		s.mu.Unlock()
-		return FleetTaskRetryResult{}, ErrTaskRetryRefused
-	}
-
-	var candidates []*FleetTaskTarget
-	var coveredBy []string
-	coveredSeen := make(map[string]struct{})
-	for _, target := range orig.Targets {
-		if !target.State.IsRetryable() {
-			continue
-		}
-		if blockerID, blocked := s.newestBlockingRetryLocked(orig.ID, target.Device); blocked {
-			if _, seen := coveredSeen[blockerID]; !seen {
-				coveredSeen[blockerID] = struct{}{}
-				coveredBy = append(coveredBy, blockerID)
-			}
-			continue
-		}
-		candidates = append(candidates, target)
-	}
-
+	coveredBy := plan.coveredBy
 	var authorized []FleetTaskTargetInput
 	var leftOut []FleetTaskRetryLeftOut
-	for _, cand := range candidates {
-		if req.RightCheck != nil {
-			allowed, why := req.RightCheck(cand.Device)
-			if !allowed {
-				leftOut = append(leftOut, FleetTaskRetryLeftOut{Device: cand.Device, Reason: why})
-				continue
-			}
+	for _, target := range plan.spec.Targets {
+		verdict, judged := verdicts[target.Device]
+		if !judged {
+			verdict.reason = "this device could be retried only after the check of this retry began: retry the task again"
 		}
-		authorized = append(authorized, FleetTaskTargetInput{
-			Device:        cand.Device,
-			Writer:        req.Actor,
-			State:         TaskTargetPending,
-			WantedVersion: cand.WantedVersion,
-		})
+		if !verdict.allowed {
+			leftOut = append(leftOut, FleetTaskRetryLeftOut{Device: target.Device, Reason: verdict.reason})
+			continue
+		}
+		target.WantedVersion = verdict.wantedVersion
+		authorized = append(authorized, target)
 	}
-
 	if len(authorized) == 0 {
 		s.mu.Unlock()
 		return FleetTaskRetryResult{LeftOut: leftOut, CoveredBy: coveredBy}, buildRetryRefusalErr(coveredBy, leftOut)
 	}
 
-	limit := kindSpec.MaxDevices
-	if limit <= 0 {
-		limit = FleetTaskTargetsMax
-	}
-	if len(authorized) > limit {
-		s.mu.Unlock()
-		return FleetTaskRetryResult{}, opererr.New(
-			"retry targets "+formatIntString(len(authorized))+" devices, above "+formatIntString(limit),
-			"retry accepts at most "+formatIntString(limit)+" devices",
-			"retry smaller batches or use request fleet command label",
-		)
-	}
-
-	spec := FleetTaskStartSpec{
-		Kind:           orig.Kind,
-		Actor:          req.Actor,
-		Node:           orig.Node,
-		Summary:        req.Summary,
-		ToolID:         orig.ToolID,
-		LabelLine:      orig.LabelLine,
-		LabelMasked:    orig.LabelMasked,
-		LabelTruncated: orig.LabelTruncated,
-		RetryOf:        orig.ID,
-		Targets:        authorized,
-	}
-	if spec.Summary == "" {
-		spec.Summary = "Retry of " + orig.ID
-	}
-	newTask, err := s.buildTaskFromSpec(spec, kindSpec, now)
+	plan.spec.Targets = authorized
+	newTask, err := s.buildTaskFromSpec(plan.spec, plan.kindSpec, now)
 	if err != nil {
 		s.mu.Unlock()
 		return FleetTaskRetryResult{}, err
+	}
+	if isVersionTrackedTask(newTask) {
+		// An answer the device gave before the retry says nothing about it.
+		for _, target := range newTask.Targets {
+			target.WriteAt = now
+		}
 	}
 	if err := s.checkStartBoundsLocked(newTask); err != nil {
 		s.mu.Unlock()
@@ -1353,7 +1526,7 @@ func (s *ManagedTaskStore) RetryTask(req FleetTaskRetryRequest) (FleetTaskRetryR
 
 	inflightKeys := make([]string, 0, len(authorized))
 	for _, target := range authorized {
-		key := retryTargetKey(orig.ID, target.Device)
+		key := retryTargetKey(req.TaskID, target.Device)
 		inflightKeys = append(inflightKeys, key)
 		s.retryingTargets[key] = newTask.ID
 	}

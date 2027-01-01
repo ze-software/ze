@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/fleet"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 func (op *relayOperation) isMonitor() bool {
@@ -262,9 +263,16 @@ func (op *relayOperation) sendTerminalEvent(end fleet.RelayEnd, detail string) {
 	}
 	ctx, cancel := context.WithTimeout(op.session.ctx, op.session.pool.stopGrace)
 	defer cancel()
-	if _, err := op.session.mc.CallRPC(ctx, fleet.VerbRelayEvent, ev); err != nil {
-		op.session.reportUnsent(err)
+	_, err := op.session.mc.CallRPC(ctx, fleet.VerbRelayEvent, ev)
+	if err == nil {
+		return
 	}
+	// The hub got the event and refused it, so the connection works. It does that
+	// for each monitor it ended itself, such as one its operator stopped.
+	if _, refused := errors.AsType[*rpc.RPCCallError](err); refused {
+		return
+	}
+	op.session.reportUnsent(err)
 }
 
 type relayEventWriter struct {

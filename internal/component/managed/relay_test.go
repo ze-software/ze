@@ -309,6 +309,24 @@ func TestRelayGrantAndHubScope(t *testing.T) {
 		assert.Equal(t, 1, helpAns.records)
 	})
 
+	// MUTATION: judge help by the class of the request in executeHelp: the device
+	// refuses it, and its fix is the line that runs the command.
+	t.Run("help on a command that changes the device describes it", func(t *testing.T) {
+		device := newRelayDevice(t)
+		daemon := device.daemon()
+		daemon.Help = func(_ context.Context, caller plugin.CallerIdentity, line string) (*plugin.Response, error) {
+			if !caller.Authorizer.Authorize(caller.Username, caller.RemoteAddr, line, false) {
+				return nil, plugindispatch.ErrUnauthorized
+			}
+			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"command": line}), nil
+		}
+		hub, _ := relayHubSession(t, granted("admin"), daemon, newTestRelayPool(t))
+		request := relayAsk(1, fleet.RelayClassRead, "request shutdown")
+		request.Kind = fleet.RelayKindHelp
+		assert.Equal(t, relayed{records: 1}, askRelay(t.Context(), hub, request))
+		assert.Empty(t, device.ran)
+	})
+
 	// MUTATION: answer d.dispatcher with no check of Dispatch in
 	// RelayDaemon.dispatcher, or drop the pool check of admit: the device panics.
 	t.Run("a daemon that lends nothing", func(t *testing.T) {
@@ -1148,6 +1166,45 @@ func TestRelayMonitorEvents(t *testing.T) {
 		for _, entry := range entries {
 			assert.Equal(t, audit.OutcomeDenied, entry.Outcome)
 		}
+	})
+
+	// MUTATION: report every error of the last event in sendTerminalEvent.
+	t.Run("a monitor the hub canceled reports no connection fault", func(t *testing.T) {
+		const prefix = "monitor test relay canceled"
+		registerTestMonitor(t, prefix, func(ctx context.Context, _ plugindispatch.Runtime, _ io.Writer, _ string, _ command.ValidatedArgs) error {
+			<-ctx.Done()
+			return ctx.Err()
+		})
+		logged := captureLog(t)
+		device := newRelayDevice(t)
+		daemon := device.daemon()
+		daemon.Stream = testStreamDispatcher(device.dispatcher)
+		pool := newTestRelayPool(t)
+		hub, stop := relayHubSession(t, relayAdminGrant(t), daemon, pool)
+
+		// The hub forgets a monitor when its operator stops it, so it refuses the
+		// last event of that monitor.
+		ends := make(chan *rpc.Request, 1)
+		unregister, err := hub.RegisterIndependentRequestHandler(fleet.VerbRelayEvent, func(req *rpc.Request) error {
+			ends <- req
+			return nil
+		})
+		require.NoError(t, err)
+		defer unregister()
+
+		got := askRelay(t.Context(), hub, monitorRelayAsk(30, prefix))
+		require.NoError(t, got.err)
+		require.Empty(t, got.message)
+		require.NoError(t, cancelRelay(t, hub, 30))
+		select {
+		case req := <-ends:
+			require.NoError(t, hub.SendError(t.Context(), req.ID, "unknown relay monitor operation"))
+		case <-time.After(holdWait):
+			t.Fatal("the device did not end the monitor")
+		}
+		awaitReleased(t, pool) // the worker handled the refusal
+		stop()
+		assert.NotContains(t, logged.String(), "could not send its hub")
 	})
 
 	// MUTATION: ignore 4 MiB monitor output budget on the device.

@@ -1113,8 +1113,12 @@ read-buffer memory is bounded by declared clients times `managedReadMax`. A line
 past `managedReadMax` closes that client's connection, records `ManagedRejectOversize`
 under `doctor-managed-client-rejected`, and leaves all other clients running. On
 the client side, `SendConfigAck` bounds `ConfigAck.Error` to `fleet.AckErrorMax`
-(1,024 UTF-8 bytes) with a truncation marker (`... (truncated)`). The client's
-inbound reader stays at `rpc.MaxMessageSize` (16 MiB) so the hub can serve
+(1,024 UTF-8 bytes) with a truncation marker (`... (truncated)`). For its
+tasks and its log, the hub cuts the text of each ack, and of each `config-changed` a
+client refuses, to the same bound (`handleConfigAck`, `pushConfigChangedWithTime`),
+because a client that is not Ze's may not. It refuses a `config-fetch` or a `config-ack` whose `version`, `chain-hash`
+or `reject-kind` is longer than 64 bytes (`deviceIdentifiersFit`), and keeps the
+session. The client's inbound reader stays at `rpc.MaxMessageSize` (16 MiB) so the hub can serve
 configurations larger than `HeldConfigMax`.
 <!-- source: internal/component/managed/hub/managed_serve.go -- managedMaxHandshakes, managedReadMax, handleConn -->
 <!-- source: pkg/fleet/envelope.go -- AckErrorMax, BoundAckError -->
@@ -1577,6 +1581,9 @@ change collector (`ManagedChangeCollector`).
   `relayed-command`, `rollout-batch`, and `software-update`. Task aggregate
   state is derived from target counts via `DeriveTaskState` (`pending`,
   `running`, `waiting`, `succeeded`, `failed`, `partly-failed`, `canceled`).
+  A task is canceled by an operator only when the cancel covered every device of it
+  (`CanceledByOperator`). After a cancel of some of its devices, the results of the
+  others decide its state.
   Operations on a single device that answer the caller immediately carry
   `AnswersCallerAtOnce` on `RPCRegistration` instead of creating tasks.
 - **Bounds and durability:** At most 24 active operator tasks, 8 active push
@@ -1586,7 +1593,20 @@ change collector (`ManagedChangeCollector`).
   (200 per diagnostic run or diagnostic/relay retry), and 16 KiB per target answer
   (4 MiB per task, falling back to 1 KiB caps). Sequence numbers reserve
   256-ID blocks via a durable high-water mark (`KeyFleetTaskMark`); store failures
-  fall back to `task-x<128-bit>` IDs and set `NotSaved`.
+  fall back to `task-x<128-bit>` IDs and set `NotSaved`. The reason of a target is
+  cut to 1,024 bytes of JSON text, because a device can choose it.
+- **Which tasks a configuration closes:** A configuration write, a device's answer to
+  one and the removal of a device close only the targets that wait for a
+  configuration version: a push, the retry of a push and a divergence decision
+  (`isVersionTrackedTask`). A diagnostic run or a relayed command goes on.
+- **Retry:** `RetryTask` copies the failed targets, asks for the right on each device
+  with the task store unlocked, because a remote authorizer can be slow, and reads the
+  task again before it creates the new one. A device that another retry took meanwhile
+  is not retried twice. `FleetTaskRetryRequest.Refuse` refuses the whole retry before
+  a task exists. A retried push waits for the version the hub serves the device at that
+  moment, and leaves out a device the hub has no configuration for. The stored header
+  keeps the action and both versions of a divergence decision, so it can be retried
+  after a restart of the hub.
 - **Commit attribution and push queue:** `CommitDeviceConfig` places a scoped
   writer mark before calling a write so `observeClientConfigWrite` attributes
   pushes to their operator without blocking commit or delivery. Three of four
@@ -1598,8 +1618,23 @@ change collector (`ManagedChangeCollector`).
   with sealed constant-length cursors and per-device/account drop tracking
   (4,096 devices, 1,024 accounts). `show fleet task` enforces per-device read
   scoping, `can-cancel`/`can-retry` local eligibility, and `AnswerVisibility`.
+  The list copies only the tasks the caller may see (`ListSelectedTasks`), and the
+  answer about one task copies that task alone (`ListStatus`).
   `request fleet task id cancel/retry` and `request fleet tool id run` enforce
   local and request authorizer rights and record per-device audit entries.
+- **Text of a relay task:** The command line of a `relayed-command` task is kept in
+  `LabelLine` only, and never in the stored summary, which the task-ended notice
+  copies. `show fleet task` adds the line to the summary for an account with the relay
+  read right on a device of the task, and shows every other account a note in the place
+  of both. Without that right on a device, its answer is withheld, and so is the reason
+  of a target that succeeded or failed: the store does not keep whether the device or
+  the hub wrote it. Only the hub writes the reason of a target in another state, such as
+  a canceled one, so that stays visible.
+- **Execution and cancel:** `relayTaskExecution` runs every relay task: a tool run, a
+  retry and a label command. Each device has its own context. A cancel stops the
+  devices that the account may see, and the work on the others goes on until the task
+  ends. The cancel writes the store before it looks for the execution, and the execution
+  reads the store after it registered, so a cancel between the two is not lost.
 <!-- source: internal/component/managed/hub/managed_tasks.go -- ManagedTaskStore, DeriveTaskState, defaultTaskKinds, RetryTask, CancelTaskForDevices -->
 <!-- source: internal/component/managed/hub/managed_tasks_store.go -- Start, Stop, Flush, reserveBlockSync -->
 <!-- source: internal/component/managed/hub/managed_tasks_push.go -- CommitDeviceConfig -->
@@ -1607,7 +1642,9 @@ change collector (`ManagedChangeCollector`).
 <!-- source: internal/component/managed/hub/managed_changes.go -- ManagedChangeCollector, RecordAlarmChange, RecordTaskEnded -->
 <!-- source: internal/component/managed/cmd_tasks.go -- handleFleetTask, taskKindMetadata, taskCanRetry -->
 <!-- source: internal/component/managed/cmd_tasks_actions.go -- handleFleetTaskCancel, handleFleetTaskRetry -->
-<!-- source: internal/component/managed/cmd_tool.go -- handleFleetToolRun, DeviceWideTools -->
+<!-- source: internal/component/managed/cmd_tasks.go -- buildTaskTargetRow, hubWroteRelayReason -->
+<!-- source: internal/component/managed/cmd_tool.go -- handleFleetToolRun, DeviceWideTools, relayTaskExecution -->
+<!-- test: internal/component/managed/cmd_relay_task_test.go TestCancelStopsOnlyTheDevicesTheAccountSees, TestCancelBeforeTheWorkStartsIsKept, TestRelayTextNeedsTheReadClass -->
 
 ### Fleet audit trail
 
@@ -2285,6 +2322,9 @@ command. The class can only take away from what the profile allows:
 | `operate` | Every command |
 | None, or one the device does not know | Nothing |
 
+Help runs nothing, so the class does not limit it: `help` describes every command
+the profile allows, one that changes the device included.
+
 A command that only a plugin declares needs `operate`, because a plugin does not
 say which of its commands only read. The class limit is an authorizer in front of
 the profile (`relayAuthorizer`), so it also judges a command that another one
@@ -2317,8 +2357,11 @@ whatever the grant and the class are. A user of the device can still make them:
 - `request fleet disable`
 - a write or a removal, with `update data key` or `delete data key`, of a key that
   holds how the device follows its hub: `meta/instance/managed`, the name of the
-  device (`meta/instance/name`), and `address`, `token`, `ca`, `trust` and
-  `dns-server` under `meta/managed/hub/`
+  device (`meta/instance/name`), whether the local administrator is turned off
+  (`meta/instance/admin-disabled`), and every key under `meta/managed/`
+- a removal, with `delete data key`, of a part of the local administrator's login
+  (`username`, `password` and `authorized-keys` under `meta/auth/local/`). A device
+  that lost its hub would have no way in
 - a restore of the whole store (`request data restore path <file> full`). It also
   replaces the managed flag, the address of the hub and the secret for it
 
@@ -2326,17 +2369,19 @@ whatever the grant and the class are. A user of the device can still make them:
 halt` also lets the hub stop Ze. Somebody must then start it on the device.
 
 **What outlasts the grant.** A profile that allows `update data key` also allows a
-write of the local administrator's password (`meta/auth/local/password`). That
-password still works after the grant is removed.
+write of the local administrator's login: the name, the password and the SSH keys
+(`username`, `password` and `authorized-keys` under `meta/auth/local/`). What the hub
+wrote still works after the grant is removed. A value the device cannot read, such as
+a password that is no hash, leaves the device with no local administrator.
 <!-- source: internal/component/managed/relay_grant.go -- RelayGrant, ResolveRelayGrant -->
 <!-- source: internal/component/managed/relay_authorizer.go -- relayAuthorizer, RelayClass, bindRelayProfile, relayCommandKind -->
 <!-- source: internal/component/managed/relay_command.go -- AdmitRelayCommand, RelayCommand, isRelayedCall -->
 <!-- source: internal/component/managed/hub/relay_surface.go -- RelaySurface -->
 <!-- source: internal/component/managed/cmd_fleet.go -- handleFleetDisable -->
-<!-- source: internal/component/config/storage/cli/data_rpc_relayed.go -- hubLinkKeys, hubLinkFromHubError, fullRestoreFromHubError -->
+<!-- source: internal/component/config/storage/cli/data_rpc_relayed.go -- hubLinkKeys, hubLinkFromHubError, localLoginFromHubError, fullRestoreFromHubError -->
 <!-- source: pkg/zefs/keys.go -- KeyInstanceManaged, KeyLocalAdminPassword -->
 <!-- test: internal/component/managed/relay_authorizer_test.go TestRelayAuthorizerInterfaces, TestRelayNestedCommandIsLimited, TestRelayNestedRelayIsRefused, TestResolveRelayGrant, TestAdmitRelayCommandRefusals, TestRelayRefusalSaysAValueIsHidden -->
-<!-- test: internal/component/config/storage/cli/data_rpc_relayed_test.go TestManagedFlagRefusedToAHub, TestFullRestoreRefusedToAHub -->
+<!-- test: internal/component/config/storage/cli/data_rpc_relayed_test.go TestManagedFlagRefusedToAHub, TestLocalLoginRemovalRefusedToAHub, TestFullRestoreRefusedToAHub -->
 <!-- test: internal/component/managed/cmd_relay_test.go TestRelayedFleetDisableRefused -->
 <!-- test: cmd/ze/hub/relay_authority_test.go TestRelayGrantOnTheLiveLocalAuthorizer -->
 
@@ -2364,9 +2409,15 @@ contract used by web and CLI consumers.
   `run`, `operate`, and `help` declare `AnswersCallerAtOnce: true` (answering
   the caller directly with `command.relay` audit records instead of opening a
   task), while `label run` (`AnswersCallerAtOnce: false`) fans out read-only
-  operations in deterministic sorted device-name order (max 8 in-flight,
-  truncating once total output exceeds 4 MiB). All handlers set `HandlerTimeout`
-  (`5m10s`) above the relay deadline plus grace.
+  operations (max 8 in-flight) and answers in sorted device-name order. It opens its
+  `relayed-command` task before it asks the first device, so the task can be read and
+  canceled while it runs, and it is refused, asking no device, when the task cannot
+  start (24 active operator tasks) or the hub cannot record it in its store. The rows kept for the caller never exceed 4 MiB
+  while the devices answer (`relayGroupAnswers`): rows past the limit are omitted from
+  the end of the name order, and a device whose row is already omitted is not asked. A
+  device whose answer was partial, cut or broken off is not `done`, in its row and in
+  the task. All handlers set `HandlerTimeout` (`5m10s`) above the relay deadline plus
+  grace.
 - **On-request completion and help:** Hub path values (`CompleteRelayDevices`,
   `CompleteRelayLabels`) answer directly from hub state with zero device RPCs and
   exclude reserved verbs (`run`, `operate`, `help`). Inner-line Tab or `?` completion
@@ -2380,16 +2431,34 @@ contract used by web and CLI consumers.
   per device (`HubRelayMaxPerDevice`) and 64 across the hub (`HubRelayMaxTotal`),
   refusing excess requests immediately without blocking config pushes. While
   draining streamed or document answers via `MuxConn.CallAnswer`, the hub
-  counts encoded bytes itself and detaches immediately past
+  counts the bytes of the records itself and detaches immediately past
   `fleet.RelayOutputBytesMax` (4 MiB), sends `relay-cancel`, frees its slot,
-  and preserves complete pre-cap records alongside a truncation fault. Caller
+  and preserves complete pre-cap records alongside a truncation fault. It also
+  detaches when the records take more than 16 MiB of its memory
+  (`hubRelayHeldBytesMax`), where each record counts 96 bytes beside its own, so
+  a device cannot fill the hub with tiny rows. Run, help, completion and the
+  opening of a monitor share this drain (`drainRelayRecords`). Caller
   cancellation and session disconnect end waiting operations cleanly within the
   wait grace.
+- **Monitor output:** `RelayMonitor` never returns while a write to its consumer
+  runs (`monitorWriter`), because the API and the interactive session close their
+  stream when it returns. A monitor whose consumer takes nothing for
+  `HubRelayMonitorStallTimeout` (10 seconds) is canceled on the device and gives
+  its slot back at once. The call then waits for its consumer to take the text,
+  cancel or disconnect, as every other streaming handler does.
+- **Text for a terminal:** The hub removes the control characters of monitor text and
+  of the errors and warnings of `run`, `operate` and `help`, all but newline and tab,
+  so a device cannot send raw escape sequences to the operator's terminal
+  (`monitorTerminalText`, `relayDeviceText`). Rows and documents stay as the device
+  sent them, because they are JSON, which escapes those characters. `| text` and
+  `| table` remove them when they print a value (`terminalText`).
 - **Audit and device-name guard:** Every hub attempt writes one
   `command.relay` (`FleetAuditCommandRelay`) entry carrying `op-id` (matching
   the device's `ActionCommandRelay` entry when sent), device, actor, surface,
   outcome (`success`, `denied`, `error`), relay command path, and class, with
-  no inner command arguments. Both hub admission refusals and pre-dispatch
+  no inner command arguments. Only a complete answer is a `success`: one that
+  failed, was cut or was broken off is an `error` with its reason
+  (`recordRelayVerdict`). Both hub admission refusals and pre-dispatch
   command refusals (`ObserveRefusal` on `run`/`operate`) flow through
   `relayRefusalRecorder`, listing at most 24 entries per account per hour (with
   `refusal-limit-until` on the 24th) and emitting one summary entry on expiry or
@@ -2409,7 +2478,9 @@ contract used by web and CLI consumers.
 <!-- source: cmd/ze/hub/relay_completion.go -- relayCommandCompleter, relayCommandHelper -->
 <!-- test: internal/component/aaa/local_scope_test.go TestFleetRelayClassTokens -->
 <!-- test: internal/component/managed/hub/fleet_visibility_test.go TestFleetRelayClassCheck, TestFleetHubScope -->
+<!-- source: internal/component/managed/hub/managed_relay_monitor.go -- ManagedServer.RelayMonitor, monitorWriter, monitorTerminalText -->
 <!-- test: internal/component/managed/hub/managed_relay_test.go TestRelayAdmissionAndCancel, TestRelayAnswerBounds, TestRelayAuditAndCapabilities -->
+<!-- test: internal/component/managed/hub/managed_relay_bounds_test.go TestRelayMonitorJoinsItsWrite, TestRelayMonitorTextIsSafeForATerminal, TestRelayRecordsAreBoundedInMemory, TestRelayIncompleteAnswerIsAudited -->
 <!-- test: internal/component/managed/hub/managed_relay_refusals_test.go TestRelayRefusalRecorder -->
 <!-- test: internal/component/managed/cmd_relay_test.go TestRelayCommandGrantAndHubScope, TestRelayCommandObserverAndRefusalAudit, TestRelayGroupResult -->
 <!-- test: cmd/ze/hub/relay_refusal_audit_test.go TestRelayRefusedLineAudit -->

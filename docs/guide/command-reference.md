@@ -2047,7 +2047,7 @@ ze cli -c 'request fleet command label rack=r1 run "show fleet"'
 | `device <name> run "<cmd>"` | Execute a read-only command on `<name>` (`read` class). Streaming-only commands are refused (`monitor fleet command` runs monitors). |
 | `device <name> operate "<cmd>"` | Execute a state-changing or operational command on `<name>` (`operate` class), subject to the device's `relay-profile`. |
 | `device <name> help ["<prefix>"]` | Fetch command help from `<name>` for an optional command prefix (`read` class). |
-| `label <key=value> run "<cmd>"` | Fan out a read-only command across every connected, authorized device carrying `<key=value>` (returning per-device results bounded at 4 MiB total). |
+| `label <key=value> run "<cmd>"` | Fan out a read-only command across every connected, authorized device carrying `<key=value>` (returning per-device results bounded at 4 MiB total). It runs as a fleet task that `show fleet task` lists and `request fleet task` cancels while it runs, and is refused when 24 operator tasks are active or the hub cannot record the task in its store. |
 
 Single-device `run`, `operate`, and `help` answer their caller at once and open no
 background task; each relayed execution is bounded on the device by up to four

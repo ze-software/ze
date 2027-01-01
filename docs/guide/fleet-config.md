@@ -1170,7 +1170,7 @@ result for each device. Four kinds of work open a task:
 | `config-push` | A new version of a device's configuration on the hub. Changes to several devices within five minutes can share one task |
 | `divergence-resolution` | `update fleet divergence name <client> adopt` and `request fleet divergence name <client> revert` |
 | `diagnostic-run` | `request fleet tool id <tool> run <devices>` and the Fleet UI **Run diagnostic** action (at most 200 devices) |
-| `relayed-command` | `request fleet command label <key=value> run`, recorded with per-device answers |
+| `relayed-command` | `request fleet command label <key=value> run`, recorded with per-device answers. Ze refuses the command, and asks no device, when the hub cannot record its task |
 
 List the tasks, newest first, or open one to read its result for each device:
 
@@ -1184,8 +1184,10 @@ show fleet task | limit id task-12
 `actor`, `cursor`, `device`, `id`, `kind` and `state`. One answer holds the results of
 at most 128 devices. When `has-more` is true, repeat the command with `| limit id` and
 `| limit cursor <cursor>`. You see a task only when you may read one of its devices,
-and its counts cover only the devices you may read. The answers of a
-`relayed-command` task also need the right to run read commands on the device.
+and its counts cover only the devices you may read. The answers and the failure reasons
+of a `diagnostic-run` or `relayed-command` task also need the right to run read commands
+on the device, and the command line of a `relayed-command` task needs that right on one
+of its devices. Without it, Ze shows a note that says so.
 
 A task is `pending`, `running`, `waiting`, `succeeded`, `failed`, `partly-failed` or
 `canceled`. A configuration push to a device that is not connected is `waiting`: the
@@ -1207,16 +1209,20 @@ request fleet task id task-12 retry
 
 You need the right to do the same work on each device again. The answer lists the
 devices it left out and why. A device that a newer retry already covers is not tried
-twice. A divergence is retried only while the device and the hub still hold the
-versions that the decision named.
+twice. A configuration push is retried with the configuration the hub holds for the
+device now, not the one that failed. A divergence is retried only while the device and
+the hub still hold the versions that the decision named.
 
 `request fleet task id <id> retry` re-runs a `diagnostic-run` task using the
 tool's current registered command (refused if the tool no longer exists), and
 re-runs a `relayed-command` task when its kept command line was neither masked
 nor truncated at 1,024 JSON bytes (at most 200 devices; otherwise type
 `request fleet command label` again). `request fleet task id <id> cancel` stops
-an active `diagnostic-run` or `relayed-command` task; it does not stop a
-configuration push or a divergence decision.
+an active `diagnostic-run` or `relayed-command` task on the devices that you may read,
+and the work on its other devices goes on. The results of those then decide how the task
+ends. The task is `canceled` when an account that may read all its devices cancels it,
+or when every one of its devices was canceled. A cancel does not stop a configuration
+push or a divergence decision.
 <!-- source: internal/component/managed/cmd_tasks_actions.go -- handleFleetTaskRetry, handleFleetTaskCancel, checkRetryDeviceRightAndPrecondition, executeRetrySideEffect -->
 <!-- source: internal/component/managed/hub/managed_tasks.go -- RetryTask, CancelTaskForDevices, IsRetryable -->
 

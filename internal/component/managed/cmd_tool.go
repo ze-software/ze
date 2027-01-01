@@ -2,6 +2,7 @@
 // Design: docs/architecture/fleet-config.md -- diagnostic-run task execution and relay class enforcement
 // Design: docs/architecture/aaa-tacacs.md -- 200-device TACACS+ argument bound and non-accounted per-device authorization checks
 // Related: register.go -- init invokes registerToolCommands
+// Related: cmd_relay.go -- ExecuteRelayGroupRead runs a label command through relayTaskExecution
 
 package managed
 
@@ -12,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -41,6 +41,7 @@ const (
 
 	reasonNoRelayReadClass = "caller lacks relay read class on this device"
 	reasonGroupBytes4MiB   = "relay group output reached 4 MiB limit"
+	reasonRelayTimedOut    = "the command reached its time limit before the device gave its whole answer"
 )
 
 // DeviceWideTool describes one registered read-only diagnostic tool usable
@@ -516,12 +517,12 @@ func (r *relayTaskRegistry) remove(taskID string, exec *relayTaskExecution) {
 	r.mu.Unlock()
 }
 
-func (r *relayTaskRegistry) cancel(taskID string) {
+func (r *relayTaskRegistry) cancel(taskID string, devices []string) {
 	r.mu.Lock()
 	exec := r.tasks[taskID]
 	r.mu.Unlock()
 	if exec != nil {
-		exec.requestCancel()
+		exec.cancelDevices(devices)
 	}
 }
 
@@ -534,29 +535,41 @@ func (r *relayTaskRegistry) wait(taskID string) {
 	}
 }
 
-func cancelActiveRelayTask(taskID string) {
-	activeRelayTasks.cancel(taskID)
+// cancelActiveRelayTask stops the work of taskID on devices. The caller MUST
+// have canceled those targets in the task store first (see register).
+func cancelActiveRelayTask(taskID string, devices []string) {
+	activeRelayTasks.cancel(taskID, devices)
 }
 
 func waitActiveRelayTask(taskID string) {
 	activeRelayTasks.wait(taskID)
 }
 
+// relayTaskExecution runs one read command on the devices of one fleet task and
+// records each outcome in its target. Every relay task goes through it: a tool
+// run and a retry run it in the background, and a label command runs it in the
+// request and answers with the rows of group. register MUST be called before
+// runCoordinator.
 type relayTaskExecution struct {
+	srv          *managedhub.ManagedServer // nil means the serving hub
 	store        *managedhub.ManagedTaskStore
 	taskID       string
 	cmdPath      string
 	toolID       string
+	label        string
 	innerCommand string
 	scope        managedhub.FleetDeviceScope
 	actor        string
 	surface      string
 	devices      []string
+	group        *relayGroupAnswers // nil when no caller waits for the rows
 	ctx          context.Context
 	cancel       context.CancelFunc
 	done         chan struct{}
 
-	canceled atomic.Bool
+	deviceMu sync.Mutex
+	canceled map[string]struct{}           // devices an operator canceled
+	inFlight map[string]context.CancelFunc // devices a worker is asking
 
 	budgetMu        sync.Mutex
 	usedBytes       int64
@@ -579,7 +592,6 @@ func startRelayTaskExecution(
 	if len(devices) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), fleet.RelayDurationMax)
 	exec := &relayTaskExecution{
 		store:        store,
 		taskID:       taskID,
@@ -590,17 +602,80 @@ func startRelayTaskExecution(
 		actor:        actor,
 		surface:      surface,
 		devices:      slices.Clone(devices),
-		ctx:          ctx,
-		cancel:       cancel,
-		done:         make(chan struct{}),
 	}
-	activeRelayTasks.add(exec)
+	exec.register(context.Background())
 	go exec.runCoordinator()
 }
 
-func (r *relayTaskExecution) requestCancel() {
-	r.canceled.Store(true)
-	r.cancel()
+// register makes the execution reachable for a cancel, under the time limit of
+// one relayed command. The task is visible before its execution is registered,
+// so register then reads the task back for the targets canceled in between. A
+// cancel writes the store before it looks for the execution, so each cancel is
+// seen here or reaches cancelDevices.
+func (r *relayTaskExecution) register(parent context.Context) {
+	r.ctx, r.cancel = context.WithTimeout(parent, fleet.RelayDurationMax)
+	r.done = make(chan struct{})
+	r.canceled = make(map[string]struct{})
+	r.inFlight = make(map[string]context.CancelFunc, relayGroupMaxConcurrent)
+	activeRelayTasks.add(r)
+
+	task, err := r.store.GetTask(r.taskID)
+	// refuse-by-default: guards runCoordinator -- the store drops only ended tasks, so a missing one leaves no device to ask
+	if err != nil {
+		r.cancelDevices(r.devices)
+		return
+	}
+	var canceled []string
+	for _, target := range task.Targets {
+		if target.State == managedhub.TaskTargetCanceled {
+			canceled = append(canceled, target.Device)
+		}
+	}
+	r.cancelDevices(canceled)
+}
+
+// cancelDevices ends the work on devices: one that waits is never asked, and one
+// in flight ends now. The work on every other device goes on.
+func (r *relayTaskExecution) cancelDevices(devices []string) {
+	r.deviceMu.Lock()
+	defer r.deviceMu.Unlock()
+	for _, device := range devices {
+		r.canceled[device] = struct{}{}
+		if stop := r.inFlight[device]; stop != nil {
+			stop()
+		}
+	}
+}
+
+// beginDevice answers the context of the work on device, or false when an
+// operator canceled it. The check and the registration are one step, so a cancel
+// either stops the start or ends the context. The caller MUST call endDevice
+// after a true answer.
+func (r *relayTaskExecution) beginDevice(device string) (context.Context, bool) {
+	r.deviceMu.Lock()
+	defer r.deviceMu.Unlock()
+	if _, canceled := r.canceled[device]; canceled {
+		return nil, false
+	}
+	ctx, stop := context.WithCancel(r.ctx)
+	r.inFlight[device] = stop
+	return ctx, true
+}
+
+func (r *relayTaskExecution) endDevice(device string) {
+	r.deviceMu.Lock()
+	defer r.deviceMu.Unlock()
+	if stop := r.inFlight[device]; stop != nil {
+		stop()
+	}
+	delete(r.inFlight, device)
+}
+
+func (r *relayTaskExecution) isCanceled(device string) bool {
+	r.deviceMu.Lock()
+	defer r.deviceMu.Unlock()
+	_, canceled := r.canceled[device]
+	return canceled
 }
 
 func (r *relayTaskExecution) runCoordinator() {
@@ -629,34 +704,54 @@ func (r *relayTaskExecution) runCoordinator() {
 func (r *relayTaskExecution) runWorker(work <-chan string, wg *sync.WaitGroup) {
 	defer wg.Done()
 	for dev := range work {
-		if r.canceled.Load() {
-			r.markInterrupted(dev)
-			continue
-		}
-		if r.ctx.Err() != nil {
-			r.markInterrupted(dev)
-			continue
-		}
-		if r.isBudgetExhausted() {
-			_ = r.store.UpdateTarget(r.taskID, dev, managedhub.FleetTaskTargetUpdate{
-				State:  managedhub.TaskTargetFailed,
-				Reason: reasonGroupBytes4MiB,
-			})
-			continue
-		}
-		req := &managedhub.RelayExecuteRequest{
-			Scope:       r.scope,
-			Actor:       r.actor,
-			Surface:     r.surface,
-			CommandPath: r.cmdPath,
-			Device:      dev,
-			Tool:        r.toolID,
-			Class:       managedhub.FleetRelayClassRead,
-			Command:     r.innerCommand,
-		}
-		resp, err := managedhub.ManagedRelayExecute(r.ctx, req)
-		r.recordDeviceOutcome(dev, resp, err)
+		r.runDevice(dev)
 	}
+}
+
+func (r *relayTaskExecution) runDevice(dev string) {
+	ctx, started := r.beginDevice(dev)
+	if !started {
+		r.answerCanceled(dev)
+		return
+	}
+	defer r.endDevice(dev)
+	if r.ctx.Err() != nil {
+		r.recordNotReached(dev)
+		return
+	}
+	if r.isOutputFull(dev) {
+		r.updateTarget(dev, managedhub.TaskTargetFailed, reasonGroupBytes4MiB, "")
+		return
+	}
+	resp, err := r.askDevice(ctx, dev)
+	r.recordDeviceOutcome(dev, resp, err)
+}
+
+func (r *relayTaskExecution) askDevice(ctx context.Context, dev string) (*plugin.Response, error) {
+	req := &managedhub.RelayExecuteRequest{
+		Scope:       r.scope,
+		Actor:       r.actor,
+		Surface:     r.surface,
+		CommandPath: r.cmdPath,
+		Device:      dev,
+		Label:       r.label,
+		Tool:        r.toolID,
+		Class:       managedhub.FleetRelayClassRead,
+		Command:     r.innerCommand,
+	}
+	if r.srv != nil {
+		return r.srv.RelayExecute(ctx, req)
+	}
+	return managedhub.ManagedRelayExecute(ctx, req)
+}
+
+// isOutputFull reports whether an answer of dev could not be kept any more, so
+// the device is not asked.
+func (r *relayTaskExecution) isOutputFull(dev string) bool {
+	if r.group != nil {
+		return r.group.isCut(dev)
+	}
+	return r.isBudgetExhausted()
 }
 
 func (r *relayTaskExecution) isBudgetExhausted() bool {
@@ -666,70 +761,87 @@ func (r *relayTaskExecution) isBudgetExhausted() bool {
 	return exhausted
 }
 
-func (r *relayTaskExecution) markInterrupted(dev string) {
-	if r.canceled.Load() {
-		// store.CancelTaskForDevices already marked Pending/Running targets Canceled.
-		return
-	}
-	reason := "diagnostic tool execution ended before running"
+// answerCanceled gives the waiting caller the row of a canceled device. The
+// target needs no update: CancelTaskForDevices already ended it.
+func (r *relayTaskExecution) answerCanceled(dev string) {
+	r.keepRow(groupDeviceFailure(dev, "an operator canceled this device in fleet task "+r.taskID))
+}
+
+func (r *relayTaskExecution) recordNotReached(dev string) {
+	reason := "command canceled before reaching device " + configtext.QuoteCommandWord(dev)
 	if errors.Is(r.ctx.Err(), context.DeadlineExceeded) {
-		reason = "diagnostic tool execution timed out after 5m"
+		reason = "command timed out before reaching device " + configtext.QuoteCommandWord(dev)
 	}
-	_ = r.store.UpdateTarget(r.taskID, dev, managedhub.FleetTaskTargetUpdate{
-		State:  managedhub.TaskTargetFailed,
-		Reason: reason,
-	})
+	r.keepRow(groupDeviceFailure(dev, reason))
+	r.updateTarget(dev, managedhub.TaskTargetFailed, reason, "")
+}
+
+func (r *relayTaskExecution) keepRow(row RelayGroupDeviceResult) {
+	if r.group != nil {
+		r.group.keep(&row)
+	}
 }
 
 func (r *relayTaskExecution) recordDeviceOutcome(dev string, resp *plugin.Response, err error) {
-	if r.canceled.Load() {
-		return
-	}
-	if err != nil && errors.Is(r.ctx.Err(), context.DeadlineExceeded) {
-		_ = r.store.UpdateTarget(r.taskID, dev, managedhub.FleetTaskTargetUpdate{
-			State:  managedhub.TaskTargetFailed,
-			Reason: "diagnostic tool execution timed out after 5m",
-		})
+	if r.isCanceled(dev) {
+		r.answerCanceled(dev)
 		return
 	}
 	row := groupDeviceResultFromResponse(dev, resp, err)
-	answer := ""
-	if len(row.Data) > 0 {
-		answer = string(row.Data)
+	succeeded := relayRowSucceeded(row.Status)
+	if !succeeded {
+		if errors.Is(r.ctx.Err(), context.DeadlineExceeded) {
+			row.Error = reasonRelayTimedOut
+		}
+	}
+	r.keepRow(row)
+
+	answer := string(row.Data)
+	if r.group == nil {
+		partial, exhaustedBefore, exhaustedNow := r.reserveBudget(int64(len(answer)), answer)
+		if exhaustedBefore {
+			r.updateTarget(dev, managedhub.TaskTargetFailed, reasonGroupBytes4MiB, "")
+			return
+		}
+		if exhaustedNow {
+			r.updateTarget(dev, managedhub.TaskTargetFailed, reasonGroupBytes4MiB, partial)
+			return
+		}
 	}
 
-	partial, exhaustedBefore, exhaustedNow := r.reserveBudget(int64(len(answer)), answer)
-	if exhaustedBefore {
-		_ = r.store.UpdateTarget(r.taskID, dev, managedhub.FleetTaskTargetUpdate{
-			State:  managedhub.TaskTargetFailed,
-			Reason: reasonGroupBytes4MiB,
-		})
+	if succeeded {
+		r.updateTarget(dev, managedhub.TaskTargetSucceeded, row.Error, answer)
 		return
-	}
-	if exhaustedNow {
-		_ = r.store.UpdateTarget(r.taskID, dev, managedhub.FleetTaskTargetUpdate{
-			State:     managedhub.TaskTargetFailed,
-			Reason:    reasonGroupBytes4MiB,
-			HasAnswer: partial != "",
-			Answer:    partial,
-		})
-		return
-	}
-
-	st := managedhub.TaskTargetFailed
-	if row.Status == plugin.StatusDone || row.Status == "ok" {
-		st = managedhub.TaskTargetSucceeded
 	}
 	reason := row.Error
-	if st == managedhub.TaskTargetFailed && reason == "" {
+	if reason == "" {
 		reason = "device returned status " + row.Status
 	}
+	r.updateTarget(dev, managedhub.TaskTargetFailed, reason, answer)
+}
+
+// updateTarget records one outcome. The store queues updates until its next
+// write, so the texts are cut first to what it keeps: a queue of whole answers
+// would grow with the number of devices.
+func (r *relayTaskExecution) updateTarget(dev string, state managedhub.FleetTaskTargetState, reason, answer string) {
+	// The store adds its truncation mark only to an answer above its limit, so
+	// the cut leaves the answer just above it.
+	answer = cutRelayText(answer, managedhub.FleetTaskAnswerBytesMax+utf8.UTFMax)
 	_ = r.store.UpdateTarget(r.taskID, dev, managedhub.FleetTaskTargetUpdate{
-		State:     st,
-		Reason:    reason,
+		State:     state,
+		Reason:    cutRelayText(reason, managedhub.FleetTaskReasonJSONMax),
 		HasAnswer: answer != "",
 		Answer:    answer,
 	})
+}
+
+// cutRelayText bounds s and copies what it keeps, so the whole text is freed.
+func cutRelayText(s string, maxBytes int) string {
+	cut, truncated := boundJSONText(s, maxBytes)
+	if truncated {
+		return strings.Clone(cut)
+	}
+	return s
 }
 
 func (r *relayTaskExecution) reserveBudget(answerBytes int64, answer string) (partial string, alreadyExhausted, hitNow bool) {

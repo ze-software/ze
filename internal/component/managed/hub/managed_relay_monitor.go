@@ -8,10 +8,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -42,6 +46,98 @@ type hubPendingRelayEvent struct {
 type monitorWriteJob struct {
 	text string
 	res  chan<- error
+}
+
+var errMonitorWritePanicked = errors.New("the monitor output could not be written")
+
+// monitorWriter owns the one goroutine that writes the events of a monitor to
+// its consumer, so a consumer that takes nothing delays neither the session nor
+// the release of the relay slots.
+//
+// Lifecycle: the owner starts run once, sends one job at a time on jobs, and
+// MUST call stop before it returns to the code that lent output.
+type monitorWriter struct {
+	output io.Writer
+	jobs   chan monitorWriteJob
+	done   chan struct{}
+	// panicked is the panic of a write with its stack. It is read only after
+	// done is closed.
+	panicked string
+}
+
+func newMonitorWriter(output io.Writer) *monitorWriter {
+	return &monitorWriter{
+		output: output,
+		jobs:   make(chan monitorWriteJob),
+		done:   make(chan struct{}),
+	}
+}
+
+func (w *monitorWriter) run() {
+	defer close(w.done)
+	for job := range w.jobs {
+		job.res <- w.write(job.text)
+	}
+}
+
+func (w *monitorWriter) write(text string) (err error) {
+	defer func() {
+		if value := recover(); value != nil {
+			w.panicked = fmt.Sprint(value) + "\n" + string(debug.Stack())
+			err = errMonitorWritePanicked
+		}
+	}()
+	_, err = io.WriteString(w.output, text)
+	return err
+}
+
+// stop waits for a write that still runs, because the lender of output can close
+// it as soon as the monitor returns. Nothing here can interrupt that write: its
+// consumer ends it, by taking the text, by the cancellation of the stream, or by
+// closing its connection. A panic of a write continues in the caller, whose
+// stream boundary contains it.
+func (w *monitorWriter) stop() {
+	close(w.jobs)
+	<-w.done
+	if w.panicked != "" {
+		panic(w.panicked)
+	}
+}
+
+// relayTextUnreadable stands for a text of which monitorTerminalText left nothing. An
+// empty text would turn the refusal it carried into a success.
+const relayTextUnreadable = "the device sent a message with no readable text"
+
+// relayDeviceText is monitorTerminalText for the message of a finite relay answer.
+func relayDeviceText(text string) string {
+	clean := monitorTerminalText(text)
+	if clean == "" && text != "" {
+		return relayTextUnreadable
+	}
+	return clean
+}
+
+func relayDeviceTexts(texts []string) []string {
+	var clean []string
+	for _, text := range texts {
+		clean = append(clean, relayDeviceText(text))
+	}
+	return clean
+}
+
+// monitorTerminalText removes the control characters of text a device sent, all
+// but newline and tab: a terminal that prints the text would obey them.
+func monitorTerminalText(text string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n', r == '\t':
+			return r
+		case unicode.IsControl(r):
+			return -1
+		default: // every other character prints
+			return r
+		}
+	}, text)
 }
 
 type hubRelayMonitor struct {
@@ -343,6 +439,11 @@ func ManagedRelayMonitor(ctx context.Context, req *RelayExecuteRequest, output i
 // device, writes each incoming event to output before acknowledging it, enforces
 // ordinal ordering, output caps, and consumer stall cancellation, and records a
 // command.relay hub audit entry.
+//
+// It never returns while a write to output runs, so the caller can close output
+// after it. A monitor that ended while its consumer takes nothing has already
+// told the device and freed its relay slots, and then waits for that write as
+// every other streaming handler does (monitorWriter.stop).
 func (s *ManagedServer) RelayMonitor(ctx context.Context, req *RelayExecuteRequest, output io.Writer) error {
 	if req == nil {
 		return relayMissingRequestRefusal()
@@ -386,6 +487,9 @@ func (s *ManagedServer) RelayMonitor(ctx context.Context, req *RelayExecuteReque
 		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, reason)
 		return hubRelayBusyRefusal(req.Device, hitDevice, hitTotal, s.relay.maxPerDevice, s.relay.maxTotal)
 	}
+	writer := newMonitorWriter(output)
+	go writer.run()
+	defer writer.stop() // runs after the release below, so a stalled consumer holds no slot
 	defer s.relay.release(req.Device)
 
 	budget, refusal := relayExecutionBudget(ctx, req.Deadline)
@@ -403,7 +507,7 @@ func (s *ManagedServer) RelayMonitor(ctx context.Context, req *RelayExecuteReque
 		RemainingMilliseconds: max(uint64(1), uint64(budget/time.Millisecond)),
 	}
 
-	return s.dispatchRelayMonitor(ctx, mc, sessionDone, req, wireReq, budget, output)
+	return s.dispatchRelayMonitor(ctx, mc, sessionDone, req, wireReq, budget, writer.jobs)
 }
 
 func (s *ManagedServer) dispatchRelayMonitor(
@@ -413,7 +517,7 @@ func (s *ManagedServer) dispatchRelayMonitor(
 	req *RelayExecuteRequest,
 	wireReq fleet.RelayCommandRequest,
 	budget time.Duration,
-	output io.Writer,
+	writeJobs chan<- monitorWriteJob,
 ) error {
 	parentCtx := s.ctx
 	if parentCtx == nil {
@@ -458,7 +562,7 @@ func (s *ManagedServer) dispatchRelayMonitor(
 		if relayEndCause(endCause.Load()) == relayEndCallerCanceled {
 			return nil
 		}
-		return errors.New(resp.Error)
+		return errors.New(monitorTerminalText(resp.Error))
 	}
 
 	records, hubCut := drainRelayRecords(answer, s.relay.outputCap)
@@ -468,7 +572,7 @@ func (s *ManagedServer) dispatchRelayMonitor(
 		}
 		stopOpenWatch()
 		resp := s.buildRelayResponse(req, wireReq.ID, answer, records, true, relayEndCause(endCause.Load()), openCtx.Err() != nil, budget, mc, sessionDone, &cancelSent)
-		return errors.New(resp.Error)
+		return errors.New(monitorTerminalText(resp.Error))
 	}
 	stopOpenWatch()
 
@@ -477,14 +581,14 @@ func (s *ManagedServer) dispatchRelayMonitor(
 		if relayEndCause(endCause.Load()) == relayEndCallerCanceled {
 			return nil
 		}
-		return errors.New(resp.Error)
+		return errors.New(monitorTerminalText(resp.Error))
 	}
 	if answer.Verdict() == rpc.VerdictError {
 		resp := s.buildRelayResponse(req, wireReq.ID, answer, records, false, relayEndCause(endCause.Load()), openCtx.Err() != nil, budget, mc, sessionDone, &cancelSent)
-		return errors.New(resp.Error)
+		return errors.New(monitorTerminalText(resp.Error))
 	}
 
-	return s.consumeMonitorEvents(ctx, parentCtx, sessionDone, mc, &cancelSent, req, wireReq.ID, mon, output, budget)
+	return s.consumeMonitorEvents(ctx, parentCtx, sessionDone, mc, &cancelSent, req, wireReq.ID, mon, writeJobs, budget)
 }
 
 func (s *ManagedServer) consumeMonitorEvents(
@@ -496,22 +600,18 @@ func (s *ManagedServer) consumeMonitorEvents(
 	req *RelayExecuteRequest,
 	opID uint64,
 	mon *hubRelayMonitor,
-	output io.Writer,
+	writeJobs chan<- monitorWriteJob,
 	budget time.Duration,
 ) error {
 	deadlineTimer := time.NewTimer(budget)
 	defer deadlineTimer.Stop()
 	stallTimeout := s.relay.monitorTimeout()
 
-	writeJobs := make(chan monitorWriteJob)
-	writeQuit := make(chan struct{})
-	defer close(writeQuit)
-	go s.runMonitorWriter(output, writeJobs, writeQuit)
-
 	for {
 		pending, terminal, truncated := mon.snapshot()
 		if pending != nil {
-			if err := s.writeMonitorChunk(ctx, parentCtx, sessionDone, mc, cancelSent, req, opID, mon, pending, writeJobs, stallTimeout, budget); err != nil {
+			ended, err := s.writeMonitorChunk(ctx, parentCtx, sessionDone, mc, cancelSent, req, opID, mon, pending, writeJobs, stallTimeout, budget)
+			if ended {
 				return err
 			}
 			continue
@@ -557,18 +657,9 @@ func (s *ManagedServer) consumeMonitorEvents(
 	}
 }
 
-func (s *ManagedServer) runMonitorWriter(output io.Writer, jobs <-chan monitorWriteJob, quit <-chan struct{}) {
-	for {
-		select {
-		case <-quit:
-			return
-		case job := <-jobs:
-			_, err := io.WriteString(output, job.text)
-			job.res <- err
-		}
-	}
-}
-
+// writeMonitorChunk gives pending to the consumer and acknowledges it. ended says
+// that the monitor is over and already in the audit, also when err is nil: a caller
+// that canceled gets no error.
 func (s *ManagedServer) writeMonitorChunk(
 	ctx context.Context,
 	parentCtx context.Context,
@@ -581,9 +672,9 @@ func (s *ManagedServer) writeMonitorChunk(
 	pending *hubPendingRelayEvent,
 	writeJobs chan<- monitorWriteJob,
 	stallTimeout, budget time.Duration,
-) error {
+) (ended bool, err error) {
 	writeRes := make(chan error, 1)
-	writeJobs <- monitorWriteJob{text: pending.text, res: writeRes}
+	writeJobs <- monitorWriteJob{text: monitorTerminalText(pending.text), res: writeRes}
 
 	stallTimer := time.NewTimer(stallTimeout)
 	defer stallTimer.Stop()
@@ -596,17 +687,17 @@ func (s *ManagedServer) writeMonitorChunk(
 				s.sendRelayCancel(mc, sessionDone, opID)
 			}
 			s.recordRelayAudit(opID, req, FleetAuditOutcomeError, "monitor consumer write failed")
-			return err
+			return true, err
 		}
 		mon.ackPending(pending.reqID)
-		return nil
+		return false, nil
 	case <-stallTimer.C:
 		mon.failPending(pending.reqID, "monitor consumer stalled")
 		if cancelSent.CompareAndSwap(false, true) {
 			s.sendRelayCancel(mc, sessionDone, opID)
 		}
 		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, "monitor consumer stalled")
-		return opererr.New(
+		return true, opererr.New(
 			"monitor output consumer stalled on device "+configtext.QuoteCommandWord(req.Device),
 			"the consumer did not accept monitor output within "+stallTimeout.String()+", so the hub canceled the monitor",
 			"restart the monitor command once the consumer can accept output")
@@ -616,17 +707,17 @@ func (s *ManagedServer) writeMonitorChunk(
 			s.sendRelayCancel(mc, sessionDone, opID)
 		}
 		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, hubRelayCanceledByCaller)
-		return nil
+		return true, nil
 	case <-sessionDone:
 		mon.failPending(pending.reqID, "device disconnected")
 		refusal, reason := relayInterruptionRefusal(req.Device, relayEndSessionLost, false, budget, nil)
 		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, reason)
-		return refusal
+		return true, refusal
 	case <-parentCtx.Done():
 		mon.failPending(pending.reqID, "hub stopped")
 		refusal, reason := relayInterruptionRefusal(req.Device, relayEndHubStopped, false, budget, nil)
 		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, reason)
-		return refusal
+		return true, refusal
 	}
 }
 
@@ -636,6 +727,7 @@ func (s *ManagedServer) finishHubMonitorTerminal(
 	req *RelayExecuteRequest,
 	terminal *fleet.RelayEvent,
 ) error {
+	detail := monitorTerminalText(terminal.Detail)
 	switch terminal.End {
 	case fleet.RelayEndCompleted:
 		s.recordRelayAudit(opID, req, FleetAuditOutcomeSuccess, "")
@@ -645,8 +737,8 @@ func (s *ManagedServer) finishHubMonitorTerminal(
 		if ctx.Err() != nil {
 			return nil //nolint:nilerr // caller cancellation ends the monitor stream cleanly
 		}
-		if terminal.Detail != "" {
-			return errors.New(terminal.Detail)
+		if detail != "" {
+			return errors.New(detail)
 		}
 		return opererr.New(
 			"the relayed monitor on "+configtext.QuoteCommandWord(req.Device)+" was canceled",
@@ -654,14 +746,14 @@ func (s *ManagedServer) finishHubMonitorTerminal(
 			"run the monitor command again if you still want live output")
 	case fleet.RelayEndTruncated:
 		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, "monitor truncated")
-		if terminal.Detail != "" {
-			return errors.New(terminal.Detail)
+		if detail != "" {
+			return errors.New(detail)
 		}
 		return hubOutputCapRefusal(req.Device)
 	case fleet.RelayEndFailed:
 		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, "monitor failed")
-		if terminal.Detail != "" {
-			return errors.New(terminal.Detail)
+		if detail != "" {
+			return errors.New(detail)
 		}
 		return errors.New("relayed monitor failed on device " + configtext.QuoteCommandWord(req.Device))
 	case fleet.RelayEndUnspecified:

@@ -284,7 +284,11 @@ func TestSampleReportEncodeDecodeAndValidate(t *testing.T) {
 // encoding/json refuses, so that every chart of the figure fails.
 func TestSampleFigureMaximumRefused(t *testing.T) {
 	const devices, samplesPerWeek, minutesPerWeek = 4096, 7 * 24 * 60 * 60, 7 * 24 * 60
-	for _, spec := range AllSampleFigures() {
+	figures := AllSampleFigures()
+	if len(figures) == 0 {
+		t.Fatal("no sample figure is registered")
+	}
+	for _, spec := range figures {
 		t.Run(spec.Name, func(t *testing.T) {
 			if !spec.HasMax {
 				t.Fatal("figure has no maximum")

@@ -465,14 +465,8 @@ func TestManagedServerAlarmRestartPersistenceAndDoctorDegradation(t *testing.T) 
 	// edge-01 is not offline yet at t0+40s, but opens at t0+60s (original t0 grace).
 	_, ok = findOpenAlarm(page2.Alarms, AlarmKindDeviceOffline, "edge-01", "")
 	require.False(t, ok)
-	clk.Add(20 * time.Second)
-	srv2.Alarms().Tick(clk.Now())
-	page2, err = ManagedAlarmList(allowAllFleetScope(), AlarmListQuery{Device: "edge-01"})
-	require.NoError(t, err)
-	_, ok = findOpenAlarm(page2.Alarms, AlarmKindDeviceOffline, "edge-01", "")
-	require.True(t, ok)
-
-	// Inject an alarm write failure and verify doctor reports both CorruptShards and WriteFailed.
+	// Inject the alarm write failure before the alarm opens: the background writer
+	// of the server could store it first, and would leave nothing to fail on.
 	fstore.mu.Lock()
 	fstore.failWrite = func(key string) error {
 		if key == zefs.KeyFleetAlarmHub.Pattern || key == zefs.FleetAlarmDevicePrefix+"edge-01" {
@@ -481,6 +475,14 @@ func TestManagedServerAlarmRestartPersistenceAndDoctorDegradation(t *testing.T) 
 		return nil
 	}
 	fstore.mu.Unlock()
+	clk.Add(20 * time.Second)
+	srv2.Alarms().Tick(clk.Now())
+	page2, err = ManagedAlarmList(allowAllFleetScope(), AlarmListQuery{Device: "edge-01"})
+	require.NoError(t, err)
+	_, ok = findOpenAlarm(page2.Alarms, AlarmKindDeviceOffline, "edge-01", "")
+	require.True(t, ok)
+
+	// The write failure makes doctor report both CorruptShards and WriteFailed.
 	require.Error(t, srv2.Alarms().FlushOnce())
 
 	docRec, running := ManagedRuntimeHealth()

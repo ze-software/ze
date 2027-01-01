@@ -76,58 +76,42 @@ func registerTaskActionCommands() {
 	command.RegisterColumns([]string{pathFleetTaskRetry},
 		command.ColumnOrder{colAlarmID, colTaskRetryOf, pipeOpTaskState, "retried", colFleetDevices, "left-out", "covered-by"},
 	)
-	labelTaskStarter = startRelayedLabelTask
 }
 
+// startRelayedLabelTask runs innerLine on the devices of label as one
+// relayed-command task and answers their rows when the last device ended.
 func startRelayedLabelTask(cmdCtx *plugindispatch.CommandContext, label, innerLine string) (*plugin.Response, error) {
 	actor, surface, ctx := relayCallerContext(cmdCtx)
-	scope := managedhub.ResolveFleetDeviceScope(cmdCtx)
-	result, refusal := ExecuteRelayGroupRead(ctx, nil, scope, actor, surface, label, innerLine)
+	result, refusal := ExecuteRelayGroupRead(
+		ctx, nil, managedhub.ResolveFleetDeviceScope(cmdCtx), actor, surface, label, innerLine)
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
-	if store, _, err := managedhub.ManagedTasks(); err == nil && len(result.Devices) > 0 {
-		shownLine := config.DisplayCommand(innerLine)
-		masked := shownLine != innerLine
-		clippedLine, truncated := boundJSONText(shownLine, managedhub.FleetTaskLabelLineJSONMax)
-		targets := make([]managedhub.FleetTaskTargetInput, 0, len(result.Devices))
-		for i := range result.Devices {
-			targets = append(targets, managedhub.FleetTaskTargetInput{
-				Device: result.Devices[i].Device,
-				State:  managedhub.TaskTargetRunning,
-			})
-		}
-		task, startErr := store.StartOperatorTask(managedhub.FleetTaskStartSpec{
-			Kind:           managedhub.TaskKindRelayedCommand,
-			Actor:          actor,
-			Summary:        "Run " + clippedLine + " on " + label,
-			LabelLine:      clippedLine,
-			LabelMasked:    masked,
-			LabelTruncated: truncated,
-			Targets:        targets,
-		})
-		if startErr == nil {
-			for i := range result.Devices {
-				dev := &result.Devices[i]
-				st := managedhub.TaskTargetFailed
-				if dev.Status == "done" || dev.Status == "ok" {
-					st = managedhub.TaskTargetSucceeded
-				}
-				ans := ""
-				if len(dev.Data) > 0 {
-					ans = string(dev.Data)
-				}
-				_ = store.UpdateTarget(task.ID, dev.Device, managedhub.FleetTaskTargetUpdate{
-					State:     st,
-					HasAnswer: ans != "",
-					Answer:    ans,
-					Reason:    dev.Error,
-				})
-			}
-			_ = store.Flush(ctx)
-		}
-	}
 	return plugin.NewResponse(plugin.StatusDone, result), nil
+}
+
+// relayGroupTaskSpec describes the task of one group command. The command line
+// goes into LabelLine alone: the summary is copied into notices whose readers
+// may not hold the relay read right.
+func relayGroupTaskSpec(actor, label, innerLine string, devices []string) managedhub.FleetTaskStartSpec {
+	shownLine := config.DisplayCommand(innerLine)
+	clippedLine, truncated := boundJSONText(shownLine, managedhub.FleetTaskLabelLineJSONMax)
+	targets := make([]managedhub.FleetTaskTargetInput, 0, len(devices))
+	for _, device := range devices {
+		targets = append(targets, managedhub.FleetTaskTargetInput{
+			Device: device,
+			State:  managedhub.TaskTargetRunning,
+		})
+	}
+	return managedhub.FleetTaskStartSpec{
+		Kind:           managedhub.TaskKindRelayedCommand,
+		Actor:          actor,
+		Summary:        "Run a read command on " + label,
+		LabelLine:      clippedLine,
+		LabelMasked:    shownLine != innerLine,
+		LabelTruncated: truncated,
+		Targets:        targets,
+	}
 }
 
 func boundJSONText(s string, maxBytes int) (string, bool) {
@@ -193,7 +177,8 @@ func handleFleetTaskCancel(cmdCtx *plugindispatch.CommandContext, validated comm
 	if cancelErr != nil {
 		return taskQueryRefusal(pathFleetTaskCancel, cancelErr), nil
 	}
-	cancelActiveRelayTask(taskID)
+	// Only the devices this account canceled stop: the work on the others goes on.
+	cancelActiveRelayTask(taskID, canceledDevs)
 
 	for _, dev := range canceledDevs {
 		managedhub.ManagedRecordAudit(managedhub.FleetAuditEntry{
@@ -206,9 +191,16 @@ func handleFleetTaskCancel(cmdCtx *plugindispatch.CommandContext, validated comm
 		})
 	}
 
+	// The state is the one `show fleet task` gives this account: the state of the whole
+	// task would say how devices ended that the account may not see.
+	projected, visible := projectTaskForScope(cmdCtx, store, &updated, nil, scope)
+	// refuse-by-default: guards plugindispatch.Dispatcher -- a task with no readable device answers the structured operator refusal
+	if !visible {
+		return unknownFleetTaskRefusal(taskID), nil
+	}
 	return plugin.NewResponse(plugin.StatusDone, fleetTaskCancelDoc{
 		ID:       updated.ID,
-		State:    string(updated.State),
+		State:    string(projected.derivedState),
 		Canceled: len(canceledDevs),
 		Devices:  canceledDevs,
 	}), nil
@@ -284,12 +276,15 @@ func handleFleetTaskRetry(cmdCtx *plugindispatch.CommandContext, validated comma
 		TaskID:     taskID,
 		Actor:      actor,
 		RightCheck: rightCheck,
+		// A device the request authorizer refuses ends the whole retry before a task exists.
+		Refuse: func() error {
+			if authRefusedDevice != "" {
+				return managedhub.ErrTaskRetryRefused
+			}
+			return nil
+		},
 	})
 	if authRefusedDevice != "" {
-		// Remote/request authorizer refusal on any relay candidate refuses the whole retry.
-		if res.Task.ID != "" {
-			_, _ = store.CancelTask(res.Task.ID, actor)
-		}
 		if orig.Kind == managedhub.TaskKindDiagnosticRun || orig.Kind == managedhub.TaskKindRelayedCommand {
 			recordToolWholeStartRefusal(cmdCtx, pathFleetTaskRetry, orig.ToolID, managedhub.FleetAuditOutcomeDenied, "retry request authorizer refused "+authRefusedDevice)
 		}
@@ -305,6 +300,9 @@ func handleFleetTaskRetry(cmdCtx *plugindispatch.CommandContext, validated comma
 		}
 		if errors.Is(retryErr, managedhub.ErrTaskNotFound) {
 			return unknownFleetTaskRefusal(taskID), nil
+		}
+		if refusal, stated := errors.AsType[*opererr.Error](retryErr); stated {
+			return plugin.OperatorErrorResponse(refusal), nil // A bound of the store: it names the limit and the way out.
 		}
 		visibleLeftOut := filterReadableLeftOut(res.LeftOut, allowed)
 		if len(visibleLeftOut) > 0 {

@@ -815,6 +815,9 @@ func (s *ManagedTaskStore) closeOpenTargetsLocked(
 	touched *[]string,
 ) {
 	for _, task := range s.order {
+		if !isVersionTrackedTask(task) {
+			continue
+		}
 		idx, ok := task.lookupTargetIndex(device)
 		if !ok {
 			continue
@@ -846,6 +849,9 @@ func (s *ManagedTaskStore) closeOtherOpenTargetsLocked(
 ) {
 	for _, task := range s.order {
 		if task.ID == keepTaskID {
+			continue
+		}
+		if !isVersionTrackedTask(task) {
 			continue
 		}
 		idx, ok := task.lookupTargetIndex(device)
@@ -883,6 +889,9 @@ func (s *ManagedTaskStore) closeNonOpenPushOpenTargetsLocked(
 ) {
 	for _, task := range s.order {
 		if task.ID == newPushTaskID {
+			continue
+		}
+		if !isVersionTrackedTask(task) {
 			continue
 		}
 		if task.IsPush && !task.ClosedToNew && task.State.IsActive() {
@@ -1028,7 +1037,8 @@ func (s *ManagedTaskStore) ApplyPushNoticeOutcome(ev PushNoticeOutcomeEvent) err
 }
 
 // ApplyPushAnswer evaluates a config-ack or config-fetch outcome against every open
-// target of ev.Device according to "Which version an answer is about".
+// target of ev.Device that waits for a configuration version, according to "Which
+// version an answer is about".
 func (s *ManagedTaskStore) ApplyPushAnswer(
 	ev PushAnswerEvent,
 	hubVersionFn func(name string) (string, bool, error),
@@ -1058,6 +1068,9 @@ func (s *ManagedTaskStore) ApplyPushAnswer(
 	s.mu.Lock()
 	needsHubLookup := false
 	for _, task := range s.order {
+		if !isVersionTrackedTask(task) {
+			continue
+		}
 		idx, ok := task.lookupTargetIndex(ev.Device)
 		if !ok {
 			continue
@@ -1082,6 +1095,9 @@ func (s *ManagedTaskStore) ApplyPushAnswer(
 	var stageList []stagedTargetUpdate
 
 	for _, task := range s.order {
+		if !isVersionTrackedTask(task) {
+			continue
+		}
 		idx, ok := task.lookupTargetIndex(ev.Device)
 		if !ok {
 			continue

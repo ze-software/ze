@@ -46,9 +46,9 @@ const (
 	colTaskEndedAt   = "ended-at"
 	colTaskNotSaved  = "not-saved"
 
-	taskRelayAnswerHiddenNote  = "The answer needs the right to run read commands on this device"
+	taskRelayAnswerHiddenNote  = "The answer, and a reason the device gave, need the right to run read commands on this device"
 	taskRelayCommandHiddenNote = "The command needs the right to run read commands on these devices"
-	taskUnspecifiedAnswerNote  = "This kind of task does not say who may read its answers"
+	taskUnspecifiedAnswerNote  = "This kind of task does not say who may read its answers and reasons"
 )
 
 type fleetTaskStateCounts struct {
@@ -244,12 +244,20 @@ func handleFleetTask(ctx *plugindispatch.CommandContext, validated command.Valid
 	}
 
 	scope := managedhub.ResolveFleetDeviceScope(ctx)
-	listRes := store.ListTasks()
-
 	if query.ID != "" {
-		return handleFleetTaskDetail(ctx, store, queuedSet, scope, listRes, query), nil
+		return handleFleetTaskDetail(ctx, store, queuedSet, scope, store.ListStatus(), query), nil
 	}
 
+	// The rights are judged first, because the store selects while it is locked.
+	visible := make(map[string]bool)
+	for device := range store.TargetDevices() {
+		if scope.AllowsDevice(device) {
+			visible[device] = true
+		}
+	}
+	listRes := store.ListSelectedTasks(managedhub.FleetTaskFilter{
+		Visible: visible, Kind: query.Kind, Device: query.Device,
+	})
 	rows := make([]fleetTaskRow, 0, len(listRes.Tasks))
 	var stateCounts fleetTaskStateCounts
 	for i := range listRes.Tasks {
@@ -500,13 +508,18 @@ func projectTaskForScope(
 	commandNote := ""
 	labelMasked := false
 	labelTruncated := false
+	summary := task.Summary
 	if task.Kind == managedhub.TaskKindRelayedCommand {
 		if hasAnyRelayRead(visible, scope) {
 			commandLine = task.LabelLine
+			if commandLine != "" {
+				summary += ": " + commandLine
+			}
 			labelMasked = task.LabelMasked
 			labelTruncated = task.LabelTruncated
 		} else {
 			commandNote = taskRelayCommandHiddenNote
+			summary = taskRelayCommandHiddenNote
 		}
 	}
 
@@ -532,7 +545,7 @@ func projectTaskForScope(
 		State:          string(derivedState),
 		Actor:          actor,
 		Node:           node,
-		Summary:        task.Summary,
+		Summary:        summary,
 		Reason:         reason,
 		ToolID:         task.ToolID,
 		Command:        commandLine,
@@ -826,11 +839,31 @@ func buildTaskTargetRow(
 			row.AnswerDropped = target.AnswerDropped
 		} else {
 			row.AnswerNote = taskRelayAnswerHiddenNote
+			if !hubWroteRelayReason(target.State) {
+				row.Reason = ""
+			}
 		}
 	case managedhub.TaskAnswerVisibilityUnspecified:
 		row.AnswerNote = taskUnspecifiedAnswerNote
+		row.Reason = ""
 	}
 	return row
+}
+
+// hubWroteRelayReason reports whether the reason of a relay target in state can
+// only be a text of the hub. A relay execution ends a target as succeeded or
+// failed, with the text of the device or of the hub, and the store does not keep
+// which. Only the task store itself writes the other states.
+func hubWroteRelayReason(state managedhub.FleetTaskTargetState) bool {
+	switch state {
+	case managedhub.TaskTargetPending, managedhub.TaskTargetRunning, managedhub.TaskTargetWaiting,
+		managedhub.TaskTargetUnknown, managedhub.TaskTargetReplaced, managedhub.TaskTargetSkipped,
+		managedhub.TaskTargetCanceled:
+		return true
+	case managedhub.TaskTargetSucceeded, managedhub.TaskTargetFailed:
+		return false
+	}
+	return false
 }
 
 func parseTaskPipeQuery(ops []command.PipeOperation) (fleetTaskQuery, *plugin.Response) {
