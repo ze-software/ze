@@ -14,6 +14,10 @@ the state.
   there", "configured and missing" and "could not be read" apart, without a guess from a
   metric that is absent.
 - A metric goes only when its object leaves the configuration or the system.
+- Then it does go. A metric that a fresh start of Ze would not have is not kept: at any time
+  Ze shows the metrics that it would show after a reboot. An interface in the configuration
+  keeps its metrics while its card is missing, because a reboot would show them too. A peer
+  that was removed, or a client that left, takes its metrics with it.
 
 ## Why
 

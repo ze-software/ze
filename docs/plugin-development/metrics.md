@@ -46,6 +46,11 @@ Never put the state in a label of a single series. When the state changes, that
 series stops and another one starts, and an alert on the first one never fires.
 Never write 0 for something that could not be read.
 
+When the object goes, its series go too. The test is a reboot: at any time Ze
+shows the series that a fresh start would show. An interface in the
+configuration keeps its series while its card is missing, because a fresh start
+has them. A peer that was removed takes its series with it.
+
 Metrics written before 1 January 2027 do not all follow this.
 
 ## Naming Policy

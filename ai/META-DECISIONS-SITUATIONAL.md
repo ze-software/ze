@@ -604,7 +604,8 @@ implied config, or CLI pipe operators.
   value, so monitoring can tell "not configured", "missing" and "could not be
   read" apart: decisions rest on this data, and one value for two situations
   misleads them. A label never holds what changes while the object exists, since
-  another label value is another series. A metric goes only when its object does.
+  another label value is another series. A metric goes only when its object does,
+  and then it does go: at any time Ze shows what it would show after a reboot.
   Every metric of Ze's own has one form, with the data inside the brackets, so
   one question shows all there is about one target:
   `ze_<target>_<type>{<target>="<which one>", about="<subject>", <detail>="<option>"}`.
