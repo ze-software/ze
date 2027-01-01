@@ -8,9 +8,9 @@
 | Release reason | Required evidence for shipped behavior or truthful release support claims; historical work and proof debts remain distinct. |
 | Scope | tooling |
 | Depends | `spec-rfc-evidence-strength-1-targeted-mutant-ratchet` (closed in `ffb6dcb4c6` — upgrade mode, backlog count, and `rfc7606` pilot measurements landed; see `docs/contributing/rfc-conformance-gates.md`) |
-| Phase | 2/4 (Tranche 1 rfc4271 landed; Tranche 0 nearly complete; paused for VPP/VRF priority) |
+| Phase | 4/4 (every tranche landed; closure waits for the second review round) |
 | Handoff | - |
-| Updated | 2026-12-31 |
+| Updated | 2027-01-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -259,7 +259,7 @@ Resumed on 2026-12-29 with Tranche 2. `rfc5880` and `RFC2918-4-3` wait while oth
   - Tranche 2 (`rfc9012` Audit 14 refresh + Batch B across `rfc8050`, `rfc7311`, `rfc5549`, `rfc9774`, `rfc6396`, `rfc4760`, `rfc7705`; `rfc9494` excluded under sibling ownership): refreshed the `2` `RFC9012-11-7` records in `filter_ordered.go` (`runEgressPolicyChainASN4ForPeer`, `79dc2af57c`; `76 mutant`, `0 stale`, upgrade backlog `0`) and upgraded `36/37` remaining mutatable-unit `route: revert` records on Linux on clean detached `HEAD` worktrees with zero `.go` edits and every failure message checked against its claim: `rfc8050` `8/8` (`4d65d498d5`: `44 mutant`, `0 stale`, `4 unproven`, upgrade backlog `0`), `rfc7311` `8/8` (`36ec477690`: `73 mutant`, `0 stale`, `10 unproven`, upgrade backlog `0`), `rfc5549` `8/8` (`cb17860351`: `18 mutant`, `0 stale`, `12 unproven`, upgrade backlog `0`), `rfc9774` `6/6` (`882639409c`: `18 mutant`, `0 stale`, `1 unproven`, upgrade backlog `0`), `rfc6396` `4/4` (`a1e2feea8d`: `23 mutant`, `0 stale`, `4 unproven`, upgrade backlog `0`), `rfc4760` `1/1` (`9caaa64c75`: `23 mutant`, `0 stale`, `15 unproven`, upgrade backlog `0`), and `rfc7705` `1/2` (`RFC7705-4.2-4` positive upgraded in `reactor_api_forward.go::forwardUpdateSection`; `19 mutant`, `1 revert unit mutatable`, `0 stale`, upgrade backlog `1`). The remaining `RFC7705-4.2-4` negative record is blocked under D-4: `internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705MigrationWireSemantics` calls `forwardUpdateCore` with `forwardSourceInfo{resolved: true, isIBGP: true, globalLocalAS: 65000}` (`peer` omitted as `nil`) on an update whose `f.receive` set `receivedPeer` to `f.source`, so `forwardOriginalCurrent` (`internal/component/bgp/reactor/relay_bound.go`) returns `errForwardNoSource` before iBGP split-horizon filtering in `forwardUpdateSection` runs; awaiting a claim on `rfc7705_live_behavior_test.go` and `ze-test-judge` D-4 approval.
   - Tranche 2 (`rfc4724`, `rfc9494`, `rfc2385`, `rfc7296` tail closure): all `58` remaining mutatable-unit `route: revert` records across these `4` stems are now `route: mutant` (`0` revert unit mutatable, `0` stale, upgrade backlog `0`), observed on Linux on clean detached `HEAD` worktrees with zero test changes and every failure message checked against its claim: `rfc4724` `45/45` (`100 mutant`, `2 revert functional`), `rfc9494` `9/9` (`147 mutant`, `7 revert functional`, `2 unproven`), `rfc2385` `2/2` (`14 mutant`, `2 revert unit not mutatable`), and `rfc7296` `2/2` (`590 mutant`, `1 revert functional`, `172 unproven`; previously flagged D-4 test strengthening rows remain outside this tail batch).
   - Tranche 2 (`rfc7950` reload positive + non-GR audit reseal/rejudge + summary text fixes): upgraded `RFC7950-8.1-2` positive on `cmd/ze/hub/rfc7950_reload_validation_test.go::TestRFC7950ReloadInstallsAValidConfig` (`cmd/ze/hub/main_reload.go::diskConfigLoaders`) to `route: mutant` (`151 mutant`, `0 stale`, `1` remaining D-4 defense-in-depth negative on `internal/component/web/editor_commit_window.go::validateTransition`); resealed `10` clean non-GR shifted audit verdicts (`rfc1350` `6`, `rfc2348` `2`, `rfc7313` `1`, `rfc7440` `1`); re-judged `18` clean non-GR stale audit verdicts (`rfc4760` `5`, `rfc7311` `5`, `rfc9012` `3` updated from `checkRouteBestChange` to `checkRouteBestChangeLocked` in `rib_bestchange.go`, `rfc9774` `1`, and `rfc5549` `4` with `RFC5549-4-2` downgraded from `enforced` to `weak` because none of its three tagged tests varies peer capability); and corrected the three stale `standards/rfc/short/` text entries (`rfc9252.md`, `rfc8893.md`, `rfc6396.md`).
-  - Owner `{lower-layer}` and D-4 rulings (2026-12-30): recorded `{lower-layer}` exclusions across `rfc6891` (`RFC6891-7-4`: `vendor/github.com/miekg/dns`, 1 record), `rfc7858` (`RFC7858-3.4-5`: `vendor/github.com/miekg/dns`, 2 records; re-audited `enforced`), `rfc5280` (`RFC5280-4.1.2.2-3`: `go:crypto/x509`, 1 record), `rfc9190` (`2.1-2`, `2.1-3`, `2.1-4`, `2.1-6`, `2.1.2-2`, `2.1.2-3`, `2.1.2-4`, `2.1.3-2`, `2.4-2`, `5.10-1`: `go:crypto/tls`, 19 records across 10 rows; `2.1.2-1` and `2.1.3-2` neg remain on `crypto/tls` record-layer framing while `5.10-1` mitigations on TLS 1.3 handshake state also stay library-governed), `rfc4302` (`RFC4302-3.4.2-1`: `linux:CONFIG_XFRM_USER`, 1 record; re-audited `enforced`), and `rfc4303` (`RFC4303-2.1-2`: `linux:CONFIG_XFRM_USER`, 1 record; re-audited `enforced`), alongside `rfc5216` (`RFC5216-2.4-3`, landed earlier in `e1a7003646`), reducing all 6 stems plus `rfc5216` on `{lower-layer}` to `upgrade owed: none` and `0` stale. Also recorded the D-4 finding on `RFC7950-8.1-2` negative (`TestRFC7950WebCommitWindowRejectsUnknownLeaf`): `editor_commit_window.go::validateTransition` mirrors `editor_commit.go::validateStagedTree`'s identical YANG leaf check as defense-in-depth, so breaking either layer alone cannot fail while the companion guard runs.
+  - Owner `{lower-layer}` and D-4 rulings (2026-12-30): recorded `{lower-layer}` exclusions across `rfc6891` (`RFC6891-7-4`: `vendor/github.com/miekg/dns`, 1 record), `rfc7858` (`RFC7858-3.4-5`: `vendor/github.com/miekg/dns`, 2 records; re-audited `enforced`), `rfc5280` (`RFC5280-4.1.2.2-3`: `go:crypto/x509`, 1 record), `rfc9190` (`2.1-2`, `2.1-3`, `2.1-4`, `2.1-6`, `2.1.2-2`, `2.1.2-3`, `2.1.2-4`, `2.1.3-2`, `2.4-2`, `5.10-1`: `go:crypto/tls`, 19 records across 10 rows; `2.1.2-1` and `2.1.3-2` neg remain on `crypto/tls` record-layer framing while `5.10-1` mitigations on TLS 1.3 handshake state also stay library-governed), `rfc4302` (`RFC4302-3.4.2-1`: `linux:CONFIG_XFRM_USER`, 1 record; re-audited `enforced`), and `rfc4303` (`RFC4303-2.1-2`: `linux:CONFIG_XFRM_USER`, 1 record; re-audited `enforced`), alongside `rfc5216` (`RFC5216-2.4-3`, landed earlier in `e1a7003646`), reducing all 6 stems plus `rfc5216` on `{lower-layer}` to `upgrade owed: none` and `0` stale. Also recorded the D-4 finding on `RFC7950-8.1-2` negative (`TestRFC7950WebCommitRefusesAConstraintViolation`; this entry first named a test that does not exist): `editor_commit_window.go::validateTransition` and `editor_commit.go::validateStagedTree` both refuse the value, so the test stays green when one of them is skipped. Thomas's answer covers this record and the `{lower-layer}` ones: `plan/records/ruling-library-and-kernel-decided-rfc-rows.md`.
   - A red counts only when the test's own failure message is about the claim. A test with several halves can go red in setup, or for a neighbouring claim, and the record looks the same. The first message behind every `rfc5798` record was read, and seven Linux breaks were replaced because of it. The same reading of the `rfc3748` records replaced two `RFC3748-7.10-6` positive ones: they had failed at a precondition, not at the erasure they claim.
   - **2026-12-31 non-BGP D-4 and audit closure updates:** Completed the remaining non-BGP D-4 unit upgrades (`1dba88fd0b` strengthening `TestDHCPv6ReleaseOnStop` for `RFC9915-18.2.7-6/7` and `7136bcb039` strengthening `TestRFC8522RandomParameterIgnored` for `RFC8522-2.2-1` with `enforced` re-audit and `22` resealed `rfc8522` verdicts), mechanically resealed the four shifted non-BGP audit verdicts (`44e46e1724` `rfc1195`, `cb324d9763` `rfc3787`, `c17e8cb795` `rfc8907`), independently re-judged stale `RFC5036-3.5.3-1` (`cbfa5057da`, `weak`: tagged tests check receipt in `processMessages` without covering Ze's sending LSR non-zero KeepAlive Time clamp), and independently re-judged stale `RFC1661-5.8-2` (`5b040fb60b`, `enforced` across all 5 tagged units after `f8fe5a7695` changed only `FrameQueue` inbound delivery in `session_run.go::run`). Zero non-BGP audit violations remain in `./le rfc check`; only the `18` BGP GR-held audit violations (`rfc2545` 4 shifted, `rfc2918` 1 stale, `rfc4724` 6 stale, `rfc7313` 3 stale + 2 shifted, `rfc7911` 2 stale) and `RFC7705-4.2-4` negative remain before closure.
 - **Live corpus tally (2026-12-31):** `9,197` total records (`9,031` `mutant`, `116` `revert` [`76` `.ci`, `7` interop, `33` unit: `26` owner-ruled `{lower-layer}`, `5` `_linux.go` unmutatable, `1` `RFC7950-8.1-2` D-4 defense-in-depth, `1` `RFC7705-4.2-4` BGP D-4 blocker], `50` `escaped` [`kernel-producer` 47, `declaration-only` 2, `foreign-producer` 1]).
@@ -286,20 +286,210 @@ Resumed on 2026-12-29 with Tranche 2. `rfc5880` and `RFC2918-4-3` wait while oth
 
 ## Review Gate
 
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/rfc-evidence-strength-2-revert-upgrade-burndown-e07b6073-29ed-420a-bd0a-b88bcab681ef.md` |
+| `./le spec review check` | Runs after this file is hashed, so its result is in the closing report. `./le commit create` runs it again on the closing commit |
+| Rounds | 3 |
+| Reviewer lenses used | Run 1: spec criteria, records, product diff, claims. Run 2: an independent reader over the edits of Run 1. Run 3: two independent readers over the changed test files |
+| `./le spec citation` | Passes |
+| `./le doc check all`, `./le repo check`, `./le test weakened check` | Each exits 1 on the shared checkout. No finding names a file of this closure |
+
 ### Run 1
+
+2027-01-01, by the closing agent, who wrote none of the work. Read: every
+discrimination record of the committed tree by script, the two product files the
+programme changed, and the bodies of most of the tests that the progress log
+calls weak. The other records were not read one by one. Verdict: not clean, so
+no `./le spec review record` was made.
 
 | # | Severity | Lens | File:Line | Finding | Status |
 |---|----------|------|-----------|---------|--------|
+| spec-1 | BLOCKER | AC-1, AC-2, AC-3 | `standards/rfc/discrimination/rfc7950/RFC7950-8.1-2.json` | The negative on `TestRFC7950WebCommitRefusesAConstraintViolation` is a `revert` record on the mutatable producer `validateTransition`. No ruling was on record for it, and the finding in the progress log named a test that does not exist | resolved: Thomas's answer of 2026-12-30 covers it (`plan/records/ruling-library-and-kernel-decided-rfc-rows.md`), and the log names the right test. A paired recording of both checks was tried at `d32e9bb0e9` and refused, because the unbroken test never executes `validateStagedTree` |
+| spec-2 | ISSUE | D-4, silent grandfathering | the 26 rows listed in `plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md` | Tests the log calls candidates for a stronger test had no owner | fixed: AC-7 of that spec |
+| spec-3 | ISSUE | tag claims, stale comments | the 4 rows listed in the same spec | Claims and comments that state what the code or the test does not do | fixed: AC-8 of that spec |
+| spec-4 | ISSUE | audit verdicts | `RFC5036-3.5.3-1`, `RFC5549-4-2`, `RFC1661-4.6-2` | Three `weak` verdicts had no owning spec | fixed: AC-9 of that spec, and AC-11 of `plan/post-release/features/spec-l2tp-remaining-proof-backlog.md` |
+| spec-5 | NOTE | Subsystems changed | `internal/component/l2tp/tunnel_fsm.go`, `session_fsm.go` (`ec1dd25bda`) | The programme changed product code outside the directories this spec names: `parseStopCCN` and `parseCDN` now refuse a message that lacks a required AVP. Both callers still close the tunnel or the session | recorded under Deviations |
+| spec-6 | NOTE | breaks that cover one path of a wider claim | the lists in the progress log | The record shows the test red for one part of the claim. No AC asks for more | none |
+| spec-7 | ISSUE | owner rulings | the 16 `{lower-layer}` rows that hold the other 26 mutatable `revert` records | Seven summaries and their commits say that Thomas approved these rows on 2026-12-30. No file under `plan/records/` held that approval. His ruling of 2026-12-21 (`plan/records/ruling-positive-test-proves-lower-layer-requirement.md`) asks for no recorded break on such a row, but forbids its use on a requirement that Ze's own code performs. `RFC9190-5.10-1` and `RFC9190-2.1.3-2` say in their own annotation that Ze's code enforces a part. The Enrolment reason of `standards/rfc/short/rfc9190.md` also says that his ruling of 2026-08-01 closed the annotation route for that document | resolved: he was shown all 26 records and chose to apply the rulings (`plan/records/ruling-library-and-kernel-decided-rfc-rows.md`). That the later answer replaces the 2026-08-01 statement is a reading, and the record says so |
+
+### Run 2+
+
+2027-01-01, by an independent `ze-read` agent, over the edits of Run 1. Verdict:
+CLEAN, 0 BLOCKER, 0 ISSUE, 9 NOTE. It resolved spec-1 to spec-5 and spec-7.
+spec-6 stands as a NOTE. The closing agent checked each NOTE below against its
+source and applied it in one pass, and no further round follows.
+
+| # | Severity | Finding | Resolution |
+|---|----------|---------|------------|
+| spec-8 | NOTE | The transcript alone does not prove who gave the answer of 2026-12-30 | The ruling record says what was checked |
+| spec-9 | NOTE | The stricter CDN parser changes an Acct-Terminate-Cause | Deviations, and the `no-news` reason |
+| spec-10 | NOTE | 26 records sit on 16 rows, and the record called them 26 rows | Corrected in the ruling record |
+| spec-11 | NOTE | `RFC9190-2.5-2` is `{lower-layer}` too and is not one of the ten | `standards/rfc/short/rfc9190.md`, Enrolment reason |
+| spec-12 | NOTE | The four violations named in Goal Validation were already fixed by `f7ab5ae206` | Replaced by the run at `798eb7c8ac` |
+| spec-13 | NOTE | `RFC1661-4.6-2` and `RFC7084-4.2-10` owe an annotation | AC-11 and AC-8 of `plan/post-release/features/spec-l2tp-remaining-proof-backlog.md` |
+| spec-14 | NOTE | D-7 is decided for the BGP group only | Work Not Done |
+| spec-15 | NOTE | The record of `RFC4301-6.2-3` positive is red on a flag, before any traffic | The 27th row of AC-7 in `plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md` |
+| spec-16 | NOTE | Two RFC 2661 quotes in the L2TP parsers are not exact | The fifth row of AC-8 in the same spec |
+
+### Run 3
+
+2027-01-01, by two independent `ze-read` agents, over the 58 test files that the
+commits of this spec changed. `./le commit create` had refused the closure,
+because Run 2 did not cover them. 0 BLOCKER, 1 ISSUE, 10 NOTE. No assertion was
+lost or loosened. The ten files that are gone were renamed, and every test
+function in them is present under its new name.
+
+| # | Severity | Finding | Resolution |
+|---|----------|---------|------------|
+| code-1 | ISSUE | `RFC1661-2-1` positive claims every Protocol value Ze transmits, and the test sees one sent frame | Owned, as spec-2 was: AC-7 of `plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md`. The reviewer who found it accepted this, and that the test need not change before this closure |
+| code-2 | NOTE | An added parity check in the same test cannot fail | None: harmless |
+| code-3, code-4 | NOTE | Two RADIUS subscriber tests of `RFC2865-4.1-3` see less than they claim | AC-7 of the same spec |
+| code-101 | NOTE | Three RADIUS commits change or tag a test with no `RFC-approved:` trailer for it | `82f0abc693` changes a shared helper, `buildSignedReply`, and its body records the independent judgement. `4543fa2a8d` and `92057e5bab` only add tags there, and their changed tests carry the trailer |
+| code-102 | NOTE | The RFC 7684 fuzz targets have no seed shorter than a TLV header | AC-7 of the same spec |
+| code-103 to code-107 | NOTE | A dead parameter, a test name that contradicts its comment, and three remarks that need no change | None |
 
 ## Work Not Done
 
-The release-scope and spec-split rules in `ai/META-DECISIONS.md` approve this scope separation, not completion or additional product implementation. Original dependencies, design decisions and evidence requirements remain binding within each slice.
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Stronger tests, or a record of the missing part, for the 31 rows that prove less than their claim | Each already has a targeted `mutant` record, so the upgrade did not need them, and each needs a test change with its own approval | `plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md`, AC-7 |
+| Five wrong claims and comments (`RFC8522-3.3-1`, `RFC7011-8-3`, `session_prefix_test.go`, `session_as_migration.go`, the two L2TP parsers) | Found while reading, and not corrected. A claim edit owes an approval and a new record | `plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md`, AC-8 |
+| The `weak` verdicts of `RFC5036-3.5.3-1` and `RFC5549-4-2` | Found by the re-audits of this programme, which change no test | `plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md`, AC-9 |
+| PPPoE client Max-Terminate (`RFC1661-4.6-2`), acceptable options in the IPCP Configure-Nak, the fixed IPCP Restart timer | Product work found while reading producers | `plan/post-release/features/spec-l2tp-remaining-proof-backlog.md`, AC-11 to AC-13 |
+| A PPPoE session on IPv6 alone (`RFC7084-4.2-10`) | Product work found while reading producers | `plan/post-release/features/spec-l2tp-remaining-proof-backlog.md`, AC-8 |
+| Tagged tests that have no record at all | Outside the upgrade backlog from the start. D-7 of the umbrella owns them: decided for the BGP group, and still an open question to Thomas for the rest | `plan/release/validation/spec-rfc-evidence-strength-0-umbrella.md` |
+| Any corpus work outside the release population | The split of this programme into a release and a post-release spec | `plan/post-release/engineering/spec-rfc-evidence-strength-2-revert-upgrade-burndown-corpus-expansion.md` |
 
-| Original obligation | Implementation owner | Boundary |
-|---------------------|----------------------|----------|
-| Listed criteria: shipped-behavior/support-claim proof and shared gate/tooling work | `plan/release/validation/spec-rfc-evidence-strength-2-revert-upgrade-burndown.md` | Required release population; existing code-defect owners remain responsible for fixes |
-| Listed criteria: absent-capability or wider-corpus expansion only | `plan/post-release/engineering/spec-rfc-evidence-strength-2-revert-upgrade-burndown-corpus-expansion.md` | Every inherited remainder outside the release population; no automatic feature implementation |
-| Historical counts, full-programme milestones and pending owner decisions | `plan/release/validation/spec-rfc-evidence-strength-2-revert-upgrade-burndown.md and plan/post-release/engineering/spec-rfc-evidence-strength-2-revert-upgrade-burndown-corpus-expansion.md` | Account for the union without duplicate implementation; neither split alone closes the original full programme |
+## Implementation Summary
+
+### What Was Implemented
+- `./le rfc check` on a clean checkout of `535f3d2a48` prints 9,155 proven:
+  9,040 `mutant` and 115 `revert` (27 unit mutatable, 5 unit not mutatable, 76
+  functional, 7 interop). 50 are escaped and 0 are owed. The upgrade backlog is
+  27. The start was 2,269 `mutant` and 6,234 mutatable-unit `revert`.
+- Of the 27, 26 are on `{lower-layer}` rows and 1 is `RFC7950-8.1-2` negative.
+  Thomas ruled on all of them on 2026-12-30
+  (`plan/records/ruling-library-and-kernel-decided-rfc-rows.md`).
+
+### Bugs Found/Fixed
+- L2TP accepted a StopCCN without Assigned Tunnel ID or Result Code, and a CDN
+  without Result Code or Assigned Session ID (`ec1dd25bda`). Covered by
+  `TestRFC2661MandatoryAVPSetsParsed`.
+- Ten defects read in producers and not caused here have a journal row each,
+  dated 2026-12-29, and an owning spec.
+
+### Documentation Updates
+- None. A search of `docs/guide/l2tp.md` and `docs/architecture/l2tp/` for
+  StopCCN and CDN found no sentence that the stricter parsers make wrong:
+  `bng-1-radius-attributes.md` already gives "a CDN ze could not parse" the cause
+  NAS Error.
+- `./le doc pages list` names 33 owed pages. The product code that the programme
+  changed is the two L2TP parsers alone, and no setting or command declaration
+  changed. The 33 pages were not read one by one.
+
+### Deviations from Plan
+- AC-2 expects a backlog of 143, the unenrolled records left to the companion.
+  Most of those were upgraded here. The figure is 27: `rfc9190` 19 (unenrolled),
+  `rfc7858` 2, and 1 each for `rfc4302`, `rfc4303`, `rfc5216`, `rfc5280`,
+  `rfc6891` and `rfc7950`. Every other document shows 0.
+- The progress log reads `upgrade owed: none` for the `{lower-layer}` stems. That
+  is the answer of `./le rfc discriminate`, which leaves such rows out. The count
+  of `./le rfc check` and `Revert upgradable` in `ai/RFC-REQUIREMENTS.md` keep
+  them, so a claim of a zero backlog is wrong.
+- Product code changed, where the spec planned records, journal and tests only
+  (`ec1dd25bda`). One thing an operator can see follows from it. A CDN with
+  Result Code 1 or 3 and no Assigned Session ID is now malformed, so RADIUS
+  accounting reports Acct-Terminate-Cause 9 (NAS Error), where it reported 2
+  (Lost Carrier) or 6 (Admin Reset). Only a peer that breaks RFC 2661 Section
+  6.12 causes it.
+- Interop and `.ci` records of `rfc2545` were upgraded to `mutant`, which D-3 did
+  not ask for.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | The closing agent asked for a paired `mutant` record of `RFC7950-8.1-2` negative | The recorder takes no break in code the unbroken test does not execute, and the first check ends the test before the second | The recording was refused | The record stays on `revert` under the ruling |
+| assumption | The approval of 2026-12-30 was cited in seven summaries and written down nowhere, and one entry named a test that does not exist | The answer is in the transcript of the session that asked | The closing agent searched `plan/records/` and the tree for the test | `plan/records/ruling-library-and-kernel-decided-rfc-rows.md` |
+| escalation | Weak tests were listed in a progress log that the closure deletes | A candidate without an owner is lost at closure | The closing agent searched `plan/` for each one | Homed in `plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Replace the mutatable-unit `revert` proofs of the release population | Done | `standards/rfc/discrimination/` | 27 stay on `revert` under Thomas's ruling |
+| No weak test silently grandfathered (D-4) | Done | `plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md`, AC-7 | Owned, not yet strengthened |
+| Preserve requirement ids, tags and `.ci` and interop records | Changed | the same directory | See Deviations for `rfc2545` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `Revert upgradable` per document at `535f3d2a48`: 0 outside the 27 records Thomas ruled on | `rfc7950` still lists one upgrade owed, which is a ruled unit, and the criterion permits it |
+| AC-2 | Changed | Upgrade backlog 27 at `535f3d2a48`: 26 on `{lower-layer}` rows and 1 D-4 row, all ruled | The literal criterion is false: seven enrolled documents show 8 records between them, and `rfc9190`, not enrolled, shows 19. See Deviations |
+| AC-3 | Done | `plan/records/ruling-library-and-kernel-decided-rfc-rows.md` lists each of the 27 survivors | |
+| AC-4 | Done | No record names a producer that is gone. `RFC4301-5.2-4` is `mutant` in both polarities | |
+| AC-5 | Done | The five RIDs hold no unit `revert` record. The 2026-11-06 row of `plan/journal/reference-checked-claim-unchecked.md` starts `fixed:` | Two `.ci` records of `RFC2918-4-3` stay on `revert` under D-3 |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Each upgraded record | Done | `standards/rfc/discrimination/` | |
+| `TestRFC8522RandomParameterIgnored`, `TestDHCPv6ReleaseOnStop` | Done | `7136bcb039`, `1dba88fd0b` | |
+| `TestRFC7705MigrationWireSemantics` | Done | `1c2f006283` | Both polarities of `RFC7705-4.2-4` are `mutant` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `standards/rfc/discrimination/` | Done | |
+| `plan/journal/reference-checked-claim-unchecked.md` | Done | |
+
+### Audit Summary
+- **Total items:** 13
+- **Done:** 11
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| A proof in the release population shows that its test sees the claim fail, not only that it reaches the code | Recorded break per unit, two red runs each | 9,040 `mutant` records at `535f3d2a48`. Not reached for the 27 records Thomas ruled on, which show only that the test reaches the code |
+| The records still match the committed tests | `./le rfc check` on a clean checkout of committed main | 0 owed and 0 unresolved at `535f3d2a48`. The run of 2027-01-01 at `798eb7c8ac` found 5 audit violations, all from `f153abcc31` and none from this spec: `RFC4301-5.2-1`, `RFC4301-5-1` and `RFC4301-5.2-9` stale, `RFC7296-2.24-1` and `RFC7296-2.24-2` shifted |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| Every `unit` and `producer` file of the 3,504 record files | Yes | Compared with `git ls-tree -r HEAD` on 2027-01-01: none missing |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | No document owes an upgrade outside the ruled records | The script bins the 32 Go unit `revert` records: 26 on `{lower-layer}` rows, 5 with a `_linux.go` producer, 1 `RFC7950-8.1-2` negative |
+| AC-2 | The printed backlog | 27 at `535f3d2a48`, printed by `./le rfc check` on a clean checkout |
+| AC-3 | Every survivor has a ruling | The 27 records of the script match the table of the ruling one by one, and the table matches the one in the session transcript |
+| AC-4 | No record names a missing producer | A script over every committed record prints an empty list |
+| AC-5 | Five RIDs on `mutant` | The same script prints the route of each of their records |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `./le rfc check` | none: `TestCheckPrintsDiscriminationRouteMix` is a Go test | It is in `internal/le/rfc/check_test.go` and compares the printed line |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | 9,040 records hold an observed targeted red |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| RFC status pages | Derived by `./le rfc update` from committed records | Yes, run by the main thread at `535f3d2a48` |
+| Every other category: No | The programme changed records, tests and two L2TP parsers; no config, command or API declaration | Yes |
 
 ## Owned journal rows
 
@@ -313,7 +503,7 @@ The release-scope and spec-split rules in `ai/META-DECISIONS.md` approve this sc
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Existing `route: revert` mutatable units mostly detect targeted single-line mutations | Spec 1 `rfc7606` pilot (`93/93`, 0% D-4) and completed Tranche 1/2 batches | Units failing to go red enter D-4 strengthening under independent `ze-test-judge` | `./le rfc record` batches and `./le rfc check` | validated |
+| A-1 | Existing `route: revert` mutatable units mostly detect targeted single-line mutations | Spec 1 `rfc7606` pilot (`93/93`, 0% D-4) and completed Tranche 1/2 batches | Units failing to go red enter D-4 strengthening under independent `ze-test-judge` | `./le rfc record` batches and `./le rfc check` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
