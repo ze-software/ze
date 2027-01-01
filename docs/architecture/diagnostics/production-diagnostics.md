@@ -16,6 +16,7 @@ is part of the binary.
 | Proactive dataplane drift sweep interval is configured by YANG leaf `system { diagnostics { drift-interval <0..86400>; } }` (default `300` seconds, `0` disables background sweeps) with automatic `ze.system.diagnostics.drift-interval` env and `--system-diagnostics-drift-interval` CLI overrides (`CLI > env > config > default`). | An env-only drift sweep interval with no YANG leaf, or placing `drift-interval` under `environment { ... }`. | plan/release/fixes/spec-dataplane-drift-coverage-and-monitoring.md | 2026-12-31 |
 | `fib-kernel` `AF_MPLS` and `fib-vpp` (IP + MPLS) drift checks compare `missing`, `extra`, and `mismatch` (storing compact intended MPLS/VPP forwarding specs and comparing normalized VPP paths) rather than presence-only. | Presence-only MPLS or `fib-vpp` drift checks that ignore wrong out-labels or mismatched next-hops. | plan/release/fixes/spec-dataplane-drift-coverage-and-monitoring.md | 2026-12-31 |
 | Dataplane drift checks use one subsystem name per dataplane owner (`fib-kernel`, `fib-vpp`, `ipsec`), reporting IP and MPLS findings under the owning FIB subsystem rather than splitting separate `-mpls` subsystems. | Registering separate `fib-kernel-mpls` or `fib-vpp-mpls` drift subsystems. | plan/release/fixes/spec-dataplane-drift-coverage-and-monitoring.md | 2026-12-31 |
+| Drift is checked periodically, and by hand once at any time. An operator turns the periodic checks off by setting the interval to `0`. This holds for VPP too, which stops forwarding while it lists its routes. | Leaving a subsystem out of the periodic checks because its check is costly, or periodic checks that an operator cannot turn off. | plan/release/fixes/spec-dataplane-drift-coverage-and-monitoring.md | 2027-01-01 |
 
 ## CLI first, MCP for free
 
@@ -39,7 +40,7 @@ is the reason none of them needed a bespoke transport.
 | Operation correlation | process-scoped `op-<N>` IDs (`internal/core/opid`) propagated across commands, reloads, logs, events, report-bus issues, and audit records, queried with `\| limit operation <id>` |
 | Reload history | 32-entry leaf-locked reload transaction journal (`show system reload \| history`) with per-plugin verify/apply/rollback timings and errors |
 | Liveness & wedge survival | bounded 60s operator handler timeouts (`doctor-command-handler-hung`) and always-on daemon liveness watchdog (`internal/core/watchdog`, `show system watchdog`, `doctor-daemon-stall-detected`) |
-| Dataplane drift | read-only intent-vs-actual checks (`internal/core/drift`, `ze-plugin-callback:drift-check`) across internal and forked plugins (`firewall`, `fib-kernel`, `interface`), exposed via `show system drift [\| limit subsystem <name>]` and `show doctor` (`doctor-dataplane-drift`) |
+| Dataplane drift | read-only intent-vs-actual checks (`internal/core/drift`, `ze-plugin-callback:drift-check`) across internal and forked plugins (`firewall`, `fib-kernel` for IP and MPLS, `interface`, `ipsec`), exposed via `show system drift [\| limit subsystem <name>]` and `show doctor` (`doctor-dataplane-drift`), with a background monitor (`internal/core/drift/monitor.go`). `show system drift` also answers for `fib-vpp` (IP and MPLS) |
 | Decision trace | read-only offline firewall packet evaluation over `firewall.LastApplied()` (`show firewall trace`), alongside existing BGP best-path (`show rib bgp \| best \| reason`) and policy dry-run (`show policy test`) |
 | Bad-packet ring | always-on 16-slot x 4 KiB circular ring (`internal/core/badpacket`) of malformed wire and panic-unwind frames queried via `show system bad-packets [\| limit protocol <name>] [\| first <N>]` |
 | Support bundle modules | registrable `internal/core/supportreg` leaf combining 20 static modules with 7 core and 3 daemon-registered bounded live runtime modules in `request support archive` |
@@ -267,24 +268,79 @@ findings per subsystem (`MaxFindingsPerSubsystem`). On `Server.StartWithContext`
 `plugin/server` wires `collectPluginDrift` and `listPluginDriftSubsystems` into
 `internal/core/drift` and fans out `ze-plugin-callback:drift-check` (`sdk.OnDriftCheck`)
 across both internal (`DirectBridge`) and forked (`MuxConn`) plugins declaring
-Stage 1 `drift-subsystems` (`firewall`, `fib-kernel`, `interface`).
+Stage 1 `drift-subsystems` (`firewall`, `fib-kernel`, `fib-vpp`, `interface`,
+`ipsec`). The two FIB subsystems cover IP routes and MPLS entries.
 
 `show system drift` (`ze-cmd:show-system-drift`) exposes every registered
 subsystem under one uniform JSON shape (`status`, `subsystems`, `count`,
 `drifted-count`) and registers the command-owned `| limit subsystem <name>` pipe
 filter. `internal/core/drift/register.go` also registers the `dataplane-drift`
 `DoctorPhaseRuntime` check under `doctor-dataplane-drift` (fix
-`ze show system drift`). No drift checker mutates dataplane state or report-bus
-warnings.
+`ze show system drift`). A drift checker only reads: it changes neither the
+dataplane nor the report bus. The background monitor below raises the warnings.
+
+#### Background drift monitor
+
+`internal/core/drift/monitor.go` runs the same checks on an interval. One worker
+goroutine makes one sweep at a time, and each sweep has 30 seconds. The package
+reads no configuration: its owner gives the interval to `drift.SetInterval`, and
+`drift.Start` and `drift.Stop` bound its life. `Stop` cancels a sweep in flight,
+which then publishes nothing.
+<!-- source: internal/core/drift/monitor.go -- Start, Stop, SetInterval, sweep -->
+
+The hub is that owner. At boot it gives the monitor the value of `system
+diagnostics drift-interval`, then starts it. A reload changes the interval only
+once its configuration is accepted, so a refused commit keeps the one in force. A
+stop ends the monitor before the drain withdraws routes, and every exit ends it
+before the plugin server stops, because a check asks the plugins. The hub also
+gives the monitor each metrics registry it installs. One is installed when
+telemetry starts at boot, and one when BGP starts on a reload that adds
+`telemetry` too.
+<!-- source: cmd/ze/hub/main_system.go -- applyDriftInterval, startDriftMonitor, installMetricsRegistry -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig, stopAPI -->
+<!-- source: cmd/ze/hub/main_reload.go -- runReloadContext, acceptPublished -->
+<!-- source: cmd/ze/hub/register_telemetry.go -- metrics.StartExporter -->
+<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- leaf drift-interval -->
+<!-- source: internal/component/config/system/system.go -- SystemConfig, ExtractSystemConfig -->
+<!-- source: internal/component/config/system/diagnostics.go -- extractDriftInterval -->
+<!-- test: cmd/ze/hub/drift_monitor_test.go TestHubDriftMonitorWiring, TestHubDriftMonitorStopsBeforePluginsOnRefusedStart, TestHubDriftMonitorStopsBeforeDrain -->
+
+| Event | What the monitor does |
+|-------|-----------------------|
+| `Start`, or a new interval | Waits one full interval before the next sweep, so a dataplane that is still converging is not reported |
+| The same interval again | Nothing. The running wait continues, so an unrelated reload does not delay a sweep |
+| Interval `0` | Stops the sweeps, and withdraws its warnings and findings series, because nothing would correct them any more |
+| A subsystem is `drifted` | Raises the warning `doctor-dataplane-drift` (source `drift`, subject the subsystem), and refreshes it only when the number of findings changes |
+| A subsystem is `clean` | Clears the warning |
+| A subsystem is `unavailable` or `error` | Keeps the warning, because nothing shows that the drift ended |
+| A subsystem is no longer declared | Keeps the warning for ten minutes, then clears it. A plugin that restarts is undeclared for a moment too, and one sweep cannot tell it from a removed plugin |
+
+| Metric | Type | Labels | Meaning |
+|--------|------|--------|---------|
+| `ze_dataplane_drift_findings` | gauge | `subsystem` | Findings of the last sweep. The series is deleted when that sweep did not measure the subsystem, so `0` always means clean |
+| `ze_dataplane_drift_checks_total` | counter | `subsystem`, `status` | Checks by outcome: `clean`, `drifted`, `unavailable` or `error` |
+
+A plugin writes the subsystem and the status of its answer itself. The monitor
+publishes only the names that `drift.Subsystems` declares, and counts an unknown
+status as `error`, so a plugin cannot add metric series. A `drifted` answer that
+counts no finding is published as `1`, never as `0`.
+<!-- source: internal/core/drift/monitor.go -- Start, Stop, SetInterval, Interval, sweep, expireAbsent, withdraw -->
+<!-- source: internal/core/drift/monitor_metrics.go -- SetMetricsRegistry -->
 
 The `fib-kernel` check compares routes by route table, prefix, and metric, in
 every route table. It retains every Ze route listed for each prefix and table,
 and reports missing routes, next-hop mismatches, and any extra Ze routes
 (including stale routes left at other metrics) with the metric in `detail`.
-`checked` counts the routes `fib-kernel` holds in all tables. The subject of a
-finding is the prefix alone for a route of the main table, and the prefix with
-its table for any other, such as `10.0.0.0/8 table 1001`.
-<!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift -->
+The same check then compares the MPLS label entries, as
+[mpls-kernel.md](../mpls/mpls-kernel.md#the-drift-check-of-the-kernels-label-entries)
+describes. `checked` counts the IP routes of all tables and the MPLS labels
+together, and one limit of 64 findings covers both, IP routes first. The subject of
+a finding is the prefix alone for a route of the main table, the prefix with its
+table for any other, such as `10.0.0.0/8 table 1001`, and `mpls label 1001` for a
+label. Routes and labels that a previous run left are not reported while the
+startup sweep still owns them.
+<!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift, checkRouteDrift -->
+<!-- source: internal/plugins/fib/kernel/mplsdrift.go -- checkLabelDrift, mplsLabelSubject -->
 <!-- source: internal/plugins/fib/kernel/routekey.go -- routeKey.String -->
 
 <!-- source: internal/core/drift/drift.go -- Register, RegisterRemoteCollector, CheckAll, Check, Subsystems, MaxFindingsPerSubsystem -->

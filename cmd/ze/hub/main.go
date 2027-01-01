@@ -60,6 +60,7 @@ import (
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/flightrec"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -1377,6 +1378,9 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// concurrent stops; stopHooks.run alone can return during another drain.
 	var apiShutdowns []func(context.Context) error
 	stopAPI := sync.OnceFunc(func() {
+		// A drift check in flight asks the plugins that the stop below ends.
+		// Every exit runs this function, so the monitor ends first on each one.
+		drift.Stop()
 		// A start that ends before ze serves never runs its boot record. Every
 		// configuration write that waits for the record is refused first, so no
 		// SSH session holds the stop below.
@@ -1593,6 +1597,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	}
 	watchdog.Start()
 	defer watchdog.Stop()
+	startDriftMonitor(loadResult.Tree) // stopAPI stops it
 
 	startCtx := context.Background()
 	// Engine.Start joins this complete plugin startup before it starts any
@@ -2260,6 +2265,10 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		lm.setManaged(nil)
 		managedServer.Stop()
 	}
+
+	// The drain can withdraw routes, and a drift check beside it would report
+	// that as a fault.
+	drift.Stop()
 
 	// The drain runs while every plugin connection, the reactor and
 	// management are still up, and after config is fenced. BeginDrain runs

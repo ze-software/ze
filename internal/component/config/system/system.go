@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/syntax.md — system identity config extraction
 // Design: docs/architecture/resolve.md -- system DNS config defaults (resolv-conf-path empty)
+// Related: diagnostics.go -- extractDriftInterval, the system diagnostics part of SystemConfig
 
 package system
 
@@ -76,6 +77,10 @@ type SystemConfig struct {
 
 	// Config archive pruning (from system { commit-revisions N }).
 	CommitRevisions uint16
+
+	// Seconds between two background dataplane drift checks, 0 for none (from
+	// system { diagnostics { drift-interval N } }).
+	DiagnosticsDriftInterval uint32
 
 	// Structured logging, output streams, ring buffer, and multi-host syslog (from system { log {} }).
 	Log slogutil.SystemLogConfig
@@ -222,6 +227,8 @@ func ExtractSystemConfig(tree *config.Tree) SystemConfig {
 		PeeringDBMargin:  10,
 		DNSSource:        routerDefault,
 		Log:              config.ExtractSystemLogConfig(tree),
+
+		DiagnosticsDriftInterval: driftIntervalDefault,
 	}
 
 	sys := tree.GetContainer("system")
@@ -281,6 +288,7 @@ func ExtractSystemConfig(tree *config.Tree) SystemConfig {
 	sc.CrashDump = extractCrashDump(sys)
 	sc.ConsoleDevices = extractConsole(sys)
 	sc.Conntrack = extractConntrack(sys)
+	sc.DiagnosticsDriftInterval = extractDriftInterval(sys)
 
 	if v, ok := sys.Get("commit-revisions"); ok {
 		var n int

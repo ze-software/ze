@@ -634,12 +634,16 @@ phase is the only place that says when a check runs.
 `doctor-dataplane-drift`. It calls `drift.CheckAll`, which runs local drift
 checkers and fans out over `ze-plugin-callback:drift-check` to every live
 internal or forked plugin that declared Stage 1 `drift-subsystems` (`firewall`,
-`fib-kernel`, `interface`), each bounded to 5 seconds. Every subsystem reporting
-`drifted` or `error` emits a warning `Diagnostic` with fix
+`fib-kernel`, `fib-vpp`, `interface`, `ipsec`), each bounded to 5 seconds. Every
+subsystem reporting `drifted` or `error` emits a warning `Diagnostic` with fix
 `ze show system drift`; clean and `unavailable` subsystems emit nothing.
-`CodeDoctorDataplaneDrift` registers only with `diagnostic.Register` (not as a
-transient report-bus event code) because the check is read-only on demand.
+`CodeDoctorDataplaneDrift` is also a report-bus event code, because the
+background monitor of the same package raises it as a warning for a `drifted`
+subsystem (`docs/architecture/diagnostics/production-diagnostics.md`,
+"Background drift monitor"). The check reads the dataplane again and answers for
+the code, so one drifted subsystem gives one row in `show doctor`.
 <!-- source: internal/core/drift/register.go -- CodeDoctorDataplaneDrift, checkDataplaneDrift -->
+<!-- source: internal/core/drift/monitor.go -- raiseWarning -->
 <!-- source: internal/core/drift/drift.go -- CheckAll, Register, RegisterRemoteCollector -->
 <!-- source: internal/component/plugin/server/drift.go -- collectPluginDrift, queryPluginDrift -->
 

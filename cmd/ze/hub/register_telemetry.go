@@ -17,6 +17,7 @@ import (
 	"log/slog"
 
 	"github.com/ze-software/ze/internal/component/telemetry/exporter"
+	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/core/vrffollow"
@@ -78,6 +79,12 @@ func init() {
 		}
 		reg, closer := exporter.Start(tree, logger)
 		recordActiveTelemetryExporterWithRegistry(reg, closer)
+		// A reload that adds both bgp and telemetry reaches the registry here
+		// only, past prepareStandaloneTelemetry. A nil pointer would become a
+		// non-nil interface, so it is stopped here.
+		if reg != nil {
+			drift.SetMetricsRegistry(reg)
+		}
 		return reg, closer
 	}
 }

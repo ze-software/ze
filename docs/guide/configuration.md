@@ -2284,6 +2284,31 @@ image sized to the target's RAM.
 <!-- source: internal/component/config/system/crashdump.go -- extraction and the intent it produces -->
 <!-- source: internal/component/config/validators.go -- crashMemoryImageValidator, the architecture refusal -->
 
+## Background Drift Checks
+
+Ze compares what it programmed with what the dataplane holds while it serves
+traffic, and raises the warning `doctor-dataplane-drift` when they differ.
+
+```ze
+system {
+    diagnostics {
+        drift-interval 60;
+    }
+}
+```
+
+| Path | Description |
+|------|-------------|
+| `diagnostics/drift-interval` | Seconds between two checks, 0 to 86400 (default 300). 0 turns the background checks off, and `show system drift` still checks when you run it |
+
+`ze.system.diagnostics.drift-interval` overrides this leaf, and
+`--system-diagnostics-drift-interval` overrides both. A commit applies a new value
+without a restart. What the checks report is in
+[Dataplane Drift](production-diagnostics.md#dataplane-drift).
+<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- leaf drift-interval -->
+<!-- source: internal/component/config/system/diagnostics.go -- extractDriftInterval -->
+<!-- source: cmd/ze/hub/main_system.go -- applyDriftInterval -->
+
 ## Message Bus Delivery
 
 Every participant on Ze's message bus — BGP peers and groups, bus endpoints

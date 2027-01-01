@@ -408,6 +408,24 @@ diff nd.txt ze.txt
 Ze collects host metrics once when the exporter starts and again every 30 seconds. The detector caches an inventory for 60 seconds, so a value can be up to a minute old. Neither interval is configurable. Linux only; on other platforms no host metrics are registered.
 <!-- source: internal/component/bgp/config/loader_create.go -- NewCachedDetector 60s, StartRefresh 30s -->
 
+### Dataplane Drift Metrics
+
+The [background drift checks](production-diagnostics.md#background-checks) publish
+two metrics after each check:
+
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `ze_dataplane_drift_findings` | gauge | `subsystem` | Differences the last check found between what Ze programmed and what the dataplane holds. `0` means that the dataplane was read and matches |
+| `ze_dataplane_drift_checks_total` | counter | `subsystem`, `status` | Checks by outcome: `clean`, `drifted`, `unavailable` or `error` |
+
+`ze_dataplane_drift_findings` has no series for a subsystem that the last check
+could not read, for one that is gone, or while `system diagnostics drift-interval`
+is 0. An absent series is never a clean dataplane, so alert on the `unavailable`
+and `error` counts too. Neither metric exists before the first check, one full
+interval after Ze starts, and `show system drift` changes neither.
+<!-- source: internal/core/drift/monitor.go -- sweep, withdraw -->
+<!-- source: internal/core/drift/monitor_metrics.go -- SetMetricsRegistry, deleteFindings -->
+
 ### Contained Panics
 <!-- source: internal/core/taskguard/guard.go -- MetricName, Guard.SetMetricsRegistry, Guard.Task -->
 

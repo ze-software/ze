@@ -1530,6 +1530,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		reloadResolvers(parsedTree)
 		reloadSmartManager(parsedTree)
 		publishNameServers(parsedTree)
+		applyDriftInterval(parsedTree)
 		if bngReloadAccepted != nil {
 			bngReloadAccepted()
 		}

@@ -7,6 +7,10 @@ module ze-system-conf {
 
     description "System identity, DNS, logging, and config archive settings";
 
+    revision 2027-01-01 {
+        description "Add system diagnostics container with the background dataplane drift interval.";
+    }
+
     revision 2026-12-31 {
         description "Declare system-version and system-health global inspect tools on container system.";
     }
@@ -1074,6 +1078,29 @@ module ze-system-conf {
                          never prunes an HTTP archive.";
             ze:help "Maximum number of config archive files kept per file:// location.";
 
+        }
+
+        // Checks Ze runs on itself while it serves traffic
+        container diagnostics {
+            description "The container holds the settings of the checks that Ze runs in the
+                         background. They do not change what a show command checks when
+                         an operator asks.";
+            ze:help "Background checks that Ze runs on its own state.";
+
+            leaf drift-interval {
+                type uint32 {
+                    range "0..86400";
+                }
+                units seconds;
+                default 300;
+                description "Ze compares what it programmed with what the dataplane holds,
+                             and waits this long between two such checks. A difference
+                             raises the warning doctor-dataplane-drift. 0 turns the
+                             background checks off, and show system drift still checks on
+                             demand. Overridden by ze.system.diagnostics.drift-interval and
+                             by --system-diagnostics-drift-interval.";
+                ze:help "Seconds between background dataplane drift checks, 0 for none (default: 300).";
+            }
         }
 
         // Named archive blocks

@@ -1,0 +1,448 @@
+// Design: docs/architecture/diagnostics/production-diagnostics.md -- background dataplane drift monitor
+// Related: monitor.go -- the worker these tests drive through a manual clock
+
+package drift
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/report"
+)
+
+// awaitLimit bounds a wait for the worker goroutine. It is reached only when
+// the awaited event never comes.
+const awaitLimit = 10 * time.Second
+
+// manualClock hands each timer the worker arms to the test, which fires it. An
+// armed timer is also the fence of the sweep before it: the worker arms the
+// next one only when that sweep has published.
+type manualClock struct {
+	clock.RealClock
+	mu    sync.Mutex
+	now   time.Time
+	armed chan *manualTimer
+}
+
+type manualTimer struct {
+	interval time.Duration
+	c        chan time.Time
+	stopped  atomic.Bool
+}
+
+func (t *manualTimer) Stop() bool               { return !t.stopped.Swap(true) }
+func (t *manualTimer) Reset(time.Duration) bool { panic("BUG: the monitor arms a new timer") }
+func (t *manualTimer) C() <-chan time.Time      { return t.c }
+
+func newManualClock() *manualClock {
+	return &manualClock{now: time.Unix(1_800_000_000, 0), armed: make(chan *manualTimer, 16)}
+}
+
+func (c *manualClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *manualClock) NewTimer(d time.Duration) clock.Timer {
+	timer := &manualTimer{interval: d, c: make(chan time.Time, 1)}
+	c.armed <- timer
+	return timer
+}
+
+// await answers the next timer the worker arms, and requires its interval.
+func (c *manualClock) await(t *testing.T, want time.Duration) *manualTimer {
+	t.Helper()
+	select {
+	case timer := <-c.armed:
+		if timer.interval != want {
+			t.Fatalf("worker armed %v, want %v", timer.interval, want)
+		}
+		return timer
+	case <-time.After(awaitLimit):
+		t.Fatalf("worker armed no timer, want one of %v", want)
+		return nil
+	}
+}
+
+// fire moves the clock to the deadline of timer and delivers it.
+func (c *manualClock) fire(timer *manualTimer) {
+	c.mu.Lock()
+	c.now = c.now.Add(timer.interval)
+	now := c.now
+	c.mu.Unlock()
+	timer.c <- now
+}
+
+// sweep fires timer, waits until the sweep has published, and answers the next
+// timer.
+func (c *manualClock) sweep(t *testing.T, timer *manualTimer) *manualTimer {
+	t.Helper()
+	c.fire(timer)
+	return c.await(t, timer.interval)
+}
+
+// startInterval is the sweep interval of a monitor startMonitor answers.
+const startInterval = 300 * time.Second
+
+// startMonitor answers a monitor that runs on a manual clock with its first
+// timer, and a registry the monitor publishes to.
+func startMonitor(t *testing.T) (*monitorState, *manualClock, *manualTimer, *metrics.PrometheusRegistry) {
+	t.Helper()
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	clk := newManualClock()
+	m := newMonitor(clk)
+	reg := metrics.NewPrometheusRegistry()
+	m.setMetricsRegistry(reg)
+	m.setInterval(startInterval)
+	m.start()
+	t.Cleanup(m.stop)
+	timer := clk.await(t, startInterval)
+	return m, clk, timer, reg
+}
+
+// registerAnswer registers subsystem with a checker that answers the stored
+// report.
+func registerAnswer(t *testing.T, subsystem string) (answer *atomic.Pointer[Report], unregister func()) {
+	t.Helper()
+	answer = new(atomic.Pointer[Report])
+	answer.Store(&Report{Status: StatusClean})
+	unregister = Register(subsystem, func(context.Context) Report { return *answer.Load() })
+	t.Cleanup(unregister)
+	return answer, unregister
+}
+
+func driftWarnings() []report.Issue {
+	return slices.DeleteFunc(report.Warnings(), func(issue report.Issue) bool { return issue.Source != reportSource })
+}
+
+func requireWarningCount(t *testing.T, want int, when string) {
+	t.Helper()
+	if got := driftWarnings(); len(got) != want {
+		t.Fatalf("%s: drift warnings = %+v, want %d", when, got, want)
+	}
+}
+
+func scrape(t *testing.T, reg *metrics.PrometheusRegistry) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	reg.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", http.NoBody))
+	return rec.Body.String()
+}
+
+func requireSeries(t *testing.T, reg *metrics.PrometheusRegistry, when string, lines ...string) {
+	t.Helper()
+	body := scrape(t, reg)
+	for _, line := range lines {
+		if !strings.Contains(body, line+"\n") {
+			t.Fatalf("%s: scrape has no line %q:\n%s", when, line, body)
+		}
+	}
+}
+
+func requireNoSeries(t *testing.T, reg *metrics.PrometheusRegistry, when, series string) {
+	t.Helper()
+	if body := scrape(t, reg); strings.Contains(body, series) {
+		t.Fatalf("%s: scrape still has %q:\n%s", when, series, body)
+	}
+}
+
+// VALIDATES: AC-1, AC-2 -- a subsystem that goes clean, drifted, unavailable,
+// error, clean raises one warning, keeps it while nobody can read the
+// dataplane, and clears it on clean; the findings gauge is absent, never 0,
+// for a sweep that measured nothing; each sweep counts one check by status.
+// PREVENTS: a false 0 over an unreadable dataplane, and a failed read clearing
+// a real warning. Red when sweep sets 0 or clears for StatusUnavailable or
+// StatusError.
+func TestDriftMonitorTransitionsAndNoFalseZero(t *testing.T) {
+	answer, _ := registerAnswer(t, "mon-fib")
+	_, clk, timer, reg := startMonitor(t)
+	const findings = `ze_dataplane_drift_findings{subsystem="mon-fib"}`
+
+	requireNoSeries(t, reg, "before the first sweep", findings)
+
+	timer = clk.sweep(t, timer)
+	requireSeries(t, reg, "clean", findings+" 0")
+	requireWarningCount(t, 0, "clean")
+
+	answer.Store(&Report{Status: StatusDrifted, Checked: 9, Drifted: 3})
+	timer = clk.sweep(t, timer)
+	requireSeries(t, reg, "drifted", findings+" 3")
+	requireWarningCount(t, 1, "drifted")
+	first := driftWarnings()[0]
+	if first.Code != CodeDoctorDataplaneDrift || first.Subject != "mon-fib" || first.Fix != "ze show system drift" {
+		t.Fatalf("warning = %+v, want code %s, subject mon-fib, fix ze show system drift", first, CodeDoctorDataplaneDrift)
+	}
+
+	// The number of checked objects moves on a live router and is no change of
+	// the drift, so the warning is not written again.
+	answer.Store(&Report{Status: StatusDrifted, Checked: 10, Drifted: 3})
+	timer = clk.sweep(t, timer)
+	if same := driftWarnings()[0]; !same.Updated.Equal(first.Updated) {
+		t.Fatalf("unchanged drift refreshed the warning at %v, first raised at %v", same.Updated, first.Updated)
+	}
+
+	answer.Store(&Report{Status: StatusDrifted, Checked: 10, Drifted: 5})
+	timer = clk.sweep(t, timer)
+	requireWarningCount(t, 1, "drifted more")
+	if changed := driftWarnings()[0]; !strings.Contains(changed.Message, "5 finding(s)") {
+		t.Fatalf("warning message = %q, want the new count 5", changed.Message)
+	}
+
+	for _, unreadable := range []Status{StatusUnavailable, StatusError} {
+		answer.Store(&Report{Status: unreadable})
+		timer = clk.sweep(t, timer)
+		requireNoSeries(t, reg, string(unreadable), findings)
+		requireWarningCount(t, 1, string(unreadable))
+	}
+
+	answer.Store(&Report{Status: StatusClean})
+	clk.sweep(t, timer)
+	requireSeries(t, reg, "clean again", findings+" 0",
+		`ze_dataplane_drift_checks_total{status="clean",subsystem="mon-fib"} 2`,
+		`ze_dataplane_drift_checks_total{status="drifted",subsystem="mon-fib"} 3`,
+		`ze_dataplane_drift_checks_total{status="unavailable",subsystem="mon-fib"} 1`,
+		`ze_dataplane_drift_checks_total{status="error",subsystem="mon-fib"} 1`)
+	requireWarningCount(t, 0, "clean again")
+}
+
+// VALIDATES: AC-1 -- a drifted report that counts nothing still publishes a
+// gauge above zero.
+// PREVENTS: a plugin that sets the status alone showing as 0 findings. Red when
+// findingCount answers r.Drifted.
+func TestDriftMonitorUncountedDriftIsNotZero(t *testing.T) {
+	answer, _ := registerAnswer(t, "mon-uncounted")
+	_, clk, timer, reg := startMonitor(t)
+
+	answer.Store(&Report{Status: StatusDrifted})
+	clk.sweep(t, timer)
+	requireSeries(t, reg, "uncounted drift", `ze_dataplane_drift_findings{subsystem="mon-uncounted"} 1`)
+}
+
+// VALIDATES: AC-2 -- a subsystem that is undeclared for less than ten minutes
+// keeps its warning and loses its gauge series; past ten minutes the warning
+// goes; a subsystem that comes back in between starts the count again.
+// PREVENTS: a plugin restart clearing a real warning, and a removed plugin
+// leaving one for ever. Red when expireAbsent clears at once, or never.
+func TestDriftMonitorAbsentSubsystem(t *testing.T) {
+	answer, unregister := registerAnswer(t, "mon-absent")
+	_, clk, timer, reg := startMonitor(t)
+	drifted := &Report{Status: StatusDrifted, Drifted: 2}
+
+	answer.Store(drifted)
+	timer = clk.sweep(t, timer)
+	requireWarningCount(t, 1, "drifted")
+
+	unregister()
+	timer = clk.sweep(t, timer) // absent since now
+	requireNoSeries(t, reg, "absent", `ze_dataplane_drift_findings{subsystem="mon-absent"}`)
+	timer = clk.sweep(t, timer) // absent for 300 s
+	requireWarningCount(t, 1, "absent for 300 s")
+
+	back, unregisterAgain := registerAnswer(t, "mon-absent")
+	back.Store(&Report{Status: StatusUnavailable})
+	timer = clk.sweep(t, timer)
+	unregisterAgain()
+	timer = clk.sweep(t, timer) // absent since now, again
+	timer = clk.sweep(t, timer) // absent for 300 s
+	requireWarningCount(t, 1, "absent for 300 s after it came back")
+
+	clk.sweep(t, timer) // absent for 600 s
+	requireWarningCount(t, 0, "absent for 600 s")
+}
+
+// VALIDATES: a plugin cannot choose a metric label: an unknown status counts as
+// error, and a report under a name nobody declared is not published.
+// PREVENTS: metric series and warnings growing with the text a plugin sends.
+// Red when sweep uses r.Status, or skips the check of the declared names.
+func TestDriftMonitorBoundsPluginText(t *testing.T) {
+	t.Cleanup(RegisterRemoteLister(func() []string { return []string{"mon-remote"} }))
+	t.Cleanup(RegisterRemoteCollector(func(context.Context, string) []Report {
+		return []Report{
+			{Subsystem: "mon-remote", Status: "sideways"},
+			{Subsystem: "mon-invented", Status: StatusDrifted, Drifted: 1},
+		}
+	}))
+	_, clk, timer, reg := startMonitor(t)
+
+	clk.sweep(t, timer)
+	requireSeries(t, reg, "unknown status", `ze_dataplane_drift_checks_total{status="error",subsystem="mon-remote"} 1`)
+	requireNoSeries(t, reg, "unknown status", "sideways")
+	requireNoSeries(t, reg, "undeclared name", "mon-invented")
+	requireWarningCount(t, 0, "undeclared name")
+}
+
+// VALIDATES: AC-6 -- a new interval replaces the running wait, the same interval
+// leaves it alone, zero stops the sweeps and withdraws the warning and the
+// findings series, and a later interval starts them again.
+// PREVENTS: an unrelated reload restarting the wait, and a warning that nothing
+// can clear once sweeps are off. Red when setInterval always wakes the worker,
+// or withdraw is not called.
+func TestDriftMonitorIntervalChanges(t *testing.T) {
+	answer, _ := registerAnswer(t, "mon-interval")
+	m, clk, timer, reg := startMonitor(t)
+
+	m.setInterval(300 * time.Second)
+	if len(m.wake) != 0 {
+		t.Fatal("the interval already set woke the worker")
+	}
+
+	m.setInterval(60 * time.Second)
+	replaced := clk.await(t, 60*time.Second)
+	if !timer.stopped.Load() {
+		t.Fatal("the wait of the old interval still runs")
+	}
+
+	answer.Store(&Report{Status: StatusDrifted, Drifted: 1})
+	replaced = clk.sweep(t, replaced)
+	requireWarningCount(t, 1, "drifted")
+
+	// The worker reads the newest interval alone, so the test waits until it
+	// has seen zero: that is when it stops the timer, before it withdraws. The
+	// next armed timer then shows that the withdrawal is complete.
+	m.setInterval(0)
+	deadline := time.After(awaitLimit)
+	for !replaced.stopped.Load() {
+		select {
+		case <-deadline:
+			t.Fatal("interval 0 did not stop the running wait")
+		default:
+		}
+	}
+	m.setInterval(120 * time.Second)
+	timer = clk.await(t, 120*time.Second)
+	requireWarningCount(t, 0, "sweeps off")
+	requireNoSeries(t, reg, "sweeps off", `ze_dataplane_drift_findings{subsystem="mon-interval"}`)
+
+	clk.sweep(t, timer)
+	requireWarningCount(t, 1, "sweeps on again")
+}
+
+// VALIDATES: Interval tells "nobody set it" from "set to zero".
+// PREVENTS: a hub that forgot SetInterval reading as an operator who turned the
+// sweeps off. Red when currentInterval answers true for intervalUnset.
+func TestDriftMonitorIntervalUnsetIsNotZero(t *testing.T) {
+	m := newMonitor(newManualClock())
+	if got, set := m.currentInterval(); set {
+		t.Fatalf("a new monitor answers interval %v as set", got)
+	}
+	m.setInterval(0)
+	if got, set := m.currentInterval(); !set || got != 0 {
+		t.Fatalf("after setInterval(0): %v, %v, want 0, true", got, set)
+	}
+}
+
+// VALIDATES: the next sweep publishes to the registry installed last, and a nil
+// registry stops the publication while warnings continue.
+// PREVENTS: series written to a registry nobody serves. Red when the monitor
+// keeps the handles of its first registry.
+func TestDriftMonitorRegistryReplaced(t *testing.T) {
+	answer, _ := registerAnswer(t, "mon-registry")
+	m, clk, timer, _ := startMonitor(t)
+	timer = clk.sweep(t, timer)
+
+	second := metrics.NewPrometheusRegistry()
+	m.setMetricsRegistry(second)
+	answer.Store(&Report{Status: StatusDrifted, Drifted: 4})
+	timer = clk.sweep(t, timer)
+	requireSeries(t, second, "second registry", `ze_dataplane_drift_findings{subsystem="mon-registry"} 4`)
+
+	m.setMetricsRegistry(nil)
+	answer.Store(&Report{Status: StatusDrifted, Drifted: 6})
+	clk.sweep(t, timer)
+	requireSeries(t, second, "no registry", `ze_dataplane_drift_findings{subsystem="mon-registry"} 4`)
+	if got := driftWarnings(); len(got) != 1 || !strings.Contains(got[0].Message, "6 finding(s)") {
+		t.Fatalf("warnings without a registry = %+v, want one with 6 findings", got)
+	}
+}
+
+// VALIDATES: stop cancels a sweep in flight, waits for it, and the sweep
+// publishes nothing.
+// PREVENTS: a shutdown that hangs on a slow plugin, or a warning made from a
+// canceled read. Red when sweep runs on its own context, or publishes without
+// reading ctx.Err.
+func TestDriftMonitorStopCancelsSweep(t *testing.T) {
+	entered := make(chan struct{})
+	t.Cleanup(Register("mon-slow", func(ctx context.Context) Report {
+		close(entered)
+		<-ctx.Done()
+		return Report{Status: StatusDrifted, Drifted: 1}
+	}))
+	m, clk, timer, reg := startMonitor(t)
+
+	clk.fire(timer)
+	select {
+	case <-entered:
+	case <-time.After(awaitLimit):
+		t.Fatal("the sweep never called the checker")
+	}
+	began := time.Now()
+	m.stop()
+	if took := time.Since(began); took >= defaultCheckTimeout {
+		t.Fatalf("stop took %v, so it waited for the check timeout and did not cancel", took)
+	}
+	requireWarningCount(t, 0, "stopped sweep")
+	requireNoSeries(t, reg, "stopped sweep", "mon-slow")
+}
+
+// VALIDATES: start, stop, setInterval and setMetricsRegistry are safe together
+// and idempotent, and stop joins the worker.
+// PREVENTS: a data race or a second worker. Run with -race: the last read of the
+// worker's map is a race unless stop joined it. Red when start ignores
+// m.cancel, or stop does not wait on done.
+func TestDriftMonitorLifecycleRace(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	registerAnswer(t, "mon-race")
+	m := newMonitor(clock.RealClock{})
+
+	var wg sync.WaitGroup
+	for worker := range 4 {
+		wg.Go(func() {
+			for round := range 50 {
+				m.start()
+				m.start()
+				m.setInterval(time.Duration((worker+round)%3) * time.Microsecond)
+				m.setMetricsRegistry(metrics.NewPrometheusRegistry())
+				m.setMetricsRegistry(nil)
+				m.stop()
+				m.stop()
+			}
+		})
+	}
+	wg.Wait()
+	m.stop()
+
+	if m.cancel != nil {
+		t.Fatal("the monitor still holds a worker after the last stop")
+	}
+	if len(m.warned) != 0 {
+		t.Fatalf("a clean subsystem left warnings: %v", m.warned)
+	}
+}
+
+// VALIDATES: the code of the monitor's warnings is described and is a declared
+// event code, as the doctor-coverage gate requires.
+// PREVENTS: a raise that ze show diagnostic cannot describe. Red when
+// register.go drops RegisterEventCode.
+func TestDriftEventCodeRegistered(t *testing.T) {
+	if !slices.Contains(diagnostic.EventCodes(), CodeDoctorDataplaneDrift) {
+		t.Fatalf("event codes do not hold %s", CodeDoctorDataplaneDrift)
+	}
+	// RegisterEventCode refuses a code without metadata, so this proves
+	// diagnostic.Register too.
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: CodeDoctorDataplaneDrift}); err != nil {
+		t.Fatalf("the code has no metadata: %v", err)
+	}
+}

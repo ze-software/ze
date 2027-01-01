@@ -56,7 +56,7 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `diagnostic` — Stable diagnostic records, codes, and doctor-check registrations.
 - `diskspace` — Filesystem free-space reporting helper.
 - `dnssource` — Shared resolver-address selection rule for the router and DNS consumers.
-- `drift` — Value-type report model and registration seam for read-only dataplane drift checks.
+- `drift` — Value-type report model and registration seam for read-only dataplane drift checks, and the background monitor that runs them on an interval.
 - `dscp` — DSCP class name parser and numeric code helpers.
 - `duration` — Parses CLI duration strings with explicit unit suffixes.
 - `eap` — EAP authentication framework (MD5-Challenge, MSCHAPv2, TLS) for IKEv2.

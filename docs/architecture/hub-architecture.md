@@ -762,7 +762,13 @@ owners finish before the hub returns its store to the launcher.
 <!-- source: internal/component/managed/hub/managed_apply.go -- ApplyManagedListeners -->
 <!-- source: internal/component/managed/hub/managed_serve.go -- Stop -->
 
-Once the reload gate is closed, and before gNMI, the API servers or any plugin
+Once the reload gate is closed, the hub ends the background drift monitor, so the
+routes that the drain withdraws are not reported as drift. The once-only stop owner
+ends it too, before the plugin server, which covers every start that fails.
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig, stopAPI -->
+<!-- test: cmd/ze/hub/drift_monitor_test.go TestHubDriftMonitorStopsBeforeDrain, TestHubDriftMonitorStopsBeforePluginsOnRefusedStart -->
+
+Then, and before gNMI, the API servers or any plugin
 is stopped, the hub runs the drain phase: the plugin server sends one `drain`
 RPC, in parallel, to every plugin that declared a drain budget, and the hub
 waits for each answer until that plugin's own budget has passed, never past a

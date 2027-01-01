@@ -1,5 +1,6 @@
 // Design: docs/architecture/hub-architecture.md -- Host-level system config application
 // Design: docs/architecture/resolve.md -- hub DNS resolver wiring and reload
+// Design: docs/architecture/diagnostics/production-diagnostics.md -- background drift monitor interval and metrics
 // Related: main.go -- orchestration, main_servers.go -- server setup
 
 package hub
@@ -40,6 +41,7 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/dnssource"
+	"github.com/ze-software/ze/internal/core/drift"
 	coreenv "github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/identity"
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -356,6 +358,25 @@ func publishNameServers(tree *zeconfig.Tree) {
 	system.PublishNameServers(system.ExtractSystemConfig(tree).NameServers)
 }
 
+// applyDriftInterval gives the background drift monitor the interval of tree,
+// the config the daemon now runs. Startup calls it before the monitor starts. A
+// reload calls it only once the candidate is promoted, so a rolled-back reload
+// keeps the interval in force. A nil tree keeps it too.
+func applyDriftInterval(tree *zeconfig.Tree) {
+	if tree == nil {
+		return
+	}
+	seconds := system.ExtractSystemConfig(tree).DiagnosticsDriftInterval
+	drift.SetInterval(time.Duration(seconds) * time.Second)
+}
+
+// startDriftMonitor starts the background drift monitor at the interval of tree.
+// The caller MUST call drift.Stop before the plugin server stops.
+func startDriftMonitor(tree *zeconfig.Tree) {
+	applyDriftInterval(tree)
+	drift.Start()
+}
+
 // applyResolvConf updates the router's DNS resolver selection from the
 // reloaded tree and rewrites resolv-conf-path when configured on non-appliance
 // Linux hosts (reload path). A session commit that changes system name-server
@@ -609,8 +630,7 @@ func prepareStandaloneTelemetry(tree *zeconfig.Tree, excludedBlocks map[string]b
 		if prepared == nil {
 			return nil
 		}
-		registry.SetMetricsRegistry(prepared.Registry())
-		setStreamPanicMetrics(prepared.Registry())
+		installMetricsRegistry(prepared.Registry())
 		return &standaloneTelemetry{prepared: prepared}
 	}
 	if metrics.StartExporter == nil {
@@ -620,9 +640,16 @@ func prepareStandaloneTelemetry(tree *zeconfig.Tree, excludedBlocks map[string]b
 	if reg == nil {
 		return nil
 	}
+	installMetricsRegistry(reg)
+	return &standaloneTelemetry{closer: closer}
+}
+
+// installMetricsRegistry gives reg to the daemon-wide owners of metrics.
+// reg MUST be non-nil.
+func installMetricsRegistry(reg *metrics.PrometheusRegistry) {
 	registry.SetMetricsRegistry(reg)
 	setStreamPanicMetrics(reg)
-	return &standaloneTelemetry{closer: closer}
+	drift.SetMetricsRegistry(reg)
 }
 
 func (st *standaloneTelemetry) StartListeners(ctx context.Context, tree *zeconfig.Tree, follower *vrffollow.Follower, excludedBlocks map[string]bool) error {

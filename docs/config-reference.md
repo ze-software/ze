@@ -753,8 +753,9 @@ system {
 | `system peeringdb url`, `source-address` | (none) | PeeringDB API base URL and outbound `source-address` required when an IRR filter resolves a bare AS number or when running `resolve peeringdb` / `update bgp peer <sel> prefix`. Tab completion offers `https://www.peeringdb.com`. |
 | `system rir delegation-source <reg>` | (none) | Per-registry `url` + `source-address` or local `file` (`ripencc`, `arin`, `apnic`, `afrinic`, `lacnic`). All five registries are required for `country` address groups (and all five `url` + `source-address` entries for `update resolve rir`). Tab completion on `url` offers each registry's published HTTPS URL. |
 | `system asn-lookup zone` | (none) | DNS zone (1-181 chars) for AS names (`AS<n>.<zone>`) and IP origin lookups (`origin.<zone>`, `origin6.<zone>`) through the router's DNS servers (no `source-address` needed). Tab completion offers `asn.cymru.com`. When unset, web and looking glass pages show bare AS numbers with no warning and send no DNS queries. |
+| `system diagnostics drift-interval` | `300` | Seconds (0-86400) between two background checks that the dataplane holds what Ze programmed. Drift raises the warning `doctor-dataplane-drift`. `0` turns the background checks off. Overridden by `ze.system.diagnostics.drift-interval` and `--system-diagnostics-drift-interval`. |
 
-<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- system config, name-server, peeringdb, rir, asn-lookup -->
+<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- system config, name-server, peeringdb, rir, asn-lookup, diagnostics -->
 <!-- source: internal/plugins/irr/yang/ze-irr-conf.yang -- system irr server, source-address -->
 <!-- source: internal/component/config/system/register_known_servers.go -- knownDNSServerValues, knownASNLookupZoneValues -->
 

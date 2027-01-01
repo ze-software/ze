@@ -2,16 +2,16 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | daemon |
 | Release reason | Silent dataplane divergence between Ze's intended state and live Linux/VPP forwarding or IPsec state goes undetected without VPP/MPLS/IPsec drift checkers and proactive background monitoring |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 1/4 |
 | Handoff | - |
-| Updated | 2026-12-31 |
+| Updated | 2027-01-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -117,7 +117,7 @@ dataplane is `unavailable` or `error`.
 | Shared drift registry & RPC fan-out | `internal/core/drift/drift.go` (`Register`, `RegisterRemoteCollector`, `RegisterRemoteLister`, `CheckAll`, `Check`) and `internal/component/plugin/server/drift.go` (`collectPluginDrift`) | Collects local and plugin `OnDriftCheck` reports on demand across DirectBridge and MuxConn | Extends: adds proactive monitor worker, transition warnings, and metrics in `internal/core/drift`; `fib-vpp` and `ipsec` plug into existing RPC fan-out |
 | Dataplane drift doctor code | `internal/core/drift/register.go` (`CodeDoctorDataplaneDrift`, `checkDataplaneDrift`) | Registers `doctor-dataplane-drift` metadata and runtime doctor check | Extends: registers `diagnostic.RegisterEventCode` so proactive report-bus warnings satisfy doctor-coverage |
 | Daemon background monitor lifecycle | `internal/core/watchdog/watchdog.go` (`Start`, `Stop`, `lifecycleMu`) and `cmd/ze/hub/main.go` | Runs a single bounded background goroutine started at hub boot and joined on shutdown | Extends: `cmd/ze/hub/main.go` starts/stops `drift` monitor alongside `watchdog` and applies `drift-interval` on boot/reload |
-| Core metrics registry wiring | `internal/core/rib/locrib/metrics.go` (`SetMetricsRegistry`) and `cmd/ze/hub/main_system.go` (`startTelemetry`) | Binds `metrics.Registry` to core packages atomically on telemetry init | Extends: adds `drift.SetMetricsRegistry(reg)` wired in `cmd/ze/hub/main_system.go` |
+| Core metrics registry wiring | `internal/core/rib/locrib/metrics.go` (`SetMetricsRegistry`) and `cmd/ze/hub/main_system.go` (`prepareStandaloneTelemetry`) | Binds `metrics.Registry` to core packages atomically on telemetry init | Extends: adds `drift.SetMetricsRegistry(reg)` wired in `cmd/ze/hub/main_system.go` |
 | No-false-zero Prometheus `GaugeVec` | `internal/component/ike/engine/metrics.go` (`setGaugeSeries`, `GaugeVec.Delete`) | Deletes gauge series whenever inspection is unreadable rather than emitting `0` | Extends: applies `GaugeVec.Delete(subsystem)` to `ze_dataplane_drift_findings` on `unavailable`/`error` |
 | State-based report-bus warnings | `internal/core/report/report.go` (`RaiseWarningFix`, `ClearWarning`) | Deduplicates active warnings by `(Source, NetworkInstance, Code, Subject)` and clears on resolution | Extends: raises `"drift"` warnings on entry/change in `drifted` and clears only on `clean` or removal |
 | System YANG subtree & `ze.<path>` overrides | `internal/component/config/system/yang/ze-system-conf.yang`, `system.go` (`ExtractSystemConfig`), and `docs/architecture/config/environment.md` | Models `system/*` leaves with automatic `ze.system.*` env and `--system-*` CLI overrides | Extends: adds `system { diagnostics { drift-interval } }` and extracts it in `ExtractSystemConfig` |
@@ -132,6 +132,7 @@ dataplane is `unavailable` or `error`.
 | `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | `internal/core/drift`, `cmd/ze/hub` | "Proactive dataplane drift sweep interval is configured by YANG leaf `system { diagnostics { drift-interval <0..86400>; } }`" | agrees | Adds exact YANG leaf, default 300, range 0..86400, and automatic env/CLI overrides |
 | `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | `internal/plugins/fib/kernel`, `internal/plugins/fib/vpp` | "`fib-kernel` `AF_MPLS` and `fib-vpp` (IP + MPLS) drift checks compare `missing`, `extra`, and `mismatch`" | agrees | Both checkers audit missing, extra, and mismatch using compact intended specs and normalized comparisons |
 | `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | `internal/plugins/fib/kernel`, `internal/plugins/fib/vpp`, `internal/component/ike/engine` | "Dataplane drift checks use one subsystem name per dataplane owner (`fib-kernel`, `fib-vpp`, `ipsec`)" | agrees | Registers one subsystem name per owner (`fib-kernel`, `fib-vpp`, `ipsec`) with no `-mpls` split |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | `internal/core/drift`, `internal/plugins/fib/vpp` | "Drift is checked periodically, and by hand once at any time." | agrees | The sweep checks every declared subsystem, `fib-vpp` included, interval `0` stops it, and `show system drift` checks on demand at any interval |
 | `docs/architecture/diagnostics/production-diagnostics.md` | Dataplane drift (`show system drift`) | `internal/core/drift` | "No drift checker mutates dataplane state or report-bus" | agrees | `OnDriftCheck` handlers remain strictly read-only; proactive report-bus warnings live in `drift`'s monitor loop |
 | `docs/architecture/ike/ipsec-dataplane-inspection.md` | Decision: a gauge with no readable kernel publishes no series | `internal/component/ike/engine` | "A dataplane nobody could read publishes NO series, and every series an earlier pass published is deleted." | agrees | `ze_dataplane_drift_findings` deletes the subsystem series on `unavailable`/`error` via `GaugeVec.Delete` |
 | `docs/architecture/fib/fib-vpp-route-ownership.md` | The mark: a VPP FIB source of fib-vpp's own | `internal/plugins/fib/vpp` | "only entries the source contributes to are listed" | agrees | `fib-vpp` `OnDriftCheck` queries `dumpSourceRoutes` with `fibSourceName` (`ze-fib-vpp`) |
@@ -390,7 +391,7 @@ dataplane is `unavailable` or `error`.
 
 ### Entry Point
 - **Configuration load / reload (`cmd/ze/hub`, `internal/component/config/system`):** `system { diagnostics { drift-interval <0..86400>; } }` in `ze.conf`, overridden by `ze.system.diagnostics.drift-interval` env or `--system-diagnostics-drift-interval` CLI flag, extracted by `system.ExtractSystemConfig` (`uint32`), applied in `cmd/ze/hub` via `drift.SetInterval(time.Duration(sc.DiagnosticsDriftInterval) * time.Second)`.
-- **Periodic trigger (`internal/core/drift`):** Single long-lived background worker goroutine started at hub boot (`drift.Start()`), waking on the configured ticker (default 5m) and immediately on interval updates when enabled.
+- **Periodic trigger (`internal/core/drift`):** Single long-lived background worker goroutine started at hub boot (`drift.Start()`), waking when the interval elapses (default 5m), and on an interval change only to start a full new wait.
 - **On-demand CLI/MCP/doctor triggers (unchanged):** `show system drift` (`drift.CheckAll` / `drift.Check`), `show doctor` (`doctor-dataplane-drift`), and `ze://diagnostics`.
 
 ### Transformation Path
@@ -405,6 +406,7 @@ dataplane is `unavailable` or `error`.
    - On `StatusDrifted`: updates `ze_dataplane_drift_findings{subsystem}` to `float64(rep.Drifted)` (or `len(rep.Findings)` when `Drifted == 0`) and calls `report.RaiseWarningFix("drift", CodeDoctorDataplaneDrift, rep.Subsystem, summaryMsg, "ze show system drift")` when newly drifted or when finding count/summary changed.
    - On `StatusClean`: sets `ze_dataplane_drift_findings{subsystem}` to `0` and calls `report.ClearWarning("drift", CodeDoctorDataplaneDrift, rep.Subsystem)` if previously warned.
    - On `StatusUnavailable` or `StatusError`: calls `findings.Delete(rep.Subsystem)` (never publishing `0`) and preserves any existing active warning on the report bus so intermittent read failures do not clear known drift.
+   - On a subsystem that is no longer declared: deletes its findings series, and clears its warning once it has stayed undeclared for ten minutes.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -425,7 +427,7 @@ dataplane is `unavailable` or `error`.
 
 ### Integration Points
 - `cmd/ze/hub/main.go` and `cmd/ze/hub/main_reload.go` - `drift.Start()`, `defer drift.Stop()`, and `drift.SetInterval(time.Duration(sc.DiagnosticsDriftInterval) * time.Second)` on startup and reload (`runEngine`).
-- `cmd/ze/hub/main_system.go` (`startTelemetry`) - calls `drift.SetMetricsRegistry(reg)`.
+- `cmd/ze/hub/main_system.go` (`prepareStandaloneTelemetry`) - calls `drift.SetMetricsRegistry(reg)` on both of its paths; `cmd/ze/hub/register_telemetry.go` (`metrics.StartExporter`) does the same for a reload that adds `bgp` and `telemetry` together.
 - `internal/component/config/system/yang/ze-system-conf.yang` & `internal/component/config/system/system.go` - `container diagnostics` / `leaf drift-interval`, extracted into `SystemConfig.DiagnosticsDriftInterval`.
 - `internal/plugins/fib/kernel/` (`fibkernel.go`, `mplsentry.go`, `mplsentry_linux.go`, `mplsstale.go`, `drift.go`) - compact `mplsForwarding` intended state map and `mplsListDetailsBackend` netlink listing audited in `checkDrift`.
 - `internal/plugins/fib/vpp/` (`register.go`, `fibvpp.go`, `routesource.go`, `mpls.go`) - `DriftSubsystems: []string{"fib-vpp"}`, `p.OnDriftCheck`, compact intended-route/label spec retention, `beginLongRead` VPP dump audit.
@@ -449,8 +451,8 @@ dataplane is `unavailable` or `error`.
 | A-1 | Generic `ze.<path>` config-path override automatically supplies `ze.system.diagnostics.drift-interval` and `--system-diagnostics-drift-interval` for a new `system/diagnostics/drift-interval` YANG leaf | `docs/architecture/config/environment.md` and `internal/component/config/config_path_override_test.go` (`ze.system.dns.timeout`) | `drift-interval` overrides would need explicit override table registration or claim entry | Unit test `TestSystemDiagnosticsDriftIntervalSchemaAndOverride` exercising YANG default, config parse, env override, and CLI flag override | unvalidated |
 | A-2 | `dumpSourceRoutes` with `fibSourceName` (`ze-fib-vpp`) plus `dumpLabelRoutes` returns all and only routes `fib-vpp` owns, and VPP returns normalized path fields matching `toFibPath` | `docs/architecture/fib/fib-vpp-route-ownership.md` and `internal/plugins/fib/vpp/routesource.go` | Spurious `mismatch` findings on normal VPP path resolution (e.g. `SwIfIndex` or weight normalization) | Unit tests against `fib-vpp` normalized comparator and fake GoVPP channel; adjust comparison normalization before landing if live VPP differs | unvalidated |
 | A-3 | Linux netlink `AF_MPLS` route dumps return `MPLSDst`, `Protocol`, `NewDst`, `Via`, and `LinkIndex` reliably on supported kernels and return `EAFNOSUPPORT` or `EOPNOTSUPP` when MPLS is disabled | `internal/plugins/fib/kernel/mplsentry_linux.go` (`listZeMPLSSwaps`, `addMPLSSwap`) | Kernel MPLS mismatch could miss an attribute or report false `mismatch` on pop output interface | `listZeMPLSDetails` unit tests with mock backend + Linux kernel MPLS integration verification | unvalidated |
-| A-4 | A default 5-minute (`300s`) periodic sweep with `beginLongRead` VPP annotation does not overload CPU or trigger VPP stall detection even on large route tables | `internal/plugins/fib/vpp/routesource.go` (`beginLongRead`) and Thomas's approval of YANG-configurable `drift-interval` | Slow kernel/VPP dumps on >1M routes could raise latency during a sweep | Operator can tune or set `drift-interval 0` to disable background sweeps; monitor bounds concurrent sweeps to 1 at a time with `30s` context timeout | unvalidated |
-| A-5 | `system` config subtrees extracted by `system.ExtractSystemConfig` in `cmd/ze/hub` satisfy `internal/component/config/claims` audit or need one `hub-handler` / `system` claim | `internal/component/config/claims/claims.go` and `cmd/ze/hub/main.go` (`runEngine`) | `config/claims` test fails on unclaimed `system/diagnostics` subtree | Run `go test ./internal/component/config/claims/...` right after adding the YANG leaf and register the claim if needed | unvalidated |
+| A-4 | A default 5-minute (`300s`) periodic sweep with `beginLongRead` VPP annotation does not overload CPU or trigger VPP stall detection even on large route tables | `internal/plugins/fib/vpp/routesource.go` (`beginLongRead`) and Thomas's approval of YANG-configurable `drift-interval` | Slow kernel/VPP dumps on >1M routes could raise latency during a sweep | `docs/research/vpp-deployment-reference.md`, Facts: `ip_route_v2_dump` holds VPP's worker barrier, 4.494 s for 1,000,000 routes and 600 tables. The sweep does not trip stall detection, but VPP stops forwarding while it runs. Put to Thomas, who kept the periodic checks for every subsystem, with interval `0` to turn them off (C-4) | broken |
+| A-5 | `system` config subtrees extracted by `system.ExtractSystemConfig` in `cmd/ze/hub` satisfy `internal/component/config/claims` audit or need one `hub-handler` / `system` claim | `internal/component/config/claims/claims.go` and `cmd/ze/hub/main.go` (`runEngine`) | `config/claims` test fails on unclaimed `system/diagnostics` subtree | Run `TestConfigSchemaRootsClaimed` (`internal/component/plugin/all/config_claims_test.go`), which reads the live schema, right after adding the YANG leaf and register the claim if needed. The tests of `internal/component/config/claims` read fixtures and cannot answer this | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -458,7 +460,7 @@ dataplane is `unavailable` or `error`.
 | R-1 | Periodic full-table FIB dump consumes high CPU or trips VPP liveness monitor on 1M-route routers | Rising sweep duration or VPP slow-read logs during tick | Default `drift-interval` is 300s (`0` disables); non-overlapping single-flight sweep with `30s` deadline; wrap VPP dumps in `routeSource.beginLongRead` |
 | R-2 | Transient startup convergence, replay, or in-flight batcher queues in `fib-vpp` / `fib-kernel` trigger false `drifted` warnings | `drifted` findings right after daemon start or VPP reconnect | `fib-vpp` returns `StatusUnavailable` before `replayCompleted` or while `batcher` is non-empty, and excludes tracked `routes.stale`, `labelStale`, and `routeFailures`; `fib-kernel` excludes tracked `staleMPLS` |
 | R-3 | `ze_dataplane_drift_findings` emits `0` when a dataplane is `unavailable` or returns `error`, masking broken monitoring | Grafana/Prometheus shows `0` drifted routes while the VPP or kernel data plane is down | Strictly call `findingsVec.DeleteLabelValues(subsystem)` (or equivalent `Delete`) on `unavailable` and `error`, and increment `ze_dataplane_drift_checks_total{subsystem,status}` |
-| R-4 | Transient `unavailable`/`error` tick clears a previously active `CodeDoctorDataplaneDrift` warning from the report bus | Warning disappears during a VPP restart even though drift was never verified fixed | Clear `CodeDoctorDataplaneDrift` warning only when `StatusClean` is observed (or the subsystem unregisters) |
+| R-4 | Transient `unavailable`/`error` tick clears a previously active `CodeDoctorDataplaneDrift` warning from the report bus | Warning disappears during a VPP restart even though drift was never verified fixed | Clear `CodeDoctorDataplaneDrift` warning only when `StatusClean` is observed, when background sweeps are turned off, or when the subsystem has stayed undeclared for ten minutes: a plugin that restarts is undeclared for a moment too |
 | R-5 | Monitor goroutine leak or data race with `SetInterval`, `SetMetricsRegistry`, or shutdown | `go test -race ./internal/core/drift/...` hangs or flags races | Mirror `watchdog.go` `lifecycleMu` + leaf `mu` locking, select on `ctx.Done()` and wake channel, wait on `<-done` in `Stop()`, verify under `-race` |
 | R-6 | Kernel without `AF_MPLS` support masks healthy IPv4/IPv6 drift results or causes continuous errors | Host/CI container without `mpls_router` reports `StatusError` on every `fib-kernel` check | Distinguish `EAFNOSUPPORT`/`EOPNOTSUPP` as `errMPLSNotSupported`: ignore when `f.mplsSwaps` is empty so IPv4/IPv6 still reports accurately; report `StatusUnavailable` if `f.mplsSwaps` is non-empty |
 | R-7 | Concurrent IPsec Child SA install/rekey races cause false SAD drift warnings | Flapping `"ipsec"` drift findings during periodic IKE rekeys | Reuse `ObserveDataplane()` generation lock (`errDataplaneChanging` -> `StatusUnavailable`) and one-directional `driftingPeersFrom` (old SAs permitted during RFC 7296 rekey) |
@@ -636,6 +638,7 @@ none
 | C-1 | Configuration surface for background drift sweep interval | (a) Env-only `ze.drift.interval` (default 5m, 0 disables); (b) YANG leaf `system diagnostics drift-interval` + env override | Selected (b): YANG leaf under `system diagnostics` plus env override (`2026-12-31`) |
 | C-2 | Comparison depth for `fib-kernel` `AF_MPLS` and `fib-vpp` (IP + MPLS) | (a) Full `missing` + `extra` + `mismatch` with compact intended specs & normalized VPP path comparison; (b) Presence-only (`missing` + `extra`) | Selected (a): full `missing` + `extra` + `mismatch` (`2026-12-31`) |
 | C-3 | Drift subsystem naming granularity | (a) One subsystem per owner (`fib-kernel`, `fib-vpp`, `ipsec`); (b) Split MPLS into separate `-mpls` subsystems | Selected (a): one subsystem per owner (`2026-12-31`) |
+| C-4 | Whether the periodic sweep checks VPP, which stops forwarding while it lists its routes | (a) Only when an operator names `fib-vpp`; (b) Off by default on VPP; (c) In the periodic sweep like every other subsystem | Selected (c): "we should have periodic checks (which an operator should be able to turn off by changing the frequency to 0) and manual one-off checks" (`2027-01-01`) |
 
 ## Implementation Steps
 
@@ -708,6 +711,7 @@ none
 ## Known Limitations
 - Linux firewall (`nftables`) readback drift checking (`AuditTables` reading kernel tables back to verify installed sets/chains) is tracked separately in `plan/journal/check-cannot-see-the-change-it-looks-for.md` and `plan/post-release/features/spec-doctor-coverage-10-forwarding.md` (AC-60).
 - Dedicated IPsec doctor diagnostic codes (`doctor-ipsec-dataplane-drift` and `doctor-ipsec-dataplane-unknown`) are tracked in `plan/post-release/features/spec-doctor-coverage-3-access-security.md` (AC-35).
+- A `fib-vpp` check stops VPP forwarding while VPP lists its routes, and near 1,000,000 routes it can pass the 5-second limit of one check and answer `error`. Thomas accepted the periodic check with this cost (C-4). The guides say so and name `drift-interval 0`.
 
 ## Review Gate
 
@@ -735,7 +739,7 @@ none
 - [ ] AC-1..AC-N all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] The targeted tests for what changed pass, run in the main checkout by the main thread
+- [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: `./le test unit pkg path <dir>/` over each directory of Subsystems changed, and the `drift-coverage` test of `./le test functional plugin`
 - [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
 - [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
 - [ ] Architectural Verification table filled, including registration over hardcoding

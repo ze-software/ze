@@ -1,5 +1,6 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- runtime doctor check for dataplane drift
 // Related: drift.go -- dataplane drift registry and CheckAll
+// Related: monitor.go -- background monitor that raises CodeDoctorDataplaneDrift on the report bus
 
 package drift
 
@@ -12,7 +13,8 @@ import (
 
 // CodeDoctorDataplaneDrift is the doctor diagnostic code emitted when a
 // registered dataplane drift checker observes intent-vs-actual divergence or
-// fails to read live dataplane state.
+// fails to read live dataplane state. The background monitor raises it on the
+// report bus for a divergence only.
 const CodeDoctorDataplaneDrift = "doctor-dataplane-drift"
 
 const (
@@ -27,15 +29,20 @@ func init() {
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code:  CodeDoctorDataplaneDrift,
 		Title: "Dataplane state drifted from Ze intent",
-		Description: "One or more dataplane subsystems (such as firewall, fib-kernel, or interface) reported a divergence between Ze's intended state and the programmed kernel/dataplane state, or failed to read live dataplane state. " +
+		Description: "One or more dataplane subsystems (firewall, fib-kernel, fib-vpp, interface, or ipsec) reported a divergence between Ze's intended state and the state of the Linux kernel or VPP, or failed to read that state. " +
+			"The background monitor raises the same code as a warning when it finds a divergence, and clears it when a later check is clean. " +
 			"Run `ze show system drift` to inspect per-subsystem findings.",
 		Examples: []string{
 			"ze show doctor",
+			"ze show warnings",
 			"ze show system drift",
 			"ze show diagnostic doctor-dataplane-drift",
 		},
 	}); err != nil {
 		panic("BUG: drift: doctor code registration refused: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: CodeDoctorDataplaneDrift}); err != nil {
+		panic("BUG: drift: event code registration refused: " + err.Error())
 	}
 
 	if err := diagnostic.RegisterDoctorCheck(diagnostic.DoctorCheck{
@@ -63,13 +70,8 @@ func checkDataplaneDrift(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 		case StatusClean, StatusUnavailable:
 			continue
 		case StatusDrifted:
-			count := r.Drifted
-			if count == 0 {
-				count = len(r.Findings)
-			}
-			tb.Reset().Str("subsystem ").Str(r.Subsystem).
-				Str(" has dataplane drift: ").Int(int64(count)).
-				Str(" finding(s) across ").Int(int64(r.Checked)).Str(" checked object(s)")
+			tb.Reset().Str(driftMessage(r.Subsystem, findingCount(r))).
+				Str(" across ").Int(int64(r.Checked)).Str(" checked object(s)")
 			diags = append(diags, diagnostic.Diagnostic{
 				Code:     CodeDoctorDataplaneDrift,
 				Severity: diagnostic.SeverityWarning,
