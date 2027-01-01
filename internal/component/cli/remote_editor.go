@@ -49,6 +49,9 @@ type RemoteEditorBackend struct {
 	confirmTracked      bool
 	confirmPending      bool
 	confirmDeadlineUnix int64
+	watch               *remoteEditorWatch
+	watchTicking        bool
+	exitSafe            bool
 	confirmPrompt       string
 	awaitingConfirm     bool
 	diffGutterDisabled  bool
@@ -94,10 +97,12 @@ func (b *RemoteEditorBackend) EnterConfig(ctx context.Context) error {
 	tracker := b.confirmTracker
 	pending := b.confirmPending
 	deadline := b.confirmDeadlineUnix
+	watch := b.watch
 	b.mu.Unlock()
 	if err != nil {
 		return err
 	}
+	watch.Open(ctx)
 	if tracker != nil && pending {
 		if openErr := tracker.Open(ctx, 0, deadline); openErr == nil {
 			b.mu.Lock()
@@ -130,6 +135,7 @@ func (b *RemoteEditorBackend) enterLocked(ctx context.Context) error {
 	b.hints = slices.Clone(resp.ValidationHints)
 	b.gutter = resp.DiffGutter
 	b.adoptable = slices.Clone(resp.AdoptableSessions)
+	b.exitSafe = resp.ExitSafe
 	b.confirmPending = resp.ConfirmPending
 	b.confirmDeadlineUnix = resp.ConfirmDeadlineUnix
 	b.path = slices.Clone(resp.Path)
@@ -153,6 +159,7 @@ func (b *RemoteEditorBackend) syncTreeLocked(ctx context.Context) error {
 	b.lines = slices.Clone(treeResp.Lines)
 	b.hints = slices.Clone(treeResp.ValidationHints)
 	b.gutter = treeResp.DiffGutter
+	b.exitSafe = treeResp.ExitSafe
 	b.path = slices.Clone(treeResp.Path)
 	b.invalidateSearchCacheLocked()
 	if diffGutterIsZero(treeResp.DiffGutter) {
@@ -188,6 +195,7 @@ func (b *RemoteEditorBackend) resetExitedLocked() {
 	b.path = nil
 	b.hints = nil
 	b.gutter = protocol.DiffGutterSummary{}
+	b.exitSafe = false
 	b.adoptable = nil
 	b.confirmPrompt = ""
 	b.awaitingConfirm = false
@@ -292,6 +300,7 @@ func (b *RemoteEditorBackend) ExecuteConfigCommand(req contract.ConfigCommandReq
 	if resp.Error != nil {
 		b.hints = slices.Clone(resp.ValidationHints)
 		b.gutter = resp.DiffGutter
+		b.exitSafe = resp.ExitSafe
 		b.confirmPrompt = ""
 		b.awaitingConfirm = false
 		b.mu.Unlock()
@@ -329,6 +338,7 @@ func (b *RemoteEditorBackend) ExecuteConfigCommand(req contract.ConfigCommandReq
 		b.lines = slices.Clone(mirrorLines)
 		b.hints = slices.Clone(resp.ValidationHints)
 		b.gutter = resp.DiffGutter
+		b.exitSafe = resp.ExitSafe
 		b.path = slices.Clone(resp.Path)
 		b.invalidateSearchCacheLocked()
 		if diffGutterIsZero(resp.DiffGutter) {
@@ -398,10 +408,14 @@ func (b *RemoteEditorBackend) Dirty() bool {
 	return b.hasChangesLocked()
 }
 
-// HasPendingChanges reports whether the remote session holds pending changes.
+// HasPendingChanges reports whether leaving the remote editor needs the
+// operator's answer: pending changes the daemon did not report safe to leave.
 func (b *RemoteEditorBackend) HasPendingChanges() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.exitSafe {
+		return false
+	}
 	return b.hasChangesLocked()
 }
 

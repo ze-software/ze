@@ -24,7 +24,7 @@ func streamModeForKind(kind string) (streamMode, bool) {
 	switch kind {
 	case StreamKindDashboard, StreamKindConfirm:
 		return streamModeState, true
-	case StreamKindPing, StreamKindTraceroute, StreamKindMonitor, StreamKindAI:
+	case StreamKindPing, StreamKindTraceroute, StreamKindMonitor, StreamKindAI, StreamKindEditor:
 		return streamModeEvent, true
 	default:
 		return streamModeUnspecified, false

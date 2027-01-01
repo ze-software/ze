@@ -512,6 +512,12 @@ func (m *Model) showConfigContent() {
 	if m.dispatch.busy() {
 		return
 	}
+	m.drawConfigContent()
+}
+
+// drawConfigContent is showConfigContent for a caller that holds the dispatch
+// turn. Any other caller MUST use showConfigContent.
+func (m *Model) drawConfigContent() {
 	view := m.configViewAtPath(m.contextPath)
 	if view.content == "" && view.renderError == nil && (m.editor != nil || !view.hasOriginal || view.originalContent == "") {
 		m.setViewportText(emptyConfiguration)

@@ -43,6 +43,8 @@ type cliSubsystemEditor struct {
 	daemonOwnConfig bool
 	gen             uint64
 	awaitingConfirm bool
+	// news is what other sessions did since the editor stream last took it.
+	news editorStreamPayload
 }
 
 func newCLISubsystemEditor(backend *cliSubsystemBackend) *cliSubsystemEditor {
@@ -160,6 +162,7 @@ func (e *cliSubsystemEditor) buildEnterResponseLocked() protocol.ConfigEnterResp
 		RecoverableSecrets:  e.canSeeRecoverableSecretsLocked(),
 		ValidationHints:     e.validationHintsLocked(),
 		DiffGutter:          e.diffGutterLocked(),
+		ExitSafe:            e.model.ExitSafe(),
 		AdoptableSessions:   e.adoptableSessionsLocked(),
 		ConfirmPending:      confirmPending,
 		ConfirmDeadlineUnix: confirmDeadline,
@@ -195,6 +198,7 @@ func (e *cliSubsystemEditor) Exec(_ context.Context, req protocol.ConfigExecRequ
 				ShowHints:       req.ShowHints,
 				ValidationHints: e.validationHintsLocked(),
 				DiffGutter:      e.diffGutterLocked(),
+				ExitSafe:        e.model.ExitSafe(),
 			}, nil
 		}
 	}
@@ -229,6 +233,7 @@ func (e *cliSubsystemEditor) Exec(_ context.Context, req protocol.ConfigExecRequ
 					Error:           &payload,
 					ValidationHints: e.validationHintsLocked(),
 					DiffGutter:      e.diffGutterLocked(),
+					ExitSafe:        e.model.ExitSafe(),
 				}, nil
 			}
 		}
@@ -249,6 +254,7 @@ func (e *cliSubsystemEditor) Exec(_ context.Context, req protocol.ConfigExecRequ
 				Error:           operErrPayloadPtrFromExec(loadErr),
 				ValidationHints: e.validationHintsLocked(),
 				DiffGutter:      e.diffGutterLocked(),
+				ExitSafe:        e.model.ExitSafe(),
 			}, nil
 		}
 		e.refreshModelAfterLoadLocked()
@@ -263,6 +269,7 @@ func (e *cliSubsystemEditor) Exec(_ context.Context, req protocol.ConfigExecRequ
 			ShowHints:       answer.ShowHints,
 			ValidationHints: e.validationHintsLocked(),
 			DiffGutter:      e.diffGutterLocked(),
+			ExitSafe:        e.model.ExitSafe(),
 		}, nil
 	}
 
@@ -283,6 +290,7 @@ func (e *cliSubsystemEditor) Exec(_ context.Context, req protocol.ConfigExecRequ
 			Error:           operErrPayloadPtrFromExec(execErr),
 			ValidationHints: e.validationHintsLocked(),
 			DiffGutter:      e.diffGutterLocked(),
+			ExitSafe:        e.model.ExitSafe(),
 		}, nil
 	}
 
@@ -315,6 +323,7 @@ func (e *cliSubsystemEditor) Exec(_ context.Context, req protocol.ConfigExecRequ
 		ConfirmPrompt:   confirmPrompt,
 		ValidationHints: e.validationHintsLocked(),
 		DiffGutter:      e.diffGutterLocked(),
+		ExitSafe:        e.model.ExitSafe(),
 	}
 	if exited {
 		e.closeLocked()
@@ -336,6 +345,7 @@ func (e *cliSubsystemEditor) refuseNonLoadContentResponse(prevPath []string) pro
 		Error:           &payload,
 		ValidationHints: e.validationHintsLocked(),
 		DiffGutter:      e.diffGutterLocked(),
+		ExitSafe:        e.model.ExitSafe(),
 	}
 }
 
@@ -364,6 +374,7 @@ func (e *cliSubsystemEditor) Tree(_ context.Context, _ protocol.ConfigTreeReques
 		Lines:           lines,
 		ValidationHints: e.validationHintsLocked(),
 		DiffGutter:      e.diffGutterLocked(),
+		ExitSafe:        e.model.ExitSafe(),
 		Path:            slices.Clone(e.model.ContextPath()),
 	}, nil
 }

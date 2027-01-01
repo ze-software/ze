@@ -719,7 +719,7 @@ and `cli.NewModel` with `sessionConfigAuthorizer` entry/verb gates, secret
 masking (`DisplayContentAtPath`), `CommitOrigin{SupportsConfirm: true}`, and
 candidate snapshots (`CandidateLines`) so `ServerSession` computes `tree-delta`
 line patches automatically. `cliSubsystemStreams` admits multiplexed `!<sid>`
-streams (`dashboard`, `ping`, `traceroute`, `monitor`, `confirm`, `ai`) strictly
+streams (`dashboard`, `ping`, `traceroute`, `monitor`, `confirm`, `ai`, `editor`) strictly
 through `admitSSHStream`, `admitSSHAILiveView`, or `AuthorizeEntry` before
 spawning bounded workers that close their accounting intervals on stream end.
 <!-- source: cmd/ze/hub/cli_subsystem.go -- registerCLISubsystem, cliSubsystemBackend -->

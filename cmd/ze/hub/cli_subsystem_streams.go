@@ -32,6 +32,7 @@ import (
 const (
 	cliDashboardPollInterval       = 1 * time.Second
 	cliConfirmPollInterval         = 250 * time.Millisecond
+	cliEditorPollInterval          = 2 * time.Second
 	cliSubsystemStreamClosedReason = "closed"
 )
 
@@ -63,12 +64,14 @@ func (s *cliSubsystemStreams) OpenStream(
 		return s.openCommandStream(ctx, sid, req, emit, end)
 	case protocol.StreamKindConfirm:
 		return s.openConfirmStream(ctx, sid, emit, end)
+	case protocol.StreamKindEditor:
+		return s.openEditorStream(ctx, sid, emit, end)
 	case protocol.StreamKindAI:
 		return s.openAIStream(ctx, sid, req, emit, end)
 	default:
 		return nil, nil, opererr.New(
 			fmt.Sprintf("unsupported stream kind %q", req.Kind),
-			"ze-cli supports dashboard, ping, traceroute, monitor, confirm, and ai streams",
+			"ze-cli supports dashboard, ping, traceroute, monitor, confirm, ai, and editor streams",
 			cliSubsystemFixCmd,
 		)
 	}
@@ -389,6 +392,10 @@ type confirmStreamPayload struct {
 	DeadlineUnix int64  `json:"deadline-unix,omitempty"`
 	User         string `json:"user,omitempty"`
 	RevertFailed bool   `json:"revert-failed,omitempty"`
+	// Line is the window's status line for the user of this session, or how
+	// the window this stream saw open ended. Own says that user started it.
+	Line string `json:"line,omitempty"`
+	Own  bool   `json:"own,omitempty"`
 }
 
 func (s *cliSubsystemStreams) openConfirmStream(
@@ -405,7 +412,11 @@ func (s *cliSubsystemStreams) openConfirmStream(
 		return nil, nil, authErr
 	}
 
-	initialSnap, err := confirmWindowSnapshotJSON()
+	view := &confirmWindowView{
+		viewer: s.backend.sessCtx.User,
+		ended:  func() { s.backend.editor.lookShared(false) },
+	}
+	initialSnap, err := view.snapshotJSON()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -421,6 +432,7 @@ func (s *cliSubsystemStreams) openConfirmStream(
 		ctx:      workerCtx,
 		cancel:   cancel,
 		interval: interval,
+		view:     view,
 		lastJSON: string(initialSnap),
 		emit:     emit,
 		end:      end,
@@ -430,21 +442,47 @@ func (s *cliSubsystemStreams) openConfirmStream(
 	return w, initialSnap, nil
 }
 
-func confirmWindowSnapshotJSON() ([]byte, error) {
+// confirmWindowView is the daemon's confirmed-commit window as one user sees
+// it. It remembers that it saw the window open, so it can say how the window
+// ended. Not safe for concurrent use.
+type confirmWindowView struct {
+	viewer  string
+	watch   cli.WindowWatch
+	endLine string
+	// ended runs when a window this view saw open is gone, before the view
+	// reports it: the session's editor MUST hold the restored configuration
+	// before the operator reads that it was restored.
+	ended func()
+}
+
+func (v *confirmWindowView) snapshotJSON() ([]byte, error) {
 	var payload confirmStreamPayload
-	window := daemonConfirmWindow.Load()
-	if window != nil {
+	if window := daemonConfirmWindow.Load(); window != nil {
+		news, hasNews := v.watch.Poll(window, v.viewer)
 		status, open := window.Status()
 		payload.RevertFailed = status.RevertFailed != nil
 		if open {
-			secs := int(status.Left() / time.Second)
-			secs = max(secs, 0)
-			payload.Pending = true
-			payload.RemainingSec = secs
+			payload.RemainingSec = max(int(status.Left()/time.Second), 0)
 			if !status.Deadline.IsZero() {
 				payload.DeadlineUnix = status.Deadline.Unix()
 			}
 			payload.User = status.User
+			payload.Own = status.User == v.viewer
+		}
+		if hasNews {
+			// The window can close between the two reads. The next look
+			// reports its end, so this one answers what the watch saw.
+			payload.Pending = !news.Ended
+			v.endLine = ""
+			if news.Ended {
+				v.endLine = news.Line
+				v.ended()
+			}
+			payload.Line = news.Line
+		} else {
+			// The state stream keeps the latest snapshot alone, so the end
+			// stays in every snapshot until another window opens.
+			payload.Line = v.endLine
 		}
 	}
 	encoded, err := json.Marshal(payload)
@@ -459,6 +497,7 @@ type confirmStreamWorker struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	interval time.Duration
+	view     *confirmWindowView
 	lastJSON string
 	emit     func(protocol.PushData)
 	end      func(protocol.PushEnd)
@@ -477,7 +516,7 @@ func (w *confirmStreamWorker) run() {
 			w.end(protocol.PushEnd{StreamID: w.sid, Reason: cliSubsystemStreamClosedReason})
 			return
 		case <-ticker.C:
-			raw, err := confirmWindowSnapshotJSON()
+			raw, err := w.view.snapshotJSON()
 			if err != nil {
 				continue
 			}

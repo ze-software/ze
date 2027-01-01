@@ -10,7 +10,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/cli/protocol"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -125,6 +124,8 @@ func NewRemoteModelSession(ctx context.Context, client *protocol.ClientSession, 
 	if hello.CanConfig || hello.LoginMode == cmdEdit {
 		remoteEd = NewRemoteEditorBackend(sessCtx, client, opts.ConfigName, hello.CanConfigEdit, hello.RecoverableSecrets)
 		remoteEd.setConfirmTracker(confirmTracker)
+		remoteEd.watch = newRemoteEditorWatch(sessCtx, client, streamTracker)
+		m.statusMessage = welcomeStatus(hello.User)
 		cfgHistory, cfgHistErr := remoteEd.FetchHistory(ctx, ModeConfig, remoteHistoryDefaultLimit)
 		m.hydrateRemoteHistory(ModeConfig, cfgHistory, cfgHistErr)
 
@@ -152,7 +153,7 @@ func NewRemoteModelSession(ctx context.Context, client *protocol.ClientSession, 
 		if secs > 0 || confirmTracker.Snapshot().pending {
 			m.confirmTimerActive = true
 			m.confirmSecondsLeft = secs
-			m.statusMessage = contract.ConfirmWithin(int64(secs))
+			m.statusMessage = confirmTracker.Snapshot().status(secs)
 		}
 	}
 

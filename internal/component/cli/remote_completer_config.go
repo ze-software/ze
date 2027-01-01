@@ -526,8 +526,10 @@ func (rc *RemoteCompleter) configLeafNeedsRemote(path []string) bool {
 	var temp Completer
 	temp.schema = resolved
 	node := temp.getEntry(path)
+	// The daemon's schema names this leaf and the client's own does not: an
+	// external plugin declared it, so only the daemon knows its values.
 	if node == nil {
-		return false
+		return true
 	}
 	if yang.IsReferenceLeaf(node) {
 		return true

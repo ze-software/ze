@@ -532,10 +532,9 @@ func NewModel(ed *Editor, filesystemAuthority FilesystemAuthority) (Model, error
 	result := val.Validate(ed.ContentAtPath(nil))
 	result.Warnings = append(result.Warnings, ed.unknownLineIssues()...)
 
-	welcome := "welcome to ze!"
-	if ed.session != nil && ed.session.User != "" {
-		var tb textbuf.Buffer
-		welcome = tb.Str("welcome to ze, ").Str(ed.session.User).Byte('!').String()
+	welcome := welcomeStatus("")
+	if ed.session != nil {
+		welcome = welcomeStatus(ed.session.User)
 	}
 	history, err := NewHistoryWithMask(nil, "", ed.DisplayCommandAtPath)
 	if err != nil {
@@ -601,11 +600,21 @@ func NewCommandModel(filesystemAuthority FilesystemAuthority) Model {
 		history:             history,
 		mode:                ModeOperational,
 		modeStates:          make(map[EditorMode]modeState),
-		statusMessage:       "welcome to ze!",
+		statusMessage:       welcomeStatus(""),
 		pasteBuffer:         &strings.Builder{},
 		outputBuf:           &outputBuffer{},
 		viewFactories:       make(map[string]any),
 	}
+}
+
+// welcomeStatus is the first status line of a session. It names the user a
+// session editor belongs to, and no one when user is empty.
+func welcomeStatus(user string) string {
+	if user == "" {
+		return "welcome to ze!"
+	}
+	var tb textbuf.Buffer
+	return tb.Str("welcome to ze, ").Str(user).Byte('!').String()
 }
 
 // hasEditor returns true if the model has a config editor or remote editor backend attached.
@@ -643,10 +652,14 @@ func (m Model) Init() tea.Cmd {
 	if m.editor != nil && m.editor.HasSession() {
 		return m.tick(draftPollInterval, draftPollMsg{})
 	}
-	if m.editor == nil && m.confirmTimerActive {
-		return m.tick(time.Second, confirmCountdownMsg{})
+	if m.editor != nil {
+		return nil
 	}
-	return nil
+	var countdown tea.Cmd
+	if m.confirmTimerActive {
+		countdown = m.tick(time.Second, confirmCountdownMsg{})
+	}
+	return tea.Batch(countdown, m.startRemoteNews())
 }
 
 // Update implements tea.Model. A live view that this message took off the
@@ -767,7 +780,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleConfirmCountdown()
 
 	case draftPollMsg:
+		if m.editor == nil {
+			return m.handleRemoteNews()
+		}
 		return m.handleDraftPoll()
+
+	case remoteNewsMsg:
+		return m.handleRemoteNewsResult(msg)
 
 	case monitorPollMsg:
 		return m.handleMonitorPoll()
@@ -931,6 +950,7 @@ func (m Model) handleCommandResult(msg commandResultMsg) (tea.Model, tea.Cmd) {
 		if confirmTickCmd == nil && m.confirmTimerActive && !countdownRunning {
 			confirmTickCmd = m.tick(time.Second, confirmCountdownMsg{})
 		}
+		confirmTickCmd = tea.Batch(confirmTickCmd, m.startRemoteNews())
 	}
 
 	if r.exitedConfig {
@@ -1099,8 +1119,6 @@ func (m *Model) completeConfig(input string, contextPath []string) ([]Completion
 // Static completers need no error channel. The failure is displayed rather than
 // offered as an insertable candidate, and ghost text reuses the queried answer.
 func (m *Model) completeOperational(input string, onRequest bool) {
-	m.completionPending = false
-	m.completionTail = 0
 	m.completionError = false
 	if checked, ok := m.commandCompleter.(CheckedCommandCompleter); ok {
 		var res CompletionResult
@@ -1160,6 +1178,11 @@ func (m *Model) updateCompletionsOnRequest() {
 //   - Command mode with config command prefix → YANG completions
 //   - Command mode top-level → merge operational + config command completions
 func (m *Model) updateCompletionsWith(onRequest bool) {
+	// Both describe one answer of completeOperational. Every other source
+	// replaces the word under the cursor, so neither may outlive that answer.
+	m.completionPending = false
+	m.completionTail = 0
+
 	input := m.textInput.Value()
 	commandArgs, hasCommandArgs := m.commandCompleterInput()
 	behindTop, underTop := LineBehindTop(input)

@@ -480,11 +480,15 @@ func wrapGzipPayload(raw []byte) ([]byte, error) {
 // wire transmission without ever calling opererr.New on empty strings.
 func OperErrToPayload(err error, defaultWhy, defaultFix string) OperErrPayload {
 	if oe, ok := errors.AsType[*opererr.Error](err); ok {
-		return OperErrPayload{
+		payload := OperErrPayload{
 			Problem: oe.Problem(),
 			Why:     oe.Why(),
 			Fix:     oe.Fix(),
 		}
+		if cause := oe.Unwrap(); cause != nil {
+			payload.Cause = cause.Error()
+		}
+		return payload
 	}
 	problem := "ze-cli operation failed"
 	if err != nil {
@@ -529,7 +533,13 @@ func PayloadToOperErr(p *OperErrPayload) error {
 		return errors.New(p.Problem)
 	}
 	var tb textbuf.Buffer
-	tb.Str(p.Problem).Byte('\n').Str(p.Why).Byte('\n').Str("fix: ").Str(p.Fix)
+	tb.Str(p.Problem).Byte('\n').Str(p.Why)
+	// The place opererr.Error gives a cause, so the client reads what a local
+	// editor prints.
+	if strings.TrimSpace(p.Cause) != "" {
+		tb.Str(": ").Str(p.Cause)
+	}
+	tb.Byte('\n').Str("fix: ").Str(p.Fix)
 	oe, err := opererr.FromRendered(tb.String())
 	if err != nil {
 		return errors.New(p.Problem)

@@ -149,7 +149,11 @@ func startLocalRenderDaemon(ctx context.Context, bgpPort int) (localRenderDaemon
 	}
 
 	diskEnv := daemonEnvironment(os.Environ(), workdir, daemonStoreDisk)
-	initInput := localRenderUser + "\n" + valueSecret + "\n" + addrLoopback + "\n2222\n\n"
+	// The instance is named, so a bare `ze start` runs localRenderConfName. Left empty,
+	// the name is the hostname of this machine, and the daemon runs the configuration
+	// that `ze init` wrote under it for the interfaces it found.
+	initInput := localRenderUser + "\n" + valueSecret + "\n" + addrLoopback + "\n2222\n" +
+		strings.TrimSuffix(localRenderConfName, ".conf") + "\n"
 	if initCode, out, errOut, initErr := runCaptured(ctx, diskEnv, initInput, localRenderBinary, argInit); initErr != nil {
 		var tb textbuf.Buffer
 		return localRenderDaemonSetup{}, errors.New(tb.Str("ze init failed: ").Err(initErr).Byte('\n').Str(out).Str(errOut).String())

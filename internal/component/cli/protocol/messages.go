@@ -57,6 +57,10 @@ const (
 	StreamKindMonitor    = "monitor"
 	StreamKindConfirm    = "confirm"
 	StreamKindAI         = "ai"
+	// StreamKindEditor reports what other sessions did to the configuration
+	// this session edits. The daemon looks, so an idle client sends nothing
+	// and the SSH idle timeout still ends it.
+	StreamKindEditor = "editor"
 )
 
 // CompressedEnvelope wraps a bulk JSON payload when gzip compression is negotiated.
@@ -70,7 +74,10 @@ type OperErrPayload struct {
 	Problem string `json:"problem"`
 	Why     string `json:"why"`
 	Fix     string `json:"fix"`
-	Code    string `json:"code,omitempty"`
+	// Cause is the text of the error the refusal wraps, such as the line and
+	// the key a parser refused. The operator reads it after Why.
+	Cause string `json:"cause,omitempty"`
+	Code  string `json:"code,omitempty"`
 }
 
 // HelloRequest negotiates protocol version, mode, schema cache, and terminal dimensions.
@@ -223,7 +230,9 @@ type AdoptableSession struct {
 	ChangeCount int    `json:"change-count,omitempty"`
 }
 
-// ConfigEnterResponse returns the initial candidate view, hints, and adoption state.
+// ConfigEnterResponse returns the initial candidate view, hints, and adoption
+// state. ExitSafe says that leaving the editor loses nothing, so the client
+// asks no question: the session has no change of its own, or the draft holds it.
 type ConfigEnterResponse struct {
 	SessionID           string             `json:"session-id"`
 	Generation          uint64             `json:"generation"`
@@ -235,6 +244,7 @@ type ConfigEnterResponse struct {
 	AdoptableSessions   []AdoptableSession `json:"adoptable-sessions,omitempty"`
 	ConfirmPending      bool               `json:"confirm-pending,omitempty"`
 	ConfirmDeadlineUnix int64              `json:"confirm-deadline-unix,omitempty"`
+	ExitSafe            bool               `json:"exit-safe,omitempty"`
 	Path                []string           `json:"path,omitempty"`
 }
 
@@ -277,6 +287,7 @@ type ConfigExecResponse struct {
 	Error           *OperErrPayload   `json:"error,omitempty"`
 	ValidationHints []ValidationHint  `json:"validation-hints,omitempty"`
 	DiffGutter      DiffGutterSummary `json:"diff-gutter"`
+	ExitSafe        bool              `json:"exit-safe,omitempty"`
 	TreeDelta       *TreeDelta        `json:"tree-delta,omitempty"`
 }
 
@@ -292,6 +303,7 @@ type ConfigTreeResponse struct {
 	Lines           []string          `json:"lines,omitempty"`
 	ValidationHints []ValidationHint  `json:"validation-hints,omitempty"`
 	DiffGutter      DiffGutterSummary `json:"diff-gutter"`
+	ExitSafe        bool              `json:"exit-safe,omitempty"`
 	Path            []string          `json:"path,omitempty"`
 }
 

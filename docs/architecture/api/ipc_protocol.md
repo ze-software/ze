@@ -1735,7 +1735,7 @@ request/response grammar (`#<id> <method> [<json>]`, `#<id> ok [<json>]`,
 | `CompressThreshold` | 1024 bytes | Payloads >= 1024 bytes when `gzip: true` wrap in `{"encoding":"gzip+base64","data":"..."}` |
 | `MaxActiveStreams` | 8 | Maximum concurrent `!<sid>` streams per session; a 9th `stream.open` returns `#<id> error` |
 | State stream queue | depth 1 | `dashboard` and `confirm` coalesce to the latest snapshot/delta without blocking producers |
-| Event stream queue | 64-entry ring | `ping`, `traceroute`, `monitor`, and `ai` drop the oldest event on overflow and report `dropped` in the next `!<sid> data` frame |
+| Event stream queue | 64-entry ring | `ping`, `traceroute`, `monitor`, `ai`, and `editor` drop the oldest event on overflow and report `dropped` in the next `!<sid> data` frame |
 
 ### Methods, Deltas, and Push Events
 
@@ -1752,6 +1752,28 @@ request/response grammar (`#<id> <method> [<json>]`, `#<id> ok [<json>]`,
 - **Streams:** `stream.open` and `stream.close` multiplex `!<sid> data` and
   `!<sid> end` push frames; `dashboard` streams diff consecutive snapshots via
   `ComputeDashboardDelta` and emit changed/removed peer rows only.
+- **Confirmed-commit window:** each `confirm` payload carries the daemon's own
+  status line for the user of the session (`line`) and whether that user started
+  the window (`own`). The owner reads a local countdown. Every other user reads
+  whose window it is. When the window ends, `line` says how: its deadline
+  reverted it, or another session closed it.
+- **What other sessions did:** the client opens the `editor` stream when it
+  enters configuration mode. The daemon looks at the shared draft and at the
+  window every 2 seconds, and pushes only what is new: a `notice` for the
+  operator, `changed` when the client must fetch `config.tree` again, and
+  `confirm-pending` when a window opened. The client sends no request to ask, so
+  an idle session still meets the SSH idle timeout.
+- **Leaving the editor:** `exit-safe` in the `config.enter`, `config.exec` and
+  `config.tree` answers says that leaving loses nothing. The session has no
+  change of its own, or the draft holds every one. Without it, a client with
+  pending changes asks before it leaves.
+- **Refusals:** a refusal carries `problem`, `why` and `fix`. `cause` is the text
+  of the error it wraps, such as the line and the key a parser refused, and the
+  client shows it after `why`.
+<!-- source: cmd/ze/hub/cli_subsystem_streams.go -- confirmWindowView -->
+<!-- source: cmd/ze/hub/cli_subsystem_editor_stream.go -- editorStreamWorker, editorStreamPayload -->
+<!-- source: internal/component/cli/model_shared_news.go -- PollShared, ExitSafe, remoteEditorWatch -->
+<!-- source: internal/component/cli/protocol/messages.go -- OperErrPayload, StreamKindEditor -->
 <!-- source: internal/component/cli/protocol/delta.go -- HashLines, ComputeTreeDelta, ApplyTreeDelta, ComputeDashboardDelta, ApplyDashboardDelta -->
 <!-- source: internal/component/cli/protocol/stream.go -- streamQueue, ClientStream -->
 <!-- source: internal/component/cli/protocol/server.go -- ServerSession, NewServerSession, ServerSession.Run -->

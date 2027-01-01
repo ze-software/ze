@@ -529,7 +529,7 @@ func (s *ServerSession) handleStreamOpen(ctx context.Context, frame Frame) error
 		return s.writeOperErr(
 			frame.ID,
 			tb.Str(`unknown stream kind "`).Str(req.Kind).Byte('"').String(),
-			"ze-cli supports dashboard, ping, traceroute, monitor, confirm, and ai streams",
+			"ze-cli supports dashboard, ping, traceroute, monitor, confirm, ai, and editor streams",
 			defaultFixCommand,
 		)
 	}

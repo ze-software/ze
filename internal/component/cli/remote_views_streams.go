@@ -170,6 +170,20 @@ type remoteConfirmState struct {
 	user         string
 	revertFailed bool
 	endStatus    string
+	// line is the daemon's own status line for this viewer, and own says that
+	// the viewer started the window.
+	line string
+	own  bool
+}
+
+// status is the line the feedback row shows while the window is open. Only its
+// owner can answer the window, so only the owner reads the local countdown:
+// every other viewer reads whose window it is, in the daemon's words.
+func (s remoteConfirmState) status(seconds int) string {
+	if s.line != "" && !s.own {
+		return s.line
+	}
+	return contract.ConfirmWithin(int64(seconds))
 }
 
 type remoteConfirmStreamPayload struct {
@@ -178,6 +192,8 @@ type remoteConfirmStreamPayload struct {
 	DeadlineUnix int64  `json:"deadline-unix"`
 	User         string `json:"user"`
 	RevertFailed bool   `json:"revert-failed"`
+	Line         string `json:"line"`
+	Own          bool   `json:"own"`
 }
 
 // remoteConfirmTracker maintains local confirmed-commit countdown state over a
@@ -304,6 +320,8 @@ func (c *remoteConfirmTracker) applyPayloadLocked(raw json.RawMessage) {
 	prevPending := c.state.pending
 	c.state.pending = payload.Pending
 	c.state.revertFailed = payload.RevertFailed
+	c.state.line = payload.Line
+	c.state.own = payload.Own
 	if payload.User != "" {
 		c.state.user = payload.User
 	}
@@ -320,7 +338,12 @@ func (c *remoteConfirmTracker) applyPayloadLocked(raw json.RawMessage) {
 		c.state.deadline = time.Time{}
 	}
 	if prevPending && !payload.Pending && !payload.RevertFailed && c.state.endStatus == "" {
-		c.state.endStatus = contract.CommitClosedElsewhere
+		// The daemon says how the window ended: its deadline reverted it, or
+		// another session closed it.
+		c.state.endStatus = payload.Line
+		if payload.Line == "" {
+			c.state.endStatus = contract.CommitClosedElsewhere
+		}
 	}
 }
 
@@ -464,6 +487,9 @@ func (m *Model) handleRemoteConfirmCountdown() tea.Cmd {
 		} else {
 			m.statusMessage = snap.endStatus
 		}
+		if backend, ok := m.editorBackend.(*RemoteEditorBackend); ok {
+			backend.watch.noteChanged()
+		}
 		m.remoteConfirm.Close()
 		return nil
 	}
@@ -475,6 +501,6 @@ func (m *Model) handleRemoteConfirmCountdown() tea.Cmd {
 		secs = m.confirmSecondsLeft - 1
 	}
 	m.confirmSecondsLeft = secs
-	m.statusMessage = contract.ConfirmWithin(int64(secs))
+	m.statusMessage = snap.status(secs)
 	return m.tick(time.Second, confirmCountdownMsg{})
 }

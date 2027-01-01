@@ -8,6 +8,9 @@
 #            subsequent inside import produces the expected candidate value.
 # PREVENTS: a remote editor reading arbitrary paths with the daemon's OS identity,
 #           or a fix that refuses every file import to close that boundary.
+# The count is matched without its last letter: the status line before it,
+# `Configuration merged from`, has the same letter at that column, and the editor
+# redraws only the cells that changed, so the terminal never receives that "e" again
 option=storage:value=disk
 option=timeout:value=90s
 # The runner defaults this root to the test directory. State the narrower root
@@ -63,7 +66,7 @@ wait No pending changes
 send top load file absolute merge inside.conf
 wait Configuration merged from
 send show | changes
-wait 1 pending change
+wait 1 pending chang
 send show | compare
 wait 192.0.2.99
 send discard all
