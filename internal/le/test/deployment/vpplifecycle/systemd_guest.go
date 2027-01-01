@@ -437,7 +437,12 @@ printf 'vhost_net\n' > /etc/modules-load.d/ze-vpp-test.conf
 chown -R root:root /usr/local/lib/ze /usr/local/bin/ze /usr/local/bin/le
 chmod 0755 /usr/local/lib/ze ` + relDir + ` ` + relDir + `/vpp
 /usr/local/bin/ze init --automatic
+# The installation refuses a release folder that holds links, and the loose files
+# of VPP hold some. They come back once user ze has the folder.
+mv ` + relDir + `/vpp /var/tmp/ze-vpp-files
 /usr/local/bin/ze install systemd
+mv /var/tmp/ze-vpp-files ` + relDir + `/vpp
+chown -hR ze:ze ` + relDir + `/vpp
 systemctl restart polkit.service || true
 cp -al ` + relDir + `/. ` + otherDir + `/
 rm -f ` + otherDir + `/vpp/manifest.json

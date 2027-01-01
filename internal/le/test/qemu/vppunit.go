@@ -1626,7 +1626,12 @@ func vppUnitSetupScript(manifest *programbundle.Manifest, nonDPDKPlugins []strin
 	tb.Str("chown -R root:root /usr/local/lib/ze /usr/local/bin/ze\n")
 	tb.Str("chmod 0755 /usr/local/lib/ze ").Str(vppUnitVersionDir).Byte(' ').Str(vppUnitVersionDir).Str("/vpp\n")
 	tb.Str(vppUnitLauncherPath).Str(" init --automatic\n")
+	// The installation refuses a release folder that holds links, and the loose
+	// files of VPP hold some. They come back once user ze has the folder.
+	tb.Str("mv ").Str(vppUnitBundlePath).Str(" /var/tmp/ze-vpp-files\n")
 	tb.Str(vppUnitLauncherPath).Str(" install systemd\n")
+	tb.Str("mv /var/tmp/ze-vpp-files ").Str(vppUnitBundlePath).Byte('\n')
+	tb.Str("chown -hR ").Str(vppUnitZeUser).Byte(':').Str(vppUnitZeUser).Byte(' ').Str(vppUnitBundlePath).Byte('\n')
 	tb.Str("mkdir -p /usr/lib/ze/").Str(vppUnitRelease).Byte('\n')
 	tb.Str("chown root:root /usr/lib/ze /usr/lib/ze/").Str(vppUnitRelease).Byte('\n')
 	tb.Str("chmod 0755 /usr/lib/ze /usr/lib/ze/").Str(vppUnitRelease).Byte('\n')
