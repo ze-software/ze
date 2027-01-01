@@ -53,8 +53,11 @@ module ze-hub-conf {
                     its held daemon capabilities across all threads and forked plugins. Both user
                     names and numeric UIDs work, using the primary group unless ze.group is set.
                     The config and PID directories must be writable by this user. On vendor
-                    kernels, run ze kernel module load beforehand. Bare ze start requires ZE_USER
-                    in the environment, and omitting this leaf keeps root.";
+                    kernels, run ze kernel module load beforehand. Omitting this leaf keeps root.
+                    Ze reads this leaf in time only when it starts from a file or from stdin. Bare
+                    ze start opens its store first, so set ZE_USER in the environment instead. A Ze
+                    that runs as root on its store refuses a commit of this leaf, and a start that
+                    finds it stored ignores it, stays root and reports it in ze doctor.";
                 ze:help "System user for privilege drop";
             }
 

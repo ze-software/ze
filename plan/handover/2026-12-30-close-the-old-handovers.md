@@ -52,13 +52,6 @@ None. All six are answered.
   on 2026-12-31 with `ze config validate`. No spec owns it. `MaskUnreadText`
   (`internal/component/config/mask_unread_text.go`) already hides that text when a
   configuration is shown.
-- A commit of `environment daemon user` on a Ze that runs as root with its store on disk,
-  as on an appliance, makes each later start end with exit 1: `guardLatePrivilegeDrop`
-  (`cmd/ze/hub/drop_guard.go`) refuses the stored text, and no earlier configuration
-  takes over. The router then has no interfaces and no SSH. Read in the code on
-  2026-12-31, not run, and no search was made for a check that refuses such a commit.
-  Older than the pushed-file work. No spec owns it. Two ways to repair it: refuse the
-  commit, or let the earlier configuration run as for any other refused text.
 - Three reload tests fail on Linux, also before the pushed-file work:
   `boot-bgp-ibgp-distance-order`, `boot-management-before-routing` and
   `live-commit-management-before-routing`. Their fixture

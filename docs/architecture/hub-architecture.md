@@ -1994,6 +1994,10 @@ Phase 1: Hub Foundation ──────► Phase 2: Config Parsing
 | Stagger eligible routing protocol starts by one second, starting the first immediately. | Waiting for an independent protocol to finish startup or install routes before launching the next. Treating the gap as a timeout. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-13 |
 | The three ordering decisions of 2026-12-13 govern configuration apply order on boot, recovery and live commits. Apply interfaces, then SSH, then eligible routing changes by configured RIB distance. Measure one second between the beginnings of successive protocol applies. | Ordering process launches instead of applying configuration in order. Delaying unrelated plugins or skipping the stops needed before an address move. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-14 |
 | Order BGP in the routing configuration apply sequence by `rib distance ebgp` (default 20) when any eBGP peer is configured, and by `rib distance ibgp` (default 200) when only iBGP peers are configured. | Always applying BGP at a fixed distance that ignores whether eBGP peers exist in the configuration. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-14 |
+| A Ze that runs as root on its own store refuses a change that sets `environment daemon user`, because it cannot change user once the store is open. A start that finds the setting stored goes on as root, ignores the setting and reports it. The reason is the rule that Ze always starts (`core-design.md`, 2026-11-26). The wording of this row is the main session's, not Thomas's. | Accepting the setting on such a Ze. Ending a start over it, except for the text of a pushed file. Ignoring it with no report. Refusing the other changes of a router that started with it. | plan/records/ruling-ze-always-starts.md | 2027-01-01 |
+
+<!-- source: cmd/ze/hub/daemon_user.go -- settleDaemonUser, holdRootStore, verifyDaemonUser -->
+<!-- source: internal/component/hub/yang/ze-hub-conf.yang -- leaf user -->
 
 ## Starting from an earlier accepted configuration
 

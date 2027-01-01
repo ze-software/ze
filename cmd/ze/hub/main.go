@@ -667,8 +667,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	if processUID() == 0 {
 		cfg := earlyDropConfigFromFirstPass(firstPass, firstPassErr)
 		hasDisk, storeDir := diskStoreInfo(store, configPath)
-		if dropErr := guardLatePrivilegeDrop(processUID(), cfg, hasDisk, storeDir, privilege.Drop); dropErr != nil {
-			refusal := privilegeDropOperatorError(dropErr)
+		if refusal := settleDaemonUser(cfg, hasDisk, storeDir, pushed != nil); refusal != nil {
 			fmt.Fprintln(os.Stderr, "error:", refusal.Error())
 			logStartupFailure(stageDropPrivileges, refusal)
 			refusePushed(refusal)
@@ -871,7 +870,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 				"the early plugins already trust the CA used at fork", "contact your Ze maintainer for a corrected build"))
 		}
 	}
-	if os.Getuid() == 0 {
+	if processUID() == 0 {
+		hasDisk, storeDir := diskStoreInfo(store, configPath)
 		cfg := privilege.DropConfigFromEnv()
 		if cfg.User == "" {
 			if daemon := zeconfig.ExtractEnvironment(loadResult.Tree)["daemon"]; daemon != nil {
@@ -882,18 +882,14 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			warn := opererr.New(
 				"warning: running as root",
 				"ze.user is not set, so ze keeps root privileges",
-				"set ZE_USER=<user> or configure environment { daemon { user <user>; } }",
+				rootStartFix(hasDisk, storeDir),
 			)
 			fmt.Fprintln(os.Stderr, warn.Error())
-		} else {
-			hasDisk, storeDir := diskStoreInfo(store, configPath)
-			if dropErr := guardLatePrivilegeDrop(os.Getuid(), cfg, hasDisk, storeDir, privilege.Drop); dropErr != nil {
-				refusal := privilegeDropOperatorError(dropErr)
-				fmt.Fprintln(os.Stderr, "error:", refusal.Error())
-				logStartupFailure(stageDropPrivileges, refusal)
-				refusePushed(refusal)
-				return 1
-			}
+		} else if refusal := settleDaemonUser(cfg, hasDisk, storeDir, pushed != nil); refusal != nil {
+			fmt.Fprintln(os.Stderr, "error:", refusal.Error())
+			logStartupFailure(stageDropPrivileges, refusal)
+			refusePushed(refusal)
+			return 1
 		}
 	}
 
@@ -953,6 +949,11 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// post-override tree, and emit boot-time WARN findings and INFO override logs
 	// before any service dials or accepts traffic.
 	zeconfig.ApplyConfigPathOverrides(loadResult.Tree, nil)
+	if processUID() == 0 {
+		if hasDisk, storeDir := diskStoreInfo(store, configPath); hasDisk {
+			defer holdRootStore(loadResult.Tree, storeDir, follows)()
+		}
+	}
 	zeconfig.PublishEnvironment(loadResult.Tree)
 	recordBootSystemLog(
 		slogutil.ActiveSystemLogConfig(),

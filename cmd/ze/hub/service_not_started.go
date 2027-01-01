@@ -25,6 +25,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 
@@ -308,6 +309,23 @@ func clearKeptServicesNotStarted(log *slog.Logger) {
 		return
 	}
 	log.Info("configuration blocks refused at start now follow the committed configuration", "cleared", cleared)
+}
+
+// clearServiceNotStarted drops the records of a service that a later commit
+// applied, so `ze doctor` stops reporting it. service is the name its report
+// carries. It logs nothing when there is no such record.
+func clearServiceNotStarted(log *slog.Logger, service string) {
+	servicesNotStarted.Lock()
+	recorded := len(servicesNotStarted.list)
+	servicesNotStarted.list = slices.DeleteFunc(servicesNotStarted.list, func(down serviceNotStarted) bool {
+		return down.service == service
+	})
+	cleared := len(servicesNotStarted.list) < recorded
+	servicesNotStarted.Unlock()
+	if !cleared {
+		return
+	}
+	log.Info("a service that did not start with ze now follows the committed configuration", "service", service)
 }
 
 func splitExclusionCauses(cause error) []error {

@@ -1558,6 +1558,9 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			}
 		}
 		clearKeptServicesNotStarted(slogutil.Logger("config"))
+		if parsedTree != nil {
+			reconcileDaemonUser(parsedTree)
+		}
 		runningconfig.ClearStartOmission()
 		reconcileLogSyslogRestartFromTree(parsedTree, slogutil.Logger("daemon.reload"))
 		storeAcceptedConfigTree(parsedTree)

@@ -740,9 +740,13 @@ When `ze.user` is configured, `ze start` drops root privileges early: before
    PID file, all as `ze.user` holding `DaemonCapabilities`.
 
 On bare `ze start` without `ZE_USER` in the OS environment, Ze keeps strict
-store ownership checks (`secureNode`). If a root-owned database holds a stored
-config with `environment { daemon { user ...; } }`, Ze refuses startup before
-`joinDeclaredPlugins` instead of switching UID under an open root-owned store.
+store ownership checks (`secureNode`), and it cannot switch UID under an open
+root-owned store. A Ze that runs as root on a store on disk therefore refuses each
+change that sets `environment { daemon { user ...; } }`: a commit, an import, a
+reload and a fleet push. A start that finds the setting stored ignores it, stays
+root and reports it under `doctor-service-not-started`, so that the router can
+still be reached and corrected.
+<!-- source: cmd/ze/hub/daemon_user.go -- settleDaemonUser, verifyDaemonUser -->
 
 Because `privilege.Drop` sheds `CAP_DAC_OVERRIDE` and `CAP_SYS_MODULE`, the
 containing config directory and any PID file directory must be writable by

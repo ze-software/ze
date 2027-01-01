@@ -24,20 +24,17 @@ func TestRescueRunsOnce(t *testing.T) {
 	origExec := rescueExecFn
 	origExe := rescueExecutableFn
 	origRead := rescueReadFn
-	origUID := rescueGetuidFn
 	origArgs := rescueArgsFn
 	origActive := hub.ActiveRescue()
 	t.Cleanup(func() {
 		rescueExecFn = origExec
 		rescueExecutableFn = origExe
 		rescueReadFn = origRead
-		rescueGetuidFn = origUID
 		rescueArgsFn = origArgs
 		hub.SetActiveRescue(origActive)
 	})
 
 	rescueExecutableFn = func() (string, error) { return "/usr/local/bin/ze", nil }
-	rescueGetuidFn = func() int { return 1000 }
 	rescueArgsFn = func() []string { return []string{"ze", "start", "/etc/ze/router.conf"} }
 
 	goodStamp := time.Date(2026, 12, 20, 18, 4, 11, 0, time.UTC)
@@ -196,7 +193,7 @@ func TestRescueKeepsSecretEnvironment(t *testing.T) {
 		}
 
 		// BuildRescueEnv preserves the secret and writes the mark once.
-		nextEnv, err := hub.BuildRescueEnv(env.StartupEnviron(), *mark, "")
+		nextEnv, err := hub.BuildRescueEnv(env.StartupEnviron(), *mark)
 		if err != nil {
 			t.Fatalf("BuildRescueEnv: %v", err)
 		}

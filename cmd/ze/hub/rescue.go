@@ -420,18 +420,14 @@ func TakeRescueMark() (*RescueMark, bool, error) {
 }
 
 // BuildRescueEnv builds the environment for the single self-exec from base
-// (normally env.StartupEnviron()). It strips any previous rescue mark,
-// overrides ZE_USER when dropUser is non-empty, and appends the encoded mark.
-func BuildRescueEnv(base []string, mark RescueMark, dropUser string) ([]string, error) {
+// (normally env.StartupEnviron()). It strips any previous rescue mark and
+// appends the encoded mark.
+func BuildRescueEnv(base []string, mark RescueMark) ([]string, error) {
 	encoded, err := MarshalRescueMark(mark)
 	if err != nil {
 		return nil, err
 	}
 	next := env.Without(base, EnvConfigRescueMark)
-	if dropUser != "" {
-		next = env.Without(next, "ze.user")
-		next = append(next, "ZE_USER="+dropUser)
-	}
 	next = append(next, EnvConfigRescueMark+"="+encoded)
 	return next, nil
 }

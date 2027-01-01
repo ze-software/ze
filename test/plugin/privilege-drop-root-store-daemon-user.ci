@@ -1,0 +1,130 @@
+# Test: a root Ze on its own store starts with a stored daemon user, and refuses to set one
+#
+# QUESTION: when root runs `ze start` on a store that root owns, and the stored
+# configuration names `environment daemon user`, does Ze serve and report the
+# setting, accept a change that keeps or removes it, and refuse one that names a user?
+# WHY NOT A UNIT TEST: the unit tests drive the judgment alone. This proves the real
+# start as root, the store that root owns, and the import that a running Ze judges.
+# PREVENTS: a commit that Ze accepts and that ends each later start, which leaves a
+# router with no interfaces and no SSH.
+# MUTATION: in settleDaemonUser (cmd/ze/hub/daemon_user.go) answer the refusal for
+# each text. Step 3 then ends with exit 1. In verifyDaemonUser answer nil. Step 11 then
+# accepts the setting.
+
+option=storage:value=disk
+# daemon=root: ze starts as root and stays root.
+option=needs-linux:caps=net-admin,net-raw,net-bind,bpf:daemon=root
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+router
+EOF_INIT
+
+tmpfs=stored.conf:terminator=EOF_STORED
+system {
+	host first-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	daemon {
+		user nobody;
+	}
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_STORED
+
+tmpfs=kept.conf:terminator=EOF_KEPT
+system {
+	host second-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	daemon {
+		user nobody;
+	}
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_KEPT
+
+tmpfs=removed.conf:terminator=EOF_REMOVED
+system {
+	host third-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_REMOVED
+
+# No Ze runs yet, so the import judges no running store: it stands for a router that
+# got the setting from an earlier Ze.
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=ze config import --yes --name router.conf stored.conf:exit=0
+
+cmd=background:seq=3:name=first:exec=ze start:ready=SSH server listening
+expect=stderr:contains=environment daemon user nobody cannot take effect
+cmd=foreground:seq=4:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains=environment daemon user nobody cannot take effect
+
+# The setting Ze ignored stops no other change.
+cmd=foreground:seq=5:exec=ze config import --yes --name router.conf kept.conf:exit=0
+cmd=foreground:seq=6:exec=ze config import --yes --name router.conf removed.conf:exit=0
+cmd=foreground:seq=7:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="diagnostics":
+reject=stdout:contains=environment daemon user
+cmd=stop:seq=8:name=first:signal=term
+
+# A start that found no such setting refuses one, and keeps what it runs.
+cmd=background:seq=9:name=second:exec=ze start:ready=SSH server listening
+cmd=foreground:seq=10:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="diagnostics":
+reject=stdout:contains=environment daemon user
+cmd=foreground:seq=11:exec=ze config import --yes --name router.conf stored.conf:exit=2
+expect=stderr:contains=environment daemon user nobody cannot take effect
+expect=stderr:contains=delete environment daemon user
+cmd=foreground:seq=12:exec=ze cli -c "show config running":exit=0
+expect=stdout:contains=third-router
+cmd=stop:seq=13:name=second:signal=term
+
+# A user that only an override names is in each later change too, so Ze accepts them.
+cmd=background:seq=14:name=third:exec=env ze.environment.daemon.user=nobody ze start:ready=SSH server listening
+expect=stderr:contains=environment daemon user nobody cannot take effect
+cmd=foreground:seq=15:exec=ze config import --yes --name router.conf kept.conf:exit=0
+cmd=stop:seq=16:name=third:signal=term

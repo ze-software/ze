@@ -106,8 +106,9 @@ fault of the text: the service stays down and is reported, and the pushed file s
 A Ze that runs as root with its stored configuration also refuses each pushed file that
 names an `environment daemon user`: the store is open by then, so Ze cannot change its
 user. Such a Ze takes its user from `ZE_USER` when it starts, on a store that this user
-owns. Do not commit the setting there instead: the next start refuses it too.
-<!-- source: cmd/ze/hub/drop_guard.go -- guardLatePrivilegeDrop -->
+owns. It refuses a commit of the setting for the same reason. A start that finds the
+setting in the stored configuration ignores it, stays root and reports it.
+<!-- source: cmd/ze/hub/daemon_user.go -- settleDaemonUser, verifyDaemonUser -->
 
 A REST, gRPC or MCP listener whose text names no credential is left to the start, which
 keeps it down and reports it, because the users and secrets of the daemon are not known

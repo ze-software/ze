@@ -25,7 +25,6 @@ var (
 	rescueExecFn       = crashlog.Exec
 	rescueExecutableFn = os.Executable
 	rescueReadFn       = storage.ReadRecoveryConfig
-	rescueGetuidFn     = os.Getuid
 	rescueArgsFn       = func() []string { return os.Args }
 )
 
@@ -81,11 +80,9 @@ func execRescueOrReport(req hub.RescueRequest, candidate rescueCandidate) {
 		printNoRescue(mark, "Ze could not locate its own executable to restart from the earlier configuration.")
 		return
 	}
-	dropUser := ""
-	if rescueGetuidFn() == 0 {
-		dropUser = earlyDropConfigFromBytes(candidate.data, req.ConfigPath).User
-	}
-	nextEnv, envErr := hub.BuildRescueEnv(env.StartupEnviron(), mark, dropUser)
+	// The daemon user of the earlier text is not passed on: a Ze that is still root
+	// here opened a store that root owns, and another user cannot open it.
+	nextEnv, envErr := hub.BuildRescueEnv(env.StartupEnviron(), mark)
 	if envErr != nil {
 		printNoRescue(mark, "Ze could not prepare the environment to start the earlier configuration.")
 		return
