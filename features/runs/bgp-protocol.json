@@ -1,0 +1,385 @@
+{
+  "feature": "bgp-protocol",
+  "runs": [
+    {
+      "test": "test/plugin/bgp-update-delay.ci",
+      "test-blob": "50795bf009db4c92afac5a030aaec8fa85b34275",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/end-of-rib-follows-table.ci",
+      "test-blob": "7110a579f1d55c3c3b4fc824487e625947f91bd4",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/bgp-update-delay-converges.ci",
+      "test-blob": "18fbf711e94f66bd33d1d372e2235c878128870b",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/bgp-update-delay-validation.ci",
+      "test-blob": "aaf072fef2aeb9bc1b2b98e82c27f43623ee8d5a",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/ui/bgp-update-delay-command.ci",
+      "test-blob": "b4b50866cc244e0f451692cbe75eccc1e81c6476",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/rfc8212-ebgp-no-import-policy.ci",
+      "test-blob": "fb50f885db3d90ce5479f40f63ab24961c95e313",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/rfc8212-ebgp-no-export-policy.ci",
+      "test-blob": "9058392396dd4ce0b9d64ecbebcb6014ed84c846",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/rfc8212-ibgp-no-policy-unchanged.ci",
+      "test-blob": "9e103cd9aa8d89ac04faef0ee6368c9bc7f78f52",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/reload/rfc8212-explicit-policy-reload.ci",
+      "test-blob": "6f7339c0963d2fbbca39482f76ded835fe7da858",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/bgp-delay-open.ci",
+      "test-blob": "2727733029bd52f20bba8b1c15bbe9ca9f1b33d2",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/bgp-delay-open-bfd-strict.ci",
+      "test-blob": "aadf2895356491b406cef97aca6a53b0ae54f803",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/role-incoming-open-isolation.ci",
+      "test-blob": "6cd4165ee1401801c1f089efda4215b32fe85757",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/role-incoming-open-isolation-forked.ci",
+      "test-blob": "a093c01e1e097807a4a985f1f69e3b67ba698de6",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/incoming-preopen-update-isolation.ci",
+      "test-blob": "515a63256092e6784cac127411dcf295f625a7f0",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/incoming-open-learned-isolation.ci",
+      "test-blob": "271de7d27c335af6f8c0b6d3a9bdeed14a79cee6",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/incoming-open-learned-isolation-forked.ci",
+      "test-blob": "e018db3850cbf458aef7395c38b91c2c87123943",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/bgp-best-route-transit-default.ci",
+      "test-blob": "1e836b9a9e10f26a971ac12609d4974cb4cc5380",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/bgp-best-route-needs-export-policy.ci",
+      "test-blob": "7855ee151338eb2c0ba2b44b711ae64c9edcec86",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/bgp-best-route-refresh-selected.ci",
+      "test-blob": "9c6ae88551b25a3f9f4c162194451b16606b6561",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/gr-retained-count-on-tcp-loss.ci",
+      "test-blob": "e2ab2afe174a47b6f08e055c9a639fdc895b30fd",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/gr-retained-count-on-tcp-loss-forked.ci",
+      "test-blob": "2252aca54e64ed13222b673cb856260819c7ddff",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/gr-notification-retains-no-route.ci",
+      "test-blob": "91dca29d55afcd75619ad664593762b26385723c",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/peer-state-connect-refused.ci",
+      "test-blob": "108a9dbea4ac19e9ea67994e9f59084fbd413193",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/peer-state-prefix-limit-hold.ci",
+      "test-blob": "e1bcdde22555cd5502a2f51203af05662b2a0271",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/metrics-peer-fsm-state.ci",
+      "test-blob": "64dafed8113abafb00d12eda99fc1c7fa9ee524b",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/rfc2545-condition-flip-readvertise.ci",
+      "test-blob": "528b0e4721e64facf10a174238543c92c59895c3",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/rfc2545-condition-flip-forked-adj-rib-in.ci",
+      "test-blob": "a8141a8823e37825605d69003ec98f7b7bb59ef2",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/scoped-peer-prefix-refresh.ci",
+      "test-blob": "e555448306d6b0a24822a1224b51e4d02f7c9431",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/ui/show-rib-bgp-deleted-spellings.ci",
+      "test-blob": "ee205d297df6acd55bd7d7c6aee502490f129a3a",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/show-rib-bgp-default-scope.ci",
+      "test-blob": "2ea32e09f6cb83af50d1aec0e1a7020013eedb1c",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/show-rib-bgp-hidden-reasons.ci",
+      "test-blob": "d12b34ea106bc8307c28ab14d11a802df50a8925",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/show-rib-bgp-multipath-members.ci",
+      "test-blob": "90190c37fc651b328d35c909292e6d0057a378c9",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/reload/show-rib-bgp-multipath-reload.ci",
+      "test-blob": "b143acbd5b678d57c771415888128dcce5bc1669",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/show-rib-bgp-selected-every-family.ci",
+      "test-blob": "383167a4d1211dea43f151ce103b7f85bb9d29a3",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/show-rib-bgp-limit-rpki.ci",
+      "test-blob": "5a88c439885f5669be0d2833ef19970c9920dd0f",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/show-rib-bgp-limit-rpki-disabled.ci",
+      "test-blob": "9193dc8b79fefa0e9082af8cb63a5b0ea23bbbfa",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/show-rib-bgp-limit-rpki-store-silent.ci",
+      "test-blob": "f5a2766682fdca770c7b98d9c871d4a279202261",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/show-rib-bgp-limit-rpki-store-stopped.ci",
+      "test-blob": "74a18e0946c00c22878310d089f44be501169c00",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/show-rib-bgp-adj-rib-in-fixes-forked.ci",
+      "test-blob": "7c98309f1fcef7861986b39308661b49aaf93416",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    }
+  ],
+  "interop": [
+    {
+      "scenario": "bgp/bgp-update-delay-frr",
+      "scenario-tree": "45079631e7e734b7fb2b03b993059437577cf638",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "scenario": "bgp/bgp-ebgp-ipv4-frr",
+      "scenario-tree": "e75f07c332ebc139dc492bfd8e13fd3d4f3b878f",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "scenario": "bgp/bgp-ibgp-frr",
+      "scenario-tree": "a16920b815be8c26afc84309f6a93f074b02b265",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "scenario": "bgp/bgp-ebgp-gobgp",
+      "scenario-tree": "8ea563170751a9ce8f2bd77476f1bd8e15a2bd28",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "scenario": "bgp/bgp-routes-from-bird",
+      "scenario-tree": "30a55cd46d28bb04089e1521b01a72a016c29fc9",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "scenario": "bgp/bgp-rfc8212-default-reject-frr",
+      "scenario-tree": "9d86008b74f494f632f7e31449f1376f6e8b23cf",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "scenario": "bgp/bgp-delayopen-frr",
+      "scenario-tree": "9d7a4003b399f3d6e93a62f1fee447bdb05931d2",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "scenario": "bgp/bgp-best-route-transit-frr",
+      "scenario-tree": "52a9ed281cb16b8a4ade622728b067504747eb85",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "scenario": "bgp/bgp-best-route-transit-bird",
+      "scenario-tree": "31b8659665eb1591426364efb94b7528603782c8",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "scenario": "bgp/bgp-med-ibgp-ordinary-post-selection-removal-gobgp",
+      "scenario-tree": "7337df21204856f86663ad93b2bacca81e0494ff",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "scenario": "bgp/bgp-gr-retention-bird",
+      "scenario-tree": "480d664e169794fbc2e1bedeeaed0038d3cf472b",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "scenario": "bgp/bgp-gr-restart-marker-order-frr",
+      "scenario-tree": "2cc4060c289013068595cf6dd2801182790c6ab9",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "scenario": "bgp/bgp-gr-restart-marker-order-bird",
+      "scenario-tree": "b12bcaba487d7d540af49f1f9f0ebb99012bddcf",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "scenario": "bgp/bgp-gr-dynamic-member-as-change-frr",
+      "scenario-tree": "b41976917a6a3d87b1acbce3c7637c560b706fd8",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    },
+    {
+      "scenario": "bgp/bgp-rfc2545-neighbor-condition-flip-frr",
+      "scenario-tree": "e246a65d652621bce202b3ce486a0a8851457135",
+      "commit": "33015da052b5d36493995b28882917f780f7fa20",
+      "date": "2027-01-01",
+      "result": "pass"
+    }
+  ]
+}

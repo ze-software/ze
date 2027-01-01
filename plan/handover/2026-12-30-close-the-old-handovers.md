@@ -6,8 +6,8 @@ not ordered a push, and said not to start Docker.
 
 ## RESUME HERE
 
-State on 2026-12-31. Everything an agent could do without an answer or a condition
-is committed. Eleven of the 14 pages are gone, both CI pages among them. What is
+State on 2027-01-01. Everything an agent could do without an answer or a condition
+is committed. Twelve of the 14 pages are gone, both CI pages among them. What is
 left is "Questions for Thomas" and "Pages". Remove this page when the questions are
 answered or recorded in the spec they belong to, and each page below has its own
 owner or is gone.
@@ -27,14 +27,13 @@ None. All six are answered.
 | An appliance that accepted an update refuses another until it reboots | Done: 5a07f0b9d3, proven on Linux |
 | Rename `show system kernel-log` to `show system kernel log`, with no alias | Done: caa101e775, 6ae180d2de, proven on Linux |
 | Add the missing functional test of the startup-stall spec, then remove the spec | Done: fe03505dcc, ef45ff3545, 762a94411a, proven on Linux |
-| The Linux server for the `bgp-protocol` feature run | In a shared slot, every plugin test and 6 of the 15 labs passed at c4ed95ce6d, then a lab step ran out of time on the loaded host. The run stops at its first failure and records nothing. The Antigravity controller (Rex window 1) was asked for one more exclusive window |
+| The Linux server for the `bgp-protocol` feature run | Done 2027-01-01: in an exclusive slot at 33015da052 every test and the 15 labs pass. The record is `features/runs/bgp-protocol.json` |
 
 ## Pages
 
 | Page | What still holds it |
 |---|---|
 | `2026-12-21-website-comparisons-and-command-equivalents.md` | The site check and the browser tests, tied to the next weekly update by Thomas. Item 6 is done but for the lint of the YANG contract checks |
-| `2026-11-30-first-release-bgp-bmp-7.md` | The `bgp-protocol` feature run (the table above) |
 | `2026-12-30-test-sleeps-and-pool-shards.md` | A quiet Mac, and Docker for its second item |
 
 ## Left from the packages
