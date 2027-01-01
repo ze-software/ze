@@ -242,10 +242,11 @@ type ManagedServer struct {
 	// answer holds one worker and never the whole pool. Guarded by mu.
 	pushing map[string]struct{}
 
-	// pendingHandshakes tracks the remote addresses currently holding an
-	// unauthenticated handshake slot, keyed by handshakeSeq. Guarded by mu.
-	pendingHandshakes map[uint64]string
-	handshakeSeq      atomic.Uint64
+	// handshakes bounds the connections that have not authenticated
+	// (managedMaxHandshakes). handshakeWarnedAt, guarded by mu, is when a full one
+	// last logged its line.
+	handshakes        *sourceaccess.LoginSlots
+	handshakeWarnedAt time.Time
 	registryChangeSeq atomic.Uint64
 
 	// notifyWake tells a notifyWorker that pending is not empty. One token is
@@ -260,7 +261,6 @@ type ManagedServer struct {
 	pushAnswers      map[string]*managedPushAnswer
 	// pushTimeout is ManagedPushTimeout. A test shortens it.
 	pushTimeout time.Duration
-	sem         chan struct{} // Bounds concurrent unauthenticated handshakes (managedMaxHandshakes).
 
 	// Metrics handles (no-op unless a registry was supplied). Set once at construction,
 	// so they are read without a lock.
@@ -373,29 +373,28 @@ func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) { //nolin
 	svc.chainStore = chains
 	svc.records = newHeldRecords(cfg.Store)
 	srv := &ManagedServer{
-		svc:               svc,
-		listens:           listens,
-		devices:           devices,
-		recordIO:          newManagedRecordIO(cfg.Store),
-		chains:            chains,
-		now:               cfg.Clock.Now,
-		source:            source,
-		initialCertErr:    certErr,
-		certConfig:        ManagedServerConfig{Certificate: cfg.Certificate, Authority: cfg.Authority, AuthorityError: cfg.AuthorityError, LoadAuthority: cfg.LoadAuthority, TLSMaterialResolver: cfg.TLSMaterialResolver, Clock: cfg.Clock},
-		acceptor:          cfg.Acceptor,
-		pending:           make(map[string]struct{}),
-		pushing:           make(map[string]struct{}),
-		pendingHandshakes: make(map[uint64]string, managedMaxHandshakes),
-		notifyWake:        make(chan struct{}, 1),
-		pushTaskWake:      make(chan struct{}, 1),
-		writerMarks:       make(map[string][]*managedWriterMark),
-		pendingNotices:    make(map[string]*managedWriteNotice),
-		pushAnswers:       make(map[string]*managedPushAnswer),
-		pushTimeout:       ManagedPushTimeout,
-		sem:               make(chan struct{}, managedMaxHandshakes),
-		stopCh:            make(chan struct{}),
-		setQueries:        newHistorySetQueryLimiter(),
-		relay:             newManagedHubRelay(),
+		svc:            svc,
+		listens:        listens,
+		devices:        devices,
+		recordIO:       newManagedRecordIO(cfg.Store),
+		chains:         chains,
+		now:            cfg.Clock.Now,
+		source:         source,
+		initialCertErr: certErr,
+		certConfig:     ManagedServerConfig{Certificate: cfg.Certificate, Authority: cfg.Authority, AuthorityError: cfg.AuthorityError, LoadAuthority: cfg.LoadAuthority, TLSMaterialResolver: cfg.TLSMaterialResolver, Clock: cfg.Clock},
+		acceptor:       cfg.Acceptor,
+		pending:        make(map[string]struct{}),
+		pushing:        make(map[string]struct{}),
+		handshakes:     sourceaccess.NewLoginSlots(managedMaxHandshakes),
+		notifyWake:     make(chan struct{}, 1),
+		pushTaskWake:   make(chan struct{}, 1),
+		writerMarks:    make(map[string][]*managedWriterMark),
+		pendingNotices: make(map[string]*managedWriteNotice),
+		pushAnswers:    make(map[string]*managedPushAnswer),
+		pushTimeout:    ManagedPushTimeout,
+		stopCh:         make(chan struct{}),
+		setQueries:     newHistorySetQueryLimiter(),
+		relay:          newManagedHubRelay(),
 		mDeclared: reg.Gauge("ze_managed_clients_declared",
 			"Number of managed fleet clients declared in the running hub configuration."),
 		mConnected: reg.Gauge("ze_managed_clients_connected",
@@ -770,62 +769,48 @@ func (s *ManagedServer) acceptLoop(bound *managedBound) {
 			continue
 		}
 		retry.Accepted()
-		// Acquire an unauthenticated handshake slot (backpressure when
-		// saturated). Record saturation for doctor when all managedMaxHandshakes
-		// slots are held, then wait until a slot frees or shutdown cancels.
-		select {
-		case s.sem <- struct{}{}:
-		default:
-			holders := s.pendingHandshakeAddrs()
-			s.doctor.recordHandshakeSaturated(s.now(), holders)
-			managedLogger().Warn("managed handshake cap reached; new connection waiting for a slot",
-				"code", CodeDoctorManagedHandshakeSaturated, "cap", managedMaxHandshakes,
-				"remote", conn.RemoteAddr().String(), "holders", len(holders))
-			select {
-			case s.sem <- struct{}{}:
-			case <-s.ctx.Done():
-				conn.Close() //nolint:errcheck,gosec // shutting down
-				return
-			}
-		}
-		hsID := s.beginHandshake(remoteHostOf(conn.RemoteAddr().String()))
 		s.wg.Go(func() {
-			s.handleConn(conn, bound, hsID)
+			s.handleConn(conn, bound)
 		})
 	}
 }
 
-func (s *ManagedServer) beginHandshake(remoteHost string) uint64 {
-	id := s.handshakeSeq.Add(1)
-	s.mu.Lock()
-	s.pendingHandshakes[id] = remoteHost
-	s.mu.Unlock()
-	s.mHandshakesPending.Inc()
-	return id
-}
-
-func (s *ManagedServer) endHandshake(id uint64) {
-	s.mu.Lock()
-	delete(s.pendingHandshakes, id)
-	s.mu.Unlock()
-	s.mHandshakesPending.Dec()
-	<-s.sem
-}
-
-func (s *ManagedServer) pendingHandshakeAddrs() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	seen := make(map[string]struct{}, len(s.pendingHandshakes))
-	out := make([]string, 0, len(s.pendingHandshakes))
-	for _, addr := range s.pendingHandshakes {
-		if _, dup := seen[addr]; dup {
-			continue
-		}
-		seen[addr] = struct{}{}
-		out = append(out, addr)
+// beginHandshake takes a handshake slot for conn, and waits for one when it has to
+// (sourceaccess.LoginSlots). The caller calls release when the authentication of
+// conn ends, and may call it again.
+func (s *ManagedServer) beginHandshake(conn net.Conn) (release func(), ok bool) {
+	leave, ok := s.handshakes.Enter(s.ctx, conn, func() { s.reportHandshakesFull(conn) })
+	if !ok {
+		return nil, false
 	}
-	slices.Sort(out)
-	return out
+	s.mHandshakesPending.Inc()
+	return sync.OnceFunc(func() {
+		leave()
+		s.mHandshakesPending.Dec()
+	}), true
+}
+
+// handshakeWarnInterval is the least time between two lines about full handshake
+// slots. Anybody who can reach the listener can fill them.
+const handshakeWarnInterval = time.Minute
+
+// reportHandshakesFull records for doctor that conn found every slot held.
+func (s *ManagedServer) reportHandshakesFull(conn net.Conn) {
+	holders := s.handshakes.Sources()
+	now := s.now()
+	s.doctor.recordHandshakeSaturated(now, holders)
+	s.mu.Lock()
+	due := s.handshakeWarnedAt.IsZero() || now.Sub(s.handshakeWarnedAt) >= handshakeWarnInterval
+	if due {
+		s.handshakeWarnedAt = now
+	}
+	s.mu.Unlock()
+	if !due {
+		return
+	}
+	managedLogger().Warn("managed handshake cap reached; a silent connection makes way or the new one waits",
+		"code", CodeDoctorManagedHandshakeSaturated, "cap", managedMaxHandshakes,
+		"remote", conn.RemoteAddr().String(), "holders", len(holders))
 }
 
 // handleConn authenticates one managed client against clients, the entries of
@@ -834,12 +819,11 @@ func (s *ManagedServer) pendingHandshakeAddrs() []string {
 // panic while it does so is contained here: the deferred cleanup below has
 // already closed the connection and released the client's name when the
 // boundary runs, and the server keeps serving every other client.
-func (s *ManagedServer) handleConn(conn net.Conn, bound *managedBound, handshakeID uint64) {
-	var releaseOnce sync.Once
-	releaseHandshake := func() {
-		releaseOnce.Do(func() {
-			s.endHandshake(handshakeID)
-		})
+func (s *ManagedServer) handleConn(conn net.Conn, bound *managedBound) {
+	releaseHandshake, admitted := s.beginHandshake(conn)
+	if !admitted {
+		conn.Close() //nolint:errcheck,gosec // no slot came, or the server stops
+		return
 	}
 	defer releaseHandshake()
 

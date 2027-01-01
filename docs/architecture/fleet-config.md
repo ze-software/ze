@@ -1098,7 +1098,12 @@ The hub caps concurrent unauthenticated handshakes at 32 (`managedMaxHandshakes`
 and releases each handshake slot as soon as authentication finishes, so
 authenticated sessions are bounded by the declared client entries (up to 4,096)
 and duplicate-name refusal rather than by a fixed connection cap. Reaching the
-handshake cap is logged and reported under `doctor-managed-handshake-saturated`.
+handshake cap is logged, at most once a minute, and reported under
+`doctor-managed-handshake-saturated`. A new connection then takes the slot of the
+address that holds the most, so a host that connects and stays silent does not keep
+the fleet out. When no address holds more than the others, it waits until a slot
+frees or the oldest handshake is 2 seconds old, and takes that one.
+<!-- source: internal/core/sourceaccess/login_slots.go -- LoginSlots -->
 
 Each authenticated managed connection on the hub reads through a bounded frame
 reader (`rpc.NewConnWithMaxRead`, `managedReadMax` = base64(`fleet.HeldConfigMax`)

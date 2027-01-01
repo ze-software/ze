@@ -696,7 +696,7 @@ func TestHandshakeCapHoldsUnauthenticated(t *testing.T) {
 		held = append(held, c)
 	}
 	require.Eventually(t, func() bool {
-		return len(srv.sem) == managedMaxHandshakes
+		return srv.handshakes.Held() == managedMaxHandshakes
 	}, 2*time.Second, 10*time.Millisecond)
 
 	// 33rd connection hits the saturated handshake cap and waits until a slot frees.

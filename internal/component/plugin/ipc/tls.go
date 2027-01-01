@@ -456,7 +456,7 @@ type PluginAcceptor struct {
 	tokenMu      sync.Mutex                       // Protects pluginTokens
 	rootPEM      []byte                           // CA root a plugin validates the served leaf against
 	pending      sync.Map                         // name (string) -> chan net.Conn
-	sem          chan struct{}
+	logins       *sourceaccess.LoginSlots
 	ctx          context.Context
 	cancel       context.CancelFunc
 }
@@ -486,7 +486,7 @@ func NewPluginAcceptor(listener net.Listener, secret string, rootPEM []byte) *Pl
 		secret:       secret,
 		pluginTokens: make(map[string]string),
 		rootPEM:      rootPEM,
-		sem:          make(chan struct{}, maxPendingConns),
+		logins:       sourceaccess.NewLoginSlots(maxPendingConns),
 		ctx:          ctx,
 		cancel:       cancel,
 	}
@@ -667,14 +667,7 @@ func (pa *PluginAcceptor) acceptLoop() {
 		// batching benefit.
 		setTCPNoDelay(conn)
 
-		// Limit concurrent unauthenticated connections.
-		select {
-		case pa.sem <- struct{}{}:
-			go pa.handleConn(conn)
-		case <-pa.ctx.Done():
-			conn.Close() //nolint:errcheck,gosec // shutting down
-			return
-		}
+		go pa.handleConn(conn)
 	}
 }
 
@@ -682,7 +675,12 @@ func (pa *PluginAcceptor) acceptLoop() {
 // plugin it names. A panic while it does so is contained here: the connection
 // closes, the semaphore slot is released, and the acceptor keeps serving.
 func (pa *PluginAcceptor) handleConn(conn net.Conn) {
-	defer func() { <-pa.sem }() // Release semaphore slot.
+	leave, admitted := pa.logins.Enter(pa.ctx, conn, nil)
+	if !admitted {
+		conn.Close() //nolint:errcheck,gosec // no slot came, or the acceptor stops
+		return
+	}
+	defer leave()
 	defer acceptorPanics().connectBack.Contain(
 		func() taskguard.Context {
 			return taskguard.Context{Unit: "plugin connect-back from " + conn.RemoteAddr().String()}
