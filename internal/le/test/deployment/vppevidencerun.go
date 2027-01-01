@@ -279,7 +279,8 @@ func (v *VPP) runIPsec(container, work string) (report VPPScenarioReport, failur
 		{Name: "ZE_VPP_IPSEC_API_SOCKET", Value: "/run/vpp/api.sock"},
 		{Name: "ZE_VPP_IPSEC_INTERFACE", Value: v.iface},
 		{Name: "ZE_VPP_IPSEC_ALT_INTERFACE", Value: altIface},
-	}, probe, "-test.run", "TestVPPRealDataplaneInstalls", "-test.v")
+		// Shorter than the limit of the docker command, so a probe that hangs says where.
+	}, probe, "-test.run", "TestVPPRealDataplaneInstalls", "-test.v", "-test.timeout", "25s")
 	if !ok {
 		checks = append(checks, failVPPCheck("probe", "the IKE dataplane backend could not program a real VPP", output, nil))
 		return finishVPPScenario(VPPScenarioIPsec, checks), nil
