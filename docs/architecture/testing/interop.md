@@ -1355,11 +1355,14 @@ hides the limit from containers is not refused, because `ze` cannot read it ther
 The scenario runs two unmodified `ze` daemons in that one container with zero
 `ze.test.ike.*` overrides:
 
-- **Ze #1 (VPP gateway initiator, root netns):** runs `interface backend vpp`
-  and `vpn ipsec backend vpp` with `interface tap52`. It connects to GoVPP at
-  `/run/vpp/api.sock` and `/run/vpp/stats.sock`. LCP mirror `ipsec-rtr0`
-  (`192.0.2.1/24`) backs WAN `tap52`, LAN `tap51` (`10.151.1.1/24`) faces netns
-  `ipsec-lan` (`10.151.1.2/24`), and ephemeral SSH serves CLI readback.
+- **Ze #1 (VPP gateway initiator, root netns):** starts VPP from the files of the
+  cached bundle (`ZE_FOLDER`), because `ze` uses no VPP that is not its own
+  ([vpp-direct-start.md](../vpp-direct-start.md), `doctor-vpp-not-ours`). It runs
+  `interface backend vpp` and `vpn ipsec backend vpp` with `interface tap52`, and makes
+  the addresses, the route and the Linux side of each port itself. WAN `tap52`
+  (`192.0.2.1/24`) reaches the peer over the bridge in netns `ipsec-wire`, LAN `tap51`
+  (`10.151.1.1/24`) faces netns `ipsec-lan` (`10.151.1.2/24`), and ephemeral SSH
+  serves CLI readback.
 - **Ze #2 (Linux kernel XFRM responder, netns `ipsec-peer`):** runs `interface
   backend kernel` and `vpn ipsec backend kernel` on `ipsec-wan0` (`192.0.2.2/24`)
   and dummy `ipsec-dst0` (`10.151.2.2/24`). It requires Ze's `XFRMA_ZE_CAPS`
@@ -1370,10 +1373,33 @@ The scenario runs two unmodified `ze` daemons in that one container with zero
 | `ikev2-vpp-sa-install` | Real IKEv2 PSK + COOKIE negotiation establishes `branch-1` with non-zero SPIs. `show ipsec sa` resolves both SPIs via `findVPPSAIndexBySPI`. `show ipsec all` holds `tap52` SPD PROTECT, IKE UDP 500/4500 BYPASS, and outbound ESP `tunnel-encap-bypass` policies. |
 | `zero-kernel-xfrm` | Ze #1's default netns holds zero Linux XFRM states and zero Linux XFRM SPD policies. `defaultNetnsXFRMFault` permits only wildcard per-socket `socket in`/`socket out` entries from `BypassIKESocket`. |
 | `vpp-esp-traffic` | `ping -c 5` from `10.151.1.2` to `10.151.2.2` gets 5/5 replies. VPP outbound SA (`readVPPOutboundSACounters`), VPP inbound SA (`readVPPSACounters`), and both `ipsec-peer` XFRM states match both SPIs with `packets >= 5` and `bytes > 0`. |
-| `cli-dataplane-readback` | `show vpn ipsec \| json` reports `counters-known: true` with `packets-in/out >= 5`. `dataplane sa` reports both VPP SAs with `if-id: 0`, null hard limits, `packets >= 5`, and `bytes > 0`. `dataplane policy` reports `spd: "tap52"`, `if-index`, `child-sa`, `ike-bypass`, and outbound `tunnel-encap-bypass`. `dataplane drift` is empty. |
-| `teardown-clean` | Stopping Ze #1 removes every VPP SA and every SPD binding and entry on `tap52` (`vppIPsecCleanFault`). |
+| `cli-dataplane-readback` | `show vpn ipsec \| json` reports `counters-known: true` with `packets-in/out >= 5`. `dataplane sa` reports both VPP SAs with `if-id: 0`, null hard limits, `packets >= 5`, and `bytes > 0`. `dataplane policy` reports `spd: "tap52"`, `if-index`, `child-sa`, `ike-bypass`, outbound `tunnel-encap-bypass`, and the four final entries (below). Any other role fails. `dataplane drift` is empty. |
+| `peer-removed-clean` | A commit that deletes the peer and keeps `vpn ipsec` removes both SAs, both `child-sa` entries and `tunnel-encap-bypass`. The four `ike-bypass` and the four final entries belong to the interface and stay. VPP is the same process. |
+| `teardown-clean` | A commit that deletes `vpn ipsec` leaves no SA, no SPD and no binding on `tap52` (`vppIPsecCleanFault`). VPP is the same process. |
+| `vpp-ends-with-ze` | The VPP that Ze #1 started is gone once Ze #1 stopped. |
 
-<!-- source: internal/le/test/deployment/vppevidenceipsec_tunnel.go -- runIPsecVPPTunnel, vppIPsecTunnelGWConfig, vppIPsecTunnelPeerConfig, defaultNetnsXFRMFault, vppIPsecCleanFault -->
+**The final entries.** Ze ends its SPD with the entry that `vpn ipsec unmatched` configures.
+VPP looks up inbound and outbound packets apart, and IPv4 and IPv6 apart, and has no lookup
+of its own for forwarded packets. So the policy listing MUST hold exactly four rows with the
+role `catch-all`: `in` and `out`, each for `0.0.0.0/0` and for `::/0`. Each has the action of
+the configuration (here `bypass`), every protocol and port, and the priority 4294967295. Every
+other row has a lower number, so it is matched first. An absent, doubled or different final
+entry fails, and so does an IPv6 one that reads as IPv4.
+
+**Why the scenario stays beside `ipsec-wireguard-vpp-memory`.** That one sets up the same
+tunnel, and kills `ze` at its end. Only this one shows what `ze` removes. Without systemd a
+`ze` that stops ends its VPP too, so VPP can be asked nothing afterwards. That is why two
+commits judge the removal before the stop. No run has reached them yet.
+
+**Eight scenarios still start a VPP of their own**, which `ze` refuses, so they cannot pass
+until they start VPP through `ze`: `ipsec`, `fib-stale-sweep`, `traffic-interface-class`,
+`traffic-protocol-class`, `traffic-dscp-class`, `traffic-multi-class`, `firewall-acl` and
+`firewall-nat44` (`isExternalVPPScenario`).
+
+<!-- source: internal/le/test/deployment/vppevidenceipsec_tunnel.go -- runIPsecVPPTunnel, startIPsecTunnelLab, vppIPsecTunnelGWConfig, vppIPsecTunnelPeerConfig, defaultNetnsXFRMFault, vppIPsecCleanFault -->
+<!-- source: internal/le/test/deployment/vppevidenceipsec_policy.go -- ipsecTunnelFinalEntriesFault, ipsecTunnelPeerGoneFault -->
+<!-- source: internal/le/test/deployment/vppevidenceipsec_teardown.go -- proveIPsecTunnelEnd, sameVPPFault, vppEndedFault -->
+<!-- source: internal/component/ike/engine/unmatched.go -- spdFamilies, omitsCatchAllForward -->
 <!-- source: internal/le/test/deployment/vppevidence.go -- optInScenarioRuns, needsNetns, evidenceKernelCapabilities -->
 <!-- source: internal/le/test/deployment/vppevidencereceivebuffer.go -- checkReceiveBuffer, receiveBufferFault -->
 <!-- source: internal/le/test/deployment/vppevidencescenarios.go -- VPPScenarioIPsecVPPTunnel -->
@@ -1381,10 +1407,10 @@ The scenario runs two unmodified `ze` daemons in that one container with zero
 
 ### Tunnels through a VPP that ze starts from memory (`ipsec-wireguard-vpp-memory`)
 
-**Status, 2027-01-01:** one run on amd64 against real VPP v26.06, in the guest. The first
-three checks passed, IKE came up, and 5 of 5 echoes crossed the IPsec tunnel. The run then
-stopped at `cli-dataplane-readback`, where `show vpn ipsec dataplane policy` failed on a
-defect of `ze`. No run has reached the later checks yet.
+**Status, 2027-01-01:** the last run, on amd64 against real VPP v26.06 in the guest, passed
+the first three checks, IKE came up, and 5 of 5 echoes crossed the IPsec tunnel. It stopped
+at `cli-dataplane-readback`, because the lab did not expect the final entries of `ze` (above).
+The lab expects them now. No run has reached the later checks yet.
 
 `./le test deployment vpp scenario ipsec-wireguard-vpp-memory` builds a `ze` that
 carries the cached VPP bundle and runs it without `ZE_FOLDER`, so VPP starts from

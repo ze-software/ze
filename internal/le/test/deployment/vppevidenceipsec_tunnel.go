@@ -1,15 +1,19 @@
 // Design: docs/architecture/testing/interop.md -- end-to-end real VPP IPsec tunnel proof (AC-12)
 // Overview: vppevidence.go -- the shared container and opt-in scenario dispatch
+// Detail: vppevidenceipsec_policy.go -- the policies VPP holds for the tunnel
+// Detail: vppevidenceipsec_teardown.go -- what is left in VPP as the tunnel ends
+// Related: vppevidencememory.go -- the other scenario that sets up this tunnel
 //
 // ipsec-vpp-tunnel proves umbrella AC-12 end to end through two unmodified ze
 // daemons running concurrently inside the shared VPP v26.06 evidence container:
-// Ze #1 (backend vpp, WAN SPD bound to tap52 via LCP mirror ipsec-rtr0) in the
-// root namespace and Ze #2 (backend kernel) in netns ipsec-peer. It verifies
+// Ze #1 (backend vpp, SPD bound to tap52) in the root namespace, which starts VPP
+// itself, and Ze #2 (backend kernel) in netns ipsec-peer. It verifies
 // real IKEv2 establishment over UDP 500/4500 IKE bypass, GoVPP SA/SPD install
 // with zero default-netns Linux XFRM state, bidirectional ESP encryption and
 // decryption across VPP and Linux XFRM on 5/5 ICMP echoes, live operator CLI
 // readback (`show vpn ipsec` and `show vpn ipsec dataplane sa/policy/drift`),
-// and zero residual VPP SAs or SPD bindings after Ze #1 stops.
+// and what VPP holds after the peer is deleted, after `vpn ipsec` is deleted, and
+// after Ze #1 stops.
 package testdeployment
 
 import (
@@ -17,8 +21,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -33,11 +39,21 @@ const (
 	ipsecTunnelPeerConfigFile = "ipsec-vpp-tunnel-peer.conf"
 	ipsecTunnelGWSSHAddrFile  = zeRunDir + "/" + ipsecTunnelGWConfigFile + "/ssh.addr"
 
+	// ipsecTunnelPortsFile holds the commands that VPP runs as it starts.
+	ipsecTunnelPortsFile = "ipsec-tunnel-ports.cli"
+	ipsecTunnelStateWait = 30 * time.Second
+
+	// The bridge between VPP and the peer has a namespace of its own.
+	ipsecTunnelNSWire     = "ipsec-wire"
+	ipsecTunnelWireIf     = "ipsec-wire0"
+	ipsecTunnelWireBridge = "ipsec-br"
+	// ipMaster is the word of ip(8) that names the bridge of a link.
+	ipMaster = "master"
+
 	ipsecTunnelNSLan      = "ipsec-lan"
 	ipsecTunnelNSPeer     = "ipsec-peer"
 	ipsecTunnelLanHostIf  = "ipsec-lan0"
 	ipsecTunnelWanHostIf  = "ipsec-wan0"
-	ipsecTunnelRtrHostIf  = "ipsec-rtr0"
 	ipsecTunnelDstHostIf  = "ipsec-dst0"
 	ipsecTunnelLanVPPIf   = "tap51"
 	ipsecTunnelWanVPPIf   = "tap52"
@@ -69,7 +85,6 @@ const (
 	ipsecTunnelCheckZeroXFRM = "zero-kernel-xfrm"
 	ipsecTunnelCheckTraffic  = "vpp-esp-traffic"
 	ipsecTunnelCheckReadback = "cli-dataplane-readback"
-	ipsecTunnelCheckTeardown = "teardown-clean"
 
 	ipsecTunnelDirOut        = "out"
 	ipsecTunnelDirIn         = "in"
@@ -146,6 +161,8 @@ type ipsecTunnelDataplanePolicy struct {
 	Mode       string `json:"mode"`
 	TunnelSrc  string `json:"tunnel-src"`
 	TunnelDst  string `json:"tunnel-dst"`
+	// Priority is nil when the row has none, because 0 is a priority.
+	Priority *int64 `json:"priority"`
 }
 
 type peerXFRMSAKey struct {
@@ -162,31 +179,37 @@ type peerXFRMCounters struct {
 // vppIPsecTunnelGWConfig renders the Ze #1 (VPP gateway initiator)
 // configuration for ipsec-vpp-tunnel with zero test override hooks.
 func vppIPsecTunnelGWConfig(loginBlock string) string {
+	return vppIPsecTunnelGWConfigWith(vppIPsecTunnelGWVPN(), loginBlock)
+}
+
+// vppIPsecTunnelGWConfigWith renders that configuration around the vpn block, which
+// may be empty. Ze starts VPP, and VPP makes the ports as it starts.
+func vppIPsecTunnelGWConfigWith(vpn, loginBlock string) string {
 	var tb textbuf.Buffer
-	tb.Str(`vpp {
-    enabled true;
-    api-socket /run/vpp/api.sock;
-    stats { socket-path /run/vpp/stats.sock; }
-    lcp { enabled false; }
+	tb.Str(bgpManagedVPPBlockWithPorts(vppMount+"/"+ipsecTunnelPortsFile, "", "vpp { }"))
+	tb.Str(bgpInterfaces(
+		bgpEntry("ethernet", ipsecTunnelLanVPPIf, bgpUnit("", ipsecTunnelLanVPPAddr+"/24")),
+		bgpEntry("ethernet", ipsecTunnelWanVPPIf, bgpUnit("", ipsecTunnelGWAddr+"/24")),
+	))
+	renderStaticFIBRoutes(&tb, []vppStaticRoute{{prefix: ipsecTunnelPeerSubnet, nextHops: []string{ipsecTunnelPeerAddr}}})
+	return tb.Byte('\n').Str(vpn).Str(loginBlock).String()
 }
 
-interface {
-    backend vpp;
-}
-
-`).Str(vppIPsecTunnelGWVPN()).Str(loginBlock)
-	return tb.String()
-}
-
-// vppIPsecTunnelGWVPN renders the vpn block of Ze #1. It is the same whether ze
-// starts VPP or finds it running.
+// vppIPsecTunnelGWVPN renders the vpn block of Ze #1, for each scenario that sets up
+// this tunnel.
 func vppIPsecTunnelGWVPN() string {
+	return vppIPsecTunnelGWVPNWith(vppIPsecTunnelGWPeer())
+}
+
+// vppIPsecTunnelGWVPNWith renders the vpn block around the site-to-site block, which is
+// empty when the configuration has no peer.
+func vppIPsecTunnelGWVPNWith(siteToSite string) string {
 	var tb textbuf.Buffer
 	tb.Str(`vpn {
     ipsec {
         backend vpp;
         interface `).Str(ipsecTunnelWanVPPIf).Str(`;
-        unmatched bypass;
+        unmatched `).Str(ipsecTunnelUnmatched).Str(`;
         application-override allow;
         ike-group IKE-VPP {
             key-exchange ikev2;
@@ -204,7 +227,16 @@ func vppIPsecTunnelGWVPN() string {
                 encryption aes256gcm;
             }
         }
-        site-to-site {
+`).Str(siteToSite).Str(`    }
+}
+`)
+	return tb.String()
+}
+
+// vppIPsecTunnelGWPeer renders the site-to-site block of Ze #1.
+func vppIPsecTunnelGWPeer() string {
+	var tb textbuf.Buffer
+	tb.Str(`        site-to-site {
             peer `).Str(ipsecTunnelGWPeerName).Str(` {
                 ike-group IKE-VPP;
                 esp-group ESP-VPP;
@@ -228,8 +260,6 @@ func vppIPsecTunnelGWVPN() string {
                 }
             }
         }
-    }
-}
 `)
 	return tb.String()
 }
@@ -313,18 +343,10 @@ type ipsecTunnelEnds struct {
 // runIPsecVPPTunnel executes AC-12a through AC-12d against real VPP v26.06 and
 // two concurrent real ze daemons inside the shared evidence container.
 func (v *VPP) runIPsecVPPTunnel(container, work string) (VPPScenarioReport, error) {
-	wanIndex, err := v.setupIPsecVPPTunnelTopology(container, work)
-	if err != nil {
-		return VPPScenarioReport{}, err
-	}
-	defer v.teardownIPsecVPPTunnelTopology(container)
-
-	ends := &ipsecTunnelEnds{wanIndex: wanIndex}
+	defer v.removeIPsecTunnelNamespaces(container)
+	ends := &ipsecTunnelEnds{}
 	defer v.stopIPsecTunnelEnds(ends)
-	if err := v.startIPsecTunnelPeer(container, work, ends); err != nil {
-		return VPPScenarioReport{}, err
-	}
-	if err := v.startIPsecTunnelGateway(container, work, ends, vppIPsecTunnelGWConfig); err != nil {
+	if err := v.startIPsecTunnelLab(container, work, ends); err != nil {
 		return VPPScenarioReport{}, err
 	}
 
@@ -336,18 +358,71 @@ func (v *VPP) runIPsecVPPTunnel(container, work string) (VPPScenarioReport, erro
 		return finishVPPScenario(VPPScenarioIPsecVPPTunnel, checks), nil
 	}
 
-	// AC-12d: clean stop of Ze #1 removes every VPP SA and tap52 SPD entry.
-	v.stopVPPProcess(ends.gw, ends.gwSeen)
-	ends.gw = nil
-	if stopErr := v.checkDaemonsStopped(); stopErr != nil {
-		return VPPScenarioReport{}, stopErr
-	}
-	teardownCheck, err := v.verifyIPsecTunnelTeardown(container, ends.gwSeen)
+	// AC-12d: Ze #1 takes every SA and SPD entry of its own out of VPP.
+	end, err := v.proveIPsecTunnelEnd(container, ends)
 	if err != nil {
 		return VPPScenarioReport{}, err
 	}
-	checks = append(checks, teardownCheck)
-	return finishVPPScenario(VPPScenarioIPsecVPPTunnel, checks), nil
+	return finishVPPScenario(VPPScenarioIPsecVPPTunnel, append(checks, end...)), nil
+}
+
+// startIPsecTunnelLab makes the peer first, because it needs nothing of VPP. Then it
+// starts ze, which starts VPP, and plugs in the cables that VPP made.
+func (v *VPP) startIPsecTunnelLab(container, work string, ends *ipsecTunnelEnds) error {
+	if err := os.WriteFile(filepath.Join(work, ipsecTunnelPortsFile), []byte(ipsecTunnelPortsCLI()), 0o600); err != nil {
+		return err
+	}
+	if err := v.runLinkCommands(container, ipsecTunnelFarLinks()); err != nil {
+		return err
+	}
+	if err := v.startIPsecTunnelPeer(container, work, ends); err != nil {
+		return err
+	}
+	if err := v.startIPsecTunnelGateway(container, work, ends, vppIPsecTunnelGWConfig); err != nil {
+		return errors.Join(err, errors.New(v.managedVPPLogTail(container)))
+	}
+	return v.plugInIPsecTunnelCables(container, ends, ipsecTunnelCableLinks())
+}
+
+// plugInIPsecTunnelCables waits for the ports of VPP, runs links, and learns the index
+// of the WAN port.
+func (v *VPP) plugInIPsecTunnelCables(container string, ends *ipsecTunnelEnds, links [][]string) error {
+	if err := v.awaitContainerCommand(container, "VPP makes its ports", "ip", ipLink, ipShow, ipDev, ipsecTunnelWanHostIf); err != nil {
+		return err
+	}
+	if err := v.runLinkCommands(container, links); err != nil {
+		return err
+	}
+	interfaces, err := v.query(container, "show interface")
+	if err != nil {
+		return err
+	}
+	ends.wanIndex, err = parseVPPInterfaceIndex(interfaces, ipsecTunnelWanVPPIf)
+	return err
+}
+
+// managedVPPLogTail answers the end of the log of the VPP that ze started.
+func (v *VPP) managedVPPLogTail(container string) string {
+	text, _ := v.containerText(container, "tail", "-n", "60", vppManagedLogDir+"/vpp.log")
+	return "the log of VPP:\n" + text
+}
+
+// awaitContainerCommand runs argv until it succeeds or ipsecTunnelStateWait ends.
+func (v *VPP) awaitContainerCommand(container, what string, argv ...string) error {
+	deadline := time.Now().Add(ipsecTunnelStateWait)
+	for {
+		text, ok := v.containerText(container, argv...)
+		if ok {
+			return nil
+		}
+		if err := v.ctx.Err(); err != nil {
+			return err
+		}
+		if !time.Now().Before(deadline) {
+			return errors.New(tbDetail(what, ": not after ", ipsecTunnelStateWait.String(), ": ", strings.TrimSpace(text)))
+		}
+		time.Sleep(vppQueryPoll)
+	}
 }
 
 // startIPsecTunnelPeer starts Ze #2, the responder on the Linux kernel, in its
@@ -446,72 +521,36 @@ func vppChecksPass(checks []VPPCheck) bool {
 	return finishVPPScenario("", checks).Verdict == VPPProofPass
 }
 
-// setupIPsecVPPTunnelTopology restarts VPP with linux-cp enabled and creates
-// tap51 (ipsec-lan), tap52 (ipsec-peer + ipsec-rtr0 LCP mirror), routes, and
-// addresses, returning tap52's VPP sw_if_index.
-func (v *VPP) setupIPsecVPPTunnelTopology(container, work string) (int, error) {
-	if err := v.restartVPPWithConfig(container, work, vppIfaceStartupConfig); err != nil {
-		return 0, err
-	}
-	_, _ = v.containerText(container, "ip", ipNetns, fwWaitIPDel, ipsecTunnelNSLan)
-	_, _ = v.containerText(container, "ip", ipNetns, fwWaitIPDel, ipsecTunnelNSPeer)
-	_, _ = v.containerText(container, "ip", ipLink, fwWaitIPDel, ipsecTunnelRtrHostIf)
+// ipsecTunnelPortsCLI is what VPP runs as it starts. Its ports are TAP devices.
+func ipsecTunnelPortsCLI() string {
+	return joined("create tap id 51 host-if-name ", ipsecTunnelLanHostIf, "\n",
+		"create tap id 52 host-if-name ", ipsecTunnelWanHostIf, "\n")
+}
 
-	for _, cmd := range [][]string{
+// ipsecTunnelFarLinks makes the three namespaces, the cable from the bridge to the
+// peer, and the addresses of the peer.
+func ipsecTunnelFarLinks() [][]string {
+	return slices.Concat([][]string{
 		{"ip", ipNetns, ipAdd, ipsecTunnelNSLan},
 		{"ip", ipNetns, ipAdd, ipsecTunnelNSPeer},
-	} {
-		if out, ok := v.containerText(container, cmd...); !ok {
-			return 0, errors.New(tbDetail("create IPsec tunnel netns failed: ", out))
-		}
-	}
+		{"ip", ipNetns, ipAdd, ipsecTunnelNSWire},
+		{"ip", ipLink, ipAdd, ipsecTunnelWireIf, ipNetns, ipsecTunnelNSWire, ipType, fwWaitIPVeth,
+			ipPeer, ipName, ipsecTunnelWanHostIf, ipNetns, ipsecTunnelNSPeer},
+		{"ip", "-n", ipsecTunnelNSWire, ipLink, ipAdd, ipsecTunnelWireBridge, ipType, "bridge"},
+		{"ip", "-n", ipsecTunnelNSWire, ipLink, ipSet, ipsecTunnelWireIf, ipMaster, ipsecTunnelWireBridge},
+		{"ip", "-n", ipsecTunnelNSWire, ipLink, ipSet, ipsecTunnelWireIf, "up"},
+		{"ip", "-n", ipsecTunnelNSWire, ipLink, ipSet, ipsecTunnelWireBridge, "up"},
+	}, ipsecTunnelPeerLinks())
+}
 
-	for _, query := range []string{
-		vppCommand("create tap id 51 host-if-name", ipsecTunnelLanHostIf),
-		vppCommand("set interface state", ipsecTunnelLanVPPIf, "up"),
-		vppCommand("set interface ip address", ipsecTunnelLanVPPIf, ipsecTunnelLanVPPAddr+"/24"),
-		vppCommand("create tap id 52 host-if-name", ipsecTunnelWanHostIf),
-		vppCommand("set interface state", ipsecTunnelWanVPPIf, "up"),
-		vppCommand("lcp create", ipsecTunnelWanVPPIf, "host-if", ipsecTunnelRtrHostIf),
-		vppCommand("set interface ip address", ipsecTunnelWanVPPIf, ipsecTunnelGWAddr+"/24"),
-		vppCommand("ip route add", ipsecTunnelPeerSubnet, "via", ipsecTunnelPeerAddr, ipsecTunnelWanVPPIf),
-	} {
-		if _, err := v.query(container, query); err != nil {
-			return 0, err
-		}
-	}
-
-	ifaces, err := v.query(container, "show interface")
-	if err != nil {
-		return 0, err
-	}
-	tap52Index, err := parseVPPInterfaceIndex(ifaces, ipsecTunnelWanVPPIf)
-	if err != nil {
-		return 0, err
-	}
-	if tap52Index <= 0 {
-		var tb textbuf.Buffer
-		return 0, errors.New(tb.Str("invalid VPP sw_if_index for ").Str(ipsecTunnelWanVPPIf).
-			Str(": ").Int(int64(tap52Index)).String())
-	}
-
-	if err := v.runLinkCommands(container, ipsecTunnelLanLinks()); err != nil {
-		return 0, err
-	}
-	if err := v.runLinkCommands(container, [][]string{{"ip", ipLink, ipSet, ipsecTunnelWanHostIf, ipNetns, ipsecTunnelNSPeer}}); err != nil {
-		return 0, err
-	}
-	if err := v.runLinkCommands(container, ipsecTunnelPeerLinks()); err != nil {
-		return 0, err
-	}
-	if err := v.runLinkCommands(container, [][]string{
-		{"ip", ipAddr, fwWaitIPReplace, ipsecTunnelGWAddr + "/24", ipDev, ipsecTunnelRtrHostIf},
-		{"ip", ipLink, ipSet, ipsecTunnelRtrHostIf, "up"},
-		{"sh", "-c", "printf 1 > /proc/sys/net/ipv4/conf/" + ipsecTunnelRtrHostIf + "/promote_secondaries"},
-	}); err != nil {
-		return 0, err
-	}
-	return tap52Index, nil
+// ipsecTunnelCableLinks plugs VPP's WAN cable into the bridge and its LAN cable into
+// the namespace of the LAN host.
+func ipsecTunnelCableLinks() [][]string {
+	return slices.Concat([][]string{
+		{"ip", ipLink, ipSet, ipsecTunnelWanHostIf, ipNetns, ipsecTunnelNSWire},
+		{"ip", "-n", ipsecTunnelNSWire, ipLink, ipSet, ipsecTunnelWanHostIf, ipMaster, ipsecTunnelWireBridge},
+		{"ip", "-n", ipsecTunnelNSWire, ipLink, ipSet, ipsecTunnelWanHostIf, "up"},
+	}, ipsecTunnelLanLinks())
 }
 
 // ipsecTunnelLanLinks moves the LAN end of VPP's tap51 into its namespace, and
@@ -550,15 +589,12 @@ func (v *VPP) runLinkCommands(container string, commands [][]string) error {
 	return nil
 }
 
-// teardownIPsecVPPTunnelTopology removes the LCP mirror, VPP TAPs, and Linux
-// namespaces created by setupIPsecVPPTunnelTopology.
-func (v *VPP) teardownIPsecVPPTunnelTopology(container string) {
-	_, _ = v.vppctl(container, vppCommand("lcp delete", ipsecTunnelWanVPPIf))
-	_, _ = v.vppctl(container, vppCommand("delete tap", ipsecTunnelWanVPPIf))
-	_, _ = v.vppctl(container, vppCommand("delete tap", ipsecTunnelLanVPPIf))
-	_, _ = v.containerText(container, "ip", ipLink, fwWaitIPDel, ipsecTunnelRtrHostIf)
-	_, _ = v.containerText(container, "ip", ipNetns, fwWaitIPDel, ipsecTunnelNSLan)
-	_, _ = v.containerText(container, "ip", ipNetns, fwWaitIPDel, ipsecTunnelNSPeer)
+// removeIPsecTunnelNamespaces removes the namespaces of ipsecTunnelFarLinks, and with
+// them the links inside. The TAP devices end with VPP.
+func (v *VPP) removeIPsecTunnelNamespaces(container string) {
+	for _, namespace := range []string{ipsecTunnelNSLan, ipsecTunnelNSPeer, ipsecTunnelNSWire} {
+		_, _ = v.containerText(container, "ip", ipNetns, fwWaitIPDel, namespace)
+	}
 }
 
 // startNetnsEvidenceDaemon starts a ze evidence daemon inside netns with its
@@ -948,23 +984,6 @@ func (v *VPP) verifyIPsecTunnelReadback(
 	return passVPPCheck(ipsecTunnelCheckReadback, detail.String())
 }
 
-func (v *VPP) verifyIPsecTunnelTeardown(container string, gwSeen *collector) (VPPCheck, error) {
-	saAfter, err := v.query(container, vppShowIPsecSACmd)
-	if err != nil {
-		return VPPCheck{}, err
-	}
-	allAfter, err := v.query(container, ipsecTunnelShowIPsecAllCmd)
-	if err != nil {
-		return VPPCheck{}, err
-	}
-	if fault := vppIPsecCleanFault(saAfter, allAfter, ipsecTunnelWanVPPIf); fault != "" {
-		return failVPPCheck(ipsecTunnelCheckTeardown, fault,
-			tbDetail("show ipsec sa:\n", saAfter, "\nshow ipsec all:\n", allAfter), gwSeen), nil
-	}
-	return passVPPCheck(ipsecTunnelCheckTeardown,
-		tbDetail("stopping Ze #1 removed every VPP SA and every SPD binding/entry on ", ipsecTunnelWanVPPIf)), nil
-}
-
 // parseIPsecTunnelShowJSON decodes `show vpn ipsec | json` and validates that
 // peerName is established with non-zero inbound and outbound Child SA SPIs.
 // When requireCounters is true, counters-known must be true, packets-in and
@@ -1185,39 +1204,22 @@ func isJSONNull(raw json.RawMessage) bool {
 // parseIPsecTunnelDataplanePolicyJSON decodes
 // `show vpn ipsec dataplane policy | json` and verifies that every row sits on
 // wantSPD with if-id 0 and if-index wantIfIndex, holds no foreign roles, and
-// contains both tunnel PROTECT policies and all four UDP 500/4500 IKE BYPASS
-// policies.
+// contains both tunnel PROTECT policies, all four UDP 500/4500 IKE BYPASS
+// policies, the outbound ESP bypass, and the four final entries behind them.
 func parseIPsecTunnelDataplanePolicyJSON(data []byte, wantSPD string, wantIfIndex int) ([]ipsecTunnelDataplanePolicy, error) {
-	if wantIfIndex <= 0 {
-		return nil, errors.New("expected VPP interface index must be positive")
-	}
-	var rows []ipsecTunnelDataplanePolicy
-	if err := json.Unmarshal(data, &rows); err != nil {
-		return nil, fmt.Errorf("decode show vpn ipsec dataplane policy JSON: %w", err)
-	}
-	if len(rows) == 0 {
-		return nil, errors.New("show vpn ipsec dataplane policy JSON returned no policies")
+	rows, err := decodeIPsecTunnelPolicies(data, wantSPD, wantIfIndex)
+	if err != nil {
+		return nil, err
 	}
 
-	var sawOutProtect, sawInProtect bool
-	var sawIKE500Out, sawIKE500In, sawIKE4500Out, sawIKE4500In bool
-	var sawEncapOut bool
+	var sawOutProtect, sawInProtect, sawEncapOut bool
+	var ike ipsecTunnelIKEBypasses
 
 	for i := range rows {
 		row := &rows[i]
-		if row.SPD != wantSPD {
-			return nil, errors.New(tbDetail("dataplane policy row has spd=", row.SPD, ", want ", wantSPD))
-		}
-		if row.IfID != 0 {
-			var tb textbuf.Buffer
-			return nil, errors.New(tb.Str("dataplane policy row has if-id=").Uint32(row.IfID).Str(", want 0").String())
-		}
-		if row.IfIndex != wantIfIndex {
-			var tb textbuf.Buffer
-			return nil, errors.New(tb.Str("dataplane policy row has if-index=").Int(int64(row.IfIndex)).
-				Str(", want ").Int(int64(wantIfIndex)).String())
-		}
 		switch row.Role {
+		case ipsecTunnelRoleCatchAll:
+			// The final entries are judged together below.
 		case ipsecTunnelRoleChildSA:
 			if row.Action != ipsecTunnelActionProtect {
 				return nil, errors.New(tbDetail("child-sa policy row has action=", row.Action, ", want ", ipsecTunnelActionProtect))
@@ -1225,31 +1227,17 @@ func parseIPsecTunnelDataplanePolicyJSON(data []byte, wantSPD string, wantIfInde
 			if row.Mode != ipsecTunnelModeTunnel {
 				return nil, errors.New(tbDetail("child-sa policy row has mode=", row.Mode, ", want ", ipsecTunnelModeTunnel))
 			}
-			if isTunnelProtectRow(row, ipsecTunnelDirOut, ipsecTunnelLanSubnet, ipsecTunnelPeerSubnet, ipsecTunnelGWAddr, ipsecTunnelPeerAddr) {
+			switch {
+			case isTunnelProtectRow(row, ipsecTunnelDirOut, ipsecTunnelLanSubnet, ipsecTunnelPeerSubnet, ipsecTunnelGWAddr, ipsecTunnelPeerAddr):
 				sawOutProtect = true
-			}
-			if isTunnelProtectRow(row, ipsecTunnelDirIn, ipsecTunnelPeerSubnet, ipsecTunnelLanSubnet, ipsecTunnelPeerAddr, ipsecTunnelGWAddr) {
+			case isTunnelProtectRow(row, ipsecTunnelDirIn, ipsecTunnelPeerSubnet, ipsecTunnelLanSubnet, ipsecTunnelPeerAddr, ipsecTunnelGWAddr):
 				sawInProtect = true
+			default:
+				return nil, unexpectedIPsecTunnelRow(row)
 			}
 		case ipsecTunnelRoleIKEBypass:
-			if row.Action != ipsecTunnelActionBypass {
-				return nil, errors.New(tbDetail("ike-bypass policy row has action=", row.Action, ", want ", ipsecTunnelActionBypass))
-			}
-			if row.UpperProto != 17 {
-				var tb textbuf.Buffer
-				return nil, errors.New(tb.Str("ike-bypass policy row has upper-proto=").Uint8(row.UpperProto).Str(", want 17").String())
-			}
-			if isTunnelIKEBypassRow(row, ipsecTunnelDirOut, ipsecTunnelPort500, ipsecTunnelPortAny) {
-				sawIKE500Out = true
-			}
-			if isTunnelIKEBypassRow(row, ipsecTunnelDirOut, ipsecTunnelPort4500, ipsecTunnelPortAny) {
-				sawIKE4500Out = true
-			}
-			if isTunnelIKEBypassRow(row, ipsecTunnelDirIn, ipsecTunnelPortAny, ipsecTunnelPort500) {
-				sawIKE500In = true
-			}
-			if isTunnelIKEBypassRow(row, ipsecTunnelDirIn, ipsecTunnelPortAny, ipsecTunnelPort4500) {
-				sawIKE4500In = true
+			if err := ike.add(row); err != nil {
+				return nil, err
 			}
 		case ipsecTunnelRoleEncap:
 			if row.Action != ipsecTunnelActionBypass {
@@ -1262,9 +1250,13 @@ func parseIPsecTunnelDataplanePolicyJSON(data []byte, wantSPD string, wantIfInde
 				var tb textbuf.Buffer
 				return nil, errors.New(tb.Str("tunnel-encap-bypass policy row has upper-proto=").Uint8(row.UpperProto).Str(", want 50").String())
 			}
-			if row.Src == ipsecTunnelGWAddr+"/32" && row.Dst == ipsecTunnelPeerAddr+"/32" {
-				sawEncapOut = true
+			if row.Src != ipsecTunnelGWAddr+"/32" {
+				return nil, unexpectedIPsecTunnelRow(row)
 			}
+			if row.Dst != ipsecTunnelPeerAddr+"/32" {
+				return nil, unexpectedIPsecTunnelRow(row)
+			}
+			sawEncapOut = true
 		default:
 			return nil, errors.New(tbDetail("unexpected policy role ", row.Role, " in clean VPP SPD"))
 		}
@@ -1276,20 +1268,14 @@ func parseIPsecTunnelDataplanePolicyJSON(data []byte, wantSPD string, wantIfInde
 	if !sawInProtect {
 		return nil, errors.New("show vpn ipsec dataplane policy missing inbound child-sa PROTECT for 10.151.2.0/24 -> 10.151.1.0/24")
 	}
-	if !sawIKE500Out {
-		return nil, errors.New("show vpn ipsec dataplane policy missing outbound UDP 500 ike-bypass policy")
-	}
-	if !sawIKE500In {
-		return nil, errors.New("show vpn ipsec dataplane policy missing inbound UDP 500 ike-bypass policy")
-	}
-	if !sawIKE4500Out {
-		return nil, errors.New("show vpn ipsec dataplane policy missing outbound UDP 4500 ike-bypass policy")
-	}
-	if !sawIKE4500In {
-		return nil, errors.New("show vpn ipsec dataplane policy missing inbound UDP 4500 ike-bypass policy")
+	if err := ike.missing(); err != nil {
+		return nil, err
 	}
 	if !sawEncapOut {
 		return nil, errors.New("show vpn ipsec dataplane policy missing outbound ESP tunnel-encap-bypass for 192.0.2.1/32 -> 192.0.2.2/32")
+	}
+	if err := ipsecTunnelFinalEntriesFault(rows); err != nil {
+		return nil, err
 	}
 	return rows, nil
 }
@@ -1314,10 +1300,18 @@ func isTunnelIKEBypassRow(row *ipsecTunnelDataplanePolicy, dir, srcPort, dstPort
 	if row.Direction != dir {
 		return false
 	}
-	if row.SrcPort != srcPort {
+	// The address of the gateway is on its own side, and the other side is open.
+	src, dst := ipsecTunnelGWAddr+"/32", ipsecTunnelAllIPv4
+	if dir == ipsecTunnelDirIn {
+		src, dst = dst, src
+	}
+	if row.Src != src {
 		return false
 	}
-	return row.DstPort == dstPort
+	if row.Dst != dst {
+		return false
+	}
+	return row.SrcPort == srcPort && row.DstPort == dstPort
 }
 
 // parseIPsecTunnelDataplaneDriftJSON decodes

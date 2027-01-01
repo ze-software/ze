@@ -731,7 +731,11 @@ func processStartTime(stat string) (string, error) {
 		return "", errors.New("/proc/<pid>/stat has no start time")
 	}
 	if slices.Contains([]string{"Z", "X"}, fields[0]) {
-		return "", errors.New(tbDetail("the process has ended: its state is ", fields[0]))
+		return "", fmt.Errorf("%w: its state is %s", errProcessEnded, fields[0])
 	}
 	return fields[index], nil
 }
+
+// errProcessEnded is the answer of processStartTime for a process that ended and that
+// nobody waited for.
+var errProcessEnded = errors.New("the process has ended")

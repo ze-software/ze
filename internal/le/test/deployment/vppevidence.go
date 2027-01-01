@@ -10,6 +10,7 @@
 // Detail: vppevidencelimitrate.go -- the firewall-limit-rate producer
 // Detail: vppevidencetelemetry.go -- the telemetry-stat-groups producer
 // Detail: vppevidenceipsec_tunnel.go -- the opt-in ipsec-vpp-tunnel producer
+// Detail: vppevidenceipsec_teardown.go -- what VPP holds as that tunnel ends
 // Detail: vppevidencememory.go -- the two opt-in producers in which ze carries VPP
 // Detail: vppevidencereceivebuffer.go -- what the tunnel scenarios need of net.core.rmem_max
 // Detail: vppevidencereport.go -- the structured result of each scenario
@@ -352,8 +353,7 @@ func isExternalVPPScenario(name string) bool {
 		VPPScenarioTrafficDSCP,
 		VPPScenarioTrafficMultiClass,
 		VPPScenarioFirewall,
-		VPPScenarioFirewallNAT44,
-		VPPScenarioIPsecVPPTunnel:
+		VPPScenarioFirewallNAT44:
 		return true
 	}
 	return false

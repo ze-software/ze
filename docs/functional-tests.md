@@ -224,11 +224,13 @@ firewall link-hold (`firewall-links-wait`), `limit-rate`
   (`ipsec`, `ipsec-esp-*`, `ipsec-transform-*`) at pre-flight and needs Ze's
   `XFRMA_ZE_CAPS` runtime kernel. It runs two unmodified `ze` daemons in the
   single VPP v26.06 container: Ze #1 (`vpn ipsec backend vpp`, `interface tap52`)
-  in root netns and Ze #2 (`vpn ipsec backend kernel`) in `ipsec-peer`. It proves
+  in root netns, which starts VPP itself, and Ze #2 (`vpn ipsec backend kernel`) in
+  `ipsec-peer`. It proves
   real IKEv2 negotiation, VPP-only SA install with zero default-netns XFRM
-  state, 5/5 encrypted ICMP echoes across VPP and Linux XFRM, live `show vpn
-  ipsec` and `show vpn ipsec dataplane sa/policy/drift` readback, and clean
-  teardown on stop.
+  state, 5/5 encrypted ICMP echoes across VPP and Linux XFRM, and live `show vpn
+  ipsec` and `show vpn ipsec dataplane sa/policy/drift` readback. Then it proves that
+  VPP keeps nothing of the tunnel after a commit deletes the peer, nothing of IPsec
+  after a commit deletes `vpn ipsec`, and that VPP ends with Ze #1.
 - `ipsec-wireguard-vpp-memory` (opt-in) runs a `ze` that carries VPP and starts it
   from memory, in a container without a file of VPP. It sends packets both ways
   through an IPsec and a WireGuard tunnel, then kills `ze` under traffic. It needs

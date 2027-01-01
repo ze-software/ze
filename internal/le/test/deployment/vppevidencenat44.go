@@ -622,9 +622,15 @@ func (v *VPP) nat44ProbeArgv(ns string, probeArgs ...string) []string {
 }
 
 func (v *VPP) reloadNAT44AndAwait(container, content string, daemon *running, seen *collector) error {
+	return v.reloadAndAwait(container, vppNAT44ConfigFile, content, daemon, seen)
+}
+
+// reloadAndAwait replaces the configuration of a running daemon and waits until the
+// daemon says that the reload is complete. A refused reload is an error.
+func (v *VPP) reloadAndAwait(container, configFile, content string, daemon *running, seen *collector) error {
 	beforeDone := len(seen.carrying(vppReloadCompleteLine))
 	beforeErr := len(seen.carrying(vppReloadErrorLine))
-	if err := v.reloadEvidenceConfig(container, vppNAT44ConfigFile, content, daemon); err != nil {
+	if err := v.reloadEvidenceConfig(container, configFile, content, daemon); err != nil {
 		return err
 	}
 	deadline := time.Now().Add(v.vppApplyWait())
@@ -634,13 +640,13 @@ func (v *VPP) reloadNAT44AndAwait(container, content string, daemon *running, se
 		}
 		errHits := seen.carrying(vppReloadErrorLine)
 		if len(errHits) > beforeErr {
-			return errors.New(tbDetail("firewall-nat44 reload refused: ", errHits[len(errHits)-1]))
+			return errors.New(tbDetail("reload of ", configFile, " refused: ", errHits[len(errHits)-1]))
 		}
 		if daemon.exited() {
-			return errors.New("ze daemon exited while applying firewall-nat44 reload")
+			return errors.New("ze daemon exited while applying the reload of " + configFile)
 		}
 		if !time.Now().Before(deadline) {
-			return errors.New("reload completion log did not advance after firewall-nat44 reload")
+			return errors.New("reload completion log did not advance after the reload of " + configFile)
 		}
 		time.Sleep(vppQueryPoll)
 	}

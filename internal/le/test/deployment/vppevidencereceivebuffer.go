@@ -27,7 +27,9 @@ const (
 	// network namespace of the host alone.
 	receiveBufferHidden  = "hidden"
 	receiveBufferTimeout = time.Minute
-	receiveBufferScript  = `f=/proc/sys/net/core/rmem_max; if [ -e "$f" ]; then cat "$f"; else echo ` + receiveBufferHidden + `; fi`
+	// ownNetworkOnly is the Docker network of a container that gets no interface.
+	ownNetworkOnly      = "none"
+	receiveBufferScript = `f=/proc/sys/net/core/rmem_max; if [ -e "$f" ]; then cat "$f"; else echo ` + receiveBufferHidden + `; fi`
 )
 
 // needsReceiveBuffer reports whether a scenario is one of the two tunnel scenarios.
@@ -44,7 +46,7 @@ func (v *VPP) checkReceiveBuffer(steps []vppEvidenceRunStep) error {
 			continue
 		}
 		answer, err := v.Docker.RunOneShot(v.ctx, interoplab.OneShotContainer{
-			Image: interoplab.StaticBinaryImage, Network: "none",
+			Image: interoplab.StaticBinaryImage, Network: ownNetworkOnly,
 			Command: []string{"sh", "-c", receiveBufferScript}, Timeout: receiveBufferTimeout,
 		})
 		if err != nil {

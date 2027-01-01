@@ -1,6 +1,7 @@
 package testdeployment
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -178,9 +179,15 @@ func TestVPPIPsecTunnelConfigs(t *testing.T) {
 	gw := vppIPsecTunnelGWConfig(vppShowLoginConfig("test-hash"))
 	for _, want := range []string{
 		"enabled true;",
-		"api-socket /run/vpp/api.sock;",
-		"stats { socket-path /run/vpp/stats.sock; }",
-		"lcp { enabled false; }",
+		"api-socket /run/ze-vpp/api.sock;",
+		"socket-path /run/ze-vpp/stats.sock; }",
+		"startup-cli-file /run/vpp/ipsec-tunnel-ports.cli;",
+		"dpdk false;",
+		"ethernet tap51 {",
+		"address [ 10.151.1.1/24 ];",
+		"ethernet tap52 {",
+		"address [ 192.0.2.1/24 ];",
+		"route 10.151.2.0/24 {",
 		"backend vpp;",
 		"interface tap52;",
 		"unmatched bypass;",
@@ -197,6 +204,21 @@ func TestVPPIPsecTunnelConfigs(t *testing.T) {
 	} {
 		if !strings.Contains(gw, want) {
 			t.Fatalf("Ze #1 config missing %q:\n%s", want, gw)
+		}
+	}
+	if got := strings.Count(gw, "backend vpp;"); got != 2 {
+		t.Fatalf("Ze #1 names VPP %d times, want it for the interfaces and for IPsec:\n%s", got, gw)
+	}
+	if strings.Contains(gw, "lcp {") {
+		t.Fatalf("Ze #1 changes LCP, and IKE needs the Linux side of tap52 that it makes by default:\n%s", gw)
+	}
+	ports := ipsecTunnelPortsCLI()
+	for _, want := range []string{
+		"create tap id 51 host-if-name " + ipsecTunnelLanHostIf + "\n",
+		"create tap id 52 host-if-name " + ipsecTunnelWanHostIf + "\n",
+	} {
+		if !strings.Contains(ports, want) {
+			t.Fatalf("the startup file of VPP misses %q:\n%s", want, ports)
 		}
 	}
 	if strings.Contains(gw, "ze.test.ike") {
@@ -220,6 +242,9 @@ func TestVPPIPsecTunnelConfigs(t *testing.T) {
 		if !strings.Contains(peer, want) {
 			t.Fatalf("Ze #2 config missing %q:\n%s", want, peer)
 		}
+	}
+	if got := strings.Count(peer, "backend kernel;"); got != 2 {
+		t.Fatalf("Ze #2 names the kernel %d times, want it for the interfaces and for IPsec:\n%s", got, peer)
 	}
 	if strings.Contains(peer, "backend vpp") {
 		t.Fatalf("Ze #2 config unexpectedly references VPP backend:\n%s", peer)
@@ -394,17 +419,9 @@ func TestParseIPsecTunnelDataplaneJSON(t *testing.T) {
 		t.Fatal("dataplane SA accepted zero outbound SPI")
 	}
 
-	validPolicy := `[
-		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "child-sa", "action": "protect", "mode": "tunnel", "direction": "out", "src": "10.151.1.0/24", "dst": "10.151.2.0/24", "tunnel-src": "192.0.2.1", "tunnel-dst": "192.0.2.2", "src-port": "any", "dst-port": "any", "upper-proto": 0},
-		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "child-sa", "action": "protect", "mode": "tunnel", "direction": "in", "src": "10.151.2.0/24", "dst": "10.151.1.0/24", "tunnel-src": "192.0.2.2", "tunnel-dst": "192.0.2.1", "src-port": "any", "dst-port": "any", "upper-proto": 0},
-		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "out", "src": "192.0.2.1/32", "dst": "0.0.0.0/0", "src-port": "500", "dst-port": "any", "upper-proto": 17},
-		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "in", "src": "0.0.0.0/0", "dst": "192.0.2.1/32", "src-port": "any", "dst-port": "500", "upper-proto": 17},
-		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "out", "src": "192.0.2.1/32", "dst": "0.0.0.0/0", "src-port": "4500", "dst-port": "any", "upper-proto": 17},
-		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "in", "src": "0.0.0.0/0", "dst": "192.0.2.1/32", "src-port": "any", "dst-port": "4500", "upper-proto": 17},
-		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "tunnel-encap-bypass", "action": "bypass", "direction": "out", "src": "192.0.2.1/32", "dst": "192.0.2.2/32", "src-port": "any", "dst-port": "any", "upper-proto": 50}
-	]`
-	if policies, err := parseIPsecTunnelDataplanePolicyJSON([]byte(validPolicy), ipsecTunnelWanVPPIf, 1); err != nil || len(policies) != 7 {
-		t.Fatalf("parse valid dataplane policy JSON = (%d, %v), want (7, nil)", len(policies), err)
+	validPolicy := ipsecTunnelTestPolicies
+	if policies, err := parseIPsecTunnelDataplanePolicyJSON([]byte(validPolicy), ipsecTunnelWanVPPIf, 1); err != nil || len(policies) != 11 {
+		t.Fatalf("parse valid dataplane policy JSON = (%d, %v), want (11, nil)", len(policies), err)
 	}
 	if _, err := parseIPsecTunnelDataplanePolicyJSON([]byte(validPolicy), ipsecTunnelWanVPPIf, 0); err == nil {
 		t.Fatal("dataplane policy accepted wantIfIndex=0 (local0)")
@@ -425,17 +442,72 @@ func TestParseIPsecTunnelDataplaneJSON(t *testing.T) {
 		{"wrong if-index", strings.Replace(validPolicy, `"if-index": 1`, `"if-index": 9`, 1)},
 		{"non-zero if-id", strings.Replace(validPolicy, `"if-id": 0`, `"if-id": 2`, 1)},
 		{"foreign role", strings.Replace(validPolicy, `"role": "ike-bypass"`, `"role": "unknown"`, 1)},
-		{"missing outbound protect", strings.Replace(validPolicy, `"src": "10.151.1.0/24"`, `"src": "10.99.0.0/24"`, 1)},
-		{"missing inbound protect", strings.Replace(validPolicy, `"src": "10.151.2.0/24"`, `"src": "10.99.0.0/24"`, 1)},
-		{"missing UDP 500 bypass", strings.Replace(validPolicy, `"src-port": "500"`, `"src-port": "501"`, 1)},
-		{"missing UDP 4500 bypass", strings.Replace(validPolicy, `"dst-port": "4500"`, `"dst-port": "4501"`, 1)},
-		{"missing encap bypass", strings.Replace(validPolicy, `"dst": "192.0.2.2/32"`, `"dst": "192.0.2.9/32"`, 1)},
-		{"inbound encap bypass rejected", strings.Replace(validPolicy, `"role": "tunnel-encap-bypass", "action": "bypass", "direction": "out"`, `"role": "tunnel-encap-bypass", "action": "bypass", "direction": "in"`, 1)},
+		{"changed outbound protect", strings.Replace(validPolicy, `"src": "10.151.1.0/24"`, `"src": "10.99.0.0/24"`, 1)},
+		{"changed inbound protect", strings.Replace(validPolicy, `"src": "10.151.2.0/24"`, `"src": "10.99.0.0/24"`, 1)},
+		{"changed UDP 500 bypass", strings.Replace(validPolicy, `"src-port": "500"`, `"src-port": "501"`, 1)},
+		{"changed UDP 4500 bypass", strings.Replace(validPolicy, `"dst-port": "4500"`, `"dst-port": "4501"`, 1)},
+		{"changed encap bypass", strings.Replace(validPolicy, `"dst": "192.0.2.2/32"`, `"dst": "192.0.2.9/32"`, 1)},
+		{"inbound encap bypass rejected", changedOnce(t, validPolicy, `"role": "tunnel-encap-bypass", "action": "bypass", "priority": -2147483647, "direction": "out"`, `"role": "tunnel-encap-bypass", "action": "bypass", "priority": -2147483647, "direction": "in"`)},
 	}
 	for _, tc := range badPolicies {
 		t.Run("policy/"+tc.name, func(t *testing.T) {
 			if _, err := parseIPsecTunnelDataplanePolicyJSON([]byte(tc.raw), ipsecTunnelWanVPPIf, 1); err == nil {
 				t.Fatalf("dataplane policy case %q succeeded, want error", tc.name)
+			}
+		})
+	}
+
+	// Each of these cases takes one whole row out of the complete list.
+	var validRows []json.RawMessage
+	if err := json.Unmarshal([]byte(validPolicy), &validRows); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ role, direction, port, want string }{
+		{"child-sa", "out", "", "missing outbound child-sa PROTECT"},
+		{"child-sa", "in", "", "missing inbound child-sa PROTECT"},
+		{"ike-bypass", "out", "500", "missing outbound UDP 500"},
+		{"ike-bypass", "in", "500", "missing inbound UDP 500"},
+		{"ike-bypass", "out", "4500", "missing outbound UDP 4500"},
+		{"ike-bypass", "in", "4500", "missing inbound UDP 4500"},
+		{"tunnel-encap-bypass", "out", "", "missing outbound ESP tunnel-encap-bypass"},
+	} {
+		t.Run("policy/absent/"+tc.want, func(t *testing.T) {
+			rest := slices.DeleteFunc(slices.Clone(validRows), func(raw json.RawMessage) bool {
+				row := string(raw)
+				return strings.Contains(row, `"role": "`+tc.role+`"`) && strings.Contains(row, `"direction": "`+tc.direction+`"`) &&
+					(tc.port == "" || strings.Contains(row, `-port": "`+tc.port+`"`))
+			})
+			if len(rest) != len(validRows)-1 {
+				t.Fatalf("%d rows taken out, want 1", len(validRows)-len(rest))
+			}
+			raw, err := json.Marshal(rest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := parseIPsecTunnelDataplanePolicyJSON(raw, ipsecTunnelWanVPPIf, 1); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("answered %v, want an error that holds %q", err, tc.want)
+			}
+		})
+	}
+
+	// Each of these rows stands beside the complete list, so only its own refusal can fail.
+	const rowHead = `{"spd": "tap52", "if-id": 0, "if-index": 1, `
+	extraRows := []struct{ name, row string }{
+		{"inbound ESP bypass", `"role": "tunnel-encap-bypass", "action": "bypass", "priority": -2147483647, "direction": "in", "src": "192.0.2.2/32", "dst": "192.0.2.1/32", "src-port": "any", "dst-port": "any", "upper-proto": 50}`},
+		{"ESP bypass to another peer", `"role": "tunnel-encap-bypass", "action": "bypass", "priority": -2147483647, "direction": "out", "src": "192.0.2.1/32", "dst": "192.0.2.9/32", "src-port": "any", "dst-port": "any", "upper-proto": 50}`},
+		{"UDP bypass of everything as IKE", `"role": "ike-bypass", "action": "bypass", "priority": -2147483647, "direction": "out", "src": "0.0.0.0/0", "dst": "0.0.0.0/0", "src-port": "any", "dst-port": "any", "upper-proto": 17}`},
+		{"IKE bypass for every local address", `"role": "ike-bypass", "action": "bypass", "priority": -2147483647, "direction": "out", "src": "0.0.0.0/0", "dst": "0.0.0.0/0", "src-port": "500", "dst-port": "any", "upper-proto": 17}`},
+		{"protect entry of another network", `"role": "child-sa", "action": "protect", "mode": "tunnel", "priority": 2000, "direction": "out", "src": "10.151.9.0/24", "dst": "10.151.2.0/24", "src-port": "any", "dst-port": "any", "upper-proto": 0, "tunnel-src": "192.0.2.1", "tunnel-dst": "192.0.2.2"}`},
+	}
+	for _, tc := range extraRows {
+		t.Run("policy/extra/"+tc.name, func(t *testing.T) {
+			raw := "[" + rowHead + tc.row + "," + strings.TrimPrefix(validPolicy, "[")
+			_, err := parseIPsecTunnelDataplanePolicyJSON([]byte(raw), ipsecTunnelWanVPPIf, 1)
+			if err == nil {
+				t.Fatal("the extra row was accepted beside a complete list")
+			}
+			if !strings.Contains(err.Error(), "unexpected ") && !strings.Contains(err.Error(), "has direction=in") {
+				t.Fatalf("refused for another reason: %v", err)
 			}
 		})
 	}

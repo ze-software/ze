@@ -32,11 +32,6 @@ import (
 )
 
 const (
-	memoryNSWire     = "ipsec-wire"
-	memoryWireIf     = "ipsec-wire0"
-	memoryWireBridge = "ipsec-br"
-	// ipMaster is the word of ip(8) that names the bridge of a link.
-	ipMaster = "master"
 	// wireguardKind is an interface kind, for ip(8) and in the configuration of ze.
 	wireguardKind = "wireguard"
 
@@ -200,7 +195,7 @@ func (m *memoryTunnels) start() error {
 	if m.far, err = newBGPKeys(); err != nil {
 		return err
 	}
-	for name, content := range map[string]string{memoryWGKeyFile: m.far.private + "\n", memoryPortsFile: memoryPortsCLI()} {
+	for name, content := range map[string]string{memoryWGKeyFile: m.far.private + "\n", memoryPortsFile: ipsecTunnelPortsCLI()} {
 		if err := os.WriteFile(filepath.Join(m.work, name), []byte(content), 0o600); err != nil {
 			return err
 		}
@@ -214,65 +209,20 @@ func (m *memoryTunnels) start() error {
 	if err := m.startIPsecTunnelGateway(m.container, m.work, m.ends, m.gatewayConfig); err != nil {
 		return errors.Join(err, errors.New(m.vppLogTail()))
 	}
-	if err := m.awaitCommand("VPP makes its ports", "ip", ipLink, ipShow, ipDev, ipsecTunnelWanHostIf); err != nil {
-		return err
-	}
-	if err := m.runLinkCommands(m.container, memoryCableLinks()); err != nil {
-		return err
-	}
-	interfaces, err := m.query(m.container, "show interface")
-	if err != nil {
-		return err
-	}
-	m.ends.wanIndex, err = parseVPPInterfaceIndex(interfaces, ipsecTunnelWanVPPIf)
-	return err
+	return m.plugInIPsecTunnelCables(m.container, m.ends, memoryCableLinks())
 }
 
-func (m *memoryTunnels) vppLogTail() string {
-	text, _ := m.containerText(m.container, "tail", "-n", "60", vppManagedLogDir+"/vpp.log")
-	return "the log of VPP:\n" + text
-}
+func (m *memoryTunnels) vppLogTail() string { return m.managedVPPLogTail(m.container) }
 
-// awaitCommand runs argv until it succeeds or memoryStateWait ends.
+// awaitCommand runs argv until it succeeds or ipsecTunnelStateWait ends.
 func (m *memoryTunnels) awaitCommand(what string, argv ...string) error {
-	deadline := time.Now().Add(memoryStateWait)
-	for {
-		text, ok := m.containerText(m.container, argv...)
-		if ok {
-			return nil
-		}
-		if err := m.ctx.Err(); err != nil {
-			return err
-		}
-		if !time.Now().Before(deadline) {
-			return errors.New(tbDetail(what, ": not after ", memoryStateWait.String(), ": ", strings.TrimSpace(text)))
-		}
-		time.Sleep(vppQueryPoll)
-	}
+	return m.awaitContainerCommand(m.container, what, argv...)
 }
 
-// memoryPortsCLI is what VPP runs as it starts. Its ports are TAP devices.
-func memoryPortsCLI() string {
-	return joined("create tap id 51 host-if-name ", ipsecTunnelLanHostIf, "\n",
-		"create tap id 52 host-if-name ", ipsecTunnelWanHostIf, "\n")
-}
-
-// memoryPeerLinks makes the three namespaces, the cable from the bridge to the peer,
-// and the peer's end of both tunnels.
+// memoryPeerLinks adds the peer's end of the WireGuard tunnel, and the control address,
+// to the namespaces and the cable of the IPsec tunnel.
 func memoryPeerLinks(routerKey string) [][]string {
-	commands := [][]string{
-		{"ip", ipNetns, ipAdd, ipsecTunnelNSLan},
-		{"ip", ipNetns, ipAdd, ipsecTunnelNSPeer},
-		{"ip", ipNetns, ipAdd, memoryNSWire},
-		{"ip", ipLink, ipAdd, memoryWireIf, ipNetns, memoryNSWire, ipType, fwWaitIPVeth,
-			ipPeer, ipName, ipsecTunnelWanHostIf, ipNetns, ipsecTunnelNSPeer},
-		{"ip", "-n", memoryNSWire, ipLink, ipAdd, memoryWireBridge, ipType, "bridge"},
-		{"ip", "-n", memoryNSWire, ipLink, ipSet, memoryWireIf, ipMaster, memoryWireBridge},
-		{"ip", "-n", memoryNSWire, ipLink, ipSet, memoryWireIf, "up"},
-		{"ip", "-n", memoryNSWire, ipLink, ipSet, memoryWireBridge, "up"},
-	}
-	commands = append(commands, ipsecTunnelPeerLinks()...)
-	return append(commands,
+	return append(ipsecTunnelFarLinks(),
 		[]string{"ip", "-n", ipsecTunnelNSPeer, ipAddr, ipAdd, memoryControlIP + "/32", ipDev, ipsecTunnelDstHostIf},
 		[]string{"ip", "-n", ipsecTunnelNSPeer, ipLink, ipAdd, memoryWGPeerIf, ipType, wireguardKind},
 		[]string{"ip", ipNetns, fwWaitIPExec, ipsecTunnelNSPeer, "wg", ipSet, memoryWGPeerIf,
@@ -284,16 +234,10 @@ func memoryPeerLinks(routerKey string) [][]string {
 	)
 }
 
-// memoryCableLinks plugs VPP's WAN cable into the bridge and its LAN cable into the
-// namespace of the LAN host, which has an address for each tunnel.
+// memoryCableLinks plugs in the cables of VPP, and gives the LAN host an address for the
+// WireGuard tunnel too.
 func memoryCableLinks() [][]string {
-	commands := [][]string{
-		{"ip", ipLink, ipSet, ipsecTunnelWanHostIf, ipNetns, memoryNSWire},
-		{"ip", "-n", memoryNSWire, ipLink, ipSet, ipsecTunnelWanHostIf, ipMaster, memoryWireBridge},
-		{"ip", "-n", memoryNSWire, ipLink, ipSet, ipsecTunnelWanHostIf, "up"},
-	}
-	commands = append(commands, ipsecTunnelLanLinks()...)
-	return append(commands,
+	return append(ipsecTunnelCableLinks(),
 		[]string{"ip", "-n", ipsecTunnelNSLan, ipAddr, ipAdd, memoryWGLanHostIP + "/24", ipDev, ipsecTunnelLanHostIf})
 }
 
@@ -816,7 +760,7 @@ func (m *memoryTunnels) startCapture(phase string) error {
 		m.capture.stop()
 	}
 	file := vppMount + "/wire-" + phase + ".pcap"
-	command, err := m.watch("tcpdump> ", vppPeerReadyLine, []string{"ip", ipNetns, fwWaitIPExec, memoryNSWire,
+	command, err := m.watch("tcpdump> ", vppPeerReadyLine, []string{"ip", ipNetns, fwWaitIPExec, ipsecTunnelNSWire,
 		"tcpdump", "-i", ipsecTunnelWanHostIf, "-n", "-U", "-Z", "root", "-w", file})
 	if err != nil {
 		return err
