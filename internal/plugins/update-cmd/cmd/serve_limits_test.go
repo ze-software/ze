@@ -4,6 +4,7 @@
 package cmd
 
 import (
+	"context"
 	"io"
 	"net"
 	"net/http"
@@ -48,6 +49,41 @@ func TestUpdateServerEndsAStalledRequest(t *testing.T) {
 	}
 	if _, err := io.ReadAll(conn); err != nil {
 		t.Errorf("the server kept the stalled connection: %v", err)
+	}
+}
+
+// VALIDATES: a stop of the update server closes a connection that sent nothing.
+// PREVENTS: one silent client making the stop of the daemon fail.
+func TestUpdateServerStopsWithASilentConnection(t *testing.T) {
+	socket, err := net.Listen("tcp", "127.0.0.1:0") //nolint:noctx // test listener
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := newUpdateServer(http.NotFoundHandler())
+	taken := make(chan struct{})
+	observe := server.ConnState
+	server.ConnState = func(conn net.Conn, state http.ConnState) {
+		if observe != nil {
+			observe(conn, state)
+		}
+		if state == http.StateNew {
+			close(taken)
+		}
+	}
+	t.Cleanup(func() { _ = server.Close() })
+	go server.Serve(limitUpdateListener(socket)) //nolint:errcheck,goroutine // ends with Close
+
+	conn, err := net.Dial("tcp", socket.Addr().String()) //nolint:noctx // test client
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	<-taken
+
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if err := server.Shutdown(ctx); err != nil {
+		t.Errorf("the stop waits for a client that sent nothing: %v", err)
 	}
 }
 

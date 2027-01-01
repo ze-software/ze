@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
@@ -22,14 +23,17 @@ const (
 	updateServeIdleMax   = 60 * time.Second
 )
 
-// newUpdateServer answers the HTTP server of handler.
+// newUpdateServer answers the HTTP server of handler. Its stop does not wait for a
+// client that sent no request.
 func newUpdateServer(handler http.Handler) *http.Server {
-	return &http.Server{
+	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: updateServeHeaderMax,
 		ReadTimeout:       updateServeReadMax,
 		IdleTimeout:       updateServeIdleMax,
 	}
+	network.CloseUnreadOnShutdown(srv)
+	return srv
 }
 
 // limitUpdateListener bounds the connections socket holds open, in all and for each
