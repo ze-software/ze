@@ -524,21 +524,35 @@ Restart VPP with the command that the message gives, at a quiet time.
 <!-- test: internal/component/vpp/runningvpp_test.go TestVPPWithoutAReadableRecordIsStillOurs -->
 <!-- test: internal/component/vpp/runningvpp_test.go TestOwnerlessVPPIsAdopted, TestSilentVPPIsEndedAfterTheLimits, TestOldVPPTakesNoTimeFromTheStart -->
 
-**Known problem: after a Ze that was killed or crashed, IPsec does not come up again by
-itself.** This concerns `vpn ipsec backend vpp`, with systemd and without. The IPsec rules of
-the earlier Ze still hold the interface in the VPP that runs on, and VPP accepts no second set
-there. `ze show doctor` reports `doctor-ipsec-spd-interface-conflict`. Restart VPP, which stops
-its traffic until it is ready again:
+**IPsec comes back by itself after a Ze that was killed or crashed.** This concerns
+`vpn ipsec backend vpp`. VPP keeps the IPsec rules and keys of the earlier Ze, so the tunnels
+carry traffic until the next Ze starts. That Ze then does this:
 
-| Host | Command |
-|------|---------|
-| With systemd | `sudo systemctl restart ze-vpp@<release>.service` |
-| Without systemd | `ze request restart`, which restarts Ze too |
+1. It leaves the rules in force, and adds an entry that drops the traffic of each tunnel.
+2. It removes the old rules and keys.
+3. It brings the tunnels up again. Each dropping entry goes when its tunnel is up.
 
-[Restarting VPP by hand](#restarting-vpp-by-hand) says how to find the release.
-<!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppSPDBindError -->
-<!-- source: internal/component/ike/engine/apply.go -- applyPolicyInterface, retryPolicyInterface -->
-<!-- source: internal/component/vpp/runningvpp.go -- vppRestartCommand -->
+Traffic of a tunnel is lost for those seconds. It does not leave in the clear. In our test on
+a real VPP, the tunnel was back 3 and 4 seconds after the start of Ze.
+
+| `ze show doctor` reports | What it means |
+|--------------------------|---------------|
+| `doctor-ipsec-tunnel-hold` | The tunnel of a peer is not back, and its traffic is dropped. It is information for 2 minutes, and a warning after that. When the peer never comes back, delete it from the configuration |
+| `doctor-ipsec-takeover-waits` | VPP refused a step or gave no answer. The old rules stay in force and no tunnel starts. Ze tries again every 10 seconds |
+| `doctor-ipsec-spd-undo-incomplete` | VPP did not remove an old rule or key. The tunnels work beside it, and the finding gives the command that removes it |
+
+**When the tunnel of a peer covers every address on both sides,** its dropping entry also
+blocks your own access through the WAN until the tunnel is back. An entry in
+`vpn ipsec policy` with `action bypass` for SSH, and an `order` below the `policy-priority` of
+the peer, keeps that access. When `remote-address` is a DNS name, give the DNS server such an
+entry too, or Ze cannot look up the name.
+
+**If you delete `vpn ipsec`, or choose another `backend`, while no Ze runs,** the old rules
+stay in VPP. [Restart VPP](#restarting-vpp-by-hand) to remove them.
+<!-- source: internal/component/ike/dataplane/vpp_takeover.go -- findOldRulesLocked, SettleOldRules -->
+<!-- source: internal/component/ike/dataplane/vpp_holds.go -- HoldTunnels, TunnelInForce -->
+<!-- source: internal/component/ike/engine/doctor_takeover.go -- takeoverFindings, holdFinding -->
+<!-- test: internal/component/ike/dataplane/vpp_takeover_test.go TestTakeoverUsesZesOwnSPD, TestKilledTakeoverIsRepeated -->
 
 VPP forwards by the routes it has until Ze is back. Ze then
 announces its routes again and removes the old ones that nobody announced, for each
@@ -841,7 +855,7 @@ files that are gone: to read it, use the files of the VPP bundle of the same ver
 | Where | What was shown |
 |-------|----------------|
 | A Debian 13 guest with systemd | After the installation from the package, `ze-vpp@<release>.service` starts VPP. A VPP runs on, with the same process, when the `ze` file that it came from is deleted. The unit of the next release starts VPP from the new `ze`. VPP stops with `systemctl stop ze`, starts again with `systemctl restart ze`, and runs on, as the same process, through `ze request restart` and when Ze is killed |
-| A container without systemd | The encryption engines are loaded. IPsec with AES-GCM and WireGuard carry packets both ways, and no protected packet is on the cable in the clear. Ze was killed under traffic: VPP answered every packet of both tunnels, as the same process. Ze refuses a VPP without its engines |
+| A container without systemd | The encryption engines are loaded. IPsec with AES-GCM and WireGuard carry packets both ways, and no protected packet is on the cable in the clear. Ze was killed under traffic: VPP answered every packet of both tunnels, as the same process. The next Ze had the IPsec tunnel up again after 3 and 4 seconds, and no protected packet was on the cable in the clear. Ze refuses a VPP without its engines |
 
 These are not proven yet:
 
