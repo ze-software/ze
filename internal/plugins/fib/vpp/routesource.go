@@ -17,10 +17,10 @@
 // nothing about who installed a route. fib-vpp therefore registers a source of
 // its own, named fibSourceName, with fib_source_add, and installs and removes
 // every IP route under it with ip_route_add_del_v2. A writer that opens dumps
-// each IP table with ip_route_v2_dump filtered on that source (VPP walks the
-// table with fib_table_walk_w_src, so only entries this source contributes to
-// are listed), and once a network instance is due (stalesweep) removes every
-// one of it this run has not installed or removed since. A delete names the
+// each IP table with ip_route_v2_dump filtered on that source (VPP lists only the
+// prefixes it forwards by this source, so a route that another source hides is not
+// marked), and once a network instance is due (stalesweep) removes every one
+// listed that this run has not installed or removed since. A delete names the
 // source, so it takes away only fib-vpp's contribution: an interface, DHCP, CLI
 // or other API client's route for the same prefix stays.
 package fibvpp
@@ -31,6 +31,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/fib"
@@ -92,6 +93,10 @@ type routeSource struct {
 	// drift check compares them with what VPP lists.
 	sent       sentRecord[ipRouteKey]
 	sentLabels sentRecord[labelPosition]
+
+	// stackLeftOut is true once the log said that a path was left out
+	// (oneStackPerNextHop).
+	stackLeftOut atomic.Bool
 }
 
 // openRouteSource finds fibSourceName among VPP's FIB sources, or registers
@@ -132,6 +137,23 @@ func findFibSource(ch api.Channel, name string) (source fib.FibSource, found boo
 	}
 }
 
+// fibSourcePriorities reads the priority of each source in fib_source_dump, by id.
+func fibSourcePriorities(ch api.Channel) (map[uint8]uint8, error) {
+	priorities := make(map[uint8]uint8)
+	dump := ch.SendMultiRequest(&fib.FibSourceDump{})
+	for {
+		details := &fib.FibSourceDetails{}
+		last, err := dump.ReceiveReply(details)
+		if err != nil {
+			return nil, fmt.Errorf("fib_source_dump: %w", err)
+		}
+		if last {
+			return priorities, nil
+		}
+		priorities[details.Src.ID] = details.Src.Priority
+	}
+}
+
 // addFibSource registers fibSourceName with fib_source_add.
 func addFibSource(ch api.Channel) (uint8, error) {
 	req := &fib.FibSourceAdd{Src: fib.FibSource{Priority: fibSourcePriority, Name: fibSourceName}}
@@ -145,10 +167,20 @@ func addFibSource(ch api.Channel) (uint8, error) {
 // sendRoute adds or removes the route key names under this source, with
 // paths on an add. A success means this run now decides the route, so it is
 // no longer a leftover; a failure leaves the stale set as it was. op names
-// the caller in the error.
+// the caller in the error. Every IP route and labeled push goes through here, so
+// this is where a second label stack for one next hop is left out.
 func (s *routeSource) sendRoute(op string, isAdd bool, key ipRouteKey, paths []fib_types.FibPath) error {
 	if len(paths) > 255 {
 		return fmt.Errorf("%s: %d paths exceeds uint8 limit", op, len(paths))
+	}
+	given := len(paths)
+	paths = oneStackPerNextHop(paths)
+	if len(paths) < given {
+		if s.stackLeftOut.CompareAndSwap(false, true) {
+			logger().Info("fib-vpp: VPP pushes one label stack for each next hop, so a route with several stacks "+
+				"through one next hop uses the first of them; this is logged once",
+				"prefix", key.prefix, "table", key.table, "paths", given, "used", len(paths))
+		}
 	}
 	req := &ip.IPRouteAddDelV2{
 		IsAdd: isAdd,
@@ -168,12 +200,73 @@ func (s *routeSource) sendRoute(op string, isAdd bool, key ipRouteKey, paths []f
 		return err
 	}
 	if isAdd {
-		s.sent.added(key, paths, false)
+		s.sent.added(key, paths)
 	} else {
 		s.sent.removed(key)
 	}
 	s.claim(key)
 	return nil
+}
+
+// oneStackPerNextHop leaves each next hop of a labeled route once, and answers
+// paths itself for a route with no label.
+//
+// VPP v26.06 keeps one label stack for each next hop of a route. Given the stacks
+// 420 520 and 410 510 through one gateway, it pushed the first in one bucket and
+// sent the flows of the other bucket out with no label at all (seen in
+// TestVPPDriftDeployment, 2027-01-01). Those packets reach a router that does not
+// know their destination, so one stack for all flows is the only safe answer. A
+// second path with the same labels adds no next hop, so it goes too. The first
+// primary path in the order given decides, so that the choice is stable. A backup
+// through the gateway of its own primary protects nothing, so it goes as well.
+func oneStackPerNextHop(paths []fib_types.FibPath) []fib_types.FibPath {
+	labeled := slices.ContainsFunc(paths, func(path fib_types.FibPath) bool { return path.NLabels > 0 })
+	if !labeled {
+		return paths
+	}
+	kept := make([]fib_types.FibPath, 0, len(paths))
+	for i := range paths {
+		if decidingPath(paths, &paths[i]) == &paths[i] {
+			kept = append(kept, paths[i])
+		}
+	}
+	return kept
+}
+
+// decidingPath is the path Ze sends for the next hop of path: the first
+// primary one to it, or the first one when all are backups. path MUST be one of
+// paths.
+func decidingPath(paths []fib_types.FibPath, path *fib_types.FibPath) *fib_types.FibPath {
+	var first *fib_types.FibPath
+	for i := range paths {
+		if !sameNextHop(&paths[i], path) {
+			continue
+		}
+		if paths[i].Preference == fibPathPreferencePrimary {
+			return &paths[i]
+		}
+		if first == nil {
+			first = &paths[i]
+		}
+	}
+	return first
+}
+
+// sameNextHop reports whether VPP takes a and b for one next hop. It reads the
+// table only on a path that names no interface.
+func sameNextHop(a, b *fib_types.FibPath) bool {
+	if a.SwIfIndex != b.SwIfIndex {
+		return false
+	}
+	if a.SwIfIndex == noInterface {
+		if a.TableID != b.TableID {
+			return false
+		}
+	}
+	if a.Proto != b.Proto {
+		return false
+	}
+	return a.Nh == b.Nh
 }
 
 // leftover reports whether key is a route a previous run left in VPP, one the
@@ -267,8 +360,8 @@ func (s *routeSource) markStaleKeys(keys []ipRouteKey) {
 	logger().Info("fib-vpp: IP routes retained from previous writer for adoption", "count", len(s.stale))
 }
 
-// dumpRoutes lists every route this source contributes to, in every IPv4
-// and IPv6 table VPP holds.
+// dumpRoutes lists every route VPP forwards by this source, in every IPv4
+// and IPv6 table it holds.
 func (s *routeSource) dumpRoutes() ([]ipRouteKey, error) {
 	var keys []ipRouteKey
 	err := dumpSourceRoutes(s.ch, s.id, func(key ipRouteKey, _ *ip.IPRouteV2) {
@@ -280,9 +373,10 @@ func (s *routeSource) dumpRoutes() ([]ipRouteKey, error) {
 	return keys, nil
 }
 
-// dumpSourceRoutes calls each with every route the source id contributes to, in
-// every IPv4 and IPv6 table VPP holds. VPP sends the routes of that source only,
-// so a large FIB costs Ze nothing. VPP itself still walks each table once.
+// dumpSourceRoutes calls each with every route of the source id, in every IPv4 and
+// IPv6 table VPP holds. VPP leaves out a prefix that another source forwards, even
+// when id has a route for it too. VPP sends the routes of that source only, so a
+// large FIB costs Ze nothing. VPP itself still walks each table once.
 func dumpSourceRoutes(ch api.Channel, id uint8, each func(key ipRouteKey, route *ip.IPRouteV2)) error {
 	tables, err := listIPTables(ch)
 	if err != nil {

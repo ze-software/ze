@@ -23,7 +23,7 @@ source of its own named `ze-fib-vpp`:
 | Find the source | `fib_source_dump` | Lists every source with its id, priority and name |
 | Register it when absent | `fib_source_add` (priority `0x10`) | `fib_source_allocate` gives a new id, even for a name it holds, so the writer looks the name up first: every Ze run against one VPP process shares the source |
 | Install or remove a route | `ip_route_add_del_v2` with `src` set | Adds or removes that source's contribution to the entry; `src` 0 would mean `FIB_SOURCE_API` |
-| List the source's routes | `ip_table_dump`, then `ip_route_v2_dump` per table with `src` set | Walks the table with `fib_table_walk_w_src`, so only entries the source contributes to are listed |
+| List the source's routes | `ip_table_dump`, then `ip_route_v2_dump` per table with `src` set | Lists the prefixes it forwards by that source. A prefix that another source forwards is not listed, even when the source has a route for it too |
 
 A delete names the source, so it takes away only fib-vpp's contribution: an
 interface, DHCP, CLI or other API client's route for the same prefix stays in
@@ -73,10 +73,9 @@ sends `ip_route_v2_dump` with that source for each table, and keeps the prefixes
 that Ze also installed and does not steer. VPP answers with the few routes typed by
 hand, so a large FIB is not copied to Ze, but it still walks each table once for
 the answer. The writer sends no route meanwhile, because the two share a channel.
-Ze reads the `src` of an answer as the best source of the prefix
-([fib-depth-4-srv6.md](fib-depth-4-srv6.md), "Ownership and restart"), so a
-connected prefix gives no finding, and it reads the type of each path to tell
-whether VPP drops. Neither has been run against a real VPP. With no `lcp-rt`, or no
+VPP lists only the prefixes it forwards by `lcp-rt`, so a connected prefix gives no
+finding. Ze reads the type of each path to tell whether VPP drops. The check itself has
+not been run against a real VPP. With no `lcp-rt`, or no
 route installed, no table is asked.
 <!-- source: internal/plugins/fib/vpp/doctor_source_order.go -- sourcePriorityDoctorFindings, linuxRouteDoctorFindings, linuxRoutesHidingOurs, dropsTraffic -->
 <!-- source: internal/plugins/fib/vpp/routesource.go -- openRouteSource, findFibSource, dumpSourceRoutes -->
@@ -133,6 +132,12 @@ others. A route in a VPP table that no configured instance has, such as a former
 When a table cannot be read on an initial/restart mark dump, nothing is marked:
 a partial list would let the sweep remove part of what a previous run left and
 report the rest as gone.
+
+**The sweep misses a leftover that another source hides.** VPP lists only the prefixes
+it forwards by `ze-fib-vpp`. A route a previous run left for a prefix that is also
+connected, steered, or typed by hand in Linux is therefore not marked, not removed and
+not reported. It stays in VPP, and VPP forwards by it once the other route goes. An
+adopted writer does not list, so it is not affected.
 
 The sweep ends when the connection to VPP is gone. The leftovers it did not reach
 are reported with the ones it could not remove.
@@ -232,6 +237,20 @@ returns `false`) so `addRichRoute` installs both the primary labeled path and th
 backup path together; a route with no valid primary path is refused even when
 `Backup` is non-empty. `FibPath.Weight` stays dedicated to ECMP load sharing
 and is unaffected by `BestChangeEntry.Metric`.
+
+**Ze uses one label stack for each next hop of a route.** Two L3VPN paths to different
+routers can leave through the same gateway with different labels. VPP keeps one stack for
+that gateway, and sends the flows of the other path out with no label, so they are lost.
+Ze therefore sends one of the two stacks: that of the first primary path in the order of
+the route. All flows through the gateway then carry it, and the other router gets none of
+them. A path with labels and one without, through one gateway, count as two stacks. So
+does a backup through the gateway of its own primary. Two paths have the same next hop
+when the interface, the protocol and the gateway are the same, and without an interface
+also the lookup table. Of two paths with equal labels one is sent, because the second
+adds no next hop. A route with no label keeps all its paths. `fib-vpp` logs the first
+route that loses a path, once for each writer.
+<!-- source: internal/plugins/fib/vpp/routesource.go -- sendRoute, oneStackPerNextHop -->
+<!-- test: internal/plugins/fib/vpp/labelstack_test.go TestFibVPPOneLabelStackPerNextHop, TestFibVPPLeftOutStackLoggedOnce -->
 
 A discard keeps no label, no SRv6 SID, and no backup path, although BGP can
 leave them on a route it honors `BLACKHOLE` for: a push, a steering, or a
@@ -360,17 +379,36 @@ when the route is sent. It costs about 100 bytes for each route, and routes with
 same paths share one copy of them. Ze judges each listed route as it arrives and keeps
 no list.
 
-A difference counts only in a field that a live VPP is known to give back as Ze sent it:
+A difference counts only in a field that a live VPP gives back as Ze sent it
+(`TestVPPDriftDeployment`):
 
 | Path Ze sent | Compared |
 |--------------|----------|
-| A gateway through a named interface, labeled or not | gateway, interface, labels in order, primary or backup |
-| A label popped into the table of a network instance, at the bottom of the stack | the table |
-| A gateway without an interface, an interface without a gateway, a lookup in another table, a discard | only that the route is there |
+| A gateway through an interface | gateway, interface, labels in order, primary or backup |
+| A gateway without an interface | gateway, the table it is looked up in, labels in order, primary or backup |
+| An interface without a gateway | protocol, interface |
+| A lookup in another table, or a label popped into a table | protocol, table |
+| A discard | its type: blackhole, unreachable or prohibit |
 
-The order of the paths and their weight never count. A route with one path of the last
-kind is judged by its presence alone. So is a route that VPP answers with another source
-than `ze-fib-vpp`, because the paths are then those of the source VPP prefers.
+The order of the paths and their weight never count. Two answers of VPP differ from the
+request without a difference in forwarding, and the check reads both forms as one: a
+discard comes back with no interface where Ze sends interface 0, and an egress pop comes
+back without the Implicit NULL label.
+
+**A route that another source hides.** VPP does not list it under `ze-fib-vpp`. For each
+IP route that is not listed, the check asks VPP for exactly that prefix
+(`ip_route_lookup_v2`), after the dumps:
+
+| VPP answers with | Ze's route is |
+|------------------|---------------|
+| no entry, or an entry of `ze-fib-vpp` | `missing` |
+| a source behind `ze-fib-vpp` in priority | `missing`, because VPP would forward by Ze's route if it held it |
+| another source | not judged, and not counted in `checked` |
+| another error | unknown, so the check answers `error` |
+
+A check asks for at most 1,024 routes. When more are not listed, it asks for none and
+counts all of them as `missing`. A steered prefix is left out from the start, because
+steering is always ahead of Ze's IP routes.
 
 **What is left out.** A leftover of a previous run, a route or label VPP would not
 remove, and a route that failed have their own doctor checks. A route VPP did not answer
@@ -392,11 +430,12 @@ judged. More than 65,536 of them, or a table that leaves VPP, make the answer
 
 Findings are in order of table and prefix, then of label. 64 are listed, and
 `drifted-count` counts all.
-<!-- source: internal/plugins/fib/vpp/drift.go -- driftGate, checkDrift, beginDriftCheck, compareWithVPP, driftFindings -->
+<!-- source: internal/plugins/fib/vpp/drift.go -- driftGate, checkDrift, beginDriftCheck, compareWithVPP, judgeUnlisted, hiddenRoute, driftFindings -->
 <!-- source: internal/plugins/fib/vpp/drift_record.go -- sentRecord, routeForm, appendPath, describeForm -->
 <!-- source: internal/plugins/fib/vpp/routesource.go -- sendRoute, dumpSourceRoutes, leftover -->
 <!-- source: internal/plugins/fib/vpp/register.go -- runFibVPPWithOpeners, engineRegistration, checkChannelOpener -->
-<!-- test: internal/plugins/fib/vpp/drift_test.go TestFibVPPIPAndMPLSDrift, TestFibVPPDriftFollowsTheWriter, TestFibVPPDriftLeavesOutWhatIsReportedElsewhere, TestFibVPPDriftUnavailable, TestFibVPPDriftDumpFailure, TestFibVPPDriftChangeDuringTheDump, TestFibVPPDriftSingleFlight, TestFibVPPDriftCap, TestFibVPPDriftCheckWiring -->
+<!-- test: internal/plugins/fib/vpp/drift_test.go TestFibVPPIPAndMPLSDrift, TestFibVPPDriftUnlistedRoute, TestFibVPPDriftLookupBound, TestFibVPPDriftFollowsTheWriter, TestFibVPPDriftLeavesOutWhatIsReportedElsewhere, TestFibVPPDriftUnavailable, TestFibVPPDriftDumpFailure, TestFibVPPDriftChangeDuringTheDump, TestFibVPPDriftSingleFlight, TestFibVPPDriftCap, TestFibVPPDriftCheckWiring -->
+<!-- test: internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftDeployment -->
 
 ## A route VPP did not take
 
@@ -465,3 +504,8 @@ still fail and record `routeFailures` when VPP refuses a missing table.
 |------|--------|--------|------|
 | GoVPP's binding of VPP's FIB path carries a table id (`FibPath.TableID`, wire name `table_id`). | vendor/go.fd.io/govpp/binapi/fib_types/fib_types.ba.go FibPath | verified: the field was read in the vendored binding | 2026-12-21 |
 | VPP looks a path's next hop up in the IP table the path's `table_id` names only when the path names no interface (`sw_if_index` is all ones), and it refuses a table it does not hold. A path that names an interface leaves by that interface, and VPP does not consult its `table_id`. | https://github.com/FDio/vpp v26.06 src/vnet/fib/fib_api.c fib_api_path_decode | verified: read in the VPP v26.06 source, not run | 2026-12-21 |
+| `ip_route_v2_dump` with `src` set does not list a prefix that another source forwards, even when `src` has a route for it. | internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftDeployment | verified: run on VPP v26.06 in `ze-vpp-deployment:latest`. Ze's route for `198.51.100.0/24`, which was also connected, was accepted and not listed | 2027-01-01 |
+| When two paths of one route have the same gateway, interface and preference and different labels, VPP pushes the labels of the first path only. The second path forwards as plain IP, with no label, and `ip_route_v2_dump` gives it back without labels. | internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftDeployment | verified: run on VPP v26.06 in `ze-vpp-deployment:latest` with the stacks 420 520 and 410 510. `show ip fib` listed one label extension and two buckets: one pushed 420 520, the other was `ipv4 via 192.0.2.2 pg0` | 2027-01-01 |
+| A route dump never gives back that a label is uniform: `is_uniform` is 0 in each answer where Ze sent 1. `ip_route_v2_dump` and `mpls_route_dump` both do so. | internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftDeployment | verified: run on VPP v26.06 in `ze-vpp-deployment:latest`, each labeled path of the run | 2027-01-01 |
+| `mpls_route_dump` gives no label for a path without a gateway that was sent with the single label Implicit NULL (3), at both values of the S bit. It gives label 3 back for a path with a gateway. | internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftDeployment | verified: run on VPP v26.06 in `ze-vpp-deployment:latest`, four egress pops and one penultimate pop | 2027-01-01 |
+| `ip_route_v2_dump` gives a drop, unreachable or prohibit path back with `sw_if_index` all ones where it was sent with 0. The type and the protocol come back as sent. | internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftDeployment | verified: run on VPP v26.06 in `ze-vpp-deployment:latest`, three IPv4 discards and one IPv6 blackhole | 2027-01-01 |

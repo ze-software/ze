@@ -592,9 +592,12 @@ alone, so a label that lost only one of its two routes is reported, as
 
 | Entry | Compared |
 |-------|----------|
-| Swap or penultimate pop through a resolved interface, both positions | gateway, interface, labels |
-| Egress pop into the table of a network instance, S=1 | the table |
-| Any other, such as a recursive next hop, an egress pop into VPP table 0, and every egress pop at S=0 | only that the route is there |
+| Swap or penultimate pop, both positions | gateway, interface or the table the gateway is looked up in, labels |
+| Egress pop, S=1 | payload protocol, and the IP table, VPP table 0 included |
+| Egress pop, S=0 | that the next label is looked up in MPLS table 0 |
+
+Ze sends the single label Implicit NULL for each pop. VPP gives it back for a penultimate
+pop and no label for an egress pop, so the check reads it as no label on both sides.
 
 The reserved labels 0 to 15 are VPP's own. A leftover of a previous run, and one VPP would
 not remove, are left out: the doctor check below reports them. The rest of the check,
@@ -604,6 +607,7 @@ its cost for forwarding included, is in
 <!-- source: internal/plugins/fib/vpp/drift.go -- compareWithVPP -->
 <!-- source: internal/plugins/fib/vpp/drift_record.go -- routeForm, appendPath -->
 <!-- test: internal/plugins/fib/vpp/drift_test.go TestFibVPPIPAndMPLSDrift, TestFibVPPDriftLeavesOutWhatIsReportedElsewhere -->
+<!-- test: internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftDeployment -->
 
 ### Label routes a previous run left in the kernel
 

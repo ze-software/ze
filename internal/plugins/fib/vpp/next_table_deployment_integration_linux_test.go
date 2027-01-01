@@ -126,7 +126,7 @@ func TestVPPNextTableAndLeakDeployment(t *testing.T) {
 
 	apiSock := filepath.Join(sockDir, "api.sock")
 	cliSock := filepath.Join(sockDir, "cli.sock")
-	waitForVPPL3VPNSockets(t, apiSock, cliSock, 30*time.Second)
+	waitForVPPL3VPNSockets(t, apiSock, cliSock)
 	execShell("chmod 0666 " + vppcomp.DefaultAPISocket)
 	t.Logf("VPP version: %s", strings.TrimSpace(vppctl("show", "version")))
 

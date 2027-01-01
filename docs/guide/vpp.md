@@ -1301,6 +1301,13 @@ the primary path goes down with no control-plane rewrite. (`fib-kernel` keeps
 kernel LFA backup rewrites without steady-state nexthop backup entries.)
 `FibPath.Weight` controls ECMP load sharing only and stays independent of
 route metrics.
+
+VPP can push one label stack for each gateway of a route. When two equal-cost paths
+leave through the same gateway with different labels, such as two L3VPN routers behind
+one neighbor, Ze uses the first of the two stacks for all the traffic through that
+gateway. The router behind the other stack gets none of it until the first path goes
+away. Paths through different gateways each keep their own labels and share the traffic.
+<!-- source: internal/plugins/fib/vpp/routesource.go -- oneStackPerNextHop -->
 <!-- source: internal/plugins/fib/vpp/backend.go -- addRichRoute -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- singlePathPush -->
 
@@ -1695,17 +1702,20 @@ Three places expose VPP state through ze:
 3. **The `show system drift` command.** `show fib vpp` answers what Ze believes.
    `show system drift | limit subsystem fib-vpp` asks VPP, and lists each IP route,
    labeled route and label entry that is `missing`, `extra`, or has another next hop,
-   interface or label (`mismatch`). It answers `unavailable` while Ze cannot tell, for
-   example before VPP connects or while routes wait to be sent. It does not check
-   SRv6 service routes. A route whose next hop names no interface, and a discard route,
-   are checked for their presence only.
+   interface, table, discard type or label (`mismatch`). It answers `unavailable` while
+   Ze cannot tell, for example before VPP connects or while routes wait to be sent.
+
+   Two things are not checked. SRv6 service routes are left out. So is a route for a
+   prefix that VPP forwards by another route it prefers, such as a connected network or
+   a route typed by hand in Linux, because VPP does not say whether it holds Ze's route
+   too.
 
    VPP stops forwarding while it lists its routes: about 4.5 seconds for 1,000,000
    routes, and less for a smaller table. Ze also runs this check in the background,
    every `system diagnostics drift-interval` seconds. On a router with a large table,
    `set system diagnostics drift-interval 0` stops the background runs.
-<!-- source: internal/plugins/fib/vpp/drift.go -- checkDrift, compareWithVPP -->
-<!-- source: internal/plugins/fib/vpp/drift_record.go -- appendPath -->
+<!-- source: internal/plugins/fib/vpp/drift.go -- checkDrift, compareWithVPP, hiddenRoute -->
+<!-- source: internal/plugins/fib/vpp/drift_record.go -- routeForm, appendPath -->
 4. **The `show vpp` commands.** `show vpp` reports structured VPP lifecycle
    and stats-segment telemetry status across CLI, SSH, web, REST, gRPC, and
    MCP; the `runtime` and `trace` subcommands run VPP CLI commands and return

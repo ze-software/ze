@@ -147,7 +147,7 @@ func TestVPPL3VPNDeployment(t *testing.T) {
 
 	apiSock := filepath.Join(sockDir, "api.sock")
 	cliSock := filepath.Join(sockDir, "cli.sock")
-	waitForVPPL3VPNSockets(t, apiSock, cliSock, 30*time.Second)
+	waitForVPPL3VPNSockets(t, apiSock, cliSock)
 	execShell("chmod 0666 " + vppcomp.DefaultAPISocket)
 	t.Logf("VPP version: %s", strings.TrimSpace(vppctl("show", "version")))
 
@@ -389,10 +389,10 @@ func TestVPPL3VPNDeployment(t *testing.T) {
 	}
 }
 
-func waitForVPPL3VPNSockets(t *testing.T, apiSock, cliSock string, timeout time.Duration) {
+func waitForVPPL3VPNSockets(t *testing.T, apiSock, cliSock string) {
 	t.Helper()
 	ctx := t.Context()
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(30 * time.Second)
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {

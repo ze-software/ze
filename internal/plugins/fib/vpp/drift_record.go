@@ -30,26 +30,8 @@ const (
 	describedPathsMax = 8
 )
 
-// The first byte of a form says whether the paths after it can be compared with
-// an answer of VPP.
-const (
-	formPresence byte = 1 // only the presence of the route can be judged
-	formCompared byte = 2 // every path is of a shape VPP is known to give back
-)
-
-// The first byte of each path of a form.
-const (
-	// pathAttached is a gateway reached through a named interface.
-	pathAttached byte = 1
-	// pathLookup is a label popped into a numbered IP table.
-	pathLookup byte = 2
-	// pathOther is every other path. It carries all its fields for the text of a
-	// finding, and is not compared.
-	pathOther byte = 3
-)
-
 // pathFixedSize is the size of the fields every path of a form starts with:
-// kind, type, preference, interface, table, number of labels.
+// type, protocol, preference, interface, table, size of the gateway.
 const pathFixedSize = 12
 
 // sentRoute is what VPP holds of one route, as far as Ze knows: the paths of
@@ -104,15 +86,13 @@ func (r *sentRecord[K]) moving(key K) {
 	r.moved[key] = struct{}{}
 }
 
-// added records paths as what VPP holds for key. lookup says that the route is a
-// label at the bottom of its stack.
-func (r *sentRecord[K]) added(key K, paths []fib_types.FibPath, lookup bool) {
+// added records paths as what VPP holds for key.
+func (r *sentRecord[K]) added(key K, paths []fib_types.FibPath) {
 	if r == nil {
 		return
 	}
 	var scratch [128]byte
-	form, _ := routeForm(scratch[:0], paths, lookup)
-	handle := unique.Make(string(form))
+	handle := unique.Make(string(routeForm(scratch[:0], paths)))
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.routes == nil {
@@ -214,8 +194,7 @@ const (
 )
 
 // listed judges one route VPP listed, and notes that VPP holds it. got is the
-// form of its paths, or nil when they cannot be compared. want is the recorded
-// form of a route that differs.
+// form of its paths. want is the recorded form of a route that differs.
 func (r *sentRecord[K]) listed(key K, got []byte) (verdict listedVerdict, want string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -231,23 +210,17 @@ func (r *sentRecord[K]) listed(key K, got []byte) (verdict listedVerdict, want s
 	if route.unsure {
 		return listedFine, ""
 	}
-	if len(got) == 0 {
-		return listedFine, ""
-	}
 	want = route.form.Value()
-	if want[0] != formCompared {
-		return listedFine, ""
-	}
-	if want[1:] == string(got[1:]) {
+	if want == string(got) {
 		return listedFine, ""
 	}
 	return listedDiffers, want
 }
 
 // finish calls missing with each recorded route that VPP did not list, and
-// returns how many routes were judged. settled is false when too much changed
-// during the check to tell. It lets other callers in between chunks.
-func (r *sentRecord[K]) finish(missing func(key K, want string)) (judged int, settled bool) {
+// returns how many routes were judged, the missing ones among them. It lets
+// other callers in between chunks.
+func (r *sentRecord[K]) finish(missing func(key K, want string)) (judged int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	read := 0
@@ -268,83 +241,89 @@ func (r *sentRecord[K]) finish(missing func(key K, want string)) (judged int, se
 			missing(key, route.form.Value())
 		}
 	}
-	return judged, !r.disturbed
+	return judged
+}
+
+// movedSince reports whether the route of key changed since begin.
+func (r *sentRecord[K]) movedSince(key K) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, moved := r.moved[key]
+	return moved
+}
+
+// settled is false when more changed since begin than the record can name, so
+// that the check cannot tell. It MUST be asked after everything else of a check.
+func (r *sentRecord[K]) settled() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.disturbed
 }
 
 // routeForm appends the form of paths to dst, which MUST be empty. Two routes
-// have one form when they have the same paths in any order. readable is false
-// when VPP answered with no path, or with one whose next hop is not an IP
-// address, so nothing can be said of the paths.
+// have one form when they have the same paths in any order.
 //
-// A field is in the form of a compared path only when a live VPP is known to
-// give it back as Ze sent it. The weight is never there, and neither is the
-// table of a gateway: an attached path does not use it.
-func routeForm(dst []byte, paths []fib_types.FibPath, lookup bool) (form []byte, readable bool) {
-	dst = append(dst, formPresence)
-	if len(paths) == 0 {
-		return dst, false
-	}
-	compared, readable := true, true
+// A field is in the form only when a live VPP gives it back as Ze sent it
+// (TestVPPDriftDeployment). Left out are the weight, whether a label is uniform,
+// which VPP never gives back, and the table of a path with an interface, which
+// VPP does not use. The form of a route without paths is empty.
+func routeForm(dst []byte, paths []fib_types.FibPath) []byte {
 	if len(paths) == 1 {
-		dst, compared, readable = appendPath(dst, &paths[0], lookup)
-	} else {
-		parts := make([][]byte, 0, len(paths))
-		for i := range paths {
-			part, established, legible := appendPath(nil, &paths[i], lookup)
-			compared = compared && established
-			readable = readable && legible
-			parts = append(parts, part)
-		}
-		slices.SortFunc(parts, bytes.Compare)
-		for _, part := range slices.CompactFunc(parts, bytes.Equal) {
-			dst = append(dst, part...)
-		}
+		return appendPath(dst, &paths[0])
 	}
-	if compared {
-		dst[0] = formCompared
+	parts := make([][]byte, 0, len(paths))
+	for i := range paths {
+		parts = append(parts, appendPath(nil, &paths[i]))
 	}
-	return dst, readable
+	slices.SortFunc(parts, bytes.Compare)
+	for _, part := range slices.CompactFunc(parts, bytes.Equal) {
+		dst = append(dst, part...)
+	}
+	return dst
 }
 
-// appendPath appends one path to dst. established is true when VPP is known to
-// give this shape of path back as it was sent. legible is false when its next
-// hop is not an IP address.
-func appendPath(dst []byte, path *fib_types.FibPath, lookup bool) (out []byte, established, legible bool) {
-	gateway, legible := pathGateway(path)
+// appendPath appends one path to dst.
+func appendPath(dst []byte, path *fib_types.FibPath) []byte {
+	if isDiscard(path.Type) {
+		// VPP gives the interface of a discard back as none, where Ze sends 0. Its
+		// protocol does not follow the prefix, and no other field means anything.
+		dst = append(dst, byte(path.Type), 0, 0) //nolint:gosec // VPP's path types are below 256
+		dst = binary.BigEndian.AppendUint32(dst, noInterface)
+		dst = binary.BigEndian.AppendUint32(dst, 0)
+		return append(dst, 0, 0) // no gateway and no label
+	}
+	table := path.TableID
+	if path.SwIfIndex != noInterface {
+		table = 0
+	}
+	dst = append(dst, byte(path.Type), byte(path.Proto), path.Preference) //nolint:gosec // both are below 256
+	dst = binary.BigEndian.AppendUint32(dst, path.SwIfIndex)
+	dst = binary.BigEndian.AppendUint32(dst, table)
+	gateway := pathGateway(path).AsSlice()
+	dst = append(dst, byte(len(gateway))) //nolint:gosec // 0, 4 or 16
+	dst = append(dst, gateway...)
 	labels := path.LabelStack[:min(int(path.NLabels), len(path.LabelStack))]
-	// VPP reads the single label Implicit NULL as a pop, which is no label.
+	// The single label Implicit NULL is a pop, which is no label. VPP gives it
+	// back for a pop toward a gateway, and no label for one without.
 	if len(labels) == 1 && labels[0].Label == implicitNullLabel {
 		labels = nil
-	}
-	named := hasExplicitInterface(path.SwIfIndex)
-	switch {
-	case legible && gateway.IsValid() && named:
-		dst = append(dst, pathAttached, 0, path.Preference)
-		dst = binary.BigEndian.AppendUint32(dst, path.SwIfIndex)
-		dst = binary.BigEndian.AppendUint32(dst, 0)
-		established = true
-	case legible && !gateway.IsValid() && lookup && path.TableID != 0 && len(labels) == 0:
-		dst = append(dst, pathLookup, 0, 0)
-		dst = binary.BigEndian.AppendUint32(dst, 0)
-		dst = binary.BigEndian.AppendUint32(dst, path.TableID)
-		established = true
-	default:
-		dst = append(dst, pathOther, byte(path.Type), path.Preference) //nolint:gosec // VPP's path types are below 256
-		dst = binary.BigEndian.AppendUint32(dst, path.SwIfIndex)
-		dst = binary.BigEndian.AppendUint32(dst, path.TableID)
 	}
 	dst = append(dst, byte(len(labels))) //nolint:gosec // at most 16, the size of LabelStack
 	for i := range labels {
 		dst = binary.BigEndian.AppendUint32(dst, labels[i].Label)
 	}
-	address := gateway.AsSlice()
-	dst = append(dst, byte(len(address))) //nolint:gosec // 0, 4 or 16
-	return append(dst, address...), established, legible
+	return dst
 }
 
-// pathGateway reads the next hop of a path, invalid when it names none. legible
-// is false for a path whose protocol is not IPv4 or IPv6.
-func pathGateway(path *fib_types.FibPath) (gateway netip.Addr, legible bool) {
+// isDiscard reports whether a path of pathType drops what it gets.
+func isDiscard(pathType fib_types.FibPathType) bool {
+	return dropsTraffic([]fib_types.FibPath{{Type: pathType}})
+}
+
+// pathGateway reads the next hop of a path, invalid when it names none. A path
+// whose protocol is not IPv4 or IPv6 names none: it is a lookup of another kind.
+func pathGateway(path *fib_types.FibPath) netip.Addr {
+	var gateway netip.Addr
 	switch path.Proto {
 	case fib_types.FIB_API_PATH_NH_PROTO_IP4:
 		gateway = netip.AddrFrom4(path.Nh.Address.GetIP4())
@@ -352,51 +331,51 @@ func pathGateway(path *fib_types.FibPath) (gateway netip.Addr, legible bool) {
 		gateway = netip.AddrFrom16(path.Nh.Address.GetIP6())
 	case fib_types.FIB_API_PATH_NH_PROTO_MPLS, fib_types.FIB_API_PATH_NH_PROTO_ETHERNET,
 		fib_types.FIB_API_PATH_NH_PROTO_BIER:
-		return netip.Addr{}, false
+		return netip.Addr{}
 	default:
-		// VPP's protocol set is open.
-		return netip.Addr{}, false
+		// VPP's protocol set is open. The protocol itself is in the form.
+		return netip.Addr{}
 	}
 	if gateway.IsUnspecified() {
-		return netip.Addr{}, true
+		return netip.Addr{}
 	}
-	return gateway, true
+	return gateway
 }
 
 // formPath is one path read back from a form.
 type formPath struct {
-	kind       byte
 	pathType   fib_types.FibPathType
+	proto      fib_types.FibPathNhProto
 	preference uint8
 	swIfIndex  uint32
 	table      uint32
-	labels     []uint32
 	gateway    netip.Addr
+	labels     []uint32
 }
 
 // formPaths reads the paths of a form that routeForm built.
 func formPaths(form string) []formPath {
 	var paths []formPath
-	rest := []byte(form[1:])
+	rest := []byte(form)
 	for len(rest) > 0 {
 		path := formPath{
-			kind:       rest[0],
-			pathType:   fib_types.FibPathType(rest[1]),
+			pathType:   fib_types.FibPathType(rest[0]),
+			proto:      fib_types.FibPathNhProto(rest[1]),
 			preference: rest[2],
 			swIfIndex:  binary.BigEndian.Uint32(rest[3:7]),
 			table:      binary.BigEndian.Uint32(rest[7:11]),
 		}
-		count := int(rest[11])
+		size := int(rest[11])
 		rest = rest[pathFixedSize:]
+		if address, ok := netip.AddrFromSlice(rest[:size]); ok {
+			path.gateway = address
+		}
+		count := int(rest[size])
+		rest = rest[size+1:]
 		for range count {
 			path.labels = append(path.labels, binary.BigEndian.Uint32(rest[:4]))
 			rest = rest[4:]
 		}
-		size := int(rest[0])
-		if address, ok := netip.AddrFromSlice(rest[1 : 1+size]); ok {
-			path.gateway = address
-		}
-		rest = rest[1+size:]
 		paths = append(paths, path)
 	}
 	return paths
@@ -444,18 +423,26 @@ func (p *formPath) describe(tb *textbuf.Buffer, names map[uint32]string) {
 	default:
 		// VPP's path types are open. The fields below say what is known of one.
 	}
-	named := hasExplicitInterface(p.swIfIndex)
+	if p.pathType != fib_types.FIB_API_PATH_TYPE_NORMAL {
+		// Ze sends none of these, so the type is part of the difference.
+		tb.Str("VPP path type ").Uint32(uint32(p.pathType)).Str(", ")
+	}
+	named := p.swIfIndex != noInterface
 	if p.gateway.IsValid() {
 		tb.Str("next hop ").Str(p.gateway.String())
 		if !named {
 			tb.Str(" looked up in table ").Uint32(p.table)
 		}
 	} else if !named {
-		tb.Str("lookup in table ").Uint32(p.table)
+		tb.Str("lookup in ")
+		p.describeProto(tb)
+		tb.Str("table ").Uint32(p.table)
 	}
 	if named {
 		if p.gateway.IsValid() {
 			tb.Str(", ")
+		} else {
+			p.describeProto(tb)
 		}
 		tb.Str("interface ")
 		if name := names[p.swIfIndex]; name == "" {
@@ -470,5 +457,24 @@ func (p *formPath) describe(tb *textbuf.Buffer, names map[uint32]string) {
 	tb.Str(", labels")
 	for _, label := range p.labels {
 		tb.Byte(' ').Uint32(label)
+	}
+}
+
+// describeProto names the protocol of a path without a gateway, apart from IPv4,
+// so that two paths that differ in it alone do not read the same.
+func (p *formPath) describeProto(tb *textbuf.Buffer) {
+	switch p.proto {
+	case fib_types.FIB_API_PATH_NH_PROTO_IP4:
+	case fib_types.FIB_API_PATH_NH_PROTO_IP6:
+		tb.Str("IPv6 ")
+	case fib_types.FIB_API_PATH_NH_PROTO_MPLS:
+		tb.Str("MPLS ")
+	case fib_types.FIB_API_PATH_NH_PROTO_ETHERNET:
+		tb.Str("Ethernet ")
+	case fib_types.FIB_API_PATH_NH_PROTO_BIER:
+		tb.Str("BIER ")
+	default:
+		// VPP's protocol set is open.
+		tb.Str("protocol ").Uint32(uint32(p.proto)).Byte(' ')
 	}
 }

@@ -15,6 +15,8 @@ package fibvpp
 
 import (
 	"cmp"
+	"errors"
+	"fmt"
 	"net/netip"
 	"slices"
 	"sync/atomic"
@@ -35,6 +37,9 @@ const (
 	driftAbsent = "absent"
 	// driftLongRead names the read for the alive test of the connection.
 	driftLongRead = "fib-vpp-drift"
+	// hiddenLookupsMax bounds the routes one check asks VPP for by their prefix,
+	// one request each.
+	hiddenLookupsMax = 1024
 )
 
 // driftGate runs one drift check at a time. It MUST outlive every writer: a
@@ -135,8 +140,9 @@ func (f *fibVPP) checkDrift() rpc.DriftCheckOutput {
 
 // beginDriftCheck starts the check on both records, or answers why Ze's own view
 // is not settled enough to compare. It leaves out what another report covers: a
-// route that failed, and a label a previous run left. The caller MUST end both
-// records after a check that began.
+// route that failed, and a label a previous run left. It also leaves out the IP
+// route under a steered prefix, because steering is ahead of Ze's source and hides
+// it from every dump. The caller MUST end both records after a check that began.
 func (f *fibVPP) beginDriftCheck() string {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
@@ -155,9 +161,14 @@ func (f *fibVPP) beginDriftCheck() string {
 	if !f.labelTableReady {
 		return "MPLS table 0 was not created yet"
 	}
-	routes := make([]ipRouteKey, 0, len(f.routeFailures))
+	routes := make([]ipRouteKey, 0, len(f.routeFailures)+len(f.srv6Installed))
 	for key := range f.routeFailures {
 		routes = append(routes, ipRouteKey{table: key.table, prefix: key.prefix})
+	}
+	for key, steered := range f.srv6Installed {
+		if steered {
+			routes = append(routes, ipRouteKey{table: key.table, prefix: key.prefix})
+		}
 	}
 	labels := slices.Clone(f.labelStale)
 	for position := range f.labelSweepFailures {
@@ -169,23 +180,20 @@ func (f *fibVPP) beginDriftCheck() string {
 }
 
 // compareWithVPP reads both tables from ch and collects what differs. Each route
-// is judged as it arrives. Nothing here waits for the writer's lock: GoVPP drops
-// a reply that is not read within 100 ms, and a dropped one would look like a
-// missing route.
+// is judged as it arrives. Nothing here waits for the writer's lock or sends a
+// request during a dump: GoVPP drops a reply that is not read within 100 ms, and a
+// dropped one would look like a missing route.
 func (f *fibVPP) compareWithVPP(ch api.Channel, found *driftFindings) (checked int, settled bool, err error) {
 	routes := f.routes
 	scratch := make([]byte, 0, 256)
 	err = dumpSourceRoutes(ch, routes.id, func(key ipRouteKey, route *ip.IPRouteV2) {
-		// VPP answers with the paths of the source it prefers for the prefix.
-		// Those of another source say nothing about Ze's.
-		ours := route.Src == routes.id
-		var got []byte
-		if ours {
-			form, readable := routeForm(scratch[:0], route.Paths, false)
-			if readable {
-				got = form
-			}
+		// VPP gives the paths of the source it prefers for the prefix, and those of
+		// another one say nothing about Ze's. The route then counts as not listed,
+		// and hiddenRoute finds the other source.
+		if route.Src != routes.id {
+			return
 		}
+		got := routeForm(scratch[:0], route.Paths)
 		at := driftPosition{number: key.table, prefix: key.prefix}
 		verdict, want := routes.sent.listed(key, got)
 		switch verdict {
@@ -211,10 +219,7 @@ func (f *fibVPP) compareWithVPP(ch api.Channel, found *driftFindings) (checked i
 		return 0, false, err
 	}
 	err = dumpLabelTable(ch, func(position labelPosition, route *mpls.MplsRoute) {
-		var got []byte
-		if form, readable := routeForm(scratch[:0], route.MrPaths, position.eos == 1); readable {
-			got = form
-		}
+		got := routeForm(scratch[:0], route.MrPaths)
 		at := driftPosition{label: true, number: position.inLabel, eos: position.eos}
 		verdict, want := routes.sentLabels.listed(position, got)
 		switch verdict {
@@ -232,14 +237,99 @@ func (f *fibVPP) compareWithVPP(ch api.Channel, found *driftFindings) (checked i
 	if err != nil {
 		return 0, false, err
 	}
-	routesJudged, routesSettled := routes.sent.finish(func(key ipRouteKey, want string) {
-		found.add(driftPosition{number: key.table, prefix: key.prefix}, drift.KindMissing, want, nil)
-	})
-	labelsJudged, labelsSettled := routes.sentLabels.finish(func(position labelPosition, want string) {
+	routesJudged, err := judgeUnlisted(ch, routes, found)
+	if err != nil {
+		return 0, false, err
+	}
+	labelsJudged := routes.sentLabels.finish(func(position labelPosition, want string) {
 		at := driftPosition{label: true, number: position.inLabel, eos: position.eos}
 		found.add(at, drift.KindMissing, want, nil)
 	})
-	return routesJudged + labelsJudged, routesSettled && labelsSettled, nil
+	settled = routes.sent.settled() && routes.sentLabels.settled()
+	return routesJudged + labelsJudged, settled, nil
+}
+
+// unlistedRoute is a route Ze sent that VPP did not list under Ze's source.
+type unlistedRoute struct {
+	key  ipRouteKey
+	want string
+}
+
+// judgeUnlisted reports each IP route VPP did not list as missing, unless another
+// source hides it, and answers how many routes the check judged. A hidden route is
+// not one of them: VPP does not say whether it holds it. More unlisted routes than
+// hiddenLookupsMax are an outage, and all of them count as missing.
+func judgeUnlisted(ch api.Channel, routes *routeSource, found *driftFindings) (judged int, err error) {
+	missing := func(route unlistedRoute) {
+		at := driftPosition{number: route.key.table, prefix: route.key.prefix}
+		found.add(at, drift.KindMissing, route.want, nil)
+	}
+	var unlisted []unlistedRoute
+	judged = routes.sent.finish(func(key ipRouteKey, want string) {
+		route := unlistedRoute{key: key, want: want}
+		if len(unlisted) > hiddenLookupsMax {
+			missing(route)
+			return
+		}
+		unlisted = append(unlisted, route)
+	})
+	if len(unlisted) == 0 {
+		return judged, nil
+	}
+	if len(unlisted) > hiddenLookupsMax {
+		for _, route := range unlisted {
+			missing(route)
+		}
+		return judged, nil
+	}
+	priorities, err := fibSourcePriorities(ch)
+	if err != nil {
+		return 0, err
+	}
+	for _, route := range unlisted {
+		hidden, err := hiddenRoute(ch, routes, route.key, priorities)
+		if err != nil {
+			return 0, err
+		}
+		// The writer notes a route before it changes it, so an answer that came
+		// after a change is never taken for one about the route as it was sent.
+		if routes.sent.movedSince(route.key) {
+			hidden = true
+		}
+		if hidden {
+			judged--
+			continue
+		}
+		missing(route)
+	}
+	return judged, nil
+}
+
+// hiddenRoute reports whether another source than Ze's forwards exactly the prefix
+// of key, so that VPP does not say whether Ze's route is there. VPP forwards by the
+// source with the lowest priority: one behind Ze's proves that Ze's is gone. Such
+// an entry is for example the one VPP keeps for a gateway that other routes use.
+func hiddenRoute(ch api.Channel, routes *routeSource, key ipRouteKey, priorities map[uint8]uint8) (bool, error) {
+	req := &ip.IPRouteLookupV2{TableID: key.table, Exact: 1, Prefix: toVPPPrefix(key.prefix)}
+	reply := &ip.IPRouteLookupV2Reply{}
+	if err := ch.SendRequest(req).ReceiveReply(reply); err != nil {
+		if errors.Is(err, api.NO_SUCH_ENTRY) {
+			return false, nil
+		}
+		if isNoSuchFIB(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("ip_route_lookup_v2 %s table %d: %w", key.prefix, key.table, err)
+	}
+	if reply.Route.Src == routes.id {
+		return false, nil
+	}
+	priority, known := priorities[reply.Route.Src]
+	if !known {
+		return false, fmt.Errorf("ip_route_lookup_v2 %s table %d: VPP answers with source %d, which fib_source_dump does not list",
+			key.prefix, key.table, reply.Route.Src)
+	}
+	return priority <= routes.priority, nil
 }
 
 // driftPosition names one checked route: a prefix in the IP table number, or an
@@ -273,7 +363,8 @@ func (p driftPosition) subject() string {
 	return tb.String()
 }
 
-// driftItem is one divergence. want and got are forms, empty where there is none.
+// driftItem is one divergence. want and got are forms: want is unset for an extra
+// route, and got for a missing one.
 type driftItem struct {
 	at   driftPosition
 	kind drift.Kind
@@ -309,11 +400,8 @@ func (d *driftFindings) named(ch api.Channel) ([]rpc.DriftFinding, error) {
 	needsNames := false
 	for i := range d.kept {
 		for _, form := range [2]string{d.kept[i].want, d.kept[i].got} {
-			if form == "" {
-				continue
-			}
 			for _, path := range formPaths(form) {
-				if hasExplicitInterface(path.swIfIndex) {
+				if path.swIfIndex != noInterface {
 					needsNames = true
 				}
 			}
@@ -335,13 +423,11 @@ func (d *driftFindings) named(ch api.Channel) ([]rpc.DriftFinding, error) {
 			Expected: driftAbsent,
 			Actual:   driftAbsent,
 		}
-		if item.want != "" {
+		if item.kind != drift.KindExtra {
 			finding.Expected = describeForm(item.want, names)
 		}
-		if item.got != "" {
+		if item.kind != drift.KindMissing {
 			finding.Actual = describeForm(item.got, names)
-		} else if item.kind == drift.KindExtra {
-			finding.Actual = "present, with paths Ze cannot read"
 		}
 		findings = append(findings, finding)
 	}

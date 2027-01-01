@@ -331,7 +331,7 @@ func (b *govppMPLSBackend) sendLabelRoute(add bool, route mpls.MplsRoute) error 
 		return err
 	}
 	if add {
-		sent.added(position, route.MrPaths, route.MrEos == 1)
+		sent.added(position, route.MrPaths)
 	} else {
 		sent.removed(position)
 	}
