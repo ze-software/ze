@@ -5,6 +5,8 @@
 // Related: doctor_route.go -- the fib-vpp-stale-routes check reports what the sweep could not do
 // Related: route_failure.go -- claims a wanted route that failed, so the sweep keeps it
 // Related: doctor_source_order.go -- reports a source VPP prefers to this one
+// Related: drift_record.go -- what sendRoute records of each route
+// Related: drift.go -- compares the routes of this source with that record
 //
 // VPP keeps its FIB when Ze stops, so the IP routes and labeled pushes a
 // previous fib-vpp writer installed keep forwarding after a Ze restart. A
@@ -84,6 +86,12 @@ type routeSource struct {
 	// IP tables could not be read, for the doctor check.
 	failures map[ipRouteKey]error
 	dumpErr  error
+
+	// sent is what VPP acknowledged of the IP routes and labeled pushes of this
+	// run, and sentLabels of its label routes, which have no source in VPP. The
+	// drift check compares them with what VPP lists.
+	sent       sentRecord[ipRouteKey]
+	sentLabels sentRecord[labelPosition]
 }
 
 // openRouteSource finds fibSourceName among VPP's FIB sources, or registers
@@ -152,12 +160,32 @@ func (s *routeSource) sendRoute(op string, isAdd bool, key ipRouteKey, paths []f
 			Paths:   paths,
 		},
 	}
+	s.sent.moving(key)
 	reply := &ip.IPRouteAddDelV2Reply{}
 	if err := s.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return mutationError(op, err)
+		err = mutationError(op, err)
+		s.sent.failed(key, isAdd, err)
+		return err
+	}
+	if isAdd {
+		s.sent.added(key, paths, false)
+	} else {
+		s.sent.removed(key)
 	}
 	s.claim(key)
 	return nil
+}
+
+// leftover reports whether key is a route a previous run left in VPP, one the
+// sweep could not remove included.
+func (s *routeSource) leftover(key ipRouteKey) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, stale := s.stale[key]; stale {
+		return true
+	}
+	_, failed := s.failures[key]
+	return failed
 }
 
 // claim takes key out of the leftovers, because this run decides the route now,
@@ -166,6 +194,7 @@ func (s *routeSource) claim(key ipRouteKey) bool {
 	if s == nil {
 		return false
 	}
+	s.sent.moving(key)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, stale := s.stale[key]
@@ -175,11 +204,13 @@ func (s *routeSource) claim(key ipRouteKey) bool {
 	return stale || failed
 }
 
-// purgeTable removes every leftover and sweep-failure entry tracked for table.
+// purgeTable removes every leftover, sweep-failure and sent-route entry tracked
+// for table.
 func (s *routeSource) purgeTable(table uint32) {
 	if s == nil {
 		return
 	}
+	s.sent.forget(func(key ipRouteKey) bool { return key.table == table })
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for k := range s.stale {

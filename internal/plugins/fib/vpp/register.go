@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/core"
 
 	"github.com/ze-software/ze/internal/component/config/segmentrouting"
@@ -73,8 +74,9 @@ func init() {
 		DataPlane:   "vpp",
 		// The families this plugin programs. It has no PreservesForwardingState: a
 		// VPP in its systemd unit keeps its routes while ze restarts, but nothing
-		// checks which ones it kept. So where this plugin runs no neighbor is told
-		// that they were kept, also when another writer beside it keeps its own routes.
+		// checks at the start which ones it kept. The drift check (drift.go) runs
+		// later. So where this plugin runs no neighbor is told that they were kept,
+		// also when another writer beside it keeps its own routes.
 		ForwardingStateFamilies: []family.Family{family.IPv4Unicast, family.IPv6Unicast},
 		YANG:                    fibvppyang.ZeFibVPPConf,
 		Sends:                   fibVPPSends(),
@@ -452,6 +454,14 @@ func runFibVPPWithOpeners(conn net.Conn, openWriter writerOpener, openAdopted ad
 		return answerDoctorCheck(name, f, cause)
 	})
 
+	var drifts driftGate
+	p.OnDriftCheck(func(_ string) (rpc.DriftCheckOutput, error) {
+		fibMu.Lock()
+		f, cause := fib, unreachable
+		fibMu.Unlock()
+		return drifts.check(f, cause), nil
+	})
+
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, engineRegistration())
@@ -464,7 +474,8 @@ func runFibVPPWithOpeners(conn net.Conn, openWriter writerOpener, openAdopted ad
 }
 
 // engineRegistration is the Stage 1 registration the runner sends: the config
-// it wants, the commands it serves and the runtime doctor checks it answers.
+// it wants, the commands it serves, and the runtime doctor checks and the drift
+// check it answers.
 func engineRegistration() *sdk.Registration {
 	return &sdk.Registration{
 		WantsConfig:  []string{configRoot},
@@ -482,6 +493,7 @@ func engineRegistration() *sdk.Registration {
 			refusedRoutesCheckDecl, routeFailuresCheckDecl, sourcePriorityCheckDecl, linuxRoutesCheckDecl,
 			noWriterCheckDecl,
 		},
+		DriftSubsystems: []string{driftSubsystem},
 	}
 }
 
@@ -598,7 +610,27 @@ func openFibVPPWriterWithMarks(connector *vppcomp.Connector, table uint32, store
 		return nil, fmt.Errorf("fib-vpp: open a GoVPP channel: %w; run 'ze doctor' to see "+
 			"why VPP is not answering", err)
 	}
-	return openFibVPPWriterOnWithMarks(newWriterChannel(ch, connectionLostSince(connector, generation)), table, store, locators, connector.BeginLongRead, marks)
+	lost := connectionLostSince(connector, generation)
+	f, err := openFibVPPWriterOnWithMarks(newWriterChannel(ch, lost), table, store, locators, connector.BeginLongRead, marks)
+	if err != nil {
+		return nil, err
+	}
+	f.openCheckChannel = checkChannelOpener(connector.NewChannel, lost)
+	return f, nil
+}
+
+// checkChannelOpener opens the channel of one drift check beside the writer's. It
+// keeps the writer's lost, so a check never reads another connection than the one
+// its writer programs.
+func checkChannelOpener(open func() (api.Channel, error), lost func() bool) func() (*writerChannel, error) {
+	return func() (*writerChannel, error) {
+		ch, err := open()
+		if err != nil {
+			return nil, fmt.Errorf("fib-vpp: open a GoVPP channel for the drift check: %w", err)
+		}
+		ch.SetReplyTimeout(vppReplyTimeout())
+		return newWriterChannel(ch, lost), nil
+	}
 }
 
 // openFibVPPWriterOn is openFibVPPWriter on an open channel. It bounds every
@@ -629,6 +661,7 @@ func openFibVPPWriterOnWithMarks(ch *writerChannel, table uint32, store srv6Stat
 	}
 	f := newFibVPP(newGovppBackend(ch, table, routes))
 	f.routes = routes
+	f.beginLongRead = beginLongRead
 	f.adoptedMark = marks
 	f.mplsBackend = newGovppMPLSBackend(ch, table, routes)
 	f.srv6TableID = table

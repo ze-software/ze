@@ -88,7 +88,7 @@ A VPP that runs on without Ze keeps its FIB, and `fib-vpp` does not flush on sto
 routes a previous writer installed keep forwarding after a restart. The writer
 removes them with `fib-kernel`'s stale-mark-then-sweep. This is about a VPP in its
 systemd unit when Ze restarts as planned, and about any VPP whose Ze was killed. A stop of
-Ze ends VPP, and its FIB goes with it. `fib-vpp`
+Ze ends VPP, and its FIB goes with it. At the start `fib-vpp`
 does not compare what VPP kept with what Ze installed, so it has no
 `PreservesForwardingState`, and BGP claims no preserved forwarding for a router that
 runs it.
@@ -311,7 +311,7 @@ The writer sets a reply timeout on its GoVPP channel before the first request.
 GoVPP's own default is 0, which means no bound, and the writer waits for replies
 under the lifecycle lock. `ze.fib.vpp.reply-timeout` sets it: 10 seconds by
 default, held between 1 second and 60 seconds. `ze_fibvpp_reply_timeouts_total`
-counts each request of the writer that VPP left unanswered.
+counts each request of the writer, and of its drift check, that VPP left unanswered.
 <!-- source: internal/plugins/fib/vpp/register.go -- openFibVPPWriterOn -->
 <!-- source: internal/plugins/fib/vpp/reply_timeout.go -- vppReplyTimeout, countReplyTimeout -->
 <!-- test: internal/plugins/fib/vpp/table_pending_test.go TestFibVPPWriterBoundsEveryReply -->
@@ -336,6 +336,67 @@ came. `mutationError` tells them apart. Only a missing or unreadable answer carr
 IP route (`docs/architecture/fib/fib-depth-4-srv6.md`, "Ownership and restart").
 <!-- source: internal/plugins/fib/vpp/reply_timeout.go -- mutationError, errVPPMutationUncertain -->
 <!-- test: internal/plugins/fib/vpp/routesource_test.go TestFibRefusalIsNotUncertain -->
+
+## The drift check
+
+`show system drift` compares VPP with what Ze installed, under the subsystem
+`fib-vpp`. The check lists the routes of `ze-fib-vpp` in every IP table, then MPLS
+table 0 ([mpls-kernel.md](../mpls/mpls-kernel.md#the-drift-check-of-label-entries-on-vpp)),
+and reports each route that is missing, extra, or has other paths. It changes
+nothing in VPP.
+
+**VPP stops forwarding while it lists an IP table.** `ip_route_v2_dump` holds the
+worker barrier for its whole run. A measured 1,000,000 IPv4 routes and 600 tables took
+4.5 seconds ([vpp-deployment-reference.md](../../research/vpp-deployment-reference.md),
+"Facts"). Everything that runs the check has this cost: the command, `show doctor`,
+and the background sweep of `system diagnostics drift-interval`. The declared long
+read keeps the alive test from taking the silence for a loss. It does not shorten it.
+The plugin answers one callback at a time, so a commit also waits for the check.
+
+**What is compared.** `sendRoute` and `sendLabelRoute` record the paths of every add
+VPP acknowledged, as they were sent, and drop the record when VPP acknowledges the
+removal. The record is the paths and not the change, because an interface is resolved
+when the route is sent. It costs about 100 bytes for each route, and routes with the
+same paths share one copy of them. Ze judges each listed route as it arrives and keeps
+no list.
+
+A difference counts only in a field that a live VPP is known to give back as Ze sent it:
+
+| Path Ze sent | Compared |
+|--------------|----------|
+| A gateway through a named interface, labeled or not | gateway, interface, labels in order, primary or backup |
+| A label popped into the table of a network instance, at the bottom of the stack | the table |
+| A gateway without an interface, an interface without a gateway, a lookup in another table, a discard | only that the route is there |
+
+The order of the paths and their weight never count. A route with one path of the last
+kind is judged by its presence alone. So is a route that VPP answers with another source
+than `ze-fib-vpp`, because the paths are then those of the source VPP prefers.
+
+**What is left out.** A leftover of a previous run, a route or label VPP would not
+remove, and a route that failed have their own doctor checks. A route VPP did not answer
+for is unknown. SRv6 steering is not under `ze-fib-vpp`, so this check does not cover it
+and never lists it as extra.
+
+**When Ze cannot tell, the answer is `unavailable` and never `clean`**: no writer, no
+connection or another one, a system RIB that did not answer the first replay, routes that
+wait in the batcher, no MPLS table 0, or a check that still runs. A connection lost or a
+writer replaced during the check gives the same answer. Any other failed dump is an
+`error` with its cause.
+
+**Its own channel.** A GoVPP channel carries one request at a time, so a dump on the
+writer's would stop route programming until VPP had listed every table. The check opens a
+channel, closes it at the end, and gives it the reply bound and the connection number of
+the writer. The routes that change meanwhile are noted before they are sent and are not
+judged. More than 65,536 of them, or a table that leaves VPP, make the answer
+`unavailable`.
+
+Findings are in order of table and prefix, then of label. 64 are listed, and
+`drifted-count` counts all.
+<!-- source: internal/plugins/fib/vpp/drift.go -- driftGate, checkDrift, beginDriftCheck, compareWithVPP, driftFindings -->
+<!-- source: internal/plugins/fib/vpp/drift_record.go -- sentRecord, routeForm, appendPath, describeForm -->
+<!-- source: internal/plugins/fib/vpp/routesource.go -- sendRoute, dumpSourceRoutes, leftover -->
+<!-- source: internal/plugins/fib/vpp/register.go -- runFibVPPWithOpeners, engineRegistration, checkChannelOpener -->
+<!-- test: internal/plugins/fib/vpp/drift_test.go TestFibVPPIPAndMPLSDrift, TestFibVPPDriftFollowsTheWriter, TestFibVPPDriftLeavesOutWhatIsReportedElsewhere, TestFibVPPDriftUnavailable, TestFibVPPDriftDumpFailure, TestFibVPPDriftChangeDuringTheDump, TestFibVPPDriftSingleFlight, TestFibVPPDriftCap, TestFibVPPDriftCheckWiring -->
 
 ## A route VPP did not take
 

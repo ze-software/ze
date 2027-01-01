@@ -2,6 +2,7 @@
 // Related: backend.go -- vppBackend interface extended with MPLS methods
 // Related: fibvpp.go -- processEvent dispatches to MPLS when labels present
 // Related: mplsentry.go -- (mpls-fib, entry) consumer that calls the label routes
+// Related: drift.go -- compares MPLS table 0 with what sendLabelRoute recorded
 
 package fibvpp
 
@@ -276,25 +277,37 @@ const reservedLabelsMax = 15
 // a Ze writer can have installed. A multicast route is never one, because
 // fib-vpp installs none.
 func (b *govppMPLSBackend) dumpLabelRoutes() ([]labelPosition, error) {
-	dump := b.ch.SendMultiRequest(&mpls.MplsRouteDump{Table: mpls.MplsTable{MtTableID: mplsTableZero}})
 	var positions []labelPosition
+	err := dumpLabelTable(b.ch, func(position labelPosition, _ *mpls.MplsRoute) {
+		positions = append(positions, position)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return positions, nil
+}
+
+// dumpLabelTable calls each with every route of MPLS table 0 that dumpLabelRoutes
+// keeps. route is valid during the call only.
+func dumpLabelTable(ch api.Channel, each func(position labelPosition, route *mpls.MplsRoute)) error {
+	dump := ch.SendMultiRequest(&mpls.MplsRouteDump{Table: mpls.MplsTable{MtTableID: mplsTableZero}})
 	for {
 		details := &mpls.MplsRouteDetails{}
 		last, err := dump.ReceiveReply(details)
 		if err != nil {
-			return nil, fmt.Errorf("mpls MplsRouteDump table 0: %w", err)
+			return fmt.Errorf("mpls MplsRouteDump table 0: %w", err)
 		}
 		if last {
-			return positions, nil
+			return nil
 		}
-		route := details.MrRoute
+		route := &details.MrRoute
 		if route.MrIsMulticast {
 			continue
 		}
 		if route.MrLabel <= reservedLabelsMax {
 			continue
 		}
-		positions = append(positions, labelPosition{inLabel: route.MrLabel, eos: route.MrEos})
+		each(labelPosition{inLabel: route.MrLabel, eos: route.MrEos}, route)
 	}
 }
 
@@ -303,15 +316,35 @@ func (b *govppMPLSBackend) delLabelRoute(p labelPosition) error {
 	return b.sendLabelRoute(false, mpls.MplsRoute{MrTableID: mplsTableZero, MrLabel: p.inLabel, MrEos: p.eos})
 }
 
+// sendLabelRoute adds or removes one label route, and records what VPP then holds.
 func (b *govppMPLSBackend) sendLabelRoute(add bool, route mpls.MplsRoute) error {
+	sent := b.sentLabels()
+	position := labelPosition{inLabel: route.MrLabel, eos: route.MrEos}
+	sent.moving(position)
 	req := &mpls.MplsRouteAddDel{MrIsAdd: add, MrRoute: route}
 	reply := &mpls.MplsRouteAddDelReply{}
 	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
 		var op textbuf.Buffer
 		op.Str("mpls MplsRouteAddDel label ").Uint32(route.MrLabel).Str(" eos ").Uint32(uint32(route.MrEos))
-		return mutationError(op.String(), err)
+		err = mutationError(op.String(), err)
+		sent.failed(position, add, err)
+		return err
+	}
+	if add {
+		sent.added(position, route.MrPaths, route.MrEos == 1)
+	} else {
+		sent.removed(position)
 	}
 	return nil
+}
+
+// sentLabels is the record of the label routes VPP holds, or nil, which records
+// nothing, for a backend without a source.
+func (b *govppMPLSBackend) sentLabels() *sentRecord[labelPosition] {
+	if b.source == nil {
+		return nil
+	}
+	return &b.source.sentLabels
 }
 
 // labelRouteFor builds the VPP route of r at one stack position.

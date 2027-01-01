@@ -129,6 +129,17 @@ func (b *routeBatcher) state() (int, time.Time) {
 	return b.lenLocked(), b.firstAt
 }
 
+// busy reports whether a route waits to be sent to VPP or is being sent. A writer
+// without a batcher sends each route as it comes.
+func (b *routeBatcher) busy() bool {
+	if b == nil {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.draining || b.lenLocked() > 0
+}
+
 // enqueueOrDirect either authorizes the caller to dispatch changes directly
 // (when batch-size is 1 and nothing is queued or in flight) or appends and
 // coalesces changes into the queue and wakes fibVPP.run.

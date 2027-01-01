@@ -1692,7 +1692,21 @@ Three places expose VPP state through ze:
    they do not show that VPP is down.
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- showInstalled -->
 <!-- source: internal/plugins/fib/vpp/register.go -- answerShowFibVPP -->
-3. **The `show vpp` commands.** `show vpp` reports structured VPP lifecycle
+3. **The `show system drift` command.** `show fib vpp` answers what Ze believes.
+   `show system drift | limit subsystem fib-vpp` asks VPP, and lists each IP route,
+   labeled route and label entry that is `missing`, `extra`, or has another next hop,
+   interface or label (`mismatch`). It answers `unavailable` while Ze cannot tell, for
+   example before VPP connects or while routes wait to be sent. It does not check
+   SRv6 service routes. A route whose next hop names no interface, and a discard route,
+   are checked for their presence only.
+
+   VPP stops forwarding while it lists its routes: about 4.5 seconds for 1,000,000
+   routes, and less for a smaller table. Ze also runs this check in the background,
+   every `system diagnostics drift-interval` seconds. On a router with a large table,
+   `set system diagnostics drift-interval 0` stops the background runs.
+<!-- source: internal/plugins/fib/vpp/drift.go -- checkDrift, compareWithVPP -->
+<!-- source: internal/plugins/fib/vpp/drift_record.go -- appendPath -->
+4. **The `show vpp` commands.** `show vpp` reports structured VPP lifecycle
    and stats-segment telemetry status across CLI, SSH, web, REST, gRPC, and
    MCP; the `runtime` and `trace` subcommands run VPP CLI commands and return
    their text in `output` (requiring a running VPP).

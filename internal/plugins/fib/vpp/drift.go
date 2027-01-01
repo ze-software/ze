@@ -1,0 +1,349 @@
+// Design: docs/architecture/fib/fib-vpp-route-ownership.md -- the drift check of the routes and labels in VPP
+// Related: drift_record.go -- what Ze records of each route it sent, and how two routes compare
+// Related: register.go -- registers the check as the fib-vpp drift subsystem
+// Related: routesource.go -- the dump of Ze's source, and the leftovers this check leaves out
+// Related: mpls.go -- the dump of MPLS table 0
+//
+// The check reads the routes of Ze's FIB source in every IP table, and MPLS
+// table 0, and compares them with what VPP acknowledged. It changes nothing in
+// VPP. VPP stops forwarding while it lists an IP table, for as long as the table
+// takes: ip_route_v2_dump holds the worker barrier.
+//
+// SRv6 steering is not under Ze's source, so it is neither checked nor taken for
+// an unknown route.
+package fibvpp
+
+import (
+	"cmp"
+	"net/netip"
+	"slices"
+	"sync/atomic"
+
+	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/ip"
+	"go.fd.io/govpp/binapi/mpls"
+
+	"github.com/ze-software/ze/internal/core/drift"
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
+const (
+	// driftSubsystem is the name `show system drift` lists this check under.
+	driftSubsystem = "fib-vpp"
+	// driftAbsent is what a finding says of the side that has no route.
+	driftAbsent = "absent"
+	// driftLongRead names the read for the alive test of the connection.
+	driftLongRead = "fib-vpp-drift"
+)
+
+// driftGate runs one drift check at a time. It MUST outlive every writer: a
+// check whose caller stopped waiting still reads VPP, and a second one would add
+// its dump to the first. Safe for concurrent use.
+type driftGate struct {
+	running atomic.Bool
+}
+
+// check answers the drift check of f, the current writer, or says why there is
+// nothing to compare. unreachable is why there is no writer.
+func (g *driftGate) check(f *fibVPP, unreachable error) rpc.DriftCheckOutput {
+	if !g.running.CompareAndSwap(false, true) {
+		return driftUnavailable("an earlier check still reads VPP")
+	}
+	defer g.running.Store(false)
+	if f == nil {
+		if unreachable != nil {
+			return driftUnavailable(unreachable.Error())
+		}
+		return driftUnavailable("fib-vpp has not opened its VPP writer yet")
+	}
+	return f.checkDrift()
+}
+
+// driftUnavailable answers that nothing was compared, and why.
+func driftUnavailable(why string) rpc.DriftCheckOutput {
+	return rpc.DriftCheckOutput{
+		Subsystem: driftSubsystem,
+		Status:    string(drift.StatusUnavailable),
+		Findings:  []rpc.DriftFinding{},
+		Error:     why,
+	}
+}
+
+// checkDrift compares the routes and labels VPP holds with what it acknowledged.
+// It reads VPP through a channel of its own, so route programming goes on
+// meanwhile: the writer's channel carries one request at a time. The caller MUST
+// run one check at a time (driftGate).
+func (f *fibVPP) checkDrift() rpc.DriftCheckOutput {
+	// A writer over a mock backend holds no VPP to read.
+	if f.openCheckChannel == nil {
+		return driftUnavailable("the fib-vpp writer holds no VPP connection")
+	}
+	ch, err := f.openCheckChannel()
+	if err != nil {
+		return driftUnavailable(err.Error())
+	}
+	defer ch.Close()
+	if ch.lost() {
+		return driftUnavailable(errConnectionLost.Error())
+	}
+	if why := f.beginDriftCheck(); why != "" {
+		return driftUnavailable(why)
+	}
+	defer f.routes.sent.end()
+	defer f.routes.sentLabels.end()
+	if f.beginLongRead != nil {
+		defer f.beginLongRead(driftLongRead)()
+	}
+
+	found := driftFindings{}
+	checked, settled, err := f.compareWithVPP(ch, &found)
+	var named []rpc.DriftFinding
+	if err == nil {
+		named, err = found.named(ch)
+	}
+	if ch.lost() {
+		return driftUnavailable("the connection to VPP was lost during the check")
+	}
+	if f.isRetired() {
+		return driftUnavailable("the fib-vpp writer was replaced during the check")
+	}
+	if err != nil {
+		return rpc.DriftCheckOutput{
+			Subsystem: driftSubsystem,
+			Status:    string(drift.StatusError),
+			Findings:  []rpc.DriftFinding{},
+			Error:     err.Error(),
+		}
+	}
+	if !settled {
+		return driftUnavailable("too many routes changed during the check")
+	}
+	status := drift.StatusClean
+	if found.total > 0 {
+		status = drift.StatusDrifted
+	}
+	return rpc.DriftCheckOutput{
+		Subsystem: driftSubsystem,
+		Status:    string(status),
+		Checked:   checked,
+		Drifted:   found.total,
+		Truncated: found.total > drift.MaxFindingsPerSubsystem,
+		Findings:  named,
+	}
+}
+
+// beginDriftCheck starts the check on both records, or answers why Ze's own view
+// is not settled enough to compare. It leaves out what another report covers: a
+// route that failed, and a label a previous run left. The caller MUST end both
+// records after a check that began.
+func (f *fibVPP) beginDriftCheck() string {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if f.retired {
+		return "the fib-vpp writer was replaced"
+	}
+	if f.routes == nil {
+		return "the fib-vpp writer holds no VPP FIB source"
+	}
+	if !f.replayCompleted.Load() {
+		return "the system RIB has not passed every route on yet"
+	}
+	if f.batcher.busy() {
+		return "routes wait to be sent to VPP"
+	}
+	if !f.labelTableReady {
+		return "MPLS table 0 was not created yet"
+	}
+	routes := make([]ipRouteKey, 0, len(f.routeFailures))
+	for key := range f.routeFailures {
+		routes = append(routes, ipRouteKey{table: key.table, prefix: key.prefix})
+	}
+	labels := slices.Clone(f.labelStale)
+	for position := range f.labelSweepFailures {
+		labels = append(labels, position)
+	}
+	f.routes.sent.begin(routes)
+	f.routes.sentLabels.begin(labels)
+	return ""
+}
+
+// compareWithVPP reads both tables from ch and collects what differs. Each route
+// is judged as it arrives. Nothing here waits for the writer's lock: GoVPP drops
+// a reply that is not read within 100 ms, and a dropped one would look like a
+// missing route.
+func (f *fibVPP) compareWithVPP(ch api.Channel, found *driftFindings) (checked int, settled bool, err error) {
+	routes := f.routes
+	scratch := make([]byte, 0, 256)
+	err = dumpSourceRoutes(ch, routes.id, func(key ipRouteKey, route *ip.IPRouteV2) {
+		// VPP answers with the paths of the source it prefers for the prefix.
+		// Those of another source say nothing about Ze's.
+		ours := route.Src == routes.id
+		var got []byte
+		if ours {
+			form, readable := routeForm(scratch[:0], route.Paths, false)
+			if readable {
+				got = form
+			}
+		}
+		at := driftPosition{number: key.table, prefix: key.prefix}
+		verdict, want := routes.sent.listed(key, got)
+		switch verdict {
+		case listedFine:
+		case listedUnknown:
+			if routes.leftover(key) {
+				return
+			}
+			// The writer can have claimed the leftover between the two questions,
+			// and it notes the route as moving before it does.
+			if again, _ := routes.sent.listed(key, got); again == listedUnknown {
+				found.add(at, drift.KindExtra, "", got)
+			}
+		case listedDiffers:
+			found.add(at, drift.KindMismatch, want, got)
+		case listedUnspecified:
+			panic("BUG: a listed route was judged without a verdict")
+		default:
+			panic("BUG: unknown verdict of a listed route")
+		}
+	})
+	if err != nil {
+		return 0, false, err
+	}
+	err = dumpLabelTable(ch, func(position labelPosition, route *mpls.MplsRoute) {
+		var got []byte
+		if form, readable := routeForm(scratch[:0], route.MrPaths, position.eos == 1); readable {
+			got = form
+		}
+		at := driftPosition{label: true, number: position.inLabel, eos: position.eos}
+		verdict, want := routes.sentLabels.listed(position, got)
+		switch verdict {
+		case listedFine:
+		case listedUnknown:
+			found.add(at, drift.KindExtra, "", got)
+		case listedDiffers:
+			found.add(at, drift.KindMismatch, want, got)
+		case listedUnspecified:
+			panic("BUG: a listed label was judged without a verdict")
+		default:
+			panic("BUG: unknown verdict of a listed label")
+		}
+	})
+	if err != nil {
+		return 0, false, err
+	}
+	routesJudged, routesSettled := routes.sent.finish(func(key ipRouteKey, want string) {
+		found.add(driftPosition{number: key.table, prefix: key.prefix}, drift.KindMissing, want, nil)
+	})
+	labelsJudged, labelsSettled := routes.sentLabels.finish(func(position labelPosition, want string) {
+		at := driftPosition{label: true, number: position.inLabel, eos: position.eos}
+		found.add(at, drift.KindMissing, want, nil)
+	})
+	return routesJudged + labelsJudged, routesSettled && labelsSettled, nil
+}
+
+// driftPosition names one checked route: a prefix in the IP table number, or an
+// in-label number at one value of the S bit.
+type driftPosition struct {
+	label  bool
+	number uint32
+	prefix netip.Prefix
+	eos    uint8
+}
+
+// compare orders the IP routes by table and prefix, then the labels.
+func (p driftPosition) compare(other driftPosition) int {
+	if p.label != other.label {
+		if other.label {
+			return -1
+		}
+		return 1
+	}
+	return cmp.Or(cmp.Compare(p.number, other.number), p.prefix.Compare(other.prefix), cmp.Compare(p.eos, other.eos))
+}
+
+// subject names the route as an operator finds it in VPP.
+func (p driftPosition) subject() string {
+	var tb textbuf.Buffer
+	if p.label {
+		tb.Str("label ").Uint32(p.number).Str(" eos ").Uint32(uint32(p.eos))
+	} else {
+		tb.Str(p.prefix.String()).Str(" table ").Uint32(p.number)
+	}
+	return tb.String()
+}
+
+// driftItem is one divergence. want and got are forms, empty where there is none.
+type driftItem struct {
+	at   driftPosition
+	kind drift.Kind
+	want string
+	got  string
+}
+
+// driftFindings counts every divergence and keeps the first ones in order of
+// position, so the same drift gives the same findings whatever order VPP lists
+// its routes in. Each position is added once at most.
+type driftFindings struct {
+	total int
+	kept  []driftItem // sorted, at most drift.MaxFindingsPerSubsystem
+}
+
+func (d *driftFindings) add(at driftPosition, kind drift.Kind, want string, got []byte) {
+	d.total++
+	index, _ := slices.BinarySearchFunc(d.kept, at, func(item driftItem, at driftPosition) int {
+		return item.at.compare(at)
+	})
+	if index >= drift.MaxFindingsPerSubsystem {
+		return
+	}
+	d.kept = slices.Insert(d.kept, index, driftItem{at: at, kind: kind, want: want, got: string(got)})
+	if len(d.kept) > drift.MaxFindingsPerSubsystem {
+		d.kept = d.kept[:drift.MaxFindingsPerSubsystem]
+	}
+}
+
+// named words the kept findings. It asks ch for the interface names when a
+// finding holds an interface.
+func (d *driftFindings) named(ch api.Channel) ([]rpc.DriftFinding, error) {
+	needsNames := false
+	for i := range d.kept {
+		for _, form := range [2]string{d.kept[i].want, d.kept[i].got} {
+			if form == "" {
+				continue
+			}
+			for _, path := range formPaths(form) {
+				if hasExplicitInterface(path.swIfIndex) {
+					needsNames = true
+				}
+			}
+		}
+	}
+	var names map[uint32]string
+	if needsNames {
+		var err error
+		if names, err = listInterfaceNames(ch); err != nil {
+			return nil, err
+		}
+	}
+	findings := make([]rpc.DriftFinding, 0, len(d.kept))
+	for i := range d.kept {
+		item := &d.kept[i]
+		finding := rpc.DriftFinding{
+			Subject:  item.at.subject(),
+			Kind:     string(item.kind),
+			Expected: driftAbsent,
+			Actual:   driftAbsent,
+		}
+		if item.want != "" {
+			finding.Expected = describeForm(item.want, names)
+		}
+		if item.got != "" {
+			finding.Actual = describeForm(item.got, names)
+		} else if item.kind == drift.KindExtra {
+			finding.Actual = "present, with paths Ze cannot read"
+		}
+		findings = append(findings, finding)
+	}
+	return findings, nil
+}

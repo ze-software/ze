@@ -4,6 +4,7 @@
 // Detail: tables.go -- the VPP table of each route table
 // Detail: doctor_refused.go -- reports the routes refused for the table they name
 // Detail: route_failure.go -- the record of the routes VPP does not hold as Ze wants them
+// Detail: drift.go -- compares VPP with what it acknowledged
 // Related: ../../../component/sysrib/stalesweep/schedule.go -- when the stale routes of each network instance are swept
 //
 // fib-vpp subscribes to (system-rib, best-change) on the EventBus and programs
@@ -452,7 +453,14 @@ type fibVPP struct {
 	// are installed under, and the record of what a previous writer left
 	// under it (routesource.go). nil for a writer over a mock backend, which
 	// holds no VPP to sweep.
-	routes      *routeSource
+	routes *routeSource
+	// openCheckChannel opens a channel for one drift check, which MUST close it,
+	// and beginLongRead declares that check to the alive test of the connection.
+	// Both are set before the writer is published, and nil for a writer that holds
+	// no connector.
+	openCheckChannel func() (*writerChannel, error)
+	beginLongRead    func(name string) (end func())
+
 	batcher     *routeBatcher
 	backend     vppBackend
 	mplsBackend mplsBackend

@@ -70,8 +70,9 @@ func mutationError(op string, err error) error {
 	return fmt.Errorf("%s: %w: %w", op, errVPPMutationUncertain, err)
 }
 
-// writerChannel is the GoVPP channel of one writer. Every request of the writer
-// goes through it, so it is the one place that counts a missing reply. It also
+// writerChannel is the GoVPP channel of one writer, or of one drift check of it.
+// Every request of the writer goes through one, so it is the one place that counts
+// a missing reply. It also
 // sends nothing once the connection is gone: GoVPP does not notice that, and
 // each request would wait for the whole bound. NOT safe for concurrent use: the
 // writer serializes its requests.

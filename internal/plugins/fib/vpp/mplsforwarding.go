@@ -2,6 +2,7 @@
 // Related: register_mpls_forwarding.go -- registers this reader for the "vpp" data plane
 // Related: mpls.go -- the label routes and labeled IP routes this reader reads back
 // Related: mplsstale.go -- the same MPLS table 0 dump, for the restart sweep
+// Related: drift.go -- names the interfaces of a finding with listInterfaceNames
 //
 // `show mpls forwarding` reads the data plane the config selects. On VPP the
 // swap and pop entries fib-vpp writes live in MPLS table 0, and the label
@@ -22,6 +23,7 @@
 package fibvpp
 
 import (
+	"fmt"
 	"net/netip"
 	"slices"
 
@@ -203,17 +205,27 @@ func dumpPushForwarding(ch api.Channel) ([]vppForwardingRow, error) {
 // row needs it, and such a row's Device stays empty, as a kernel route with
 // no output device does.
 func interfaceNames(ch api.Channel, rows []vppForwardingRow) (map[uint32]string, error) {
-	names := map[uint32]string{noInterface: ""}
 	if !slices.ContainsFunc(rows, func(r vppForwardingRow) bool { return r.swIfIndex != noInterface }) {
-		return names, nil
+		return map[uint32]string{noInterface: ""}, nil
 	}
+	names, err := listInterfaceNames(ch)
+	if err != nil {
+		return nil, opererr.Wrap(err, "the VPP MPLS forwarding table cannot be read: the interface dump failed",
+			"VPP refused or dropped sw_interface_dump, so the egress interfaces cannot be named", forwardingFix)
+	}
+	names[noInterface] = ""
+	return names, nil
+}
+
+// listInterfaceNames lists the name of each VPP interface by sw_if_index.
+func listInterfaceNames(ch api.Channel) (map[uint32]string, error) {
+	names := make(map[uint32]string)
 	dump := ch.SendMultiRequest(&interfaces.SwInterfaceDump{SwIfIndex: interface_types.InterfaceIndex(noInterface)})
 	for {
 		details := &interfaces.SwInterfaceDetails{}
 		last, err := dump.ReceiveReply(details)
 		if err != nil {
-			return nil, opererr.Wrap(err, "the VPP MPLS forwarding table cannot be read: the interface dump failed",
-				"VPP refused or dropped sw_interface_dump, so the egress interfaces cannot be named", forwardingFix)
+			return nil, fmt.Errorf("sw_interface_dump: %w", err)
 		}
 		if last {
 			return names, nil
