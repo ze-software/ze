@@ -6,8 +6,9 @@ how, why it works, and what was proven.
 
 **Status, 2027-01-01:** this is the only way a `ze` that carries VPP starts it, unless
 `ZE_FOLDER` or `--bundle-dir` names a folder. Ze started real VPP this way on amd64, in
-a container without systemd ("Ze itself, without systemd" below). The start under
-systemd, with traffic, is not proven yet.
+a container without systemd ("Ze itself, without systemd" below), and IPsec and WireGuard
+crossed it both ways, also while `ze` was killed. The start under systemd, with traffic, is
+not proven yet.
 
 ## The idea
 
