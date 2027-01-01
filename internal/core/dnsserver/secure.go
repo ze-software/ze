@@ -18,6 +18,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -32,6 +33,7 @@ import (
 
 	"github.com/miekg/dns"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -53,6 +55,11 @@ const (
 	// dohReadHeaderTimeout bounds the header read so a slow-loris client cannot
 	// hold a DoH connection open indefinitely.
 	dohReadHeaderTimeout = 10 * time.Second
+	// A query is at most 64 KB and its answer comes from memory, so a client that
+	// sends, reads or asks nothing for this long does not keep its connection.
+	dohReadTimeout  = 10 * time.Second
+	dohWriteTimeout = 30 * time.Second
+	dohIdleTimeout  = 60 * time.Second
 )
 
 // Listeners is the full desired listener set across every transport a single
@@ -517,8 +524,12 @@ func (m *Manager) bindDoT(ep string, listen netip.AddrPort, tlsConfig *tls.Confi
 	}
 	started := make(chan struct{})
 	srv := &dns.Server{
-		Listener:          tls.NewListener(ln, tlsConfig),
+		Listener:          tls.NewListener(m.limitConnections(ln), tlsConfig),
 		Handler:           m.handler,
+		ReadTimeout:       tcpReadTimeout,
+		WriteTimeout:      tcpWriteTimeout,
+		IdleTimeout:       func() time.Duration { return tcpIdleTimeout },
+		MaxTCPQueries:     tcpQueriesMax,
 		MsgAcceptFunc:     m.opts.MsgAcceptFunc,
 		NotifyStartedFunc: func() { close(started) },
 	}
@@ -544,10 +555,16 @@ func (m *Manager) bindDoH(ep string, listen netip.AddrPort, tlsConfig *tls.Confi
 	if err != nil {
 		return fmt.Errorf("tcp: %w", err)
 	}
-	tlsLn := tls.NewListener(ln, tlsConfig)
+	tlsLn := tls.NewListener(m.limitConnections(ln), tlsConfig)
 	mux := http.NewServeMux()
 	mux.HandleFunc(path, m.dohHandler(tlsLn.Addr()))
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: dohReadHeaderTimeout}
+	srv := &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: dohReadHeaderTimeout,
+		ReadTimeout:       dohReadTimeout,
+		WriteTimeout:      dohWriteTimeout,
+		IdleTimeout:       dohIdleTimeout,
+	}
 	m.httpServers = append(m.httpServers, srv)
 	m.boundSecureAddrs = append(m.boundSecureAddrs, secureAddr{proto: "doh", addr: listen})
 	if m.opts.OnListenerChange != nil {
@@ -598,6 +615,10 @@ func (m *Manager) dohHandler(localAddr net.Addr) http.HandlerFunc {
 			return
 		}
 
+		if err := m.refuseHeader(wire); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		reqMsg := new(dns.Msg)
 		if err := reqMsg.Unpack(wire); err != nil {
 			http.Error(w, "malformed DNS message", http.StatusBadRequest)
@@ -631,6 +652,34 @@ func (m *Manager) dohHandler(localAddr net.Addr) http.HandlerFunc {
 			m.log.Debug("dnsserver: doh response write", logKeyError, werr)
 		}
 	}
+}
+
+// refuseHeader runs the header filter that the UDP, TCP and DoT listeners run
+// before they decode a message, and answers the refusal. Without it one DoH request
+// could carry thousands of questions, and the services answer each one.
+//
+// RFC 1035 Section 4.1.1: the header is ID, flags, QDCOUNT, ANCOUNT, NSCOUNT and
+// ARCOUNT, 16 bits each.
+func (m *Manager) refuseHeader(wire []byte) error {
+	if len(wire) < dnsHeaderOctets {
+		return opererr.New("the DNS message is too short",
+			"a DNS message starts with a header of 12 octets",
+			"send a whole DNS message with one question")
+	}
+	field := func(index int) uint16 { return binary.BigEndian.Uint16(wire[2*index:]) }
+	accept := m.opts.MsgAcceptFunc
+	if accept == nil {
+		accept = dns.DefaultMsgAcceptFunc
+	}
+	action := accept(dns.Header{
+		Id: field(0), Bits: field(1), Qdcount: field(2), Ancount: field(3), Nscount: field(4), Arcount: field(5),
+	})
+	if action != dns.MsgAccept {
+		return opererr.New("the DNS message is not a query this server answers",
+			"its header names another operation, more than one question, or too many records",
+			"send a DNS query with one question")
+	}
+	return nil
 }
 
 // dohRequestBody extracts the wire-format DNS query from a DoH request per RFC

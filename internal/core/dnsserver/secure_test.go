@@ -813,3 +813,72 @@ func TestDoHHandlerWriteFailureCountsMetric(t *testing.T) {
 		t.Errorf("DoH write failure missing Debug diagnostic line:\n%s", logOut)
 	}
 }
+
+// VALIDATES: a DoH request passes the header filter of the other transports, so a
+// message with more than one question is refused before it is decoded.
+// PREVENTS: one 64 KB request asking an authoritative service thousands of
+// questions.
+func TestDoHFiltersTheHeader(t *testing.T) {
+	asked := make(chan int, 4)
+	port, client := startDoH(t, dns.HandlerFunc(func(w dns.ResponseWriter, m *dns.Msg) {
+		asked <- len(m.Question)
+		echoHandler("10.0.0.9").ServeDNS(w, m)
+	}))
+	post := func(wire []byte) int {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, dohURL(port, nil), bytes.NewReader(wire))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", dohContentType)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	many := new(dns.Msg)
+	many.SetQuestion("a.test.", dns.TypeA)
+	for range 1000 {
+		many.Question = append(many.Question, many.Question[0])
+	}
+	wire, err := many.Pack()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := post(wire); got != http.StatusBadRequest {
+		t.Errorf("1001 questions answered %d, want %d", got, http.StatusBadRequest)
+	}
+	if got := post([]byte{1, 2, 3}); got != http.StatusBadRequest {
+		t.Errorf("three octets answered %d, want %d", got, http.StatusBadRequest)
+	}
+	if len(asked) != 0 {
+		t.Errorf("the handler was asked %d questions", <-asked)
+	}
+	if got := post(mustPack(t, "one.test")); got != http.StatusOK {
+		t.Errorf("one question answered %d, want %d", got, http.StatusOK)
+	}
+}
+
+// VALIDATES: each DoH server has a limit on how long a client may send, read and
+// stay idle.
+// PREVENTS: one request, then silence, holding a connection for ever.
+func TestDoHConnectionsEnd(t *testing.T) {
+	srvTLS, _ := testTLSPair(t)
+	mgr := New(testLogger(), echoHandler("10.0.0.9"), Options{})
+	if err := mgr.reconcile(true, Listeners{
+		DoH:       []Endpoint{{IP: netip.MustParseAddr("127.0.0.1"), Port: freePort(t)}},
+		TLSConfig: srvTLS,
+	}, BindLenient); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(mgr.Stop)
+	for _, srv := range mgr.httpServers {
+		for name, limit := range map[string]time.Duration{"read": srv.ReadTimeout, "write": srv.WriteTimeout, "idle": srv.IdleTimeout} {
+			if limit <= 0 {
+				t.Errorf("the %s of a DoH connection has no limit", name)
+			}
+		}
+	}
+}

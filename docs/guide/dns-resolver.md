@@ -109,7 +109,7 @@ All leaves are under `service { dns-resolver { ... } }`.
 | `forward dns-source source` | leaf-list: `configured`, `received` | `configured`, `received` | Where the upstreams come from, in fall-through order. `configured` is `forward server`; `received` is every resolver Ze learned by DHCPv4, DHCPv6, IPCP or RA in the default instance, asked on port 53. Ze does not use a server learned on an interface of a named [network instance](network-instances.md): write a `forward server` for it. `self` and `radius` are refused: the resolver cannot be its own upstream, and it is not a subscriber. |
 | `forward dns-source mode` | `first-usable` or `merge` | `first-usable` (default list only) | Needed once `source` names two classes. |
 | `forward dns-source received-interface` | leaf-list of interfaces | (all) | Takes `received` only from these interfaces, in this order. An interface of a named network instance is refused. |
-| `cache size` | uint32, 0-10000000 | 100000 | The most entries the answer cache holds, and the most the negative cache holds. 0 disables caching. |
+| `cache size` | uint32, 0-10000000 | 100000 | The most entries the answer cache holds, and the most the negative cache holds. Each cache also uses at most 2 KiB of memory for each entry of this number, so large answers leave room for fewer. 0 disables caching. |
 | `cache max-ttl` | seconds | 86400 | The longest time a positive answer stays cached. |
 | `cache max-negative-ttl` | seconds | 3600 | The longest time an NXDOMAIN or no-data answer stays cached. |
 | `timeout` | seconds, 1-60 | 10 | The longest one resolution may take, every upstream included. After it the client gets SERVFAIL. |

@@ -257,30 +257,41 @@ addressable. Assign the config to a local variable first.
 
 ## What one TCP client can hold
 
-Every plain TCP listener runs with explicit per-connection deadlines: 2 seconds
+Every TCP and DoT listener runs with explicit per-connection deadlines: 2 seconds
 to read the first query, 8 seconds idle between queries, 2 seconds to write a
 reply, and at most 128 queries on one connection. These are the miekg/dns
-defaults, set at the call site so a changed library default cannot change Ze.
+defaults, set at the call site so a changed library default cannot change Ze. A DoH
+connection has 10 seconds to send a request, 30 seconds to read the answer and 60
+seconds idle. A stop closes what outlives the drain.
 
 The deadlines bound how long a connection lives, not how many there are.
-`Options.TCPConnMax` caps how many connections each plain TCP listener holds at
-once. A connection accepted past the cap is closed at once, before any handler
-or ACL runs, and counted in `ze_dns_tcp_connection_refused_total`. Closing it
-rather than leaving it in the kernel backlog tells the client at once, so it
-retries elsewhere instead of timing out. A held connection frees its slot when
-it closes.
+`Manager.limitConnections` bounds the number on every TCP, DoT and DoH listener. A
+connection past the bound is closed at once, before any handler or ACL runs, and
+counted in `ze_dns_tcp_connection_refused_total`. Closing it rather than leaving it
+in the kernel backlog tells the client at once, so it retries elsewhere instead of
+timing out. A held connection frees its place when it closes.
 
-Zero means no cap. The authoritative services (as112, geodns) keep zero, so
-their behavior is unchanged: they answer from memory and hold nothing per
-connection beyond the deadlines above. The LAN resolver sets 64
-(`resolverTCPConnMax`), because its ACL is checked per query, after accept, and
-each connection can hold an upstream resolution open. The DoT and DoH
-listeners are not capped by this option.
+| Service | `Options.TCPConnMax` | In all | For one source |
+|---------|----------------------|--------|----------------|
+| as112, geodns | 0 | 4096 | 256, for each IPv4 address or IPv6 /64, as every service listener (`sourceaccess.ServiceLimits`) |
+| LAN resolver | 256 (`resolverTCPConnMax`) | 256 | 16, for each address, because the clients of a LAN share one /64 |
 
-<!-- source: internal/core/dnsserver/connlimit.go -- connLimitListener, limitedConn, tcpReadTimeout, tcpIdleTimeout, tcpQueriesMax -->
-<!-- source: internal/core/dnsserver/manager.go -- Options.TCPConnMax, Manager.capTCP, Manager.bind -->
+The resolver has the lower bound because each of its connections can hold an
+upstream resolution open. Its source lists are read for each query, after accept,
+so the bound on one source is what keeps a refused host from taking every place.
+Loopback is bound by the total alone.
+
+A DoH request passes the header filter of the other transports
+(`Options.MsgAcceptFunc`) before its message is decoded. The library runs that
+filter only on its own listeners, and without it one request could carry thousands
+of questions.
+
+<!-- source: internal/core/dnsserver/connlimit.go -- Manager.limitConnections, tcpReadTimeout, tcpIdleTimeout, tcpQueriesMax -->
+<!-- source: internal/core/sourceaccess/limit.go -- LimitListener, ServiceLimits -->
+<!-- source: internal/core/dnsserver/secure.go -- Manager.bindDoT, Manager.bindDoH, Manager.refuseHeader -->
 <!-- source: internal/plugins/dnsresolver/server.go -- resolverTCPConnMax, newResolverServer -->
 <!-- test: internal/core/dnsserver/connlimit_test.go -- TestManager_TCPConnMaxRefusesPastTheCap, TestManager_TCPConnMaxZeroIsUncapped -->
+<!-- test: internal/core/dnsserver/secure_test.go -- TestDoHFiltersTheHeader, TestDoHConnectionsEnd -->
 
 ## Vocabulary stays out of core
 

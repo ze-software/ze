@@ -97,6 +97,26 @@ type cacheEntry struct {
 	stored time.Time
 	ttl    uint32
 	elem   *list.Element
+	// cost is what the cache counts the entry as, in octets (costOf).
+	cost int
+}
+
+// entryOctetsMean is what the cache allows for each entry of its limit. An
+// address record costs under 1 KiB, so a cache of ordinary answers reaches its
+// number of entries first.
+const entryOctetsMean = 2 << 10
+
+// costOf estimates the memory e holds. The size of an answer is the choice of
+// whoever owns the zone, up to 64 KB, so a number of entries alone bounds nothing:
+// a client that asks for names of its own zone could fill the memory of the daemon.
+// A decoded record takes about twice its octets, beside its own fields.
+func costOf(e *cacheEntry) int {
+	const entryOverhead, recordOverhead = 512, 256
+	cost := entryOverhead
+	for _, rr := range e.rrs {
+		cost += recordOverhead + 2*dns.Len(rr)
+	}
+	return cost
 }
 
 // remaining is the entry's TTL at now in whole seconds, and false once it
@@ -132,11 +152,13 @@ func (e *cacheEntry) aged(left uint32) []dns.RR {
 	return out
 }
 
-// lru is one bounded cache with least-recently-used eviction. A limit of
-// zero stores nothing. Safe for concurrent use.
+// lru is one cache with least-recently-used eviction, bounded by limit entries and
+// by entryOctetsMean octets for each. A limit of zero stores nothing. Safe for
+// concurrent use.
 type lru struct {
 	mu      sync.Mutex
 	limit   int
+	octets  int // the cost of every entry held
 	entries map[cacheKey]*cacheEntry
 	order   *list.List
 }
@@ -206,6 +228,8 @@ func (c *lru) store(e *cacheEntry, now time.Time) *cacheEntry {
 		c.removeLocked(old)
 	}
 	e.elem = c.order.PushFront(e)
+	e.cost = costOf(e)
+	c.octets += e.cost
 	c.entries[e.key] = e
 	c.evictLocked()
 	return e
@@ -224,6 +248,7 @@ func (c *lru) clear() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.entries = make(map[cacheKey]*cacheEntry)
+	c.octets = 0
 	c.order.Init()
 }
 
@@ -246,7 +271,7 @@ func (c *lru) sweep(now time.Time) {
 }
 
 func (c *lru) evictLocked() {
-	for len(c.entries) > c.limit {
+	for len(c.entries) > c.limit || c.octets > c.limit*entryOctetsMean {
 		back := c.order.Back()
 		if back == nil {
 			return
@@ -261,6 +286,7 @@ func (c *lru) evictLocked() {
 
 func (c *lru) removeLocked(e *cacheEntry) {
 	c.order.Remove(e.elem)
+	c.octets -= e.cost
 	delete(c.entries, e.key)
 }
 

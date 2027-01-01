@@ -26,7 +26,7 @@ type Listener struct {
 // listener holds a bounded number of connections, in all and for each source.
 func NewListener(socket net.Listener, policy *Policy, counts *Counters) *Listener {
 	l := NewUnboundedListener(socket, policy, counts)
-	l.places = &places{}
+	l.places = &places{limits: ServiceLimits()}
 	return l
 }
 
@@ -57,10 +57,7 @@ func (l *Listener) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		var src netip.Addr
-		if peer, ok := conn.RemoteAddr().(*net.TCPAddr); ok && peer != nil {
-			src = peer.AddrPort().Addr()
-		}
+		src := peerAddr(conn)
 		if l.counts.Admit(l.policy.Load(), src) {
 			placed, ok := l.place(conn, src)
 			if ok {

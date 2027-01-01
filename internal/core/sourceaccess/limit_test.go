@@ -14,7 +14,7 @@ import (
 // source still gets one, and a place comes back when its connection closes.
 // PREVENTS: one host taking every connection a service can hold.
 func TestOneSourceCannotTakeEveryPlace(t *testing.T) {
-	var p places
+	p := places{limits: ServiceLimits()}
 	flood := netip.MustParseAddr("198.51.100.66")
 	for range connectionsPerSourceMax {
 		if reason, taken := p.take(flood); !taken {
@@ -36,21 +36,25 @@ func TestOneSourceCannotTakeEveryPlace(t *testing.T) {
 // VALIDATES: an IPv6 source is counted by its /64, an IPv4 source is the same one
 // in both spellings, and loopback has no limit of its own.
 func TestHowASourceIsCounted(t *testing.T) {
+	p := places{limits: ServiceLimits()}
 	same := [][2]string{
 		{"2001:db8:0:1::1", "2001:db8:0:1:ffff::2"},
 		{"192.0.2.1", "::ffff:192.0.2.1"},
 		{"fe80::1%eth0", "fe80::2%eth1"},
 	}
 	for _, pair := range same {
-		if a, b := sourceOf(netip.MustParseAddr(pair[0])), sourceOf(netip.MustParseAddr(pair[1])); a != b {
+		if a, b := p.sourceOf(netip.MustParseAddr(pair[0])), p.sourceOf(netip.MustParseAddr(pair[1])); a != b {
 			t.Errorf("%s and %s are two sources: %s, %s", pair[0], pair[1], a, b)
 		}
 	}
-	if sourceOf(netip.MustParseAddr("2001:db8:0:1::1")) == sourceOf(netip.MustParseAddr("2001:db8:0:2::1")) {
+	if p.sourceOf(netip.MustParseAddr("2001:db8:0:1::1")) == p.sourceOf(netip.MustParseAddr("2001:db8:0:2::1")) {
 		t.Error("two /64s are one source")
 	}
+	hosts := places{limits: Limits{Max: 2, PerSource: 1, PerAddress: true}}
+	if hosts.sourceOf(netip.MustParseAddr("2001:db8::1")) == hosts.sourceOf(netip.MustParseAddr("2001:db8::2")) {
+		t.Error("two hosts of one link are one source for a service that counts addresses")
+	}
 
-	var p places
 	for range connectionsPerSourceMax + 1 {
 		if reason, taken := p.take(netip.MustParseAddr("127.0.0.1")); !taken {
 			t.Fatalf("loopback is refused: %s", reason)
@@ -60,7 +64,7 @@ func TestHowASourceIsCounted(t *testing.T) {
 
 // VALIDATES: a listener holds at most connectionsMax connections.
 func TestAListenerHasALimit(t *testing.T) {
-	var p places
+	p := places{limits: ServiceLimits()}
 	for i := range connectionsMax {
 		if reason, taken := p.take(netip.AddrFrom4([4]byte{10, 0, byte(i >> 8), byte(i)})); !taken {
 			t.Fatalf("connection %d is refused: %s", i, reason)

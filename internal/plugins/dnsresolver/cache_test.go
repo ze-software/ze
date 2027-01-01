@@ -1,6 +1,8 @@
 package dnsresolver
 
 import (
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -329,5 +331,37 @@ func TestSIGRRSetHandling(t *testing.T) {
 	}
 	if n := up.queries.Load(); n != 3 {
 		t.Fatalf("upstream saw %d queries, want 3: the RRSIG query was answered from section data", n)
+	}
+}
+
+// VALIDATES: the cache is bounded by the memory of its entries beside their
+// number, and its count of that memory goes back to zero.
+// PREVENTS: a client that asks for large answers of its own zone filling the
+// memory of the daemon.
+func TestCacheBoundsItsMemory(t *testing.T) {
+	const limit = 100
+	c := newLRU(limit)
+	now := time.Unix(1000, 0)
+	large := make([]string, 200)
+	for i := range large {
+		large[i] = strings.Repeat("x", 250)
+	}
+	for i := range limit {
+		name := "n" + strconv.Itoa(i) + ".example."
+		record := &dns.TXT{Hdr: dns.RR_Header{Name: name, Rrtype: dns.TypeTXT, Class: dns.ClassINET, Ttl: 60}, Txt: large}
+		c.put(&cacheEntry{key: keyOf(name, dns.TypeTXT, dns.ClassINET), rrs: []dns.RR{record}, rank: rankAnswer, stored: now, ttl: 60}, now)
+		if c.octets > limit*entryOctetsMean {
+			t.Fatalf("after %d entries the cache counts %d octets, over its bound of %d", i+1, c.octets, limit*entryOctetsMean)
+		}
+	}
+	if c.size() == 0 || c.size() == limit {
+		t.Fatalf("the cache holds %d of %d large entries, want some", c.size(), limit)
+	}
+	if _, _, ok := c.get(keyOf("n99.example.", dns.TypeTXT, dns.ClassINET), now); !ok {
+		t.Error("the newest entry was evicted")
+	}
+	c.sweep(now.Add(time.Hour))
+	if c.octets != 0 {
+		t.Errorf("an empty cache counts %d octets", c.octets)
 	}
 }

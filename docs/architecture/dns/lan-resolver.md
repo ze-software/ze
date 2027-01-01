@@ -353,7 +353,7 @@ ANY reply as one message instead.
 | Aging | a hit returns each record with its own TTL less the whole seconds the entry has been held; an expired entry is a miss |
 | Replace | a new RRset replaces the cached one whole, and is never merged with it (RFC 2181 Section 5.4) |
 | Rank | the RRset owned by the name a reply was sought for, in a reply with AA set, outranks every other answer-section RRset; in an authoritative reply to an alias only the CNAME is authoritative, and the data at its target ranks as a non-authoritative answer; a live entry of the higher rank is kept and the lower-ranked RRset ignored (RFC 2181 Section 5.4.1), and the client is answered with the kept RRset at its remaining TTL, never the ignored copy |
-| Bound | `cache size` entries; the least recently used entry is evicted to make room; 0 caches nothing |
+| Bound | `cache size` entries, and 2 KiB of memory for each of them, counted together (`costOf`), because the owner of a zone chooses how large an answer is; the least recently used entry is evicted to make room; 0 caches nothing |
 
 A forwarding upstream answers without AA, and RFC 2181 Section 5.2 lets a
 client that sends every query to particular servers treat them as

@@ -4,8 +4,8 @@
   "tests": {
     "internal/core/dnsserver/rfc8484_get_base64url_test.go::TestRFC8484GetPayloadIsBase64URLInTheDNSVariable": "9ec887386f4c0fff",
     "internal/core/dnsserver/rfc8484_get_base64url_test.go::TestRFC8484GetPayloadIsBase64URLInTheDNSVariable#2": "9ec887386f4c0fff",
-    "internal/core/dnsserver/secure_test.go::TestDoHGetRejectsBadDNSParam": "1d557b694d149715",
-    "internal/core/dnsserver/secure_test.go::TestDoHListener": "1d557b694d149715"
+    "internal/core/dnsserver/secure_test.go::TestDoHGetRejectsBadDNSParam": "f4b88b9facb28e1e",
+    "internal/core/dnsserver/secure_test.go::TestDoHListener": "f4b88b9facb28e1e"
   },
   "units": {
     "internal/core/dnsserver/rfc8484_get_base64url_test.go::TestRFC8484GetPayloadIsBase64URLInTheDNSVariable": "0ca8820d9f058458",

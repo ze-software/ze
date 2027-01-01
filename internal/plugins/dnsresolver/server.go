@@ -113,8 +113,10 @@ func (r *resolver) admit(msg *dns.Msg, p dnsserver.Peer) (pol *policy, decided, 
 
 // resolverTCPConnMax is how many TCP connections one resolver listener holds
 // at once. LAN clients ask over UDP and fall back to TCP only for a truncated
-// answer, so the cap sits well above that load while bounding a flood.
-const resolverTCPConnMax = 64
+// answer, so the cap sits well above that load while bounding a flood. One address
+// gets a sixteenth of it (dnsserver.Options.TCPConnMax), because the source lists
+// are read for each query, after a connection took its place.
+const resolverTCPConnMax = 256
 
 // resolverServer owns the resolver's listeners over the shared harness.
 // Not safe for concurrent use: the config transaction calls it under its

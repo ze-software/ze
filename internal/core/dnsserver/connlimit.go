@@ -1,16 +1,16 @@
 // Design: docs/architecture/dns/server-harness.md -- the TCP connection cap
-// Related: manager.go -- bind wraps each plain TCP listener when Options.TCPConnMax is set
+// Related: manager.go -- bind, bindDoT and bindDoH, which limit each listener
 
 package dnsserver
 
 import (
-	"log/slog"
 	"net"
-	"sync"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
-// The per-connection deadlines every plain TCP listener runs with. They are
+// The per-connection deadlines every TCP and DoT listener runs with. They are
 // the miekg/dns defaults, passed at the call site so a changed library default
 // cannot change Ze in silence. Together with the connection cap they bound
 // what one client can hold: a connection that sends nothing is closed after
@@ -24,69 +24,21 @@ const (
 	tcpQueriesMax = 128
 )
 
-// connLimitListener caps how many connections its listener holds open at
-// once. A connection accepted past the cap is closed at once and counted, and
-// Accept goes on waiting for the next one: the caller never sees it, so a
-// flood of connections from anywhere, inside the consumer's ACL or not,
-// cannot exhaust the process's file descriptors or goroutines.
+// limitConnections bounds the connections that ln holds open at once. Without a
+// bound anybody could take the file descriptors that the DNS services share with
+// the rest of the daemon. A connection past it is closed at once and counted, so
+// its client retries elsewhere instead of timing out against a full server.
 //
-// Refusing rather than leaving the connection in the kernel backlog
-// (golang.org/x/net/netutil.LimitListener) tells the client at once, so it
-// retries elsewhere instead of timing out against a full server.
-//
-// Safe for concurrent use: Accept runs on miekg's accept goroutine, and each
-// connection's Close on its own serve goroutine.
-type connLimitListener struct {
-	net.Listener
-	slots chan struct{}
-	log   *slog.Logger
-}
-
-// newConnLimitListener wraps ln so it holds at most connMax connections.
-// connMax MUST be positive.
-func newConnLimitListener(ln net.Listener, connMax int, log *slog.Logger) *connLimitListener {
-	if connMax <= 0 {
-		panic("BUG: dnsserver: connection cap must be positive")
+// Options.TCPConnMax asks for a bound of its own, for a service whose clients share
+// one link, and gives one address a sixteenth of it. Zero takes the bound that
+// every service listener has (sourceaccess.ServiceLimits).
+func (m *Manager) limitConnections(ln net.Listener) net.Listener {
+	if m.opts.TCPConnMax < 0 {
+		panic("BUG: dnsserver: negative Options.TCPConnMax")
 	}
-	return &connLimitListener{Listener: ln, slots: make(chan struct{}, connMax), log: log}
-}
-
-// Accept returns the next connection that fits under the cap. Every
-// connection past it is closed here and never returned.
-//
-// The loop ends only when the underlying Accept fails, which is how a Stop
-// reaches it: the bound on its iterations is the listener's lifetime.
-func (l *connLimitListener) Accept() (net.Conn, error) {
-	for {
-		c, err := l.Listener.Accept()
-		if err != nil {
-			return nil, err
-		}
-		select {
-		case l.slots <- struct{}{}:
-			return &limitedConn{Conn: c, slots: l.slots}, nil
-		default:
-		}
-		hmetrics().tcpConnRefused.Inc()
-		// refuse-by-default: guards hmetrics -- connection-cap refusal is already counted in tcpConnRefused; closing the shed socket cannot be retried and a peer reset on close is not actionable
-		if cerr := c.Close(); cerr != nil {
-			l.log.Debug("dnsserver: closing a connection past the cap", "remote", c.RemoteAddr().String(), logKeyError, cerr)
-		}
+	limits := sourceaccess.ServiceLimits()
+	if m.opts.TCPConnMax > 0 {
+		limits = sourceaccess.Limits{Max: m.opts.TCPConnMax, PerSource: max(m.opts.TCPConnMax/16, 1), PerAddress: true}
 	}
-}
-
-// limitedConn gives its slot back to the listener on the first Close. miekg
-// closes a connection both when it finishes serving it and on shutdown, so the
-// release runs once whatever the order.
-type limitedConn struct {
-	net.Conn
-	slots   chan struct{}
-	release sync.Once
-}
-
-// Close closes the connection and frees its slot.
-func (c *limitedConn) Close() error {
-	err := c.Conn.Close()
-	c.release.Do(func() { <-c.slots })
-	return err
+	return sourceaccess.LimitListener(ln, limits, hmetrics().tcpConnRefused.Inc)
 }

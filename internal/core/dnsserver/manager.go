@@ -82,19 +82,19 @@ type Options struct {
 	// EDNS query of up to that size is read whole.
 	UDPSize int
 
-	// TCPConnMax caps how many connections each plain TCP listener holds open
+	// TCPConnMax caps how many connections each TCP, DoT and DoH listener holds open
 	// at once; a connection past it is closed at accept and counted in
 	// ze_dns_tcp_connection_refused_total (connlimit.go). The cap is per
 	// listener, so a service bound on two addresses holds up to twice it.
 	//
-	// Zero means no cap: the authoritative services (as112, geodns) keep the
-	// behavior they had, where only the per-connection deadlines bound a
-	// client. The LAN resolver sets one, because each of its connections can
-	// hold an upstream resolution open. A negative value is a caller defect.
+	// Zero takes the cap every service listener has (sourceaccess.ServiceLimits):
+	// the authoritative services (as112, geodns) answer clients from anywhere. The
+	// LAN resolver sets a lower one, because each of its connections can hold an
+	// upstream resolution open. A negative value is a caller defect.
 	TCPConnMax int
 
 	// MsgAcceptFunc is the header filter every listener runs before the
-	// handler (UDP, TCP and DoT). Nil keeps dns.DefaultMsgAcceptFunc, which
+	// handler (UDP, TCP, DoT and DoH). Nil keeps dns.DefaultMsgAcceptFunc, which
 	// the authoritative services use: it answers a non-QUERY, non-NOTIFY
 	// opcode or a question count other than one itself. A recursive service
 	// passes RecursiveAccept, so its handler answers those in its own shape.
@@ -242,7 +242,7 @@ func (m *Manager) bind(ep string, listen netip.AddrPort) error {
 	}
 	tcpStarted := make(chan struct{})
 	tcp := &dns.Server{
-		Listener:          m.capTCP(ln),
+		Listener:          m.limitConnections(ln),
 		Handler:           m.handler,
 		ReadTimeout:       tcpReadTimeout,
 		WriteTimeout:      tcpWriteTimeout,
@@ -277,18 +277,6 @@ func (m *Manager) bind(ep string, listen netip.AddrPort) error {
 	<-udpStarted
 	<-tcpStarted
 	return nil
-}
-
-// capTCP wraps ln in the connection cap when Options.TCPConnMax asks for one.
-func (m *Manager) capTCP(ln net.Listener) net.Listener {
-	if m.opts.TCPConnMax < 0 {
-		panic("BUG: dnsserver: negative Options.TCPConnMax")
-	}
-	// refuse-by-default: guards TCPConnMax -- zero is the documented no-cap choice of the authoritative services
-	if m.opts.TCPConnMax == 0 {
-		return ln
-	}
-	return newConnLimitListener(ln, m.opts.TCPConnMax, m.log)
 }
 
 // serve runs one listener's accept loop until it exits. gen is the Manager's
@@ -352,6 +340,8 @@ func (m *Manager) Stop() {
 		// refuse-by-default: guards reconcile -- DoH listener teardown continues across remaining servers after generation++ and any port left bound is reported by the next bindListeners
 		if err := hs.Shutdown(ctx); err != nil {
 			m.log.Debug("dnsserver: doh listener shutdown", logKeyError, err)
+			// A request that outlived the drain must not outlive the listener.
+			_ = hs.Close() //nolint:errcheck // the sockets close whatever it answers
 		}
 		cancel()
 	}

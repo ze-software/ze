@@ -91,9 +91,9 @@ func TestManager_TCPConnMaxRefusesPastTheCap(t *testing.T) {
 	}
 }
 
-// VALIDATES: a zero TCPConnMax leaves the listener uncapped, the behavior the
-// authoritative services keep. Method: hold one connection more than the test
-// cap and see every one answered.
+// VALIDATES: a zero TCPConnMax takes the limits of a service listener, which are far
+// above the cap a consumer can ask for. Method: hold one connection more than the
+// test cap and see every one answered.
 // PREVENTS: the cap leaking onto a consumer that never asked for one.
 func TestManager_TCPConnMaxZeroIsUncapped(t *testing.T) {
 	port := freePort(t)

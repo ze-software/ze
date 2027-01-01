@@ -3,7 +3,7 @@
   "requirement_sha": "0a2559b977d30137",
   "tests": {
     "internal/core/dnsserver/rfc7858_idle_close_test.go::TestRFC7858ServerIdleCloseLeavesTheServerServing": "e5325f606ba43428",
-    "internal/core/dnsserver/secure_test.go::TestDoTRobustToIdleConnectionClose": "1d557b694d149715"
+    "internal/core/dnsserver/secure_test.go::TestDoTRobustToIdleConnectionClose": "f4b88b9facb28e1e"
   },
   "units": {
     "internal/core/dnsserver/rfc7858_idle_close_test.go::TestRFC7858ServerIdleCloseLeavesTheServerServing": "e4b102266aa5a8f9",
