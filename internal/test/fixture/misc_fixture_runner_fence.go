@@ -54,7 +54,7 @@ func ownedPeerFence(ctx context.Context, args []string) error {
 	rec.Activate()
 	rec.Extra = map[string]string{fieldTimeout: "20s"}
 	rec.Conf = map[string]any{}
-	rec.EnvVars = []string{"ze.log.bgp.reactor.peer=info"}
+	rec.EnvVars = []string{"ze.log.bgp.peer=info"}
 	rec.AwaitStderr = []string{"session established"}
 	rec.AwaitThenStop = true
 	rec.AwaitStderrTimeout = "3s"
