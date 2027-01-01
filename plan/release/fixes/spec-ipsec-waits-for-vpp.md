@@ -106,10 +106,10 @@ Read, not run. This is a fact about today's code, and another defect than the on
 | 2 | `ikeEngineState.releaseSPD`, `removeUnmatchedWithAction` | The operator's entries go, then the final entry |
 | 3 | `dataplane.CloseBackend`, `vppBackend.Close`, `removeInstalled`, `unbindSPD` | The SPD leaves the WAN interface and is deleted |
 | 4 | `vppBackendImpl.Close` in `internal/plugins/iface/vpp/ifacevpp.go` | Closes its channel. The links stay up |
-| 5 | `fib-vpp` at a stop | No flush: "VPP keeps its FIB when Ze stops" (`docs/architecture/fib/fib-vpp-route-ownership.md`) |
-| 6 | `ze-vpp@<release>.service` | VPP runs on |
+| 5 | `fib-vpp` at a stop | No flush: "A VPP that runs on without Ze keeps its FIB" (`docs/architecture/fib/fib-vpp-route-ownership.md`) |
+| 6 | `endVPPLeftByManager` in `internal/component/vpp/runningvpp.go`, since eee697bec2 | VPP ends too, with systemd and without. Only a planned restart (`ze request restart`) under systemd leaves it running |
 
-So after `systemctl stop ze`, and during `systemctl restart ze` and an upgrade, VPP goes on forwarding with no SPD. A packet for a protected prefix leaves in the clear when a route takes it, until the next ze binds its SPD. When that ze waits for a silent VPP, the window lasts as long as that wait. The release at a stop is an owner decision of 2026-10-20 (`docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`), and `docs/guide/ipsec.md` describes its effect for the Linux kernel. Known Limitations says where this goes.
+So after a stop nothing forwards, apart from the moment between step 3 and step 6. During a planned restart under systemd VPP goes on forwarding with no SPD. A packet for a protected prefix leaves in the clear when a route takes it, until the next ze binds its SPD. When that ze waits for a silent VPP, the window lasts as long as that wait. The release at a stop is an owner decision of 2026-10-20 (`docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`), and `docs/guide/ipsec.md` describes its effect for the Linux kernel. Known Limitations says where this goes.
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -139,6 +139,9 @@ So after `systemctl stop ze`, and during `systemctl restart ze` and an upgrade, 
 | `docs/architecture/vpp-direct-start.md` | When a ze finds its VPP running | added: when ze starts without VPP | "Then `ze` starts without VPP, and the manager" | agrees | With this spec that is also true with `vpn ipsec` |
 | `docs/architecture/fib/fib-vpp-route-ownership.md` | The sweep | added: what a stop of ze leaves | "VPP keeps its FIB when Ze stops, and `fib-vpp` does not flush on stop" | agrees | The reason why a VPP without an SPD forwards after a stop |
 | `docs/guide/ipsec.md` | The catch-all entry | `internal/component/ike/engine` | "Refused at commit, and a start fails: the configure step returns the error" | departs | True for a load that fails for another reason. A VPP that is not connected gets a row of its own: accepted, and it waits |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Decisions | `internal/component/ike/engine` | "and a start with no dataplane loaded is still" | departs | The page goes on: "refused, because nothing can hold any entry." For a VPP that is not connected the start is accepted, IPsec waits, and nothing of it runs. Any other load failure still refuses the start |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | SPD dispositions | `internal/component/ike/engine` | "Only a start with no dataplane loaded is" | departs | The page goes on: "refused." The same change, and a commit during the wait is judged by the declared abilities of `vpp`, where the page says that `unmatched discard` is refused with no dataplane loaded |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Decisions | `internal/component/ike/dataplane` | "step loads the kernel backend only when none is active, so OSPFv3 never replaces" | departs | While IPsec waits, none is active, and OSPFv3 still loads no kernel backend. The aim of the sentence holds: OSPFv3 takes no place that is IPsec's |
 | `standards/rfc/short/rfc4301.md` | Compliance Checklist | derived | "[RFC4301-5-1] [MUST] If no policy is found in the SPD that matches a packet (for either inbound or outbound traffic), the packet MUST be discarded (§5)" | agrees | The bind comes first, with the final entries in the SPD, before any IKE socket opens. The gap that this row records for a VPP interface before its bind stays open and is not made longer than at a healthy boot ("Traffic in the clear", Known Limitations) |
 | `docs/architecture/testing/interop.md` | Design decisions | derived | "Each Docker interop suite and scenario checks only the kernel ca" | agrees | No interop suite changes |
 | `docs/architecture/testing/interop.md` | Design decisions | derived | "End the historical 4.2 api-flow comparison when the first route " | agrees | Not touched |
@@ -270,6 +273,10 @@ So after `systemctl stop ze`, and during `systemctl restart ze` and an upgrade, 
 | Waiting | ze stops, or the ike plugin restarts | The subscription ends first and its worker is waited for, without holding `applyMu`. Nothing is applied or removed, and the finding clears |
 | Running on `kernel` | A commit to `backend vpp` while VPP is not connected | Refused, and the running tunnels are not touched. Ze asks for the connection before it stops anything |
 | Running on `vpp` | VPP restarts or is lost | As today: the recovery of the backend |
+| Waiting | While IPsec waits, OSPFv3 asks for the kernel dataplane | It gets the answer that the dataplane is not ready, and no backend is loaded. An OSPFv3 interface with an `ipsec` block stays down and says why, as beside a connected VPP. One without that block opens, with the Warn line it has today when it cannot look for old entries. When the wait ends, OSPFv3 gets its answer as today |
+| No backend of IPsec is loaded | OSPFv3 loaded the kernel backend first, and a commit then adds `vpn ipsec backend vpp` | When that backend holds no entry, it is closed and replaced, and nothing is lost. When it holds entries of OSPFv3, it is not replaced: with VPP connected the commit is refused, and while IPsec waits it stays waiting. Both name OSPFv3 and the fix |
+
+IPsec is waiting because of the answer of its own load, and never because "no dataplane is active". The active one can be the kernel backend that OSPFv3 loaded. So nothing that serves a wait reads `dataplane.Get()`: the check of a commit uses the declared abilities, and no entry of IPsec goes into that kernel backend.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -315,7 +322,7 @@ One answer gets one more key: `show vpn ipsec | status` and `| summary` carry `w
 | A-2 | With a VPP dataplane loaded, an apply under the start rules returns no error | Read: `assertUnmatched` answers only a missing dataplane there, and VPP has no override guard to attach | The late apply needs a rule for a refusal: stay waiting with that cause | `TestOwedApplyFollowsTheStartRules` | unvalidated |
 | A-3 | The declared abilities of `vpp` cover what the live check of a commit would refuse | `register_vpp.go` declares them, and `verifyIPsecCommit` uses them for a switch | A commit is accepted that VPP then refuses, and the finding says it late | `TestCommitWhileWaitingIsJudged` compares both on one set of configurations | unvalidated |
 | A-4 | The test stand-in for VPP serves the IPsec messages in the memory-start rig | `internal/test/vppstub/vppstub_ipsec_pppoe_vrrp.go` handles the SPD and SAD messages | The functional test needs more work in the stand-in | The functional test itself | unvalidated |
-| A-5 | OSPFv3 authentication does not run beside `vpn ipsec backend vpp` while IPsec waits | Not read to the end: `defaultDataplaneSource` loads `kernel` when no dataplane is active | OSPF would load the kernel backend, and the late load would replace it and lose its owners | Read the OSPF check for VPP interfaces in phase 1. If both can run, the late load must not replace a loaded backend, and must say so | unvalidated |
+| A-5 | OSPFv3 can load the kernel dataplane while IPsec waits, and a late load of VPP would replace it | Read on 2027-01-01. `defaultDataplaneSource` calls `GetOrLoad("kernel")` each time an OSPFv3 interface opens, also without an `ipsec` block (`freeOfLeftovers`), and OSPF has no check for the data plane. It opens its interfaces in `OnRoutingActivate`, after every configure step, so during the wait. `Load` then replaces the active backend and closes nothing | The rules "While IPsec waits, OSPFv3 …" and "OSPFv3 loaded the kernel backend first" would have no case | `TestOSPFDoesNotTakeThePlaceOfAWaitingBackend`, `TestLoadDoesNotReplaceABackendWithEntriesOfAnother` | confirmed by reading |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -361,6 +368,8 @@ One answer gets one more key: `show vpn ipsec | status` and `| summary` carry `w
 | AC-12 | A commit to `backend vpp` while the kernel tunnels run and VPP is not connected | It is refused with the reason and the fix. Every tunnel keeps its SAs, and no Delete leaves | A commit that starts VPP itself and finds it connected goes on as today |
 | AC-13 | ze stops while IPsec waits, also at the moment VPP connects | ze ends within its normal stop time. VPP holds no SPD and no SA of this ze | None: an entry left behind would have no owner |
 | AC-14 | VPP connects, and the load fails for a reason other than "not connected" | ze stays up. The log holds one Error line for each cause. The finding holds the cause, and the next signal or commit tries again | The wait goes on, because ending ze would take SSH away |
+| AC-16 | An OSPFv3 interface opens while IPsec waits, and VPP connects later | No kernel backend is loaded, and the kernel holds no SPD entry of IPsec. IPsec starts on VPP as in AC-3. An interface with an `ipsec` block is down with the reason, and one without it runs | The sockets of OSPF, which are not IPsec's |
+| AC-17 | OSPFv3 protects an interface with the kernel dataplane, and a commit adds `vpn ipsec backend vpp` | With VPP connected the commit is refused, and while VPP is away the finding holds the cause. Both name OSPFv3 and the fix. The entries of OSPFv3 stay in the kernel, and its adjacencies stay up | The entries of OSPFv3: they protect a running protocol |
 | AC-15 | ze starts with VPP connected, and with `backend kernel` | The order of messages, log lines and sockets is the one of before this work | None: these paths must not change |
 
 ## End-to-End User Stories
@@ -391,6 +400,8 @@ One answer gets one more key: `show vpn ipsec | status` and `| summary` carry `w
 | `TestHealthWhileWaiting` (`engine`) | AC-7 | |
 | `TestPendingFindingIsSentAfterTheHandshake` (`engine`) | AC-5, R-3 | |
 | `TestShowAndClearWhileWaiting` (`cmd`) | AC-6 | |
+| `TestOSPFDoesNotTakeThePlaceOfAWaitingBackend` (`dataplane`) | AC-16, A-5: the kernel backend is asked for during a wait, and after it | |
+| `TestLoadDoesNotReplaceABackendWithEntriesOfAnother` (`dataplane`, `engine`) | AC-17: with and without entries, with VPP connected and away | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -408,7 +419,7 @@ One answer gets one more key: `show vpn ipsec | status` and `| summary` carry `w
 | `ipsec-vpp-late` (new) of `./le test deployment vpp` | `internal/le/test/deployment/` | The peer of `ipsec-vpp-tunnel` | On real VPP v26.06, a tunnel comes up after VPP's first start was refused, and traffic for the protected prefix is then encrypted | |
 
 ## Subsystems changed
-- `internal/component/ike/dataplane` - the sentinel for a dataplane that is not connected, and the VPP backend that answers it
+- `internal/component/ike/dataplane` - the sentinel for a dataplane that is not connected, the VPP backend that answers it, and who may load or replace a backend beside a waiting one
 - `internal/component/ike/engine` - the waiting state and "The rules", the doctor check and its code, the health text
 - `internal/component/ike/cmd` - the texts of show and clear, and `waiting-for`
 
@@ -440,10 +451,10 @@ One answer gets one more key: `show vpn ipsec | status` and `| summary` carry `w
 | 6 | Has a user guide page? | Yes | `docs/guide/ipsec.md`: the table of `unmatched` ("No dataplane loaded"), "CLI", "Health and metrics". `docs/guide/vpp.md`: the table of doctor codes, "IPsec on VPP" |
 | 7 | Wire format changed? | No | - |
 | 8 | Plugin SDK/protocol changed? | No | - |
-| 9 | RFC behavior implemented, changed, or newly proven? | No | The rows of RFC 4301 keep their gaps |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc4301.md`: the notes of `RFC4301-5.2-1` and `RFC4301-5.2-9` say "a start with no dataplane loaded is refused (TestUnmatchedWithNoDataplaneRefusesTheStart)". That becomes wrong for a VPP that is not connected, and stays right for any other load failure. The notes are corrected in the phase that changes the code. Both gaps stay, and the wait is one more time without an SPD entry |
 | 10 | Test infrastructure changed? | No | A new fixture beside the others |
 | 11 | Adds, completes or removes something a comparison with other router software lists? | No | See "Public Pages" |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/ike/ipsec-7-ikev2-engine.md` (backend selection, "The rules"), `docs/architecture/ike/ipsec-10-cli-diag.md` |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/ike/ipsec-7-ikev2-engine.md` (backend selection, "The rules"), `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` ("Decisions" and "SPD dispositions": a start and a commit with no dataplane loaded, and OSPFv3 beside a waiting IPsec), `docs/architecture/ike/ipsec-10-cli-diag.md`, `docs/architecture/ospf/ospf-ext-16-ipsec-auth.md` (how OSPFv3 gets its dataplane) |
 | 13 | Route metadata keys added/changed? | No | - |
 | 14 | Prometheus counters added/changed? | No | - |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | No registration changes |
@@ -508,6 +519,12 @@ The texts of "after" are the intended ones.
 |--------|-------|
 | No daemon to commit to | The commit succeeds. The changed peer starts when VPP connects |
 
+6. A commit that adds `vpn ipsec backend vpp` on a router where OSPFv3 protects an interface with the kernel's IPsec, with VPP connected.
+
+| Before | After |
+|--------|-------|
+| The commit succeeds. VPP replaces the kernel backend without a word, and OSPFv3 can no longer change or remove its own entries in the kernel | The commit is refused: "OSPFv3 protects interface eth1 with the IPsec of the Linux kernel, and Ze uses one IPsec dataplane at a time." The fix is to remove the `ipsec` block of that interface first |
+
 ### Alternatives set aside
 
 | Alternative | Why set aside |
@@ -522,10 +539,20 @@ The texts of "after" are the intended ones.
 ### Documents departed from
 
 - `docs/guide/ipsec.md`, section "The catch-all entry": the table says for "No dataplane loaded" that a commit is refused "and a start fails: the configure step returns the error". After this work that row holds for a load that failed for another reason. A new row says for a VPP that is not connected: accepted at commit and at start, IPsec waits, and nothing is enforced until VPP connects.
+- `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, section "Decisions". Before: "a start with no dataplane loaded is still refused, because nothing can hold any entry." After: that holds for a load that fails for another reason. When VPP is not connected, the start goes on and IPsec waits: no socket, no peer, no entry, and a finding.
+- The same page, section "SPD dispositions". Before: "Only a start with no dataplane loaded is refused", and `unmatched discard` is refused at commit when no dataplane is loaded. After: a start is refused when the load fails for a reason other than a VPP that is not connected. During a wait, a commit is judged by what the backend declares.
+- The same page, section "Decisions", on OSPFv3. Before: OSPFv3 loads the kernel backend when none is active. After: not while IPsec waits for another backend. OSPFv3 then gets the answer that the dataplane is not ready, and an OSPFv3 interface with an `ipsec` block stays down. It is down beside a connected VPP too, because VPP refuses its entries.
 
 ### Choices for Thomas
 
-None for this spec. Known Limitations names one question outside it: what a normal stop of ze leaves in a VPP that runs on.
+None. The departures from `ipsec-8-ikev2-child-xfrm.md` need no new question, because two of his decisions ask for them:
+
+| Decision | What it says | Why it covers this |
+|----------|--------------|--------------------|
+| 20 November 2026, the start-up rule | The start installs what it can, logs at Error, `ze doctor` reports, and "start-up never refuses the IPsec block" | The sentence on a start with no dataplane was the one case left out. A VPP that is not connected is a state that ends by itself, and not a configuration that nothing can hold |
+| 26 November 2026, "Ze always starts" | The configuration of one service never makes `ze start` exit. The service stays down and is reported with its fix | IPsec is such a service. This decision is later than the sentence it overrules |
+
+A stop of ze ends VPP (`plan/records/ruling-vpp-stops-with-ze.md`), so it leaves no question here. What a planned restart (`ze request restart`) leaves in the VPP that runs on is C-1 of `spec-ipsec-rules-outlive-ze-in-vpp`, which is open and which this spec does not need.
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
@@ -533,8 +560,8 @@ None for this spec. Known Limitations names one question outside it: what a norm
 
 ## Implementation Steps
 
-1. **Phase: Wiring (MANDATORY FIRST)**. Settle A-5 by reading. Add the sentinel, the waiting state and the functional test.
-   - Tests: `bundle-memory-forbidden-ipsec`, `TestVPPLoadWithoutAConnectionIsNotReady`, `TestStartWaitsForTheDataplane`, `TestStartStillRefusesAnotherLoadFailure`
+1. **Phase: Wiring (MANDATORY FIRST)**. Add the sentinel, the waiting state, the two rules for OSPFv3 in the dataplane package, and the functional test.
+   - Tests: `bundle-memory-forbidden-ipsec`, `TestVPPLoadWithoutAConnectionIsNotReady`, `TestStartWaitsForTheDataplane`, `TestStartStillRefusesAnotherLoadFailure`, `TestOSPFDoesNotTakeThePlaceOfAWaitingBackend`, `TestLoadDoesNotReplaceABackendWithEntriesOfAnother`
    - Verify: the functional test is red because ze exits, and then gets past the boot
 2. **Phase: The apply after the wait**. The subscription, the second question, the apply, the peers, a late load failure, the stop.
    - Tests: `TestConnectionBesideTheSubscriptionIsNotMissed`, `TestOwedApplyFollowsTheStartRules`, `TestLateLoadFailureKeepsWaiting`, `TestStopWhileWaiting`
@@ -590,9 +617,9 @@ None for this spec. Known Limitations names one question outside it: what a norm
 | The commit check uses the declared abilities | Accept every commit and judge later | The operator gets the refusal at the commit, as with VPP connected |
 
 ## Known Limitations
-- **Clear traffic between the connection and the bind stays possible**, at a healthy boot as after a wait. Closing it means that the links wait for the SPD, which needs `LinkHold` to keep a mark for each holder, and a rule for an SPD that VPP refuses. RFC 4301 makes this owed work, not a choice. It needs a spec of its own in `plan/release/fixes/`, which does not exist yet: the session that wrote this one was limited to one file.
-- **A normal stop of ze removes the SPD from a VPP that runs on** ("What a normal stop leaves in VPP"). It is more serious than the defect of this spec, because every restart and upgrade under systemd opens it. The release at a stop is an owner decision of 2026-10-20, so the change needs his word. It belongs in the same new spec.
-- **After ze was killed, VPP still holds the former SPD on the WAN interface.** By reading, the next ze makes a new SPD, and VPP refuses a second SPD on one interface, so IPsec reports a conflict. Not run. It concerns an adopted VPP and not one that is away.
+- **Clear traffic between the connection and the bind stays possible**, at a healthy boot as after a wait. Closing it means that the links wait for the SPD, which needs `LinkHold` to keep a mark for each holder, and a rule for an SPD that VPP refuses. RFC 4301 makes this owed work, not a choice. `plan/release/fixes/spec-ipsec-links-wait-for-the-spd.md` owns it.
+- **The old SPD after a kill belongs to another spec.** `plan/release/fixes/spec-ipsec-rules-outlive-ze-in-vpp.md` owns how the next ze takes over the SPD that a killed ze left on the WAN interface. The late apply of this spec runs that takeover once it exists. A normal stop leaves no SPD, because VPP stops with ze (`plan/records/ruling-vpp-stops-with-ze.md`).
+- **OSPFv3 authentication and IPsec on VPP do not run together,** during a wait and after it. Ze has one IPsec dataplane at a time, and VPP refuses the entries of OSPFv3. That is so today, and this spec does not change it.
 - **The web page for IPsec** says "IKE engine is not running" and tells the operator to enable IPsec in the configuration (`internal/component/web/page_vpn_ipsec.go`). That hint is wrong today for every engine that is configured and absent, and it stays wrong during a wait. The web component is not in this spec.
 
 ## Checklist
@@ -611,7 +638,7 @@ None for this spec. Known Limitations names one question outside it: what a norm
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-15 all demonstrated
+- [ ] AC-1..AC-17 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout by the main thread
