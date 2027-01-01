@@ -24,7 +24,7 @@ func sendSlowly(t *testing.T, url string, pause time.Duration) (string, error) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	fmt.Fprintf(conn, "POST / HTTP/1.1\r\nHost: ze\r\nContent-Length: 2\r\n\r\na")
-	time.Sleep(pause)
+	time.Sleep(pause) // sleep(load-model): the client that the server must cut off is slow for this long
 	_, _ = conn.Write([]byte("b"))
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	return bufio.NewReader(conn).ReadString('\n')

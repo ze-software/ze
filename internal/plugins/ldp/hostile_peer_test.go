@@ -111,7 +111,7 @@ func TestDialsAreBounded(t *testing.T) {
 		h.hello(adj)
 		h.hello(adj)
 	}
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond) // sleep(no-signal): nothing reports a dial that the limit keeps from starting
 	if got := len(calls); got != setupDialsMax {
 		t.Errorf("%d dials run at once, want %d", got, setupDialsMax)
 	}
