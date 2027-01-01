@@ -306,7 +306,7 @@ other through files. The first four are written by an atomic rename:
 | `start-check` | The daemon | The result of the check: VPP may be used, was refused, or was not checked. Also that Ze began to run the `startup-cli-file` in this VPP, and the SHA-256 of the file once it ran to its end |
 | `start-refusal` | The start command and the daemon | Why the last start was refused: code, problem, why, fix. The daemon deletes it once a VPP is in use, and when VPP is disabled |
 | `start.lock` | The start command makes it, and nobody deletes it | Nothing. Who holds its lock is what counts |
-| `vpp-output`, `vpp-output.before` | The start command and VPP, without systemd alone | What they print, of this start and of the one before |
+| `vpp-output`, `vpp-output.before` | The start command and VPP, without systemd alone | What they print, of this start and of the one before. At most about 1 MiB each while `ze` is connected |
 
 `start-modules` and `start-check` hold the pidfd inode of their VPP. A file with another
 inode counts as absent.
@@ -341,6 +341,15 @@ reads, which gives `EPIPE` and `SIGPIPE`. So the start command and VPP print int
 the one before, which holds the last words of a VPP that crashed.
 <!-- source: internal/component/vpp/lifecycle.go -- openVPPOutput, startExecVPPInstance -->
 <!-- test: internal/component/vpp/startlock_linux_test.go TestVPPPrintsIntoAFile -->
+
+`/run` is memory, so the file has a limit. When it passes 1 MiB, Ze cuts it to its last
+256 KiB. The worker that asks VPP each second whether it is alive does this after an answer,
+so an adopted VPP has the limit too, and the output of a VPP that died or hangs is not
+touched. VPP holds the file open, so Ze cuts the file itself and VPP appends to what stays. A
+line printed during the cut can be lost. While no `ze` is connected to VPP, nothing limits
+the file.
+<!-- source: internal/component/vpp/vppoutput.go -- limitVPPOutput, cutVPPOutput -->
+<!-- test: internal/component/vpp/vppoutput_test.go TestVPPOutputIsCutWhileVPPWrites, TestOutputOfAnAdoptedVPPIsLimited, TestOutputThatCannotBeCutIsReportedOnce -->
 
 ### The check after the start
 
@@ -377,7 +386,9 @@ running process, it asks who holds the start lock.
 | What `ze` finds | What it does |
 |-----------------|--------------|
 | No record, or one whose process is gone, and nobody holds the start lock | Starts VPP. Any other VPP on the socket is `doctor-vpp-not-ours`, and is left alone |
-| A holder of the start lock without a record: a VPP that loads | Waits for its record, with the limits of a VPP that does not answer, and then decides by the rows below. The limits count again from the record. One whose record cannot be read and that answers is Ze's own by the lock, but nobody can say of which release. Ze neither uses nor ends it, and reports `doctor-vpp-process` with the command that restarts it, which writes a new record |
+| A holder of the start lock without a record: a VPP that loads | Waits for its record, with the limits of a VPP that does not answer, and then decides by the rows below. The limits count again from the record |
+| A holder of the start lock that has no record that can be read, and that gives no answer within those limits | Ends it, and starts VPP. The lock proves that it is Ze's own, and a silent VPP is ended whichever release it is of |
+| A holder of the start lock that has no record that can be read, and that answers | Neither uses nor ends it. It is Ze's own by the lock, but nobody can say of which release. Ze reports `doctor-vpp-process` with the command that restarts it, which writes a new record, and tries again. This VPP waits for a person |
 | The VPP of another Ze release (another manifest digest) | Ends it once and starts its own. With systemd, one that no `ze-vpp@` unit holds is `doctor-vpp-not-ours` and stays |
 | A VPP of this release without a plugin that it must not run without | Ends it before it programs anything in it or publishes the ready event, and starts VPP with the plugin (next section) |
 | A VPP of this release that answers | Adopts it, with the same process |
@@ -667,6 +678,10 @@ adopts a running VPP.
 | The VPP v26.06 CLI command `restart` closes the open files of VPP, its CLI and API sockets among them, and then executes the first word of its command line. Ze gives VPP the first word `vpp`, which is no path, so nothing starts. | https://github.com/FDio/vpp c3200b88dc src/vlib/cli.c restart_cmd_fn | verified: read in the source, not run | 2026-12-31 |
 | The glibc loader runs the constructors of a preloaded library before `main` of the program. `liblcp.so` of VPP v26.06 registers its init function `lcp_interface_init` in a constructor. Preloaded, it registers before VPP is ready for it, and VPP ends with SIGSEGV in `vlib_punt_register`, called from `lcp_interface_init`. Opened together with the plugin that needs it, it does not. | https://github.com/bminor/glibc glibc-2.39 elf/dl-init.c _dl_init, https://github.com/FDio/vpp c3200b88dc src/vlib/init.h VLIB_DECLARE_INIT_FUNCTION, https://github.com/FDio/vpp c3200b88dc src/plugins/linux-cp/lcp_interface.c lcp_interface_init | verified: the constructors read in the source, and the crash reproduced on amd64 in a Debian 13 systemd guest and on arm64 in a container. Why the earlier registration changes the order of the init functions was not traced | 2027-01-01 |
 | `dlopen` of glibc 2.39 with `RTLD_GLOBAL` makes the opened file and every library in its search list global. That list holds the libraries the file needs, also one that an earlier `dlopen` loaded without `RTLD_GLOBAL`. | https://github.com/bminor/glibc glibc-2.39 elf/dl-open.c add_to_global_update | verified: read in the source: the function walks `l_searchlist` of the opened file and marks each object that is not global yet | 2027-01-01 |
+| A POSIX record lock (`fcntl` with `F_SETLK`) belongs to the process and not to the descriptor. It stays over `execve`. When the process closes any descriptor of the file, all its locks on that file are gone, also by a close-on-exec flag. `F_GETLK` answers the PID of the process that holds a lock in the way. | https://pubs.opengroup.org/onlinepubs/9799919799/functions/fcntl.html 2027-01-01 fcntl, https://pubs.opengroup.org/onlinepubs/9799919799/functions/exec.html 2027-01-01 exec, https://man7.org/linux/man-pages/man2/fcntl_locking.2.html 2027-01-01 fcntl_locking(2), https://github.com/torvalds/linux v7.3 fs/locks.c locks_remove_posix | verified: read in POSIX.1-2024, in the Linux manual page, and in the kernel source, where each close of a descriptor calls `locks_remove_posix` | 2027-01-01 |
+| A program with more than one thread keeps its POSIX record locks over `execve` since Linux 5.11. Before, `execve` copied the shared table of open files while the other threads still ran. The lock belonged to the old table, so it was lost. | https://github.com/torvalds/linux b6043501289e fs/exec.c begin_new_exec, https://github.com/torvalds/linux v5.10 fs/exec.c bprm_execve | verified: read in the source, not run on an older kernel. In v5.10 `unshare_files` comes before `de_thread`, and in v5.11 and v7.3 after it. The commit that moved it, "exec: Move unshare_files to fix posix file locking during exec", is in v5.11 and not in v5.10 | 2027-01-01 |
+| VPP v26.06 refuses some CLI commands a second time. `create loopback interface instance 5` fails with "vnet_create_loopback_interface failed" when instance 5 is there already. | https://github.com/FDio/vpp c3200b88dc src/vnet/ethernet/interface.c loopback_instance_alloc | verified: read in the source, not run. The function answers no instance for a number in use, and the CLI command turns that into the error | 2027-01-01 |
+| VPP v26.06 takes one IPsec SPD (the list of IPsec policies) for each interface. While one is bound, the API message `ipsec_interface_add_del_spd` refuses to add any SPD, also the same one, and answers -12 (`VNET_API_ERROR_SYSCALL_ERROR_2`). | https://github.com/FDio/vpp c3200b88dc src/vnet/ipsec/ipsec_spd.c ipsec_set_interface_spd, https://github.com/FDio/vpp c3200b88dc src/vnet/ipsec/ipsec_api.c vl_api_ipsec_interface_add_del_spd_t_handler | verified: read in the source | 2027-01-01 |
 
 ## Design decisions
 
