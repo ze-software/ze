@@ -102,6 +102,9 @@ type CommitOrigin struct {
 	// LocalAddr is the address of this router that the session is connected to. It is
 	// invalid when the transport cannot tell it.
 	LocalAddr netip.Addr
+	// RemotePort and LocalPort are the ports of the session at each end. Zero is one that the
+	// transport did not tell, and a check then takes it for any port.
+	RemotePort, LocalPort uint16
 	// NetworkInstance is the named network instance of the accepting listener
 	// (for example "mgmt"), or empty for the default instance. It MUST come
 	// from the accepting listener, never inferred from LocalAddr because two
@@ -137,6 +140,7 @@ func RemoteCommitOrigin(surface CommitSurface, remoteAddr string, confirmed, sup
 	return CommitOrigin{
 		Surface:         surface,
 		RemoteAddr:      parseRemoteAddr(remoteAddr),
+		RemotePort:      parsePort(remoteAddr),
 		Confirmed:       confirmed,
 		SupportsConfirm: supportsConfirm,
 	}
@@ -228,6 +232,17 @@ func parseRemoteAddr(raw string) netip.Addr {
 		return netip.Addr{}
 	}
 	return addr.Unmap()
+}
+
+// parsePort extracts the port of a trusted socket address, and zero, the port that is not
+// known (CommitOrigin.LocalPort), when it has none.
+func parsePort(raw string) uint16 {
+	pair, err := netip.ParseAddrPort(strings.TrimSpace(raw))
+	// refuse-by-default: guards CommitOrigin.LocalPort -- zero is the port nobody knows, which a commit check takes for any port
+	if err != nil {
+		return 0
+	}
+	return pair.Port()
 }
 
 type commitOriginKey struct{}

@@ -66,9 +66,11 @@ const (
 	// RFC 4301 Section 4.4.1: "Every SPD SHOULD have a nominal, final entry that
 	// matches anything that is otherwise unmatched, and discards it."
 	PolicyRoleOSPFCatchAll
-	// PolicyRoleTunnelHold drops the traffic of one peer that an earlier ze had a tunnel
-	// for, until that tunnel is back. VPP alone has it, because its rules outlive ze
-	// (TunnelTakeover).
+	// PolicyRoleTunnelHold drops the traffic of one peer while its tunnel is not up. On the
+	// Linux kernel each configured outbound selector of a policy-based peer has one for as
+	// long as the peer is configured (engine/tunnel_hold.go). On VPP it stands for a tunnel
+	// that an earlier ze had, until that tunnel is back, because the rules of VPP outlive
+	// ze (TunnelTakeover).
 	PolicyRoleTunnelHold
 )
 

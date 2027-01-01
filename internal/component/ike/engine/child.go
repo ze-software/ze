@@ -790,6 +790,8 @@ func installChildDataplane(child, previous *ChildSA, prop ipsec.ESPProposal, dp 
 		p := &policies[i]
 		err := dp.InstallPolicy(*p)
 		if err == nil {
+			// A policy that an earlier removal left behind is this Child SA's now.
+			spdLeft.record(p, nil)
 			continue
 		}
 		// RFC 7296 Section 2.8: a failed replacement must leave the old SA usable.
@@ -827,6 +829,7 @@ func rollbackChildPolicies(previous *ChildSA, installed []dataplane.SPParams, dp
 				rollbackErr = errors.Join(rollbackErr, fmt.Errorf("%w: restore %s policy %v -> %v: %w",
 					errChildPolicyRollback, dirLabel(old.Dir), old.Src, old.Dst, err))
 				log.Warn("could not restore the existing tunnel policy; protected traffic may stop",
+					"code", codeDoctorIPsecSPDUndoIncomplete,
 					"peer", holder.Owner, "dir", dirLabel(old.Dir), "src", old.Src, "dst", old.Dst, "error", err,
 					"fix", fixClearPeerSA(holder.Owner))
 			}
@@ -837,6 +840,7 @@ func rollbackChildPolicies(previous *ChildSA, installed []dataplane.SPParams, dp
 			rollbackErr = errors.Join(rollbackErr, fmt.Errorf("%w: remove %s policy %v -> %v: %w",
 				errChildPolicyRollback, dirLabel(policy.Dir), policy.Src, policy.Dst, err))
 			log.Warn("could not remove a failed tunnel's policy; it still reserves the protected traffic",
+				"code", codeDoctorIPsecSPDUndoIncomplete,
 				"peer", policy.Owner, "dir", dirLabel(policy.Dir), "src", policy.Src, "dst", policy.Dst, "error", err,
 				"fix", fixClearPeerSA(policy.Owner))
 		}
@@ -1013,8 +1017,13 @@ func appendChildSendPolicies(policies []dataplane.SPParams, child *ChildSA) []da
 // matches the remote-to-local orientation: under `unmatched discard` it is BLOCK, so the
 // decrypted packet was dropped as XfrmOutPolBlock after passing its FWD PROTECT check.
 //
-// The entry is the inbound selectors in OUT, a template-free allow one rank below the
-// Child SA. It admits nothing the FWD check refused: a cleartext packet from the
+// The entry is the inbound selectors in OUT, a template-free allow at
+// dataplane.PriorityTunnelDelivery, whatever the policy-priority of the peer. It names no
+// output device, so what this tunnel brings for the network of another tunnel matches it
+// too. That rank is behind every tunnel, every operator entry and every hold
+// (tunnel_hold.go), so such a packet goes through the other tunnel or is dropped.
+//
+// It admits nothing the FWD check refused: a cleartext packet from the
 // unprotected side with a remote source meets the Child SA's FWD PROTECT policy first
 // and is refused for lacking its SA. A packet this node originates itself has no FWD
 // check, so one whose source is inside the remote selector and whose destination is
@@ -1059,7 +1068,7 @@ func appendChildDeliveryPolicy(policies []dataplane.SPParams, child *ChildSA, pa
 		Owner:      inbound.Owner,
 		Role:       dataplane.PolicyRoleChildSA,
 		IfID:       inbound.IfID,
-		Priority:   inbound.Priority + 1,
+		Priority:   dataplane.PriorityTunnelDelivery,
 		UpperProto: inbound.UpperProto,
 		SrcPort:    inbound.SrcPort,
 		DstPort:    inbound.DstPort,

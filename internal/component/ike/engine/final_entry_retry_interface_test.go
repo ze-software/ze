@@ -112,7 +112,7 @@ func (w *finalEntryWorker) waitInterfaceRecovered(t *testing.T) {
 // facts describes, and every exemption that hands traffic on to it.
 func wantInterfaceSPD(t *testing.T, dp *refusingSPDDP, facts xfrmInterfaceFacts) {
 	t.Helper()
-	entries := slices.Concat(interfaceSPDCatchAll(facts.ifID), xfrmInterfaceExemptions(facts))
+	entries := slices.Concat(interfaceSPDCatchAll(facts.ifID), xfrmInterfaceExemptions(facts, true))
 	for i := range entries {
 		p := &entries[i]
 		if _, held := dp.live[keyOf(*p)]; !held {

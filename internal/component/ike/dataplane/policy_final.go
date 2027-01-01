@@ -18,7 +18,7 @@ import (
 // the others wait (yield). When the first goes, the next is upserted over it, in one
 // kernel request (takeOver), so at no instant does the identity hold neither.
 //
-// Two cases fill such a list.
+// Three cases fill such a list.
 //
 // A hub with one traffic selector for each pair of spokes. Its tunnel to spoke A has
 // 10.2.0.0/16 to 10.1.0.0/16, and its tunnel to spoke B the reverse. The entry that
@@ -26,6 +26,11 @@ import (
 // the selector of A's OUT PROTECT policy, and B's outbound forward entry that of A's FWD
 // PROTECT policy. The PROTECT policy is the one a packet must meet: what B sends to A
 // then goes through A's tunnel. So B's entry waits, whichever tunnel came up first.
+//
+// A tunnel that is down. Each tunnel that names its networks has a hold, an entry that
+// drops its traffic (engine/tunnel_hold.go), on the selector of its own OUT PROTECT
+// policy. The hold waits while the tunnel is up, and takes its place in the request that
+// takes the tunnel out. In the hub above it comes before the entry of B that waited too.
 //
 // A peer that negotiates the wildcard of a family (0.0.0.0/0 to 0.0.0.0/0, any protocol,
 // any port). Its PROTECT policies have the selector, direction and if_id of the final
@@ -63,11 +68,15 @@ const (
 	policyPlaceUnspecified policyPlace = iota
 	// policyPlaceTunnel is a policy that protects: a Child SA's, or an OSPFv3 one.
 	policyPlaceTunnel
-	// policyPlaceOperator is an operator `vpn ipsec policy` entry, its gates included.
+	// policyPlaceOperator is an operator `vpn ipsec policy` entry, without its gates.
 	policyPlaceOperator
+	// policyPlaceHold is the entry that drops the traffic of a tunnel that is not up.
+	policyPlaceHold
 	// policyPlacePassOn is a template-free entry of a Child SA: its delivery entry and
 	// its outbound forward entry, which hand a packet on.
 	policyPlacePassOn
+	// policyPlaceGate is the transit gate of an operator bypass (PriorityTransitGate).
+	policyPlaceGate
 	// policyPlaceNodeWide is any other node-wide entry, such as an interface exemption.
 	policyPlaceNodeWide
 	// policyPlaceFinal is the final entry of an SPD (finalEntry).
@@ -79,10 +88,17 @@ func placeOf(p *SPParams) policyPlace {
 	if !p.Action.isTemplateFree() {
 		return policyPlaceTunnel
 	}
+	if p.Role == PolicyRoleTunnelHold {
+		return policyPlaceHold
+	}
 	if ownedEntry(*p) {
 		return policyPlacePassOn
 	}
 	if p.Role == PolicyRoleOperator {
+		// An order ends at 2147483647, so only a gate has this rank.
+		if p.Priority == PriorityTransitGate {
+			return policyPlaceGate
+		}
 		return policyPlaceOperator
 	}
 	if finalEntry(*p) {
@@ -108,19 +124,35 @@ func sharesSelector(held, wanted *SPParams) bool {
 		// RFC 4301 Section 5: "If no policy is found in the SPD that matches a packet
 		// (for either inbound or outbound traffic), the packet MUST be discarded."
 		//
-		// An allow of a peer may wait behind a tunnel, and never share with the final
-		// entry: it would be a bypass of everything in the place of that entry. No
+		// An allow of a peer may wait behind a tunnel or a hold, and never share with the
+		// final entry: it would be a bypass of everything in the place of that entry. No
 		// Child SA builds one on the wildcard (engine/child.go
 		// appendChildDeliveryPolicy, appendChildOutboundForwardPolicy), so this refuses
 		// only a Ze defect.
-		return heldPlace == policyPlaceTunnel || heldPlace == policyPlaceNodeWide
-	case policyPlaceOperator, policyPlaceNodeWide:
+		if heldPlace == policyPlaceOperator {
+			return wanted.Dir == SADirOut
+		}
+		return heldPlace != policyPlaceFinal && heldPlace != policyPlacePassOn
+	case policyPlaceOperator:
 		// RFC 4301 Section 4.4.1: "An SPD must discriminate among traffic that is afforded
 		// IPsec protection and traffic that is allowed to bypass IPsec."
 		//
-		// A node-wide entry shares with no entry of a peer: in its place it would replace
-		// the peer's PROTECT policy or the allow that hands its decrypted traffic on, and
-		// behind it the disposition that was asked for would not count.
+		// An operator entry shares with no tunnel, hold or forward entry of a peer: in its
+		// place it would replace the peer's PROTECT policy, and behind it the disposition
+		// that was asked for would not count. The delivery entry only hands on what no
+		// other entry decides, so an operator entry on its selector comes before it.
+		if heldPlace == policyPlacePassOn {
+			return held.Dir == SADirOut
+		}
+		return !ownedEntry(*held)
+	case policyPlaceHold:
+		// RFC 4301 Section 4.4.1, as for a tunnel: the operator's entry decides its traffic.
+		return heldPlace != policyPlaceOperator
+	case policyPlaceGate:
+		// A gate passes only what no other entry decides, so it waits behind any of them.
+		return true
+	case policyPlaceNodeWide:
+		// RFC 4301 Section 4.4.1, as above: it would replace the entry of a peer.
 		return !ownedEntry(*held)
 	case policyPlaceFinal:
 		return heldPlace != policyPlacePassOn
@@ -131,7 +163,7 @@ func sharesSelector(held, wanted *SPParams) bool {
 }
 
 // DisplacedFinalEntry names the final entry of an SPD that a peer's PROTECT policy or an
-// operator's wildcard entry stands in for: the entry Ze was asked to hold on the policy's
+// operator's wildcard entry stands in for, or the hold that a tunnel stands in for: the entry Ze was asked to hold on the policy's
 // own selector, which the kernel cannot hold beside it. Role is PolicyRoleUnspecified
 // when the policy stands in for none, and Action is then meaningless.
 type DisplacedFinalEntry struct {
@@ -139,7 +171,7 @@ type DisplacedFinalEntry struct {
 	Action SPAction
 }
 
-// Held reports whether the policy stands in for a final entry.
+// Held reports whether the policy stands in for a final entry or a hold.
 func (d DisplacedFinalEntry) Held() bool {
 	return d.Role != PolicyRoleUnspecified
 }
@@ -188,12 +220,20 @@ func (o *policyOwners) yield(p SPParams) bool {
 }
 
 // waitsBehind reports whether an entry of list comes before p. The list is ordered, so
-// its first entry answers.
+// its first entry answers. Two peers can want the same hold: the second one waits, and the
+// selector keeps a hold until the last of them goes.
 func waitsBehind(list []SPParams, p *SPParams) bool {
 	if len(list) == 0 {
 		return false
 	}
-	return placeOf(&list[0]) < placeOf(p)
+	first := &list[0]
+	if placeOf(first) < placeOf(p) {
+		return true
+	}
+	if placeOf(first) != policyPlaceHold {
+		return false
+	}
+	return placeOf(p) == policyPlaceHold && !sameEntry(first, p)
 }
 
 // takeOver handles the delete of p when p is in the kernel and another entry waits for

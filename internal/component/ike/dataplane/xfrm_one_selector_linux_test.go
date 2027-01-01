@@ -186,6 +186,10 @@ func TestOneSelectorKeepsTheFirstEntry(t *testing.T) {
 		Dir: SADirOut, Action: SPActionDiscard, Role: PolicyRoleCatchAll, Priority: PriorityUnmatched,
 	}
 	operator := SPParams{Dir: SADirOut, Action: SPActionBypass, Role: PolicyRoleOperator, Priority: 500}
+	narrowOperator := operator
+	narrowOperator.Src, narrowOperator.Dst = overlapTestNet(t, "10.2.0.0/16"), overlapTestNet(t, "10.1.0.0/16")
+	gate := narrowOperator
+	gate.Priority = PriorityTransitGate
 	pairs := []struct {
 		name          string
 		first, second SPParams
@@ -201,6 +205,34 @@ func TestOneSelectorKeepsTheFirstEntry(t *testing.T) {
 		{
 			"the delivery entry of the same peer",
 			oneSelectorTunnel(t, SADirOut, "spoke-a"), oneSelectorAllow(t, SADirOut, "spoke-a"),
+		},
+		{
+			"the hold of the tunnel",
+			oneSelectorTunnel(t, SADirOut, "spoke-a"), oneSelectorHold(t, "spoke-a"),
+		},
+		{
+			"a hold and the delivery entry of another tunnel",
+			oneSelectorHold(t, "spoke-a"), oneSelectorAllow(t, SADirOut, "spoke-b"),
+		},
+		{
+			"an operator entry and a delivery entry",
+			narrowOperator, oneSelectorAllow(t, SADirOut, "spoke-b"),
+		},
+		{
+			"a tunnel and the gate of an operator bypass",
+			oneSelectorTunnel(t, SADirOut, "spoke-a"), gate,
+		},
+		{
+			"an operator entry and the gate of another",
+			narrowOperator, gate,
+		},
+		{
+			"a hold and the gate of an operator bypass",
+			oneSelectorHold(t, "spoke-a"), gate,
+		},
+		{
+			"a delivery entry and the gate of an operator bypass",
+			oneSelectorAllow(t, SADirOut, "spoke-b"), gate,
 		},
 		{
 			"the final entry and a tunnel",
@@ -226,6 +258,44 @@ func TestOneSelectorKeepsTheFirstEntry(t *testing.T) {
 	t.Run("a rekey", oneSelectorRekey)
 	t.Run("another peer deletes", oneSelectorForeignDelete)
 	t.Run("what stays refused", oneSelectorStaysRefused)
+	t.Run("two peers want one hold", oneSelectorSharedHold)
+}
+
+// oneSelectorHold builds the entry that drops the traffic of owner's tunnel while that is
+// down, on the selector of the tunnel's OUT policy.
+func oneSelectorHold(t *testing.T, owner string) SPParams {
+	t.Helper()
+	return SPParams{
+		Src: overlapTestNet(t, "10.2.0.0/16"), Dst: overlapTestNet(t, "10.1.0.0/16"), Dir: SADirOut,
+		Action: SPActionDiscard, Owner: owner, Role: PolicyRoleTunnelHold, Priority: PriorityTunnelHold,
+	}
+}
+
+// oneSelectorSharedHold proves that a hold two peers want stays until the last of them
+// goes, whichever goes first, with the delivery entry of a third tunnel waiting behind both.
+//
+// MUTATION: dropping the last two returns of waitsBehind for `return false` sends the second
+// hold to the kernel, and "the second hold" counts an update.
+func oneSelectorSharedHold(t *testing.T) {
+	one, two := oneSelectorHold(t, "spoke-a"), oneSelectorHold(t, "spoke-c")
+	delivery := oneSelectorAllow(t, SADirOut, "spoke-b")
+	for _, leaves := range [][2]*SPParams{{&one, &two}, {&two, &one}} {
+		t.Run(leaves[0].Owner+" leaves first", func(t *testing.T) {
+			lab := newOneSelectorLab(t)
+			lab.install(t, "the delivery entry", &delivery)
+			lab.install(t, "the first hold", &one)
+			updates, deletes := lab.requests(func() { lab.install(t, "the second hold", &two) })
+			if updates != 0 || deletes != 0 {
+				t.Errorf("the second hold sent %d updates and %d deletes, want none", updates, deletes)
+			}
+			lab.remove(t, "the first peer leaves", leaves[0])
+			lab.wantHeld(t, "one peer still wants the hold", leaves[1])
+			lab.remove(t, "the last peer leaves", leaves[1])
+			lab.wantHeld(t, "no peer wants the hold", &delivery)
+			lab.remove(t, "the delivery entry leaves", &delivery)
+			lab.wantNone(t, "nothing is left", &delivery)
+		})
+	}
 }
 
 // oneSelectorFirstLeaves installs one and then other, which are first and second in
@@ -394,6 +464,9 @@ func oneSelectorStaysRefused(t *testing.T) {
 	operator.Owner, operator.Role, operator.Priority = "", PolicyRoleOperator, 500
 	final := SPParams{Dir: SADirOut, Action: SPActionDiscard, Role: PolicyRoleCatchAll, Priority: PriorityUnmatched}
 	wideFinal, wideAllow := oneSelectorWide(t, final), oneSelectorWide(t, allow)
+	forward, operatorForward := allow, operator
+	forward.Dir, operatorForward.Dir = SADirFwd, SADirFwd
+	hold := oneSelectorHold(t, "spoke-a")
 	for _, tc := range []struct {
 		name         string
 		held, wanted *SPParams
@@ -401,8 +474,10 @@ func oneSelectorStaysRefused(t *testing.T) {
 		{"a second tunnel", &tunnel, &otherTunnel},
 		{"an operator entry on a tunnel", &tunnel, &operator},
 		{"a tunnel on an operator entry", &operator, &tunnel},
-		{"an operator entry on a delivery entry", &allow, &operator},
-		{"a delivery entry on an operator entry", &operator, &allow},
+		{"an operator entry on a forward entry", &forward, &operatorForward},
+		{"a forward entry on an operator entry", &operatorForward, &forward},
+		{"an operator entry on a hold", &hold, &operator},
+		{"a hold on an operator entry", &operator, &hold},
 		{"a delivery entry on the final entry", &wideFinal, &wideAllow},
 		{"the final entry on a delivery entry", &wideAllow, &wideFinal},
 	} {

@@ -243,7 +243,7 @@ func TestSPDLeftoverTellsTwoPeersOnOneSelectorApart(t *testing.T) {
 		Role: dataplane.PolicyRoleChildSA, Priority: dataplane.PriorityChildSA,
 	}
 	delivery := tunnel
-	delivery.Owner, delivery.Action, delivery.Priority = "spoke-b", dataplane.SPActionBypass, dataplane.PriorityChildSA+1
+	delivery.Owner, delivery.Action, delivery.Priority = "spoke-b", dataplane.SPActionBypass, dataplane.PriorityTunnelDelivery
 
 	spdLeft.record(&tunnel, errors.New("netlink error: operation not permitted"))
 	spdLeft.record(&delivery, nil)

@@ -39,11 +39,15 @@ import (
 //     direction, with the oif taken from the route's device (decode_session4 and
 //     decode_session6).
 //
+// The holds of policy-based tunnels (tunnel_hold.go) sit at if_id 0 too. A route can send
+// the traffic of such a tunnel into an XFRM interface while the tunnel is down, and it would
+// meet the hold first, whatever `unmatched` says.
+//
 // Only once the packet reaches the XFRM interface does xfrmi_xmit look it up again at
 // the interface's own if_id, where the Child SA policies are. So under a DISCARD
 // catch-all every packet routed into a bound interface is dropped before that second
-// lookup, unless an if_id 0 entry above the catch-all lets it through. These entries
-// are that exemption, and they are the SPD selection function RFC 4301 asks of an
+// lookup, and under either value the packets that a hold names are, unless an if_id 0 entry
+// above both lets them through. These entries are that exemption, and they are the SPD selection function RFC 4301 asks of an
 // implementation with more than one SPD: they hand the packet on to the interface's
 // SPD instead of deciding it in the node-wide one.
 
@@ -98,14 +102,17 @@ var xfrmExemptionDirections = [...]dataplane.SADir{dataplane.SADirOut, dataplane
 //     traffic, whose flow carries no device at the if_id 0 lookup. IPv4 needs no
 //     such entry, and one would only widen the bypass described below.
 //
-// Every entry is a BYPASS ranked at dataplane.PriorityUnmatchedXFRMInterface, one
-// place above the catch-all, so Child SA policies and operator entries still decide
-// first. The source-address entry is wider than the device it stands for: an IPv6
+// Every entry is a BYPASS ranked at dataplane.PriorityUnmatchedXFRMInterface, just
+// before the holds, so Child SA policies and operator entries still decide first. It opens
+// no way around the tunnel: the interface drops a packet that no SA of its SPD takes.
+//
+// discards says that the catch-all at if_id 0 discards. The source-address entries exist
+// then alone: under a bypass catch-all the guard below is not in place. The source-address entry is wider than the device it stands for: an IPv6
 // packet sourced from the interface's address but routed out of another interface
 // meets it too. The tunnel-source guard (source_guard.go) closes that path: a source
 // entry is installed only while its address is guarded, so a packet from the address
 // leaves only through the interface, where its own SPD decides it.
-func xfrmInterfaceExemptions(facts xfrmInterfaceFacts) []dataplane.SPParams {
+func xfrmInterfaceExemptions(facts xfrmInterfaceFacts, discards bool) []dataplane.SPParams {
 	out := make([]dataplane.SPParams, 0, len(spdFamilies)*len(xfrmExemptionDirections)+len(facts.addresses))
 	for _, family := range spdFamilies {
 		anyNet := anyNetFor(family)
@@ -122,6 +129,9 @@ func xfrmInterfaceExemptions(facts xfrmInterfaceFacts) []dataplane.SPParams {
 				IfIndex:  facts.ifIndex,
 			})
 		}
+	}
+	if !discards {
+		return out
 	}
 	for _, addr := range facts.addresses {
 		if !addr.Is6() || addr.Is4In6() {
@@ -327,13 +337,13 @@ func (s *ikeEngineState) readBoundXFRMInterface(name string) (xfrmInterfaceFacts
 
 // planXFRMInterfaceEntries answers the SPD entries the bound XFRM interfaces of cfg
 // need now, and their guards. Every bound interface gets its own SPD's catch-all
-// (interfaceSPDCatchAll), whatever `unmatched` says. Only while the if_id 0 catch-all
-// discards does it also get
-// the if_id 0 exemptions (xfrmInterfaceExemptions): under a bypass catch-all the
-// traffic reaches the interface without them.
+// (interfaceSPDCatchAll) and the if_id 0 exemption of its device
+// (xfrmInterfaceExemptions), whatever `unmatched` says, because a hold stands behind the
+// exemption under both values. Only while the if_id 0 catch-all discards does it also get
+// the exemptions of its IPv6 source addresses, with their guard.
 //
 // A read that fails is not an interface with nothing to hold, so the entries held for
-// that interface are kept, the exemptions only while the catch-all still discards.
+// that interface are kept, those of a source address only while the catch-all still discards.
 // Removing them for a transient lookup fault would drop the tunnel's traffic, which is
 // what followAddress refuses for the IKE address too. An interface that does not exist
 // yet is the same failure; the address worker reads it again when its addresses or its
@@ -352,7 +362,9 @@ func (s *ikeEngineState) planXFRMInterfaceEntries(cfg *ipsec.IPsecConfig) xfrmIn
 					continue
 				}
 				if held.role == dataplane.PolicyRoleInterfaceExemption && !discards {
-					continue
+					if _, isSource := exemptionSource(&held.params); isSource {
+						continue
+					}
 				}
 				next[sel] = held
 			}
@@ -362,14 +374,14 @@ func (s *ikeEngineState) planXFRMInterfaceEntries(cfg *ipsec.IPsecConfig) xfrmIn
 			continue
 		}
 		plan.addFinalEntries(name, facts)
-		if !discards {
-			continue
-		}
 		// RFC 4301 Section 4.4.1: the SPD selection function, by output interface.
-		exemptions := xfrmInterfaceExemptions(facts)
+		exemptions := xfrmInterfaceExemptions(facts, discards)
 		for i := range exemptions {
 			p := &exemptions[i]
 			next[selectorOf(p)] = &xfrmInterfaceEntry{iface: name, role: dataplane.PolicyRoleInterfaceExemption, params: *p}
+		}
+		if !discards {
+			continue
 		}
 		if sources := guardSources(name, facts, cfg, s.log); len(sources) > 0 {
 			plan.guards[name] = sourceGuardSpec{iface: name, device: facts.device, ifIndex: facts.ifIndex, ifID: facts.ifID, sources: sources}
@@ -466,7 +478,7 @@ func (s *ikeEngineState) placeXFRMInterfaceEntries(dp dataplane.Dataplane, plan 
 			continue
 		}
 		s.log.Error("ike: could not install an SPD exemption of a bound XFRM interface: "+xfrmRequest.cause(err)+
-			". Under `unmatched discard` the traffic routed into that interface is dropped at the node-wide catch-all. "+
+			". Traffic routed into that interface is dropped when `unmatched` is discard, or when it is the traffic of another tunnel that is down. "+
 			"The next commit or address change retries it. To fix it: "+xfrmRequest.fix(err, ""),
 			"interface", entry.iface, "dir", entry.params.Dir, "error", err,
 			"code", codeDoctorIPsecSPDExemptionMissing)
@@ -608,7 +620,7 @@ func interfaceExemptionRefusal(entry *xfrmInterfaceEntry, cause error) *opererr.
 		"Ze could not install the SPD exemption that hands traffic routed into XFRM interface "+entry.iface+
 			" on to that interface (direction "+dirLabel(entry.params.Dir)+")",
 		"Under `unmatched discard` that traffic meets the node-wide catch-all and is dropped, so the tunnel bound to "+
-			entry.iface+" carries none of it. The next commit or address change retries the entry. "+
+			entry.iface+" carries none of it. Under `unmatched bypass` the same happens to the traffic of another tunnel that is down. The next commit or address change retries the entry. "+
 			"The cause: "+xfrmRequest.cause(cause)+". Once it is gone, a restart of Ze installs the entry",
 		xfrmRequest.fix(cause, ""))
 }
@@ -719,8 +731,8 @@ func (s *ikeEngineState) warnNoInterfaceCatchAll(next map[spdSelector]*xfrmInter
 
 // pruneXFRMInterfaceEntries removes every held entry next no longer names, role by role
 // in the reverse of xfrmInterfaceRoleOrder: an interface no peer binds, an address the
-// interface lost, a device that moved to another index or if_id, or an exemption under
-// a catch-all that no longer discards. A removal is reported to the SPD ledger
+// interface lost, a device that moved to another index or if_id, or a source exemption
+// under a catch-all that no longer discards. A removal is reported to the SPD ledger
 // (removeZePolicy), so a failed one keeps the if_id 0 catch-all in place at exit. The
 // caller holds applyMu. The tunnel-source guards come out after the exemptions they
 // guard and before the interface catch-alls.

@@ -319,12 +319,11 @@ func (l *scenarioLab) installOuterDFCounters(ctx context.Context) error {
 		return []string{dfCounterCommand, wordAdd, wordRule, dfCounterFamily, dfCounterTable, dfCounterHook,
 			"ip", "saddr", zeIP, "ip", "protocol", "esp",
 			"ip", "frag-off", "&", dfFragOffDF, comparison, "0",
-			"counter", "comment", `"` + comment + `"`}
+			"counter", wordComment, `"` + comment + `"`}
 	}
 	steps := [][]string{
 		{dfCounterCommand, wordAdd, ipWordTable, dfCounterFamily, dfCounterTable},
-		{dfCounterCommand, wordAdd, "chain", dfCounterFamily, dfCounterTable, dfCounterHook,
-			"{", "type", "filter", "hook", dfCounterHook, "priority", "0", ";", ipWordPolicy, "accept", ";", "}"},
+		nftFilterChain(dfCounterFamily, dfCounterTable, dfCounterHook, dfCounterHook, "0"),
 		rule("!=", dfCounterSet),
 		rule("==", dfCounterClear),
 	}
@@ -344,7 +343,7 @@ type outerDFCount struct {
 
 // readOuterDFCounts reads both counters from one listing of the chain.
 func (l *scenarioLab) readOuterDFCounts(ctx context.Context) (outerDFCount, error) {
-	output, err := l.exec(ctx, swanPeer, dfCounterCommand, "list", "chain", dfCounterFamily, dfCounterTable, dfCounterHook)
+	output, err := l.exec(ctx, swanPeer, dfCounterCommand, "list", wordChain, dfCounterFamily, dfCounterTable, dfCounterHook)
 	if err != nil {
 		return outerDFCount{}, fmt.Errorf("read strongSwan's outer DF counters: %w: %s", err, output)
 	}

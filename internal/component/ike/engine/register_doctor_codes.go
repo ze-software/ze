@@ -11,6 +11,7 @@ const (
 	codeDoctorIPsecCertURLDenied            = "doctor-ipsec-cert-url-denied"
 	codeDoctorIPsecCookieThreshold          = "doctor-ipsec-cookie-threshold"
 	codeDoctorIPsecImplicitDiscard          = "doctor-ipsec-implicit-discard"
+	codeDoctorIPsecTunnelUnnamed            = "doctor-ipsec-tunnel-unnamed"
 	codeDoctorIPsecNoPMTUDisc               = "doctor-ipsec-no-pmtu-disc"
 	codeDoctorIPsecOverrideGuard            = "doctor-ipsec-override-guard"
 	codeDoctorIPsecSocketPolicy             = "doctor-ipsec-socket-policy"
@@ -120,6 +121,18 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"`set vpn ipsec unmatched discard` to confirm, or `set vpn ipsec unmatched bypass` to pass " +
 			"that traffic.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-implicit-discard"},
+	},
+	{
+		Code:  codeDoctorIPsecTunnelUnnamed,
+		Title: "An IPsec tunnel does not say which networks are behind it",
+		Description: "The peer has no `traffic-selector` and no `virtual-ip-pool`, or its selector is the same on " +
+			"both sides. Ze drops the traffic of a tunnel that is down only when it knows which networks " +
+			"the tunnel serves. So while this tunnel is down, what another tunnel brings for it leaves " +
+			"this router in the clear, and under `vpn ipsec unmatched bypass` so does what this router " +
+			"and the hosts behind it send. Name the networks: " +
+			"`set vpn ipsec site-to-site peer <name> traffic-selector 1 local prefix <your network>` and " +
+			"`set vpn ipsec site-to-site peer <name> traffic-selector 1 remote prefix <network behind the tunnel>`.",
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-tunnel-unnamed"},
 	},
 	{
 		Code:  codeDoctorIPsecNoPMTUDisc,
@@ -340,7 +353,9 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"written, and one step of that undo failed, so the dataplane lacks the running form of an " +
 			"entry or still holds one that was never accepted; or an accepted commit changed or removed " +
 			"an entry and the dataplane refused to remove its previous form, which still acts on its " +
-			"traffic. Traffic that entry names meets the wrong disposition until the SPD is rebuilt. " +
+			"traffic. Or a Child SA failed to install or to leave, and a policy of its tunnel was not put " +
+			"back or not removed: `clear vpn ipsec sa peer <name>` then sets the tunnel up again. " +
+			"Traffic that entry names meets the wrong disposition until the SPD is rebuilt. " +
 			"The doctor finding names the direction, the selector, the priority and the dataplane's " +
 			"answer. Restart the daemon so it installs the running configuration whole: the finding's fix " +
 			"gives the restart for this process, a systemd command only when ze runs under ze.service, " +

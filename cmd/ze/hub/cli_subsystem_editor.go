@@ -106,6 +106,7 @@ func (e *cliSubsystemEditor) Enter(_ context.Context, req protocol.ConfigEnterRe
 	if daemonOwn {
 		origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, e.backend.sessCtx.RemoteAddr, false, e.backend.sessCtx.SupportsConfirm)
 		origin.LocalAddr = e.backend.sessCtx.LocalAddr
+		origin.LocalPort = e.backend.sessCtx.LocalPort
 		origin.NetworkInstance = e.backend.sessCtx.NetworkInstance
 		origin.SupportsConfirm = true
 		model.SetCommitOrigin(origin)

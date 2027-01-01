@@ -53,6 +53,9 @@ const (
 	wordSport   = "sport"
 	wordList    = "list"
 	wordCounter = "counter"
+	wordChain   = "chain"
+	wordComment = "comment"
+	wordDaddr   = "daddr"
 )
 
 // authRespForgedMessageID is the Message ID of the forged responses: Ze's IKE_AUTH
@@ -295,6 +298,13 @@ func authFirstOctetsHex(payloadHex string, octets int) string {
 	return digits[:min(len(digits), 2*octets)]
 }
 
+// nftFilterChain is the nft command line that adds a filter chain which accepts what none of
+// its rules names.
+func nftFilterChain(family, table, chain, hook, priority string) []string {
+	return []string{authHoldCommand, wordAdd, wordChain, family, table, chain,
+		"{", "type", "filter", "hook", hook, "priority", priority, ";", ipWordPolicy, "accept", ";", "}"}
+}
+
 // holdAuthResponses installs the nftables table that drops strongSwan's IKE_AUTH
 // datagrams to Ze from UDP 4500, except one of the forgeries' UDP length. A counting
 // rule ahead of the drop, with no verdict, counts the forgeries as they cross the
@@ -302,14 +312,13 @@ func authFirstOctetsHex(payloadHex string, octets int) string {
 func (l *scenarioLab) holdAuthResponses(ctx context.Context) error {
 	steps := [][]string{
 		{authHoldCommand, wordAdd, ipWordTable, authHoldFamily, authHoldTable},
-		{authHoldCommand, wordAdd, "chain", authHoldFamily, authHoldTable, authHoldHook,
-			"{", "type", "filter", "hook", authHoldHook, "priority", "0", ";", ipWordPolicy, "accept", ";", "}"},
+		nftFilterChain(authHoldFamily, authHoldTable, authHoldHook, authHoldHook, "0"),
 		{authHoldCommand, wordAdd, wordRule, authHoldFamily, authHoldTable, authHoldHook,
-			"ip", "daddr", zeIP, protocolUDP, wordSport, outOfSAPort,
+			"ip", wordDaddr, zeIP, protocolUDP, wordSport, outOfSAPort,
 			protocolUDP, "length", strconv.Itoa(unprotForgedAuthUDPOctets),
-			wordCounter, "comment", `"forgeries"`},
+			wordCounter, wordComment, `"forgeries"`},
 		{authHoldCommand, wordAdd, wordRule, authHoldFamily, authHoldTable, authHoldHook,
-			"ip", "daddr", zeIP, protocolUDP, wordSport, outOfSAPort,
+			"ip", wordDaddr, zeIP, protocolUDP, wordSport, outOfSAPort,
 			authHoldExchangeType, "==", ikeExchangeIKEAuth,
 			protocolUDP, "length", "!=", strconv.Itoa(unprotForgedAuthUDPOctets),
 			wordCounter, "drop"},

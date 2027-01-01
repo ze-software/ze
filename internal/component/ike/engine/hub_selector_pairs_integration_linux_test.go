@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
+	"github.com/ze-software/ze/internal/component/ike/ipsec"
 	"github.com/ze-software/ze/internal/component/ike/wire"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
@@ -76,15 +77,17 @@ func hubWantTunnel(t *testing.T, step string, child *ChildSA) {
 // arrival, reading the kernel through ListPolicies after each step: both tunnels come up,
 // both are rekeyed through applyChildRekeyResponse and lose the retired pair, the first
 // leaves, and the second leaves. After the first one left, the other tunnel still has its
-// three PROTECT policies, and the selector that was shared is neither empty nor the gone
-// tunnel's. What a packet on it then meets is not judged here. After both left the kernel
+// three PROTECT policies, and the kernel holds the hold of the gone tunnel on the selector
+// that was shared, so a packet from one spoke to the other is dropped and not handed on. After
+// both left and the peers left the configuration too, the kernel
 // holds no policy between the two networks. The two orders run in one test body, because the lab's
 // namespaces belong to the locked thread.
 //
 // MUTATION: making sharesSelector (dataplane/policy_final.go) answer false for
 // policyPlacePassOn refuses the second tunnel with PolicyOwnedError, which is what it met
 // before the ledger kept a list. Making takeOver answer (false, nil) before its install
-// leaves the shared selector empty once the first tunnel left.
+// leaves the shared selector empty once the first tunnel left. Placing policyPlaceHold behind
+// policyPlacePassOn leaves the delivery entry of the other tunnel there, a bypass.
 //
 //ze:guest-root
 func TestHubWithASelectorForEachPair(t *testing.T) {
@@ -94,7 +97,16 @@ func TestHubWithASelectorForEachPair(t *testing.T) {
 	spokeA := hubSpoke{name: "spoke-a", outer: espPolPeerOuter, local: "10.2.0.0/16", remote: "10.1.0.0/16"}
 	spokeB := hubSpoke{name: "spoke-b", outer: "192.0.2.3", local: "10.1.0.0/16", remote: "10.2.0.0/16"}
 
+	hub := &ipsec.IPsecConfig{Peers: map[string]ipsec.SiteToSitePeer{
+		spokeA.name: holdPeer(t, spokeA.name, spokeA.outer, spokeA.local, spokeA.remote, dataplane.PriorityChildSA),
+		spokeB.name: holdPeer(t, spokeB.name, spokeB.outer, spokeB.local, spokeB.remote, dataplane.PriorityChildSA),
+	}}
+	state := &ikeEngineState{log: log}
+
 	for _, order := range [][2]*hubSpoke{{&spokeA, &spokeB}, {&spokeB, &spokeA}} {
+		if _, refused := state.installHolds(dataplane.Get(), hub); len(refused) > 0 {
+			t.Fatalf("%s first: the kernel refuses a hold: %v", order[0].name, refused)
+		}
 		registry := newInnerSelectorRegistry()
 		arrival := order[0].name + " first"
 		firstSA, first := order[0].up(t, arrival, registry, log)
@@ -113,14 +125,14 @@ func TestHubWithASelectorForEachPair(t *testing.T) {
 		shared := childPolicies(first, dataplane.SADirOut)[0]
 		removeChildSA(first, dataplane.Get(), log)
 		hubWantTunnel(t, arrival+": the first left", second)
-		// The action comes from the kernel. The owner comes from the ledger, which would
-		// name the next entry also when the kernel still had the PROTECT policy.
-		if got := peerSelectorKernelPolicy(t, &shared); got.Action == dataplane.SPActionProtect || got.Owner == shared.Owner {
-			t.Fatalf("%s: the first left, and the kernel still holds its policy on %v to %v (action %v, listed for %q)",
-				arrival, shared.Src, shared.Dst, got.Action, got.Owner)
+		// The action and the rank come from the kernel. The role comes from the ledger.
+		if got := peerSelectorKernelPolicy(t, &shared); got.Action != dataplane.SPActionDiscard || got.Priority != dataplane.PriorityTunnelHold {
+			t.Fatalf("%s: the first left, and the kernel holds action %v at rank %d (role %v, listed for %q) on %v to %v, want its hold",
+				arrival, got.Action, got.Priority, got.Role, got.Owner, shared.Src, shared.Dst)
 		}
 
 		removeChildSA(second, dataplane.Get(), log)
+		state.pruneHolds(dataplane.Get(), nil)
 		hubWantNoPolicyBetween(t, arrival+": both left", spokeA.local, spokeA.remote)
 	}
 }

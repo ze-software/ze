@@ -738,8 +738,8 @@ is appropriate for the SA via which it was received", is that packet's verdict;
 Section 5.1's outbound steps cover "traffic entering the implementation via a
 protected interface and exiting via an unprotected interface", which it is not. So
 `childSendPolicies` ends each pair with a delivery entry (`appendChildDeliveryPolicy`):
-the inbound selectors in OUT, a template-free allow one rank below the Child SA, under
-the same conditions as the outbound forward entry, skipped where it would carry the
+the inbound selectors in OUT, a template-free allow behind every hold whatever the
+priority of the peer (["The holds"](#the-holds)), under the same conditions as the outbound forward entry, skipped where it would carry the
 kernel identity of the pair's OUT PROTECT policy, owned in the ledger, removed with the
 send path and not migrated. It admits nothing the FWD check refused: a cleartext packet
 from the unprotected side with a remote source matches the FWD PROTECT policy first and
@@ -1666,8 +1666,8 @@ traffic in the clear.
 | Disposition | Producer | Linux XFRM | VPP |
 |---|---|---|---|
 | PROTECT | `childPolicies`, from a negotiated Child SA | `allow` with a template | `IPSEC_API_SPD_ACTION_PROTECT` |
-| BYPASS | the operator `vpn ipsec policy` list, `unmatchedPolicies` under `vpn ipsec unmatched bypass`, and `xfrmInterfaceExemptions` under `vpn ipsec unmatched discard` | `allow` with no template | `IPSEC_API_SPD_ACTION_BYPASS` |
-| DISCARD | the operator `vpn ipsec policy` list, `unmatchedPolicies` under `vpn ipsec unmatched discard`, and `interfaceSPDCatchAll` for every bound XFRM interface under either value | `block` | `IPSEC_API_SPD_ACTION_DISCARD` |
+| BYPASS | the operator `vpn ipsec policy` list, `unmatchedPolicies` under `vpn ipsec unmatched bypass`, and `xfrmInterfaceExemptions` for every bound XFRM interface | `allow` with no template | `IPSEC_API_SPD_ACTION_BYPASS` |
+| DISCARD | the operator `vpn ipsec policy` list, `unmatchedPolicies` under `vpn ipsec unmatched discard`, `interfaceSPDCatchAll` for every bound XFRM interface under either value, and `tunnelHolds` for every tunnel that names its networks | `block` | `IPSEC_API_SPD_ACTION_DISCARD` |
 
 The template-free XFRM action mapper is called only after `isTemplateFree`
 selects BYPASS or DISCARD. An unnamed action at that internal mapper raises a
@@ -1865,13 +1865,15 @@ it reaches the interface: IPv6 host output in `ip6_dst_lookup_flow`, with the
 flow's oif still 0; IPv4 host output with `flowi4_oif` already the route's
 device; forwarded traffic in fwd and out with the oif from the route
 (`decode_session4`, `decode_session6`). Only `xfrmi_xmit` looks it up again at
-the interface's if_id. So under a DISCARD catch-all, `xfrmInterfaceExemptions`
+the interface's if_id. Before that it would meet a DISCARD catch-all, or under either
+value the hold of a policy-based tunnel that is down. So `xfrmInterfaceExemptions`
 (`engine/unmatched_xfrm_interface.go`) is the SPD selection function the section
 requires of a multi-SPD implementation: for each bound interface, BYPASS entries
-at if_id 0 and `PriorityUnmatchedXFRMInterface` (one above the catch-all, below
+at if_id 0 and `PriorityUnmatchedXFRMInterface` (just before the holds, below
 every operator order and Child SA policy), out and fwd for both families with
-the selector ifindex set to the interface, and out from each IPv6 address it
-holds.
+the selector ifindex set to the interface, and under a DISCARD catch-all out from
+each IPv6 address it holds. Under `unmatched bypass` an IPv6 packet of the router
+itself has no such entry, so a hold that names it drops it.
 
 Each bound interface's SPD also gets its own final entries (RFC 4301 Sections
 4.4.1 and 5.2): `interfaceSPDCatchAll` uses the same generic builder as
@@ -2039,14 +2041,15 @@ installs once the kernel accepts would cut the traffic the bypass lets through.
 `verifySPDOrder` (`spd_order.go`) refuses at commit two
 operator entries, or an entry and a policy-based peer at its `policy-priority`
 (or, for a tunnel-mode peer, at the rank one below it, where its outbound forward
-and delivery entries sit), that overlap (`dataplane.PolicySelectorsOverlap` over
+entry sits), that overlap (`dataplane.PolicySelectorsOverlap` over
 the installed projections, the transit decisions below included) at one rank, and
 two entries that install one selector, transit gates included. It refuses the
 same way an operator entry and a policy-based peer that install one selector in
 one direction, whatever the order and the `policy-priority`
 (`spdSharedKernelPolicy`, `spdPeerSelectorRefusal`, judged by
-`dataplane.PolicySelectorsEqual`): the kernel would hold one of the two, so the
-entry's gate would replace the peer's PROTECT policy with an allow. The fix it
+`dataplane.PolicySelectorsEqual`), unless the ledger lets one of the two wait
+(`PoliciesMayShareSelector`): the kernel would hold one of the two, so the
+entry would replace the peer's PROTECT policy. The fix it
 names is `delete vpn ipsec policy <name>`. The start logs the
 same pairs at Error (`warnSPDOrderAtStart`). The verifier runs with no dataplane,
 so it judges the XFRM set on Ze's kernel, a port-scoped bypass's forward entries
@@ -2165,6 +2168,81 @@ earlier holds stay until the commit is accepted.
 <!-- test: internal/component/ike/dataplane/vpp_takeover_test.go TestHoldFindsItsPeer, TestHoldCoversWhatTunnelAndPeerShare, TestOverlappingPeersEachKeepTheirHold, TestHoldFollowsTheCommit, TestHoldIsDecidedByWhatVPPLists, TestConfiguredDropIsNoHold -->
 <!-- test: internal/component/ike/engine/takeover_test.go TestHoldEndsWithItsTunnelOrPeer, TestCommitCheckCoversEveryHold -->
 
+### The holds
+
+On the Linux kernel each policy-based tunnel has a permanent entry that drops its traffic,
+the hold (role `tunnel-hold`). It is in the kernel's OUT lookup at if_id 0 for as long as the
+peer is configured. While the tunnel is up the hold decides only what the far end narrowed
+away. While it is down the hold drops all of it. A forwarded packet meets FWD and then OUT, so
+one entry in OUT stops it.
+
+Every hold has one fixed rank, and so has every delivery entry. So no rank depends on which
+other peers exist, and a commit that adds a peer touches no running tunnel.
+
+| Rank in OUT, lower first | Entry |
+|---|---|
+| 1 to 2147483647 | The tunnels and the operator entries, as configured |
+| 4294967290 (`PriorityUnmatchedXFRMInterface`) | The exemption of an XFRM interface |
+| 4294967291 (`PriorityTunnelHold`) | The holds |
+| 4294967292 (`PriorityTunnelDelivery`) | The delivery entries |
+| 4294967293 (`PriorityTransitGate`) | The gates of an operator `bypass` |
+| 4294967295 (`PriorityUnmatched`) | The final entry |
+
+Two of these numbers are also marks on Ze's socket policies (`PriorityOSPFSocket`,
+`PriorityIKESocket`). The two never meet: the kernel reads a socket's policy before the SPD,
+and a listing shows it as one.
+
+**Which selector has a hold** (`trafficOf`, `peerHolds`):
+
+| The peer has | Its hold, from local to remote, with protocol and ports |
+|---|---|
+| A `traffic-selector` | One for each pair of prefixes |
+| A `virtual-ip-pool` and no `traffic-selector` | One from every address to each range of the pool |
+| Neither, or a `traffic-selector` with one prefix on both sides | None. Nothing says which hosts are behind the tunnel, and a hold would cut the router off from its own network. This is an unnamed tunnel |
+
+A peer with `vti bind`, one in transport mode and VPP have no hold.
+
+**An apply** puts the holds in after the operator entries, because a new `bypass` can name
+traffic that a new hold would drop, and before it stops or starts a peer. The hold of a peer
+that left goes after that peer stopped. A hold that the kernel refuses refuses the commit,
+which puts the operator entries back and takes the new holds out. A start records it under
+`doctor-ipsec-spd-install-refused` and tries again every 10 seconds, as it does for a hold
+that the kernel did not release (`installHolds`, `removeHolds`, `retryHolds`). The exit takes
+the holds out before the final entry (`releaseSPD`).
+
+An apply that is refused after the holds went in gives them back to the running configuration
+(`undoHolds`). A hold that the running configuration wants stays, also when the refused apply
+put it in because the start could not.
+
+**A hold outlives a killed `ze`,** as every kernel entry does. The next start takes over the
+holds of the peers it has. When the peer was deleted from the configuration before that start,
+nobody owns its hold, and it drops that traffic until the router starts again.
+`show vpn ipsec dataplane policy` lists it at priority 4294967291 with the role `unknown`, and
+this command removes it, with its own two prefixes:
+
+```sh
+sudo ip xfrm policy delete src 10.0.0.0/8 dst 10.1.0.0/16 dir out
+```
+
+**What a commit says.** All of it is a function of the configuration. VPP has the last row
+alone.
+
+| The configuration | The answer |
+|---|---|
+| A `discard` with an order behind a peer, for what the tunnel of that peer brings. The delivery entry is now behind it, so the packets arrive and are then dropped | Refused, also by `ze config validate` (`deliveredDiscardRefusals`). Ways out: a `local prefix` with the networks behind this router alone, or an order before the peer, which also stops what the entry names and this router sends into the tunnel. For an unnamed tunnel it is a warning. A `discard` that a hold covers whole is accepted, because it changes nothing |
+| The remote side of one peer, the head office, covers both a network that a spoke reaches through this router and the spoke's own network | A warning with the `bypass` that keeps the spoke's way, `icmp-error-check false` for the head office, and the `policy-priority` of the spoke when it ranks behind (`coveredLocalWarnings`). It prints no prefix for that network, because the overlap Ze knows can cover the network of another tunnel. A head office that names no networks is warned about too: it takes the packets while it is up. It is one warning for each head office, with a few spokes and their count. One selector for each pair of spokes is silent |
+| An unnamed tunnel, beside another one that can bring its packets, or under `unmatched bypass` | A warning, and the same from `ze doctor` (`unnamedTunnelWarnings`, `checkIPsecTunnelUnnamed`) |
+| A tunnel that newly names the packets of the session that commits, its ports included, with no `bypass` in both directions before the peer. A `bypass` with a local port counts only for the port of the session. An unnamed tunnel names nothing, so Ze does not refuse it, although it takes the session when it comes up | A plain commit is refused, with `commit confirmed` and the `bypass` (`refuseTunnelOverSession`, one check of the [commit lockout guard](../config/yang-config-design.md)) |
+
+The warnings have severity `info`, so the commit goes in.
+<!-- source: internal/component/ike/engine/tunnel_hold.go -- trafficOf, peerHolds, tunnelHolds, installHolds, removeHolds, pruneHolds, retryHolds -->
+<!-- source: internal/component/ike/engine/tunnel_hold_commit.go -- deliveredDiscardRefusals, coveredLocalWarnings, unnamedTunnelWarnings, checkIPsecTunnelUnnamed -->
+<!-- source: internal/component/ike/engine/tunnel_hold_session.go -- refuseTunnelOverSession -->
+<!-- source: internal/component/ike/dataplane/dataplane.go -- PriorityUnmatchedXFRMInterface, PriorityTunnelHold, PriorityTunnelDelivery, PriorityTransitGate -->
+<!-- test: internal/component/ike/engine/tunnel_hold_test.go TestHoldsOfAConfiguration, TestRanksDoNotFollowOtherPeers, TestWhatACommitSaysAboutHolds, TestCommitThatNamesItsSession, TestHoldsFollowAReload -->
+<!-- test: internal/component/ike/engine/tunnel_hold_undo_test.go TestRefusedCommitKeepsTheRunningHolds, TestHeadOfficeWarningTellsWhatIsSafe, TestWaysOutRankBeforeTheFirstPeer, TestSessionCheckReadsThePorts -->
+<!-- test: internal/component/ike/engine/tunnel_hold_integration_linux_test.go TestHoldStopsWhatAnotherTunnelDelivers, TestHoldLetsARoutedTunnelTakeOver -->
+
 ### Transit traffic
 
 An operator entry decides the traffic Ze forwards between a protected host and the
@@ -2185,15 +2263,19 @@ orientation. On a backend whose `RequiresForwardPolicy` answers true,
 | `both` | the `in` row | both rows |
 
 A gate is a template-free allow two ranks above the catch-all, beneath every
-Child SA policy and every operator order, so a gate that only overlaps a
+Child SA policy, every operator order and every hold, so an `in` or `both` bypass
+does not pass forwarded traffic that a hold names: that takes `direction out`. A
+gate that only overlaps a
 PROTECT policy or another entry's decision never takes a packet from it. Rank
 does not keep apart two policies with one kernel identity (selector, direction
 and if_id): Linux replaces the policy it holds with the one installed second,
-whatever the priorities (`xfrm_policy_insert_list`), so a gate, a decision or a
+whatever the priorities (`xfrm_policy_insert_list`), so a decision or a
 half on the selector of a peer's Child SA policy would replace it, a PROTECT
-policy with an allow, and the peer's traffic would leave in clear. Two refusals
-keep that out. The commit refuses an operator entry that installs a selector a
-configured policy-based peer also installs (`spdPeerSelectorRefusal`, above).
+policy with an allow, and the peer's traffic would leave in clear. A gate there waits
+in the ledger behind the peer's policy. Two refusals
+keep the others out. The commit refuses an operator entry whose half or decision has
+the selector of a tunnel policy, a hold or a forward entry of a configured policy-based
+peer (`spdPeerSelectorRefusal`, above).
 The XFRM ownership ledger refuses the install where the selector a peer
 negotiated, narrower than it configured, is the same
 (`dataplane.PolicyOwnedError`, "Policy ownership" below): a reload is then
@@ -2205,7 +2287,7 @@ the other lookup (the OUT catch-all under `unmatched discard`, or the namespace
 FWD default) from refusing what the decision admitted. The gates are the
 operator counterparts of a Child SA's delivery and outbound forward entries
 (`appendChildDeliveryPolicies`, `appendChildOutboundForwardPolicies`), ranked
-lower than those because an operator order may sit above every Child SA. A
+behind those because an operator order may sit above every Child SA. A
 projected policy that would carry the kernel identity of one already in the set
 (selector, direction and if_id, never the priority) is left out, decisions before
 gates, so an entry whose local and remote sides are equal keeps its decision at
@@ -3359,8 +3441,10 @@ in one `XFRM_MSG_UPDPOLICY` (`takeOver`), so the lookup never holds neither.
 | Place, lowest first (`policyPlace`) | Entry |
 |---|---|
 | Tunnel | A policy that protects: a Child SA's, or an OSPFv3 one |
-| Operator | A `vpn ipsec policy` entry, its gates included |
+| Operator | A `vpn ipsec policy` entry, without its gates |
+| Hold | The entry that drops the traffic of a tunnel while that is down |
 | Pass on | The delivery entry and the outbound forward entry of a Child SA |
+| Gate | The transit gate of an operator `bypass` |
 | Node-wide | Any other node-wide entry, such as an interface exemption |
 | Final | The final entry of an SPD |
 
@@ -3373,13 +3457,8 @@ tunnel policy, and the outbound forward entry of B that of A's forward tunnel
 policy. The tunnel policy is the one that a packet from B to A must meet, so B's
 entries wait behind it, and A's behind B's, whichever tunnel comes up first.
 
-**Known defect: the traffic of a tunnel that goes down leaves in the clear.** When
-A's tunnel goes, B's delivery entry takes its place at once, and what B then sends
-to A leaves in the clear. Without the list this happened only when B came up first:
-with A first, B's tunnel was refused and carried nothing. With it, it happens in
-both orders. It stays until each tunnel has an entry that drops its traffic while
-it is down, which has its place in the list between the operator entries and the
-delivery entries.
+When A's tunnel goes, its hold takes its place at once, so what B then sends to A is
+dropped (["The holds"](#the-holds)). B's delivery entry waits behind the hold.
 
 A Child SA that goes takes only the policies that no other Child SA of its peer
 still needs (`removeChildSAKeeping`), judged one at a time. The registry knows
@@ -3402,15 +3481,22 @@ tunnel.
 
 `sharesSelector` decides which two may have one selector. `claim` and
 `deleteThenRelease` refuse the others with `PolicyOwnedError`: two tunnel policies
-of two peers; an operator entry, or another node-wide entry, at a selector that
-an entry of a peer has; and an entry of a peer at a selector that an operator
-entry has. The final entry is the one node-wide entry that may wait behind a
-tunnel policy. An entry has an owner when it protects or when a Child SA
-installed it (`ownedEntry`). Every other one belongs to the node, and the refusal
+of two peers; and an operator entry, or an interface exemption, at the selector of a
+tunnel policy, a hold or a forward entry, in either order of arrival. An operator entry
+may have the selector of a delivery entry, which then waits. A gate and the final entry
+may wait behind a tunnel policy. Two peers can want one hold: it stays until the last of
+them goes. The commit check asks the same function (`PoliciesMayShareSelector`). An entry
+has an owner when it protects, when a Child SA
+installed it, or when it is a hold (`ownedEntry`). Every other one belongs to the node, and the refusal
 names it by its role.
 
+The engine tells the two apart too: a gate and another entry on one selector are two
+records in its reconcile, its exit ledger and the doctor (`spdSelector`). So a commit that
+swaps the sides of a `bypass` removes the old half from under which the new gate waits.
+
 `show vpn ipsec dataplane policy` lists the entry that is in the kernel. Of those
-that wait, it names the final entry alone.
+that wait, it names the final entry, or the hold of a tunnel that is up, in
+`displaced-final-entry`.
 <!-- source: internal/component/ike/dataplane/policy_final.go -- policyPlace, placeOf, sharesSelector, yield, takeOver, missingEntry -->
 <!-- source: internal/component/ike/dataplane/policy_owner.go -- policyOwners, claim, label, annotate, deleteThenRelease, ownedEntry, PolicyOwnedError -->
 <!-- source: internal/component/ike/engine/child.go -- removeChildSAKeeping, policiesNotIn, sameInstalledPolicy, rollbackChildPolicies, rollbackSurvivors -->

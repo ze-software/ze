@@ -34,9 +34,12 @@ are read in the code unless they say otherwise.
 | Moment | Linux kernel | VPP |
 |--------|--------------|-----|
 | The tunnel is up | Yes | Yes. Shown on a real VPP |
-| The tunnel is down or not up yet, `unmatched discard` (the default) | Yes, by the final entry, apart from the next row | Yes, by the final entry |
-| The same, for a packet that another policy-based tunnel brought | No: the delivery entry of that tunnel lets it out, when its local side covers the destination. The packet then follows its route in the clear (`appendChildDeliveryPolicy`) | VPP has no delivery entry |
-| The same with `unmatched bypass` | No: the packet matches no entry and leaves | No, for the same reason |
+| The tunnel is down or not up yet, `unmatched discard` (the default) | Yes, by its hold, apart from the row of an unnamed tunnel | Yes, by the final entry |
+| The same, for a packet that another policy-based tunnel brought | Yes, by the hold, which stands before the delivery entry of each tunnel ([the holds](ipsec-8-ikev2-child-xfrm.md#the-holds)) | VPP has no delivery entry |
+| The same with `unmatched bypass` | Yes, by the hold | No: the packet matches no entry and leaves |
+| An unnamed tunnel is down: it has no `traffic-selector` and no `virtual-ip-pool`, or one prefix on both sides | No: Ze does not know which networks are behind it. What another tunnel brings for it leaves, and under `unmatched bypass` also what Ze and its LAN send. The commit and `ze doctor` say so (`doctor-ipsec-tunnel-unnamed`) | No under `unmatched bypass` |
+| A tunnel of a peer in transport mode is down, with `unmatched bypass` | No: such a peer has no hold, so the packet meets the final entry and leaves | No, for the same reason |
+| The tunnel is down, and a `bypass` of the operator with an order behind it names the packet, such as one for all ICMP | No: the `bypass` passes it | No, for the same reason |
 | Ze is killed or crashes | Yes, by the entries that stay | Yes, by the entries that stay. Shown on a real VPP |
 | Ze restarts as planned (`ze request restart`) | No: `releaseSPD` takes the entries out, and the kernel forwards on | No, for the same reason, with systemd |
 | Ze stops | No, as above | VPP ends too. A short moment is left, because the entries go first |
@@ -46,6 +49,7 @@ are read in the code unless they say otherwise.
 <!-- source: internal/component/ike/engine/apply.go -- releaseSPD -->
 <!-- source: internal/component/ike/engine/unmatched.go -- installUnmatchedEntries -->
 <!-- source: internal/component/ike/engine/child.go -- appendChildDeliveryPolicy -->
+<!-- source: internal/component/ike/engine/tunnel_hold.go -- tunnelHolds -->
 <!-- source: internal/component/vpp/runningvpp.go -- endVPPLeftByManager -->
 
 ## The engine runs inside the daemon only

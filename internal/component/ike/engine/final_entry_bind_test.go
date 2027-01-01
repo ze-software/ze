@@ -187,7 +187,10 @@ func TestMoveRefusedAtTheBindRefusesTheCommit(t *testing.T) {
 	dp := &bindFinalsDP{requireIface: true}
 	w := startFinalEntryWorker(t, dp)
 	w.start(t, finalEntryConfig(t, dataplane.SPActionDiscard))
-	w.settle(t) // The worker's own binds after the start must not take the refusal.
+	w.settle(t)
+	// The refusal comes once, and a bind of the worker could take it before the commit.
+	w.state.worker.Stop()
+	w.state.worker = nil
 	w.locked(func() {
 		left := 1
 		dp.installErr = func(dataplane.SPParams) error {

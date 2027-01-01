@@ -51,15 +51,20 @@ import (
 // cross-peer tunnel check).
 //
 // An operator entry and a peer that install the same selector in one direction are
-// refused whatever their ranks too (spdPeerSelectorRefusal), every policy of the entry
-// judged, its gates included: the dataplane would hold one of the two, so a gate would
-// replace the peer's PROTECT policy with an allow. The selectors a peer negotiates
-// narrower than it configures are refused at install by the backend's ownership ledger
+// refused whatever their ranks too (spdPeerSelectorRefusal), when the backend's ledger
+// cannot keep both in order: the entry on the selector of a tunnel, of its hold or of its
+// forward entry. A gate waits behind any of them, and the entry comes before a delivery
+// entry, so neither is refused. The selectors a peer negotiates
+// narrower than it configures are refused at install by the same ledger
 // (dataplane.PolicyOwnedError).
+//
+// A discard that would drop what a tunnel brings is refused last
+// (deliveredDiscardRefusals, tunnel_hold_commit.go).
 //
 // The forward projection of each side joins the comparison (spdJudgedPolicies): an
 // operator entry's transit decisions sit at its order, and a tunnel-mode peer's forward
-// entries at its policy-priority and one rank below it (peerConfiguredPolicies). The
+// entries at its policy-priority and one rank below it (peerConfiguredPolicies). Its
+// delivery entry has a rank that no order reaches. The
 // verifier runs with no dataplane in hand, so it judges the set Linux XFRM installs on
 // Ze's kernel, the only backend with a forward lookup; on VPP a pair that meets only in
 // FWD is refused although VPP would install neither forward entry. The gates of
@@ -92,10 +97,14 @@ func spdOrderRefusals(cfg *ipsec.IPsecConfig) []*opererr.Error {
 			continue
 		}
 		peerPolicies := peerConfiguredPolicies(&peer)
+		taken := peerPolicies
+		if cfg.Backend != backendVPP {
+			taken = slices.Concat(peerPolicies, peerHolds(cfg, peerName, &peer))
+		}
 		for _, name := range names {
 			entry := cfg.Policies[name]
 			// RFC 4301 Section 4.4.1.
-			if shared, found := spdSharedKernelPolicy(spdJudgedPolicies(entry, true), peerPolicies); found {
+			if shared, found := spdSharedKernelPolicy(spdJudgedPolicies(entry, true), taken); found {
 				refusals = append(refusals, spdPeerSelectorRefusal(name, peerName, &shared))
 				continue
 			}
@@ -111,7 +120,7 @@ func spdOrderRefusals(cfg *ipsec.IPsecConfig) []*opererr.Error {
 				"vpn ipsec policy "+name+" and site-to-site peer "+peerName+" ("+which+")", name, entry.Order))
 		}
 	}
-	return refusals
+	return append(refusals, deliveredDiscardRefusals(cfg)...)
 }
 
 // spdJudgedPolicies is what the order check compares for one operator entry: its out
@@ -132,18 +141,23 @@ func spdJudgedPolicies(p ipsec.SPDPolicy, gates bool) []dataplane.SPParams {
 }
 
 // spdSharedKernelPolicy answers the first policy of an operator entry that is, to the
-// dataplane, one policy with a policy of the peer, and whether there is one.
+// dataplane, one policy with a policy of the peer, and that the dataplane's ledger cannot
+// keep beside it, and whether there is one.
 //
 // RFC 4301 Section 4.4.1: "Thus, a user or administrator MUST be able to order the
 // entries to express a desired access control policy." Two policies with one selector,
 // direction and if_id cannot be ordered: the kernel holds one policy per such identity
 // whatever the priorities (xfrm_policy_insert_list replaces the one it holds), so the
-// one installed second would act alone. Identity is judged by the backend's own key
+// one installed second would act alone, unless the ledger lets one of the two wait
+// (dataplane.PoliciesMayShareSelector). Identity is judged by the backend's own key
 // (dataplane.PolicySelectorsEqual), the one its ownership ledger refuses an install on.
 func spdSharedKernelPolicy(entry, peer []dataplane.SPParams) (dataplane.SPParams, bool) {
 	for i := range entry {
 		for j := range peer {
-			if dataplane.PolicySelectorsEqual(entry[i], peer[j]) {
+			if !dataplane.PolicySelectorsEqual(entry[i], peer[j]) {
+				continue
+			}
+			if !dataplane.PoliciesMayShareSelector(&peer[j], &entry[i]) {
 				return entry[i], true
 			}
 		}
@@ -260,10 +274,10 @@ func spdPoliciesShareASelector(a, b []dataplane.SPParams) bool {
 	}
 	seen := make(map[spdSelector]struct{}, len(a))
 	for i := range a {
-		seen[selectorOf(&a[i])] = struct{}{}
+		seen[kernelSelectorOf(&a[i])] = struct{}{}
 	}
 	for j := range b {
-		if _, dup := seen[selectorOf(&b[j])]; dup {
+		if _, dup := seen[kernelSelectorOf(&b[j])]; dup {
 			return true
 		}
 	}
@@ -307,8 +321,9 @@ func peerConfiguredPolicies(peer *ipsec.SiteToSitePeer) []dataplane.SPParams {
 // appendPeerForwardPolicies appends the forward entries a tunnel-mode Child SA of the
 // peer installs for one selector pair, in the shape child.go builds them: the inbound
 // selectors in FWD at the policy-priority (childReceivePolicies), the outbound
-// selectors in FWD and the inbound ones in OUT one rank below it
-// (appendChildOutboundForwardPolicy, appendChildDeliveryPolicy), each left out where
+// selectors in FWD one rank below it
+// (appendChildOutboundForwardPolicy), and the inbound ones in OUT behind every hold
+// (appendChildDeliveryPolicy), each left out where
 // the Child SA leaves it out because it would carry the kernel identity of another.
 func appendPeerForwardPolicies(out []dataplane.SPParams, outbound, inbound dataplane.SPParams) []dataplane.SPParams {
 	forwardIn := inbound
@@ -316,11 +331,13 @@ func appendPeerForwardPolicies(out []dataplane.SPParams, outbound, inbound datap
 	out = append(out, forwardIn)
 	forwardOut := outbound
 	forwardOut.Dir, forwardOut.Priority = dataplane.SADirFwd, outbound.Priority+1
+	forwardOut.Action, forwardOut.Role = dataplane.SPActionBypass, dataplane.PolicyRoleChildSA
 	if selectorOf(&forwardOut) != selectorOf(&forwardIn) {
 		out = append(out, forwardOut)
 	}
 	delivery := inbound
-	delivery.Dir, delivery.Priority = dataplane.SADirOut, inbound.Priority+1
+	delivery.Dir, delivery.Priority = dataplane.SADirOut, dataplane.PriorityTunnelDelivery
+	delivery.Action, delivery.Role = dataplane.SPActionBypass, dataplane.PolicyRoleChildSA
 	if selectorOf(&delivery) != selectorOf(&outbound) {
 		out = append(out, delivery)
 	}

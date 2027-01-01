@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P0 |
 | Subsystem | ipsec |
 | Release reason | With default settings on Linux, a hub sends the traffic of a spoke whose tunnel is down in the clear when another spoke sent it |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 3/3, built, review repairs written |
 | Handoff | - |
 | Updated | 2027-01-01 |
 
@@ -316,25 +316,26 @@ No message and no key changes. `show vpn ipsec dataplane policy` lists `tunnel-h
 | `TestRanksDoNotFollowOtherPeers` (`engine`) | "The ranks", before and after a peer is added | |
 | `TestOneSelectorKeepsTheFirstEntry` (`dataplane`) | Each pair of the list in both orders of arrival, each removal in one request, and the refusals that stay. Also: the kernel refuses an install, a take-over and a delete, and the next try succeeds; a rekey of the entry in the kernel and of one that waits; a delete by another owner. Phase 2 adds a hold that two peers share when one of them leaves | phase 1 written, not run |
 | `TestPolicyOwnersOwnAChildSAForwardAllow` (`dataplane`, exists) | Changed in what it expects when a tunnel entry meets the forwarding entry of another peer, and in nothing else. Stays: an operator entry on a forwarding entry is refused, a foreign delete never reaches the kernel, and a forwarding entry never replaces a tunnel entry | phase 1 written, for the test judge |
-| `TestWhatACommitSaysAboutHolds` (`engine`) | Rows 1 to 3: a peer with a pool, an unnamed peer, a `discard` that a hold covers whole, a `discard` on the selector of a delivery entry, equal and wider sides and a spoke behind the head office in row 2, one selector for each pair silent, an unnamed tunnel alone under `unmatched bypass`. That the named commands are accepted and silent, and the doctor | |
-| `TestCommitThatNamesItsSession` (`engine`) | Row 4: adds, widens, unchanged, a `bypass` before and behind the peer, an unknown address | |
-| `TestHoldsFollowAReload` (`engine`) | AC-11 | |
-| `TestHoldStopsWhatAnotherTunnelDelivers` (`engine`, integration) | AC-1, AC-3, AC-5, AC-7, AC-8 | |
+| `TestWhatACommitSaysAboutHolds` (`engine`) | Rows 1 to 3: a peer with a pool, an unnamed peer, a `discard` that a hold covers whole, a `discard` on the selector of a delivery entry, equal and wider sides and a spoke behind the head office in row 2, one selector for each pair silent, an unnamed tunnel alone under `unmatched bypass`. That the named commands are accepted and silent | written, not run |
+| `TestDoctorNamesAnUnnamedTunnel` (`engine`) | Row 3 in `ze doctor`, without a daemon | written, not run |
+| `TestCommitThatNamesItsSession` (`engine`) | Row 4: adds, widens, unchanged, a `bypass` before and behind the peer, an unknown address | written, not run |
+| `TestHoldsFollowAReload` (`engine`) | AC-11 | written, not run |
+| `TestHoldStopsWhatAnotherTunnelDelivers` (`engine`, integration) | AC-1, AC-3, AC-5. Not AC-7, where a second tunnel carries the traffic, and not the packets of AC-8 | written, not run |
 | `TestHubWithASelectorForEachPair` (`engine`, integration) | AC-6: both tunnels come up in both orders, through a rekey and a teardown. Red before the repair. Phase 2 adds the drop while one is down | phase 1 written, not run |
-| `TestHoldLetsARoutedTunnelTakeOver` (`engine`, integration) | AC-9, with the IPv6 source entries of the interface in front of the holds | |
+| `TestHoldLetsARoutedTunnelTakeOver` (`engine`, integration) | AC-9 for a forwarded IPv4 packet. The IPv6 source entries are proved as entries in `TestXFRMExemptionsFollowApplyAddressAndRelease`, not with a packet | written, not run |
 
 ### Functional Tests (when operator-facing)
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `ipsec-hold-before-delivery` | `test/ipsec/ipsec-hold-before-delivery.ci` | A hub starts and lists its holds. A later `discard` is refused, and the named fix is accepted | |
-| `ipsec-hold-needs-confirm` | `test/ipsec/ipsec-hold-needs-confirm.ci` | AC-12 | |
+| `ipsec-hold-before-delivery` | `test/ipsec/ipsec-hold-before-delivery.ci` | A hub starts and lists its holds. A later `discard` is refused, and the named fix is accepted | draft in `test/draft/ipsec/`, not run |
+| `ipsec-hold-needs-confirm` | `test/ipsec/ipsec-hold-needs-confirm.ci` | AC-12, without the confirmed commit and its way back | draft in `test/draft/ipsec/`, not run |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `hub-spoke-down-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-1, AC-2. Red before the repair | written, not run |
-| `hub-spoke-unmatched-bypass-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-4. Red before the repair | written, not run |
-| `hub-spoke-ranked-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-3. Red before the repair, also with A up | written, not run |
+| `hub-spoke-down-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-1, AC-2. Red before the repair | red on 2027-01-01 before the holds. The green run is owed here |
+| `hub-spoke-unmatched-bypass-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-4. Red before the repair | red on 2027-01-01 before the holds. The green run is owed here |
+| `hub-spoke-ranked-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-3. Red before the repair, also with A up | red on 2027-01-01 before the holds. The green run is owed here |
 
 ## Subsystems changed
 - `internal/component/ike/engine` - the holds, the ranks, the apply, and what a commit and the doctor say

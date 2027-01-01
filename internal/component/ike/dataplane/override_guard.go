@@ -16,16 +16,16 @@ import (
 // priority and never matches on it (net/xfrm/xfrm_user.c copy_from_user_policy,
 // called from xfrm_compile_policy; xfrm_sk_policy_lookup reads no priority), so the
 // value is a mark the read-back uses to name that row esp-form-socket rather than
-// socket-override. It sits two places above the catch-all, a value no SPD entry Ze
-// installs uses, so it never collides with Ze's own SPD ranks.
+// socket-override. An SPD entry can have the same number (PriorityTransitGate), and the
+// two never meet: the kernel reads a socket's policy before the SPD, and lists it as one.
 const PriorityESPFormSocket = PriorityUnmatched - 2
 
 // PriorityIKESocket is the priority Ze writes into the per-socket bypass of each IKE
 // socket (BypassIKESocket, ike_socket_bypass_linux.go). Like PriorityESPFormSocket it
 // is a mark the kernel copies and never matches on: the policy listing names the row
 // ike-bypass by it (socketPolicyRole), and doctor does not report it as an
-// application override. It sits three places above the catch-all, a value no SPD
-// entry Ze installs uses and distinct from the ESP form reader's mark. It is declared
+// application override. It is distinct from the other marks of this file, and a tunnel's
+// delivery entry has the same number in the SPD (PriorityTunnelDelivery). It is declared
 // here, in the ungated dataplane, so the listing reads it without importing the
 // ze_ike-gated transport package.
 const PriorityIKESocket = PriorityUnmatched - 3
@@ -33,7 +33,8 @@ const PriorityIKESocket = PriorityUnmatched - 3
 // PriorityOSPFSocket is the priority Ze writes into the per-socket policy of an OSPFv3
 // socket whose interface requires IPsec (RequireSocketIPsec, socket_require_linux.go).
 // It is a mark like the two above: the listing names the row ospf by it, and doctor does
-// not report it as an application override.
+// not report it as an application override. The hold of a tunnel has the same number in the
+// SPD (PriorityTunnelHold).
 const PriorityOSPFSocket = PriorityUnmatched - 4
 
 // ErrNoSocketPolicySPD is a backend's declaration that its SPD holds no per-socket

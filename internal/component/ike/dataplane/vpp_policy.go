@@ -1019,14 +1019,14 @@ func (b *vppBackend) installPolicyIntoUnboundSPDLocked(p *SPParams) (ipsec_types
 }
 
 // vppSPDEntryMetaFor captures Ze's installation metadata for one SPD entry
-// using the same ownedEntry ownership rule as XFRM's policyOwners ledger. A hold, which
-// only VPP has, waits for one peer and names it too.
+// using the same ownedEntry ownership rule as XFRM's policyOwners ledger. A hold waits for one
+// peer and names it too.
 func vppSPDEntryMetaFor(p SPParams) vppSPDEntryMeta {
 	meta := vppSPDEntryMeta{
 		role:  p.Role,
 		reqID: p.ReqID,
 	}
-	if ownedEntry(p) || p.Role == PolicyRoleTunnelHold {
+	if ownedEntry(p) {
 		meta.owner = p.Owner
 		meta.ownerKnown = true
 	}
@@ -1443,7 +1443,7 @@ func (b *vppBackend) ensureIKEBypass(local netip.Addr) ([]ipsec_types.IpsecSpdEn
 		kept := b.keepOldEntryLocked(entry)
 		if !kept {
 			if err := b.sendSPDEntry(true, entry); err != nil {
-				return added, fmt.Errorf("vpp: IKE bypass of %s, without which the protect policy is not installed: %w", local, err)
+				return added, fmt.Errorf("IKE bypass of %s, without which the protect policy is not installed: %w", local, err)
 			}
 		}
 		if b.ikeBypass == nil {

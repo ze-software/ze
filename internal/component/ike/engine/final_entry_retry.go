@@ -4,6 +4,7 @@
 // Related: spd_policy.go -- installEachSPDPolicy, the install pass of the refused operator entries
 // Related: unmatched.go -- unmatchedStartRefusal, which tells the operator of this retry
 // Related: unmatched_xfrm_interface.go -- the final entries of the bound XFRM interfaces, and their record rules
+// Related: tunnel_hold.go -- retryHolds, the holds the dataplane refused or did not release
 // Related: takeover.go -- the rules of an earlier ze, which the same timer goes on with
 // RFC: standards/rfc/short/rfc4301.md -- Section 5, the disposition of an unmatched packet
 
@@ -78,8 +79,8 @@ func (s *ikeEngineState) wantsFinalEntryRetry() bool {
 
 // finalEntryRetryDue reports whether the running configuration has an SPD entry recorded as
 // refused on a dataplane the timer serves: the node-wide final entry, the final entry of a
-// bound XFRM interface, or an operator entry. The start records all three, and an address
-// event the second. It answers false before the first apply and with no dataplane loaded.
+// bound XFRM interface, an operator entry, or the hold of a tunnel. The start records all
+// four, and an address event the second. A hold that the dataplane did not release is due too. It answers false before the first apply and with no dataplane loaded.
 //
 // An operator entry alone keeps the timer armed, because a bypass refused under a DISCARD
 // in force can be the one that lets the operator in.
@@ -114,12 +115,15 @@ func (s *ikeEngineState) finalEntryRetryDue() bool {
 	if s.policyInterfaceRefused != nil && s.applied.Interface != "" {
 		return true // The final entry waits for this bind, as after a restart of VPP.
 	}
+	if s.holdRetryDue() {
+		return true
+	}
 	return s.unmatchedRefused != nil || len(s.interfaceCatchAllRefused) > 0
 }
 
 // retryRefusedFinalEntries is the timed pass: it tries again to install each entry recorded
 // as refused, the node-wide final entry first, then the operator entries that stand on it,
-// then the final entries of the bound XFRM interfaces. It holds applyMu throughout, so it
+// then the holds of the tunnels (retryHolds), then the final entries of the bound XFRM interfaces. It holds applyMu throughout, so it
 // never runs beside an apply, and asks finalEntryRetryDue again, because an apply may have
 // changed the record or the dataplane since the timer was armed.
 //
@@ -151,6 +155,8 @@ func (s *ikeEngineState) retryRefusedFinalEntries() {
 	if s.unmatchedRefused == nil {
 		s.retryRefusedSPDPolicies(dp)
 	}
+	// Behind the operator entries, because one of them can pass what a hold would drop.
+	s.retryHolds(dp)
 	if recovered {
 		// The discard now cuts the router's own clear traffic, so the start's line about an
 		// implicit discard is owed, after the operator entries that exempt some of it.

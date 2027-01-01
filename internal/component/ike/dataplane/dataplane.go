@@ -195,18 +195,28 @@ const (
 	PriorityUnmatched = 1<<32 - 1
 	// PriorityUnmatchedXFRMInterface ranks the entries that keep traffic routed into
 	// a bound XFRM interface from meeting the DISCARD catch-all at if_id 0
-	// (engine/unmatched_xfrm_interface.go). It sits one place above the catch-all,
-	// so every Child SA policy and every operator entry (order at most 2147483647)
-	// is still searched before it: an operator's own discard keeps winning.
-	PriorityUnmatchedXFRMInterface = PriorityUnmatched - 1
+	// (engine/unmatched_xfrm_interface.go), or the hold of a policy-based tunnel. Every
+	// Child SA policy and every operator entry (order at most 2147483647) is still
+	// searched before it: an operator's own discard keeps winning. Only entries of Ze's
+	// own stand behind it.
+	PriorityUnmatchedXFRMInterface = PriorityUnmatched - 5
+	// PriorityTunnelHold ranks the entries that drop the traffic of a configured tunnel
+	// that is not up (engine/tunnel_hold.go). All of them have this one rank, behind every
+	// Child SA policy and operator entry, so a tunnel or an entry of the operator that names
+	// the packet too decides it first. No hold shares a rank with a delivery entry, because
+	// Linux takes the older of two policies with one priority.
+	PriorityTunnelHold = PriorityUnmatched - 4
+	// PriorityTunnelDelivery ranks the entries that let what a tunnel brought go on to the
+	// hosts behind this router (engine/child.go, appendChildDeliveryPolicy). They stand
+	// behind every hold, so none of them passes a packet that another tunnel names.
+	PriorityTunnelDelivery = PriorityUnmatched - 3
 	// PriorityTransitGate ranks the template-free allows that hand a forwarded packet
 	// an operator entry admitted on to the lookup that decides it, so the catch-all of
 	// the other lookup Linux runs on a forwarded packet does not refuse it
 	// (engine/spd_policy.go, spdTransitPolicies). They sit two places above the
-	// catch-all, beneath every Child SA policy and every operator entry (order at most
-	// 2147483647), so a gate never outranks a PROTECT policy or another entry's
-	// decision. Its order against PriorityUnmatchedXFRMInterface decides nothing a
-	// packet can observe: both are allows.
+	// catch-all, beneath every Child SA policy, every operator entry (order at most
+	// 2147483647) and every hold, so a gate never outranks a PROTECT policy or another
+	// entry's decision, and never passes a packet that a tunnel names.
 	PriorityTransitGate = PriorityUnmatched - 2
 )
 

@@ -114,7 +114,7 @@ func TestXFRMInterfaceExemptionSelectors(t *testing.T) {
 	got := xfrmInterfaceExemptions(xfrmInterfaceFacts{
 		ifIndex:   7,
 		addresses: []netip.Addr{mustAddr(t, "10.0.0.1"), mustAddr(t, "2001:db8::1"), mustAddr(t, "fe80::1")},
-	})
+	}, true)
 	out, fwd := strconv.Itoa(int(dataplane.SADirOut)), strconv.Itoa(int(dataplane.SADirFwd))
 	want := []string{
 		out + " 0.0.0.0/0 -> 0.0.0.0/0 ifindex 7",
@@ -167,12 +167,13 @@ func TestXFRMInterfaceExemptionSelectors(t *testing.T) {
 
 // VALIDATES: the engine keeps the exemptions in step with the configuration and the
 // interface: installed by the apply that makes the catch-all discard, rebuilt when the
-// interface's address moves, kept when a read fails, removed when the catch-all turns
-// to bypass, and removed when the engine releases its SPD.
+// interface's address moves, kept when a read fails, and removed when the engine releases
+// its SPD. Under a bypass catch-all the entries of the device stay, because they stand
+// before the holds, and that of the source address goes, because its guard goes.
 // Method: drive applyConfig, followAddress and releaseSPD over a fake backend and a
 // stubbed iface read, and compare the live exemption entries after each step.
 // PREVENTS: an exemption that outlives its address or the daemon, a transient read
-// that drops a working tunnel, and a bypass catch-all left with redundant entries.
+// that drops a working tunnel, and a source exemption left without its guard.
 func TestXFRMExemptionsFollowApplyAddressAndRelease(t *testing.T) {
 	dp := &catchAllDP{}
 	loadFailClosedBackend(t, dp)
@@ -215,8 +216,8 @@ func TestXFRMExemptionsFollowApplyAddressAndRelease(t *testing.T) {
 	if err := state.applyConfig(vtiBoundConfig(dataplane.SPActionBypass), applyReload); err != nil {
 		t.Fatalf("bypass apply: %v", err)
 	}
-	if got := liveExemptions(dp); len(got) != 0 {
-		t.Fatalf("a bypass catch-all kept exemptions: %q", got)
+	if got, device := liveExemptions(dp), slices.Sorted(slices.Values(base)); !slices.Equal(got, device) {
+		t.Fatalf("under a bypass catch-all:\n got %q\nwant %q", got, device)
 	}
 
 	if err := state.applyConfig(vtiBoundConfig(dataplane.SPActionDiscard), applyReload); err != nil {
@@ -237,18 +238,22 @@ func TestXFRMExemptionsFollowApplyAddressAndRelease(t *testing.T) {
 // VALIDATES: a reload that turns the catch-all from bypass to discard installs the
 // bound interface's exemptions before the discard, so no instant holds a DISCARD
 // catch-all with the tunnel's traffic unexempted.
-// Method: apply bypass, then discard, and compare the positions of the first exemption
-// install and the discard catch-all install in the backend's install log.
+// Method: apply bypass, then discard, and compare the positions of the source exemption's
+// install and the discard catch-all install in the backend's install log. The entries of
+// the device are in since the bypass apply, which the test checks first.
 // PREVENTS: a reload that drops a working route-based tunnel's traffic while it runs.
 func TestXFRMExemptionsPrecedeADiscardCatchAllOnReload(t *testing.T) {
 	dp := &catchAllDP{}
 	loadFailClosedBackend(t, dp)
 	stub := stubXFRMInterfaceReads(t)
-	stub.facts["vti0"] = xfrmInterfaceFacts{device: "vti0", ifIndex: 7, ifID: vti0IfID}
+	stub.facts["vti0"] = xfrmInterfaceFacts{device: "vti0", ifIndex: 7, ifID: vti0IfID, addresses: []netip.Addr{mustAddr(t, "2001:db8::1")}}
 	state := applyTestState(t)
 
 	if err := state.applyConfig(vtiBoundConfig(dataplane.SPActionBypass), applyReload); err != nil {
 		t.Fatalf("bypass apply: %v", err)
+	}
+	if got := liveExemptions(dp); len(got) != 4 {
+		t.Fatalf("the bypass apply holds %q, want the four entries of the device", got)
 	}
 	from := len(dp.installed)
 	if err := state.applyConfig(vtiBoundConfig(dataplane.SPActionDiscard), applyReload); err != nil {
@@ -446,8 +451,8 @@ func TestApplyInstallsInterfaceSPDCatchAllUnderBypass(t *testing.T) {
 	if got, want := liveInterfaceCatchAll(t, dp), wantInterfaceCatchAll(vti0IfID); !slices.Equal(got, want) {
 		t.Errorf("interface SPD catch-all:\n got %q\nwant %q", got, want)
 	}
-	if got := liveExemptions(dp); len(got) != 0 {
-		t.Errorf("exemptions installed under a bypass catch-all: %q", got)
+	if got := liveExemptions(dp); len(got) != 4 || slices.ContainsFunc(got, func(entry string) bool { return strings.Contains(entry, "2001:db8::1") }) {
+		t.Errorf("under a bypass catch-all the exemptions are %q, want the four of the device and none of its address", got)
 	}
 	if got := liveCatchAll(t, dp); got != dataplane.SPActionBypass {
 		t.Errorf("node catch-all action %d, want bypass", got)

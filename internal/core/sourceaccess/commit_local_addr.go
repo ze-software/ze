@@ -9,12 +9,12 @@ import (
 	"net/http"
 )
 
-// WithLocalAddr returns a copy of o with the address of this router that the session is
-// connected to, as its socket gives it (host:port, [ipv6]:port or a bare IP). An empty or
+// WithLocalAddr returns a copy of o with the address and port of this router that the session
+// is connected to, as its socket gives it (host:port, [ipv6]:port or a bare IP). An empty or
 // malformed address leaves LocalAddr invalid, and a commit check then judges by the far end
 // alone.
 func (o CommitOrigin) WithLocalAddr(localAddr string) CommitOrigin {
-	o.LocalAddr = parseRemoteAddr(localAddr)
+	o.LocalAddr, o.LocalPort = parseRemoteAddr(localAddr), parsePort(localAddr)
 	return o
 }
 

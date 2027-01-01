@@ -399,7 +399,8 @@ func policyInfoToMap(p *dataplane.PolicyInfo) map[string]any {
 	// RFC 4301 Section 4.4.1: the final entry of the SPD. A peer that negotiated the
 	// wildcard holds the catch-all's own kernel identity, so the listing has no
 	// catch-all row there: the PROTECT row says which final entry it stands in for and
-	// with which disposition Ze puts it back (dataplane.PolicyInfo.Displaced). Every
+	// with which disposition Ze puts it back (dataplane.PolicyInfo.Displaced). The OUT
+	// PROTECT row of a tunnel that names its networks says the same of its hold. Every
 	// other row reads "none", never a blank cell.
 	row["displaced-final-entry"] = displacedFinalEntryName(p)
 	row["displaced-final-action"] = displacedFinalActionName(p)
@@ -410,8 +411,8 @@ func policyInfoToMap(p *dataplane.PolicyInfo) map[string]any {
 const noneValue = "none"
 
 // displacedFinalEntryName renders the role of the final entry a PROTECT policy stands
-// in for, "catch-all" or "interface-catch-all", and "none" for a row that stands in
-// for none.
+// in for, "catch-all", "interface-catch-all" or, for the hold of its tunnel,
+// "tunnel-hold", and "none" for a row that stands in for none.
 func displacedFinalEntryName(p *dataplane.PolicyInfo) string {
 	if !p.Displaced.Held() {
 		return noneValue

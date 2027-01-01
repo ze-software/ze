@@ -608,7 +608,7 @@ func TestChildOutboundForwardPolicyAdmitsProtectedHostTransit(t *testing.T) {
 	delivery := dataplane.SPParams{
 		Src: inbound.Src, Dst: inbound.Dst, Dir: dataplane.SADirOut, Action: dataplane.SPActionBypass,
 		Owner: "forward-peer", Role: dataplane.PolicyRoleChildSA, IfID: 0,
-		Priority: inbound.Priority + 1, UpperProto: inbound.UpperProto, SrcPort: inbound.SrcPort, DstPort: inbound.DstPort,
+		Priority: dataplane.PriorityTunnelDelivery, UpperProto: inbound.UpperProto, SrcPort: inbound.SrcPort, DstPort: inbound.DstPort,
 	}
 	if got, ok := dp.policies[spdKeyOf(delivery)]; !ok || !reflect.DeepEqual(got, delivery) || !reflect.DeepEqual(installed[4], delivery) {
 		t.Fatalf("delivery entry = %+v (installed %v), want %+v last", got, ok, delivery)

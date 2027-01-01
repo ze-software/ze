@@ -78,15 +78,16 @@ func peerSelectorWantProtect(t *testing.T, step string, protect *dataplane.SPPar
 // projection puts in OUT then carries the PROTECT policy's kernel identity, which the
 // test checks before it uses it. Three steps, each followed by a read of the kernel:
 // the gate handed to the backend alone, the entry handed to the reconciler a reload
-// uses, and the gate's removal. Each must be refused with the ledger's
-// PolicyOwnedError, and after each the kernel must hold PROTECT at the Child SA's rank
+// uses, and the gate's removal. The gate waits in the ledger behind the PROTECT policy, so its
+// install and its removal succeed and change nothing in the kernel. The entry is refused,
+// because its forward decision has the selector of the Child SA's forward entry. After
+// each step the kernel must hold PROTECT at the Child SA's rank
 // on that selector. The reload must answer an operator error whose fix removes the
 // entry, and must leave no operator policy behind.
 //
-// MUTATION: restoring the `if !ownedEntry(p) { return false, nil }` opening of
-// policyOwners.claim (dataplane/policy_owner.go) lets the first step install the gate,
-// and the read after it finds a template-free allow at PriorityTransitGate where the
-// PROTECT policy was.
+// MUTATION: `return false` at the top of waitsBehind (dataplane/policy_final.go) lets the
+// first step write the gate, and the read after it finds a template-free allow at
+// PriorityTransitGate where the PROTECT policy was.
 //
 //ze:guest-root
 func TestOperatorGateNeverReplacesALiveChildSAPolicy(t *testing.T) {
@@ -129,17 +130,13 @@ func TestOperatorGateNeverReplacesALiveChildSAPolicy(t *testing.T) {
 	}
 
 	// The gate alone: the install the defect let through.
-	err := dp.InstallPolicy(*gate)
-	owned, refused := errors.AsType[*dataplane.PolicyOwnedError](err)
-	if !refused {
-		t.Errorf("the backend answered %v to the gate on the Child SA's OUT selector, want PolicyOwnedError", err)
-	} else if owned.HeldBy != protect.Owner || owned.WantedRole != dataplane.PolicyRoleOperator {
-		t.Errorf("the refusal names holder %q and wanted role %v, want %q and the operator role", owned.HeldBy, owned.WantedRole, protect.Owner)
+	if err := dp.InstallPolicy(*gate); err != nil {
+		t.Errorf("the backend answered %v to the gate on the Child SA's OUT selector, want it to wait", err)
 	}
 	peerSelectorWantProtect(t, "after the gate was handed to the backend", &protect)
 
 	// The whole entry, through the reconciler a reload uses.
-	_, err = reconcileSPDPolicies(dp, nil, map[string]ipsec.SPDPolicy{"hole": entry}, log)
+	_, err := reconcileSPDPolicies(dp, nil, map[string]ipsec.SPDPolicy{"hole": entry}, log)
 	refusal, isOperatorError := errors.AsType[*opererr.Error](err)
 	if !isOperatorError {
 		t.Fatalf("the reload that adds the entry answered %v, want an operator error", err)
@@ -160,9 +157,8 @@ func TestOperatorGateNeverReplacesALiveChildSAPolicy(t *testing.T) {
 	}
 
 	// The gate's removal: it must not delete the PROTECT policy either.
-	err = dp.RemovePolicyParams(*gate)
-	if _, refused := errors.AsType[*dataplane.PolicyOwnedError](err); !refused {
-		t.Errorf("the backend answered %v to the gate's removal on the Child SA's OUT selector, want PolicyOwnedError", err)
+	if err := dp.RemovePolicyParams(*gate); err != nil {
+		t.Errorf("the backend answered %v to the removal of the gate that waits, want success", err)
 	}
 	peerSelectorWantProtect(t, "after the gate's removal was asked", &protect)
 }

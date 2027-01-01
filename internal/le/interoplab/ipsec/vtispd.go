@@ -39,8 +39,8 @@ const (
 	// final entry of every SPD Ze holds.
 	spdCatchAllPriority = "4294967295"
 	// spdExemptionPriority is dataplane.PriorityUnmatchedXFRMInterface as iproute2
-	// prints it: the if_id 0 selection entries, one above the catch-all.
-	spdExemptionPriority = "4294967294"
+	// prints it: the if_id 0 selection entries, just before the holds of the tunnels.
+	spdExemptionPriority = "4294967290"
 	// xfrmActionBlock is iproute2's word for XFRM_POLICY_BLOCK after "action".
 	xfrmActionBlock = "block"
 	// xfrmDefaultFwdLabel is the label of the FWD line `ip xfrm policy getdefault`
@@ -506,8 +506,8 @@ func (l *scenarioLab) leakPathExists(ctx context.Context) error {
 	return nil
 }
 
-// holdsSourceExemption reports whether the dump holds the out entry at if_id 0, one
-// place above the catch-all, whose source is source and whose destination is any.
+// holdsSourceExemption reports whether the dump holds the out entry at if_id 0, just
+// before the holds of the tunnels, whose source is source and whose destination is any.
 func holdsSourceExemption(blocks []xfrmBlock, source string) bool {
 	for i := range blocks {
 		block := &blocks[i]

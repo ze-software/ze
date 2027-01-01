@@ -576,6 +576,17 @@ func init() {
 			Platforms:    []string{doctorPlatformAny},
 			Codes:        []string{codeDoctorIPsecEAPTLSIdentity},
 			Check:        checkIPsecEAPTLSIdentity,
+		}, {
+			// The traffic of a tunnel whose networks no selector names has no entry that drops
+			// it while the tunnel is down. A commit says so once, and the start never does
+			// (tunnel_hold_commit.go).
+			Name:         "ipsec-tunnel-unnamed",
+			Phase:        rpc.DoctorPhasePostConfig,
+			Order:        743,
+			Dependencies: []string{doctorDepConfigLoaded},
+			Platforms:    []string{doctorPlatformAny},
+			Codes:        []string{codeDoctorIPsecTunnelUnnamed},
+			Check:        checkIPsecTunnelUnnamed,
 		}},
 	}
 	if err := registry.Register(reg); err != nil {
@@ -771,8 +782,15 @@ func runEngine(conn net.Conn) int {
 	// WantsConfig ["vpn"] alone with ConfigReads ["pki", "policy"]: the server
 	// delivers every root in ConfigRoots + ConfigReads whenever any of them changes,
 	// and a removed `vpn` root still arrives as `vpn` carrying "{}".
-	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
-		return verifyIPsecCommit(state, staging, sections)
+	p.OnConfigVerifyWithContext(func(sections []sdk.ConfigSection, _ *rpc.VerifyOrigin) ([]rpc.VerifyWarning, error) {
+		if err := verifyIPsecCommit(state, staging, sections); err != nil {
+			return nil, err
+		}
+		cfg, err := parseVPNSections(sections)
+		if err != nil {
+			return nil, fmt.Errorf("ike config: %w", err)
+		}
+		return tunnelWarnings(cfg), nil
 	})
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {

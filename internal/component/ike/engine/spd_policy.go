@@ -192,8 +192,9 @@ type spdTransit struct {
 // installed second (xfrm_policy_insert_list). A gate, a decision or a half that names
 // the selector of a peer's Child SA policy would therefore replace it, a PROTECT policy
 // with an allow, and the peer's traffic would leave in clear. Two refusals keep that out.
-// The commit refuses an entry whose policies share an identity with those a configured
-// peer installs (spdPeerSelectorRefusal, spd_order.go). The XFRM backend's ownership
+// The commit refuses a half or a decision that shares an identity with a tunnel policy, a
+// hold or a forward entry of a configured peer (spdPeerSelectorRefusal, spd_order.go). A
+// gate may share one, because the ledger lets it wait behind the peer's policy. The XFRM backend's ownership
 // ledger refuses the install itself where the selector a peer negotiated, which only it
 // knows, is the same (dataplane.PolicyOwnedError), so the reload is refused or the start
 // reports the entry (spdInstallRefusal), and the Child SA policy stays.
@@ -217,7 +218,7 @@ func spdTransitPolicies(p ipsec.SPDPolicy, gathers bool) spdTransit {
 	}
 	held := make(map[spdSelector]bool, 2*len(halves))
 	for i := range halves {
-		held[selectorOf(&halves[i])] = true
+		held[kernelSelectorOf(&halves[i])] = true
 	}
 	for i := range halves {
 		if halves[i].Dir != dataplane.SADirIn {
@@ -265,7 +266,7 @@ func spdTransitPolicies(p ipsec.SPDPolicy, gathers bool) spdTransit {
 // appendSPDTransit appends sp to list unless held already carries its kernel identity,
 // and records it in held.
 func appendSPDTransit(list []dataplane.SPParams, held map[spdSelector]bool, sp dataplane.SPParams) []dataplane.SPParams {
-	key := selectorOf(&sp)
+	key := kernelSelectorOf(&sp)
 	if held[key] {
 		return list
 	}
@@ -663,10 +664,11 @@ func spdInstallRefusal(name string, p ipsec.SPDPolicy, sp *dataplane.SPParams, e
 	if _, owned := errors.AsType[*dataplane.PolicyOwnedError](err); owned {
 		return opererr.Wrap(err,
 			"Ze did not install operator SPD policy "+name+" ("+action+", direction "+dirLabel(sp.Dir)+")",
-			"A Child SA policy of a peer holds the same selector in that direction, and the dataplane holds one "+
+			"A Child SA policy of a peer holds the same selector in that direction, or its entry that drops the traffic of a tunnel that is down. The dataplane holds one "+
 				"SPD entry per selector whatever its priority, so installing `vpn ipsec policy "+name+"` would "+
 				"replace the peer's policy and the traffic the peer protects would no longer be protected; "+
-				"the peer's policy and the entries in force before stay as they were",
+				"the peer's policy and the entries in force before stay as they were. "+
+				"If this commit also deletes that peer, commit the deletion of the peer first and the entry after it",
 			"delete vpn ipsec policy "+name)
 	}
 	if inner, ok := errors.AsType[*opererr.Error](err); ok {

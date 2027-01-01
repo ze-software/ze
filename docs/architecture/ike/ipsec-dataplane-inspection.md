@@ -283,8 +283,9 @@ A peer that negotiated the wildcard of a family holds the kernel identity of its
 SPD's catch-all, so the kernel holds the peer's PROTECT policy and no catch-all
 row for that direction and family. That PROTECT row then reads `catch-all` or
 `interface-catch-all`, with the disposition Ze puts back when the policy is
-removed (`PolicyInfo.Displaced`, from the XFRM ownership ledger). Every other
-row reads `none` in both.
+removed (`PolicyInfo.Displaced`, from the XFRM ownership ledger). The OUT PROTECT row of a
+tunnel that names its networks reads `tunnel-hold` and `discard`: that entry takes its place
+when the tunnel goes. Every other row reads `none` in both.
 <!-- source: internal/component/ike/dataplane/policy_final.go -- DisplacedFinalEntry, yield, takeOver -->
 <!-- source: internal/component/ike/engine/spd_policy.go -- spdTransitPolicies -->
 <!-- source: internal/component/ike/dataplane/xfrm_linux.go -- saOptionsFromState, saDirFromKernel, policyInfoFromKernel -->

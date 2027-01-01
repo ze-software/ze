@@ -79,20 +79,22 @@ func cidrKey(n *net.IPNet, ipv6 bool) string {
 // interface exemption) belongs to no peer: two node-wide installs of one selector are one
 // installer re-asserting its entry. The template-free entries a peer installs are owned
 // (ownedEntry): a tunnel Child SA's outbound forward allow and its delivery allow
-// (engine/child.go childOutboundForwardPolicy, appendChildDeliveryPolicy).
+// (engine/child.go childOutboundForwardPolicy, appendChildDeliveryPolicy), and the hold
+// that drops the traffic of its tunnel while that is down (engine/tunnel_hold.go).
 //
 // The kernel tells policies apart by selector, direction and if_id and never by action
 // or priority (xfrm_policy_insert_list), so entries of different jobs meet on one
 // identity. An operator entry's transit gate can name the selector of a peer's OUT
 // PROTECT policy, and its upsert would then replace the PROTECT with an allow, so the
-// peer's traffic would leave in clear. sharesSelector (policy_final.go) says which two
+// peer's traffic would leave in clear: the gate waits. sharesSelector (policy_final.go) says which two
 // may have one selector. What may not is refused, by claim on an install and by
 // deleteThenRelease on a delete:
 //
 //   - two tunnels of two peers;
-//   - a node-wide install or delete at a selector a peer holds, whatever the node-wide
-//     entry's role, except the final entry of an SPD at a PROTECT policy's selector;
-//   - a peer's install or delete at a selector an operator entry holds.
+//   - an operator entry, or an interface exemption, at the selector of a peer's tunnel,
+//     hold or forward entry, and the reverse. A gate of an operator entry and the final
+//     entry of an SPD may wait there, and an operator entry may have the selector of a
+//     delivery entry.
 //
 // What may is one list. Its first entry is in the kernel, and the others wait: the
 // backend asks yield before claim, and takeOver before deleteThenRelease.
@@ -125,8 +127,8 @@ func (o *policyOwners) label(p SPParams) {
 }
 
 // annotate joins one kernel row back to what Ze recorded for its selector: the owner of
-// a peer's entry, the role and SPD name of any entry Ze installed, and the final entry
-// that waits behind it. A row Ze holds no record for keeps OwnerKnown false and
+// a peer's entry, the role and SPD name of any entry Ze installed, and the final entry or
+// the hold that waits behind it. A row Ze holds no record for keeps OwnerKnown false and
 // PolicyRoleUnspecified, which a renderer shows as "unknown" (ai/rules/evidence.md).
 func (o *policyOwners) annotate(info *PolicyInfo) {
 	key := policyKey(SPParams{
@@ -157,6 +159,12 @@ func (o *policyOwners) annotate(info *PolicyInfo) {
 		return
 	}
 	if !finalEntry(*last) {
+		// A hold never meets a final entry: no tunnel that names its networks has the
+		// wildcard (engine/tunnel_hold.go). It comes directly behind the tunnel.
+		next := &list[1]
+		if next.Role == PolicyRoleTunnelHold && held.Role != PolicyRoleTunnelHold {
+			info.Displaced = DisplacedFinalEntry{Role: next.Role, Action: next.Action}
+		}
 		return
 	}
 	info.Displaced = DisplacedFinalEntry{Role: last.Role, Action: last.Action}
@@ -166,16 +174,16 @@ func (o *policyOwners) annotate(info *PolicyInfo) {
 }
 
 // ownedEntry reports whether the ledger records p's owner and refuses another owner's
-// install or delete of p's selector: every template-carrying policy, and a template-free
+// install or delete of p's selector: every template-carrying policy, a template-free
 // entry a Child SA installs (PolicyRoleChildSA, its outbound forward and delivery
-// allows), which belongs to one peer as its PROTECT policies do. Every other
+// allows), and the hold of a tunnel, which belong to one peer as its PROTECT policies do. Every other
 // template-free entry is node-wide: it has no owner, and claim and deleteThenRelease
 // refuse it at a selector an owner holds.
 func ownedEntry(p SPParams) bool {
 	if !p.Action.isTemplateFree() {
 		return true
 	}
-	return p.Role == PolicyRoleChildSA
+	return p.Role == PolicyRoleChildSA || p.Role == PolicyRoleTunnelHold
 }
 
 // claim asks to WRITE p to the kernel, and records p when it is a peer's. It REFUSES
@@ -330,6 +338,15 @@ func selectorsOverlap(a, b policySelectorKey) bool {
 // and safe for concurrent use.
 func PolicySelectorsEqual(a, b SPParams) bool {
 	return policyKey(a) == policyKey(b)
+}
+
+// PoliciesMayShareSelector reports whether the ledger lets wanted have the selector that
+// held has: one of the two is then in the kernel and the other waits (sharesSelector). It
+// reads the action, the role, the direction and the priority of each. It is exported for the
+// reason PolicySelectorsEqual is: the commit check refuses the pairs the backend refuses.
+// Pure, and safe for concurrent use.
+func PoliciesMayShareSelector(held, wanted *SPParams) bool {
+	return sharesSelector(held, wanted)
 }
 
 // PolicySelectorsOverlap reports whether one packet can match the selectors of both

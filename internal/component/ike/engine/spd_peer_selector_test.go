@@ -81,8 +81,9 @@ const peerSelectorConfig = `{
 // UDP, which is another kernel identity inside the peer's selector, is accepted.
 // METHOD: parse peerSelectorConfig through the plugin's own config path, check the
 // fixture holds the peer selector and the entry the test means, then run the verifier.
-// PREVENTS: the entry's OUT gate replacing the peer's OUT PROTECT policy in the kernel,
-// which replaces by selector whatever the priority, so the peer's traffic left in clear.
+// PREVENTS: the entry's forward decision replacing the peer's forward entry in the kernel,
+// which replaces by selector whatever the priority. Its OUT gate waits behind the peer's OUT
+// PROTECT policy, so the gate is not what this refuses.
 // MUTATION: removing the spdSharedKernelPolicy step of spdOrderRefusals accepts the
 // first configuration (order 500 against 2000 is no rank tie), and this test fails there.
 func TestSPDPolicyOnAPeerSelectorRefusedOffline(t *testing.T) {
@@ -122,21 +123,27 @@ func TestSPDPolicyOnAPeerSelectorRefusedOffline(t *testing.T) {
 }
 
 // VALIDATES: the commit refusal is keyed on the kernel identity alone. It holds at any
-// order, above and below the peer's policy-priority; it holds where only the entry's
-// OUT gate meets the peer (a transport-mode peer installs no forward entry); and it
-// names the direction of the shared policy; a discard on the peer's own inbound selector
+// order, above and below the peer's policy-priority, and it
+// names the direction of the shared policy. An entry whose OUT gate alone meets the peer (a
+// transport-mode peer installs no forward entry) is accepted, because the gate waits behind
+// the PROTECT policy (dataplane/policy_final.go); a discard on the peer's own inbound selector
 // is refused too, since it would replace the inbound PROTECT policy. A peer bound to an
 // XFRM interface (an SPD of its own, another if_id) is accepted, and so is a mirrored
 // discard beside a transport-mode peer: it projects no gate, and neither its in half nor
 // its decision lands on a selector that peer installs.
 // METHOD: verifySPDOrder, the step validateIPsecSections runs, over each configuration.
-// PREVENTS: a refusal keyed on equal rank (spdRankTie), which misses every row here: a
-// gate sits at dataplane.PriorityTransitGate, never at a peer's rank.
+// PREVENTS: a refusal keyed on equal rank (spdRankTie), which misses every row here.
 func TestSPDPolicyOnAPeerSelectorRefusedWhateverTheOrder(t *testing.T) {
 	// The entry's local and remote sides are the peer's remote and local ones.
 	mirrored := func(order uint32, action dataplane.SPAction) ipsec.SPDPolicy {
 		p := orderTotalEntry(t, "hole", "10.1.0.0/24", "10.2.0.0/24", order)
 		p.Protocol, p.Direction, p.Action = 0, ipsec.SPDDirIn, action
+		return p
+	}
+	// The entry's sides are the peer's own, so its out half has the OUT PROTECT selector.
+	outbound := func(order uint32) ipsec.SPDPolicy {
+		p := orderTotalEntry(t, "hole", "10.2.0.0/24", "10.1.0.0/24", order)
+		p.Protocol, p.Direction = 0, ipsec.SPDDirOut
 		return p
 	}
 	tunnel := orderTotalPeer(t, "10.2.0.0/24", "10.1.0.0/24", "")
@@ -153,7 +160,9 @@ func TestSPDPolicyOnAPeerSelectorRefusedWhateverTheOrder(t *testing.T) {
 	}{
 		{"a bypass ranked above a tunnel peer", mirrored(500, dataplane.SPActionBypass), tunnel, "dir fwd"},
 		{"a bypass ranked below a tunnel peer", mirrored(5000, dataplane.SPActionBypass), tunnel, "dir fwd"},
-		{"a bypass whose OUT gate alone meets a transport peer", mirrored(500, dataplane.SPActionBypass), transport, "dir out"},
+		{"a bypass whose OUT gate alone meets a transport peer", mirrored(500, dataplane.SPActionBypass), transport, ""},
+		{"a bypass on the OUT selector of a transport peer", outbound(500), transport, "dir out"},
+		{"a bypass on the OUT selector of a tunnel peer, ranked below it", outbound(5000), tunnel, "dir out"},
 		{"a discard beside a transport peer, which projects no gate", mirrored(500, dataplane.SPActionDiscard), transport, ""},
 		{"a bypass beside a peer bound to an XFRM interface", mirrored(500, dataplane.SPActionBypass), routed, ""},
 		{"a discard on the peer's inbound selector", func() ipsec.SPDPolicy {

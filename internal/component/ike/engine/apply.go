@@ -240,6 +240,12 @@ type ikeEngineState struct {
 	// interface lost is removed under the selector it was installed with.
 	xfrmEntries map[spdSelector]*xfrmInterfaceEntry
 
+	// holds is each entry that drops the traffic of a configured tunnel while that is down,
+	// as currently installed (tunnel_hold.go). holdRefused is each one the dataplane
+	// refused at the start, and that no later apply or retry has installed.
+	holds       map[holdKey]*installedHold
+	holdRefused map[holdKey]*opererr.Error
+
 	// spdApplied records whether this engine reached the SPD writers of its first
 	// apply, the catch-all first (applyConfig). Ze's SPD appears there and
 	// is released as one unit on exit (releaseSPD), so an engine that never applied a
@@ -527,6 +533,8 @@ func (s *ikeEngineState) teardownForBackendSwitchLocked() {
 	s.interfaceReadFailed = nil
 	s.interfaceExemptionRefused = nil
 	s.xfrmEntries = nil
+	s.holds = nil
+	s.holdRefused = nil
 	s.discardInForce.Store(false)
 	s.espFormTUN.Store(nil)
 	s.espFormFastPath.Store(nil)
@@ -567,8 +575,10 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 	// before that commit are all still in force, and have to stay.
 	var movedOn, heldFor dataplane.Dataplane
 	waiting := s.takeoverRefused
+	holdsRefusedBefore := s.holdRefused
 	defer func() {
 		if refusal != nil {
+			s.undoHolds(dataplane.Get(), holdsRefusedBefore)
 			s.forgetUnboundReadFailures(s.applied)
 			deleting := s.deletionOpen()
 			if movedOn != nil && !deleting {
@@ -770,12 +780,27 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 			return err
 		}
 		// RFC 4301 Section 4.4.1
-		outcome, err := reconcileSPDPolicies(forward.pin(dataplane.Get()), s.installedSPD, cfg.Policies, s.log)
+		running := s.installedSPD
+		outcome, err := reconcileSPDPolicies(forward.pin(dataplane.Get()), running, cfg.Policies, s.log)
 		s.recordSPDReconcile(outcome)
 		if err != nil {
 			return err
 		}
 		s.installedSPD = cfg.Policies
+		// After the operator entries, because a new bypass can name traffic that a new hold
+		// would drop, and before any peer stops or starts.
+		if err := s.installHoldsForReload(dataplane.Get(), cfg); err != nil {
+			// The holds first: a new one can have the selector of a running entry, and the
+			// ledger would refuse that entry while the hold is there.
+			s.undoHolds(dataplane.Get(), holdsRefusedBefore)
+			undone, undoErr := reconcileSPDPolicies(forward.pin(dataplane.Get()), cfg.Policies, running, s.log)
+			s.recordSPDReconcile(undone)
+			if undoErr != nil {
+				return errors.Join(err, undoErr)
+			}
+			s.installedSPD = running
+			return err
+		}
 		s.spdRefused = nil
 	}
 	firstApply := !s.spdApplied
@@ -841,6 +866,7 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 			s.installedSPD, s.spdRefused, outcome = installSPDPoliciesAtStart(forward.pin(dataplane.Get()), cfg.Policies, s.log)
 			s.spdForward = forward
 			s.recordSPDReconcile(outcome)
+			s.installHoldsAtStart(dataplane.Get(), cfg)
 		default:
 			outcome, err := reconcileSPDPolicies(forward.pin(dataplane.Get()), nil, cfg.Policies, s.log)
 			s.recordSPDReconcile(outcome)
@@ -849,6 +875,9 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 			}
 			s.installedSPD = cfg.Policies
 			s.spdForward = forward
+			if err := s.installHoldsForReload(dataplane.Get(), cfg); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -905,6 +934,8 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 		s.startupCfg = nil
 		s.reconcile(plan)
 	}
+	// The peers that left are stopped, so nothing of theirs is left to drop.
+	s.pruneHolds(dataplane.Get(), cfg)
 
 	// The `respond` peers named by DNS: a new or renamed one matches nothing until the
 	// worker answers, and the worker re-reads the interface too, which covers an
@@ -1818,8 +1849,8 @@ func (s *ikeEngineState) shutdown(log *slog.Logger) {
 
 // releaseSPD removes the SPD this engine installed, on every exit of runEngine, as
 // the one unit applyConfig installed it as: the operator's entries, then the bound XFRM interfaces' exemptions and each interface SPD's own
-// catch-all (after its Child SA policies, which stopAllPeers removed), and the node
-// catch-all LAST. Each set is node-wide and outlives the process
+// catch-all (after its Child SA policies, which stopAllPeers removed), then the holds of the
+// tunnels, and the node catch-all LAST. Each set is node-wide and outlives the process
 // that installed it, so an entry left behind keeps acting for a daemon that is no
 // longer running: a DISCARD keeps dropping traffic, a BYPASS keeps exempting it. The
 // IKE sockets' own bypass policies need no removal: they close with their sockets.
@@ -1850,6 +1881,7 @@ func (s *ikeEngineState) releaseSPD(dp dataplane.Dataplane, log *slog.Logger) {
 	// The entries leave under the answer they were installed with (spdForward).
 	removeSPDPolicies(s.spdForward.pin(dp), s.installedSPD, log)
 	s.pruneXFRMInterfaceEntries(dp, xfrmInterfacePlan{})
+	s.pruneHolds(dp, nil)
 	if warnSPDLeft(dp, log) {
 		return
 	}

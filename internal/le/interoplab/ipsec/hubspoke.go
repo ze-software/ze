@@ -204,15 +204,15 @@ func (l *scenarioLab) hubSpokeNetworks(ctx context.Context) error {
 func (l *scenarioLab) installHubCounters(ctx context.Context) error {
 	rule := func(source, target, comment string) []string {
 		return []string{dfCounterCommand, wordAdd, wordRule, dfCounterFamily, hubCounterTable, hubCounterChain,
-			"ip", "saddr", source, "ip", "daddr", target, "meta", "ipsec", "missing",
-			"counter", "comment", `"` + comment + `"`}
+			"ip", "saddr", source, "ip", wordDaddr, target, "meta", "ipsec", "missing",
+			"counter", wordComment, `"` + comment + `"`}
 	}
-	steps := [][]string{
-		{dfCounterCommand, wordAdd, ipWordTable, dfCounterFamily, hubCounterTable},
-		{dfCounterCommand, wordAdd, "chain", dfCounterFamily, hubCounterTable, hubCounterChain,
-			"{", "type", "filter", "hook", "prerouting", "priority", "raw", ";", ipWordPolicy, "accept", ";", "}"},
+	steps := make([][]string, 0, 3+len(hubProbes))
+	steps = append(steps,
+		[]string{dfCounterCommand, wordAdd, ipWordTable, dfCounterFamily, hubCounterTable},
+		nftFilterChain(dfCounterFamily, hubCounterTable, hubCounterChain, "prerouting", "raw"),
 		rule(hubSpokeBInner, hubPlainTarget, hubDeliveryCounter),
-	}
+	)
 	for _, probe := range hubProbes {
 		steps = append(steps, rule(probe.source, hubSpokeATarget, probe.name))
 	}
@@ -226,7 +226,7 @@ func (l *scenarioLab) installHubCounters(ctx context.Context) error {
 
 // hubClearCount answers the clear packets that the counter with comment has seen.
 func (l *scenarioLab) hubClearCount(ctx context.Context, comment string) (uint64, error) {
-	output, err := l.exec(ctx, swanPeer, dfCounterCommand, "list", "chain", dfCounterFamily, hubCounterTable, hubCounterChain)
+	output, err := l.exec(ctx, swanPeer, dfCounterCommand, "list", wordChain, dfCounterFamily, hubCounterTable, hubCounterChain)
 	if err != nil {
 		return 0, fmt.Errorf("read strongSwan's clear-packet counters: %w: %s", err, output)
 	}

@@ -8,10 +8,13 @@
 package engine
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -72,9 +75,11 @@ func (s *ikeEngineState) recordSPDReconcile(outcome spdReconcile) {
 // then one for each bound XFRM interface with an exemption the last full install pass
 // could not place, in name order (interfaceExemptionRefused); then one error for each
 // operator SPD entry of the running configuration that the dataplane refused at the start
-// and that no later apply or retry has installed, in entry name order; then one error for
+// and that no later apply or retry has installed, in entry name order; then the holds of
+// tunnels that it refused or did not release (holdRefused, holds); then one error for
 // each selector at which a failed reconcile step left the dataplane disagreeing with the
-// running configuration (recordSPDReconcile), in message order.
+// running configuration (recordSPDReconcile), in message order; then what a failed install or
+// removal of a Child SA left (childPolicyFindings).
 //
 // A reload never leaves a refused entry behind: its refusal refuses the commit and
 // keeps the running entries (reconcileSPDPolicies), so only the start, which nothing
@@ -133,6 +138,29 @@ func answerSPDInstall(s *ikeEngineState) []rpc.DoctorCheckDiagnostic {
 			Fix:      refusal.Fix(),
 		})
 	}
+	for _, key := range sortedHolds(s.holdRefused) {
+		refusal := s.holdRefused[key]
+		out = append(out, rpc.DoctorCheckDiagnostic{
+			Code:     codeDoctorIPsecSPDInstallRefused,
+			Severity: severityError,
+			Message:  spdRefusalMessage(refusal),
+			Fix:      refusal.Fix(),
+		})
+	}
+	for _, key := range sortedHolds(s.holds) {
+		cause := s.holds[key].leftBehind
+		if cause == "" {
+			continue
+		}
+		out = append(out, rpc.DoctorCheckDiagnostic{
+			Code:     codeDoctorIPsecSPDUndoIncomplete,
+			Severity: severityError,
+			Message: "The dataplane still drops the traffic of site-to-site peer " + key.peer + " (" + key.selector.source +
+				" to " + key.selector.target + "), which left the configuration: removing that entry failed. The dataplane answered: " +
+				cause + ".",
+			Fix: spdInstallFixRestart(),
+		})
+	}
 	diverged := make([]string, 0, len(s.spdDiverged))
 	for _, d := range s.spdDiverged {
 		diverged = append(diverged, d.message())
@@ -145,6 +173,46 @@ func answerSPDInstall(s *ikeEngineState) []rpc.DoctorCheckDiagnostic {
 			Message:  message,
 			Fix:      spdInstallFixRestart(),
 		})
+	}
+	return append(out, childPolicyFindings(s.peers)...)
+}
+
+// childPolicyFindings answers what a failed install or removal of a Child SA left wrong in
+// the SPD: each running tunnel that did not get a policy back after a newer one failed
+// (ChildSA.policyRestoreFailed), by peer name, and then each policy the dataplane did not
+// release (spdLeft), by its text. A policy that a new Child SA took over is no finding.
+func childPolicyFindings(peers map[string]*PeerSession) []rpc.DoctorCheckDiagnostic {
+	peersMu.RLock()
+	running := maps.Clone(peers)
+	peersMu.RUnlock()
+	var out []rpc.DoctorCheckDiagnostic
+	add := func(message, fix string) {
+		out = append(out, rpc.DoctorCheckDiagnostic{
+			Code: codeDoctorIPsecSPDUndoIncomplete, Severity: severityError, Message: message, Fix: fix,
+		})
+	}
+	for _, name := range slices.Sorted(maps.Keys(running)) {
+		child := running[name].getChildSA()
+		if child == nil {
+			continue
+		}
+		if atomic.LoadUint32(&child.policyRestoreFailed) == 0 {
+			continue
+		}
+		add("The running tunnel of site-to-site peer "+name+" lost a policy: a newer Child SA replaced it and failed, "+
+			"and the dataplane refused to put it back, so traffic of the tunnel may be dropped.", fixClearPeerSA(name))
+	}
+	left := spdLeft.childPolicies()
+	slices.SortFunc(left, func(a, b dataplane.SPParams) int {
+		return cmp.Or(cmp.Compare(a.Owner, b.Owner), cmp.Compare(policySelectorText(&a), policySelectorText(&b)))
+	})
+	for i := range left {
+		fix := spdInstallFixRestart()
+		if _, configured := running[left[i].Owner]; configured {
+			fix = fixClearPeerSA(left[i].Owner)
+		}
+		add("The dataplane still holds a policy of a tunnel of site-to-site peer "+left[i].Owner+" that is gone ("+
+			policySelectorText(&left[i])+"): removing it failed, and it still decides that traffic.", fix)
 	}
 	return out
 }

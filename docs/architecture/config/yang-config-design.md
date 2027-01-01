@@ -1405,7 +1405,7 @@ Every remote management commit (SSH, web, REST, gRPC, gNMI, MCP) passes its
 trusted socket identity through `CheckCommitLockout` and refuses a plain commit
 that would exclude the committing session unless `commit confirmed` is used.
 A commit that the source lists permit is then judged by each check a component
-registered with `RegisterCommitCheck`. Two registered checks guard the
+registered with `RegisterCommitCheck`. Three registered checks guard the
 committing session's own access:
 
 1. **Interface move (`iface`):** a plain commit is refused when it newly puts
@@ -1437,6 +1437,14 @@ committing session's own access:
    upload/terminal), the refusal directs the operator to an SSH or web session,
    or to add a keeping listener / use the local console when neither SSH nor
    web remains enabled.
+3. **Session given to an IPsec tunnel (`ike`):** a plain commit is refused when a
+   policy-based tunnel newly names the packets from `CommitOrigin.LocalAddr` to
+   `CommitOrigin.RemoteAddr`, and no `bypass` in both directions passes them before
+   the peer. Ze would send them into the tunnel, or drop them while it is down. The
+   refusal names `commit confirmed` and that `bypass`. A client address that Ze does
+   not know can be any, so a commit that gives a tunnel new traffic is then refused
+   (`refuseTunnelOverSession`,
+   [the holds](../ike/ipsec-8-ikev2-child-xfrm.md#the-holds)).
 
 `config.LockoutMap` lowers every root declared in `CommitCheckRoots()`
 (including `environment` for the hub's listener check) through `PruneInactive`

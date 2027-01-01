@@ -4060,8 +4060,10 @@ responder it lists its side established once it has answered.
 Three scenarios ask whether traffic for a peer whose tunnel is down leaves Ze in the clear
 ([the design rule](../core-design.md#design-decisions)). Ze is a hub with `10.0.0.0/8` on its
 own side of both tunnels. Spoke A is `10.1.0.0/16` and spoke B is `10.2.0.0/16`, both in one
-charon with two outer addresses. Spoke B is up throughout. No run has reached these scenarios
-yet.
+charon with two outer addresses. Spoke B is up throughout. All three ran red on 2027-01-01,
+before Ze had [the holds](../ike/ipsec-8-ikev2-child-xfrm.md#the-holds): the echoes of spoke B
+to spoke A left in the clear, and under `unmatched bypass` so did those of the hub and of its
+LAN. With the holds each must be green.
 
 | Scenario | The configuration of Ze |
 |----------|-------------------------|

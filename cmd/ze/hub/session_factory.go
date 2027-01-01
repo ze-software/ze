@@ -218,6 +218,7 @@ func buildSessionModelFactoryWithHooks(
 						// instance this session is connected to come from its origin.
 						if carried, ok := sourceaccess.CommitOriginFromContext(sessionCtx); ok {
 							origin.LocalAddr = carried.LocalAddr
+							origin.LocalPort = carried.LocalPort
 							origin.NetworkInstance = carried.NetworkInstance
 						}
 						m.SetCommitOrigin(origin)

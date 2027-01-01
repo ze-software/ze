@@ -36,6 +36,7 @@ type SessionSubsystemContext struct {
 	Authorizer      plugin.Authorizer
 	RemoteAddr      string
 	LocalAddr       netip.Addr
+	LocalPort       uint16
 	NetworkInstance string
 	SupportsConfirm bool
 	Server          *Server
@@ -197,6 +198,7 @@ func (s *Server) serveSessionSubsystem(sess ssh.Session, models *modelSessions, 
 		Authorizer:      getSessionAuthorizer(sess),
 		RemoteAddr:      remoteAddr,
 		LocalAddr:       origin.LocalAddr,
+		LocalPort:       origin.LocalPort,
 		NetworkInstance: origin.NetworkInstance,
 		SupportsConfirm: origin.SupportsConfirm,
 		Server:          s,

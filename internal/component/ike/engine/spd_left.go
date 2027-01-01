@@ -14,7 +14,11 @@ import (
 )
 
 // spdSelector is the identity of one SPD entry: the fields a backend matches a removal
-// on. Two entries with the same selector are one entry in the database.
+// on, and whether it is the transit gate of an operator bypass. The dataplane keeps a gate
+// and another entry on one selector as two records (dataplane/policy_final.go), so a commit
+// that swaps the sides of a bypass has the old half and the new gate there. Two entries with
+// the same spdSelector are one record. The kernel's own identity has no gate in it
+// (kernelSelectorOf).
 type spdSelector struct {
 	source, target   string
 	dir              dataplane.SADir
@@ -22,6 +26,7 @@ type spdSelector struct {
 	srcPort, dstPort dataplane.PortMatch
 	ifID             uint32
 	ifIndex          int
+	gate             bool
 }
 
 func selectorOf(p *dataplane.SPParams) spdSelector {
@@ -38,6 +43,15 @@ func selectorOf(p *dataplane.SPParams) spdSelector {
 	sel.dstPort = p.DstPort
 	sel.ifID = p.IfID
 	sel.ifIndex = p.IfIndex
+	// An operator order ends at 2147483647, so a gate alone has this rank.
+	sel.gate = p.Priority == dataplane.PriorityTransitGate
+	return sel
+}
+
+// kernelSelectorOf is selectorOf without the gate: what the kernel tells policies apart by.
+func kernelSelectorOf(p *dataplane.SPParams) spdSelector {
+	sel := selectorOf(p)
+	sel.gate = false
 	return sel
 }
 
@@ -61,11 +75,13 @@ type spdLeftover struct {
 }
 
 // spdLeftKey is one entry among those wanted on a selector: who installed it, and whether
-// it protects or hands a packet on.
+// it protects, drops what the tunnel would carry (a hold), or hands a packet on. The
+// selector tells a gate from an entry, and the role an interface exemption from either.
 type spdLeftKey struct {
 	selector spdSelector
 	owner    string
 	protects bool
+	role     dataplane.PolicyRole
 }
 
 // spdLeft is the engine's one ledger.
@@ -97,7 +113,8 @@ func removeZePolicy(dp dataplane.Dataplane, p dataplane.SPParams) error {
 }
 
 func (l *spdLeftover) record(p *dataplane.SPParams, err error) {
-	key := spdLeftKey{selector: selectorOf(p), owner: p.Owner, protects: p.Action == dataplane.SPActionProtect}
+	key := spdLeftKey{selector: selectorOf(p), owner: p.Owner,
+		protects: p.Action == dataplane.SPActionProtect, role: p.Role}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if _, owned := errors.AsType[*dataplane.PolicyOwnedError](err); owned {
@@ -110,6 +127,20 @@ func (l *spdLeftover) record(p *dataplane.SPParams, err error) {
 		return
 	}
 	l.entries[key] = *p
+}
+
+// childPolicies answers the policies of Child SAs still in the ledger, for the
+// ipsec-spd-install doctor check, in no order.
+func (l *spdLeftover) childPolicies() []dataplane.SPParams {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var left []dataplane.SPParams
+	for key := range l.entries {
+		if key.role == dataplane.PolicyRoleChildSA {
+			left = append(left, l.entries[key])
+		}
+	}
+	return left
 }
 
 // describe names every entry still in the ledger as the command dp names for removing
