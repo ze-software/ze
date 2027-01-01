@@ -4,9 +4,9 @@
 //
 // The fib-vpp-stale-routes check reports what only the writer knows: an IP
 // route or labeled push a previous run left in VPP under fib-vpp's FIB source
-// that the sweep could not remove, IP tables the writer could not read when it
-// opened, and a writer that could not open at all because VPP would not give
-// it its FIB source. It runs in the runtime phase through fib-vpp's own doctor
+// that the sweep could not remove, prefixes where the sweep cannot tell whether one
+// stays, IP tables the writer could not read when it opened, and a writer that could
+// not open at all because VPP would not give it its FIB source. It runs in the runtime phase through fib-vpp's own doctor
 // callback, because only the running writer in the daemon holds this state.
 package fibvpp
 
@@ -53,11 +53,12 @@ var staleRouteCodeMeta = diagnostic.CodeMeta{
 	Description: "VPP keeps its FIB when Ze stops, so the IP routes and labeled pushes a previous fib-vpp writer " +
 		"installed survive a Ze restart. fib-vpp installs every IP route under a VPP FIB source of its own, " +
 		"`ze-fib-vpp`, so it can tell them from interface, DHCP, CLI and other API clients' routes. When it opens " +
-		"its writer it lists every route under that source in every IP table, asks the system RIB and the label " +
-		"sources to re-announce what they want, and removes every listed route nobody " +
+		"its writer it lists every route in every IP table, asks the system RIB and the label " +
+		"sources to re-announce what they want, and removes every route of its own source nobody " +
 		"re-announced, 30 seconds after it opened, or later when BGP still waits for its neighbors or not all routes " +
 		"were sent to VPP yet; the removal takes away only fib-vpp's source, never another owner's route for the same " +
-		"prefix. This ERROR means VPP refused to remove one or did not answer, the IP tables could not be read, or VPP would not " +
+		"prefix. VPP does not say whether a route of Ze is also there where another source forwards the prefix, so " +
+		"fib-vpp asks for its removal there too. This ERROR means VPP refused to remove one or did not answer, the IP tables could not be read, or VPP would not " +
 		"register the FIB source, in which case fib-vpp programs no route at all. Remedy: restart Ze, " +
 		"which opens a new writer and runs the sweep again; when the FIB source is refused, " +
 		"run a VPP release that serves `fib_source_add` and `ip_route_add_del_v2` first. The finding's fix gives " +
@@ -107,6 +108,14 @@ func staleRouteDoctorFindings(f *fibVPP, unreachable error) []rpc.DoctorCheckDia
 		var tb textbuf.Buffer
 		tb.Str("fib-vpp: ").Int(int64(rest)).
 			Str(" more IP routes left in VPP by a previous run could not be removed")
+		findings = append(findings, staleRouteFinding(tb.String()))
+	}
+	if hidden, cause := routes.hiddenFailures(); hidden > 0 {
+		var tb textbuf.Buffer
+		tb.Str("fib-vpp: Ze cannot tell whether an IP route of a previous run stays in VPP under the prefixes that " +
+			"another VPP source forwards (number of prefixes: ").Int(int64(hidden)).
+			Str("), because VPP did not carry its removal out (").Str(cause.Error()).
+			Str("). VPP would forward by such a route once the other route goes")
 		findings = append(findings, staleRouteFinding(tb.String()))
 	}
 	return findings

@@ -185,11 +185,14 @@ func TestFibVPPSweepRemovesStaleIPRoutes(t *testing.T) {
 	}}
 	f := newStaleRouteWriter(ch)
 
+	var walked []ip.IPTable
 	for _, m := range ch.requests {
 		if d, ok := m.(*ip.IPRouteV2Dump); ok {
-			assert.Equal(t, uint8(testRouteSourceID), d.Src, "the writer lists only routes of its own source")
+			assert.Equal(t, uint8(everySource), d.Src, "VPP hides a leftover under another source from a dump of one")
+			walked = append(walked, d.Table)
 		}
 	}
+	assert.Equal(t, bothFamilies(), walked, "VPP stops forwarding for each walk, so a table is walked once")
 
 	f.processEvent(makeBatch(
 		incomingChange{TableID: testMainTable, Action: routeaction.Update, Prefix: netip.MustParsePrefix("10.2.0.0/24"),

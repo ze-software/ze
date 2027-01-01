@@ -1,9 +1,10 @@
 // Design: docs/architecture/fib/fib-vpp-route-ownership.md -- the stale IP route sweep, for tests of one sweep
-// Related: routesource.go -- sweepTables, sweepInstanceRoutes
+// Related: routesource.go -- sweepTables, sweepInstanceRoutes, sweepHiddenRoutes
 
 package fibvpp
 
 import (
+	"context"
 	"testing"
 	"testing/synctest"
 
@@ -18,7 +19,10 @@ func everyTable(uint32) bool { return true }
 
 // sweepStaleRoutes runs the whole sweep of a router with no named instance, for
 // the tests of what one sweep does to VPP.
-func (f *fibVPP) sweepStaleRoutes() { f.sweepInstanceRoutes(everyTable) }
+func (f *fibVPP) sweepStaleRoutes() {
+	f.sweepInstanceRoutes(everyTable)
+	f.sweepHiddenRoutes(context.Background(), everyTable)
+}
 
 // sweepForTable sweeps every table under the guard on the VPP table ipTableID.
 func (s *routeSource) sweepForTable(ipTableID uint32) { s.sweepTables(ipTableID, everyTable) }

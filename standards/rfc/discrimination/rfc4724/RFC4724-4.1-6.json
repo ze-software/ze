@@ -123,6 +123,28 @@
   {
     "rid": "RFC4724-4.1-6",
     "polarity": "positive",
+    "unit": "internal/plugins/fib/vpp/rfc4724_hidden_leftover_test.go::TestVPPHiddenLeftoverGoesWithItsInstance",
+    "unit-sha": "5c9349d61a3255fd",
+    "claim-sha": "1d23ee49acb36a14",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/vpp/routesource.go::readLeftovers",
+    "producer-sha": "2168149357e76277",
+    "break": "line 421: \"hidden[key] = nil\" -\u003e \"_ = hidden\""
+  },
+  {
+    "rid": "RFC4724-4.1-6",
+    "polarity": "negative",
+    "unit": "internal/plugins/fib/vpp/rfc4724_hidden_leftover_test.go::TestVPPHiddenLeftoverGoesWithItsInstance",
+    "unit-sha": "5c9349d61a3255fd",
+    "claim-sha": "0c3bc9b6d7a0e3ad",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/vpp/routesource.go::claim",
+    "producer-sha": "64eacc14cb3d7c82",
+    "break": "line 358: \"delete(s.hidden, key)\" -\u003e \"_ = s.hidden\""
+  },
+  {
+    "rid": "RFC4724-4.1-6",
+    "polarity": "positive",
     "unit": "internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go::TestVPPStaleRouteOutlivesTheSelectionDeferral",
     "unit-sha": "41f11fea990c8b33",
     "claim-sha": "4107a90fcb8028cf",

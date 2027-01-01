@@ -482,6 +482,9 @@ func (f *fibVPP) nowTime() time.Time {
 // adopting writer can mark stale routes and labels without issuing dumps (D-7).
 type adoptedMarks struct {
 	ipKeys []ipRouteKey
+	// hidden is the prefixes another source forwarded when the retired writer read
+	// VPP and that it had not swept yet. Nobody knows of a leftover there.
+	hidden []ipRouteKey
 	labels []labelPosition
 }
 
@@ -500,7 +503,7 @@ func newFibVPP(backend vppBackend) *fibVPP {
 }
 
 // snapshotAdoptedMarks copies the writer's owned IP routes, labeled pushes,
-// uncertain held failures, un-swept IP stale keys, and MPLS label entries so
+// uncertain held failures, un-swept IP stale and hidden keys, and MPLS label entries so
 // an adopting writer can sweep what left while fenced without dumping VPP (D-7).
 func (f *fibVPP) snapshotAdoptedMarks() adoptedMarks {
 	f.mu.RLock()
@@ -521,7 +524,9 @@ func (f *fibVPP) snapshotAdoptedMarks() adoptedMarks {
 			addIP(k.table, k.prefix)
 		}
 	}
+	var hidden []ipRouteKey
 	if f.routes != nil {
+		hidden = f.routes.hiddenKeys(func(uint32) bool { return true })
 		f.routes.mu.Lock()
 		for k := range f.routes.stale {
 			ipSeen[k] = struct{}{}
@@ -535,12 +540,7 @@ func (f *fibVPP) snapshotAdoptedMarks() adoptedMarks {
 	for k := range ipSeen {
 		ipKeys = append(ipKeys, k)
 	}
-	slices.SortFunc(ipKeys, func(a, b ipRouteKey) int {
-		if c := cmp.Compare(a.table, b.table); c != 0 {
-			return c
-		}
-		return a.prefix.Compare(b.prefix)
-	})
+	slices.SortFunc(ipKeys, ipRouteKey.compare)
 
 	labelSeen := make(map[labelPosition]struct{}, len(f.labelOwners)*2+len(f.labelStale))
 	for inLabel := range f.labelOwners {
@@ -563,7 +563,7 @@ func (f *fibVPP) snapshotAdoptedMarks() adoptedMarks {
 		}
 		return cmp.Compare(a.eos, b.eos)
 	})
-	return adoptedMarks{ipKeys: ipKeys, labels: labels}
+	return adoptedMarks{ipKeys: ipKeys, hidden: hidden, labels: labels}
 }
 
 // recoveryPending implements vpp.RecoveryCondition for fib-vpp (D-4): returns
@@ -1343,9 +1343,9 @@ func (f *fibVPP) newSweepSchedule(ctx context.Context, eb ze.EventBus) *staleswe
 					"why", "a selected route that the system RIB did not pass on yet stops forwarding until it is installed",
 					"fix", "ze doctor", "code", codeRouteFailed)
 			}
-			f.sweepInstanceRoutes(func(routeTable uint32) bool {
-				return schedule.InstanceOf(routeTable) == due.Instance
-			})
+			inDue := func(routeTable uint32) bool { return schedule.InstanceOf(routeTable) == due.Instance }
+			f.sweepInstanceRoutes(inDue)
+			f.sweepHiddenRoutes(ctx, inDue)
 		},
 		// A label route names no instance and can carry traffic into one that
 		// still waits, so the labels go after the last instance.

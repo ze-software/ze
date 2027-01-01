@@ -88,9 +88,11 @@ func openBoundWriter(t *testing.T, ch *testChannel, lost func() bool) *fibVPP {
 const testRouteSourceID = 42
 
 // testRouteSource is fib-vpp's FIB source bound to ch, as openRouteSource
-// would return it for a VPP that already holds the source.
+// would return it for a VPP that already holds the source, and the one of the API
+// clients behind it.
 func testRouteSource(ch *testChannel) *routeSource {
-	return &routeSource{ch: ch, id: testRouteSourceID}
+	return &routeSource{ch: ch, id: testRouteSourceID, priority: fibSourcePriority,
+		priorities: map[uint8]uint8{fibSourceAPI: 0x80, testRouteSourceID: fibSourcePriority}}
 }
 
 var _ api.Channel = (*testChannel)(nil)

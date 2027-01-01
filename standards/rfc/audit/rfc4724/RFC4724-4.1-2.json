@@ -1,17 +1,24 @@
 {
   "code": {
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.recordInstalledLocked": "701fa0ed437b5555",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "71f7ae9a93946064"
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "71f7ae9a93946064",
+    "internal/plugins/fib/vpp/routesource.go::routeSource.claim": "7cd16de8e261dd98",
+    "internal/plugins/fib/vpp/routesource.go::routeSource.markStale": "ae17acae892e3e87",
+    "internal/plugins/fib/vpp/routesource.go::routeSource.readLeftovers": "879188a7a785643b"
   },
-  "note": "Independent re-judgement 2026-12-31 of the working tree, by reading; no test was run. RFC 4724 Section 4.1: \"and MUST mark them as stale.\" In startupSweep only two literal report keys became constants (36d4d3bf82). It still counts each listed route in staleRoutes under its prefix and table, and recordInstalledLocked clears the mark when a change installs that key. The test requires the mark on both surviving routes, and none on the refreshed one or on a new one, before the sweep. Without the mark or without the clear it goes red. Limit: fib-vpp marks its own (routeSource.markStale) and no tagged test reads that.",
+  "note": "Independent re-judgement 2027-01-01 of the working tree, by reading; the judge ran no test. RFC 4724 Section 4.1: \"and MUST mark them as stale.\" fib-kernel: startupSweep counts each listed route in staleRoutes under its prefix and table, and recordInstalledLocked clears the mark when a change installs that key. The test requires the mark on both surviving routes, and none on the refreshed one or on a new one, before the sweep. fib-vpp is now tagged too: readLeftovers walks each table once for every source, marks a route that VPP forwards by Ze's source as stale, and marks as hidden each prefix whose source can hide a route of Ze, because VPP does not say whether one is there. TestVPPMarksTheLeftoversAnotherSourceHides requires exactly the stale route and the four hidden prefixes, none for a source behind Ze's, and the loss of both kinds of mark when this run installs the prefix. Its fake keeps one route for each source and lists a prefix once under its best source, which is what the live VPP v26.06 run showed. Limits: a hidden mark is a possible leftover, not a known one; the fake holds IPv4 tables alone; when a table cannot be read fib-vpp marks nothing and the doctor check says so.",
   "requirement_sha": "b6752ce2c70f05c9",
   "tests": {
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "912ba720e404075f",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "912ba720e404075f"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "912ba720e404075f",
+    "internal/plugins/fib/vpp/rfc4724_hidden_leftover_test.go::TestVPPMarksTheLeftoversAnotherSourceHides": "d2ff7f6c7160e416",
+    "internal/plugins/fib/vpp/rfc4724_hidden_leftover_test.go::TestVPPMarksTheLeftoversAnotherSourceHides#2": "d2ff7f6c7160e416"
   },
   "units": {
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "62409be9daf4f44a",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "62409be9daf4f44a"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "62409be9daf4f44a",
+    "internal/plugins/fib/vpp/rfc4724_hidden_leftover_test.go::TestVPPMarksTheLeftoversAnotherSourceHides": "677777be284aa6f5",
+    "internal/plugins/fib/vpp/rfc4724_hidden_leftover_test.go::TestVPPMarksTheLeftoversAnotherSourceHides#2": "677777be284aa6f5"
   },
   "verdict": "enforced"
 }

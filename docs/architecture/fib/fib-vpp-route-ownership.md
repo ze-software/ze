@@ -24,10 +24,11 @@ source of its own named `ze-fib-vpp`:
 | Register it when absent | `fib_source_add` (priority `0x10`) | `fib_source_allocate` gives a new id, even for a name it holds, so the writer looks the name up first: every Ze run against one VPP process shares the source |
 | Install or remove a route | `ip_route_add_del_v2` with `src` set | Adds or removes that source's contribution to the entry; `src` 0 would mean `FIB_SOURCE_API` |
 | List the source's routes | `ip_table_dump`, then `ip_route_v2_dump` per table with `src` set | Lists the prefixes it forwards by that source. A prefix that another source forwards is not listed, even when the source has a route for it too |
+| List every route | The same, with `src` 0 | Lists each prefix once, with the source that forwards it. It does not say which other sources have a route there |
 
 A delete names the source, so it takes away only fib-vpp's contribution: an
 interface, DHCP, CLI or other API client's route for the same prefix stays in
-VPP. Which source forwards a prefix that several hold is "The order of the
+VPP. A delete for a prefix that the source has no route for changes nothing. Which source forwards a prefix that several hold is "The order of the
 sources" below.
 
 A writer that VPP gives no source does not open: it could mark no route as its
@@ -98,12 +99,15 @@ The steps of the sweep:
 
 1. On initial connect or full VPP restart (`vpp/connected` or `vpp/reconnected`),
    before installing anything or requesting replay, the writer declares a long
-   read via `BeginLongRead` while listing every route under its source across
-   all IPv4 and IPv6 tables (`markStale`). On fast Form 1 reconnect with live
+   read via `BeginLongRead` while listing every route of all IPv4 and IPv6 tables
+   (`markStale`). It marks the routes of its source, and apart from them the
+   prefixes under which another source can hide one
+   ([below](#a-leftover-that-another-source-hides)). On fast Form 1 reconnect with live
    VPP state intact (`vpp/adopted`), the writer issues **no** `ip_route_v2_dump`;
    instead `snapshotAdoptedMarks` seeds its stale marks from the retired
    writer's installed IP routes, MPLS table-0 labels, labeled pushes, and
-   unfinished `mayHold` failures (`markStaleKeys`).
+   unfinished `mayHold` failures (`markStaleKeys`), and takes over the hidden
+   prefixes that writer had not swept yet (`markHiddenKeys`).
 2. The writer asks the system RIB, and the label sources, for a replay. The
    request to the system RIB carries a token of the writer (`sysribReplayToken`),
    and is sent again every 30 seconds until its answer comes. A route this run
@@ -133,14 +137,33 @@ When a table cannot be read on an initial/restart mark dump, nothing is marked:
 a partial list would let the sweep remove part of what a previous run left and
 report the rest as gone.
 
-**The sweep misses a leftover that another source hides.** VPP lists only the prefixes
-it forwards by `ze-fib-vpp`. A route a previous run left for a prefix that is also
-connected, steered, or typed by hand in Linux is therefore not marked, not removed and
-not reported. It stays in VPP, and VPP forwards by it once the other route goes. An
-adopted writer does not list, so it is not affected.
+### A leftover that another source hides
+
+A route a previous run left can have a prefix that is also connected, steered, or typed
+by hand in Linux. VPP forwards by the other route and lists the prefix under that source
+alone. It would forward by the leftover once the other route goes. No VPP request says
+whether `ze-fib-vpp` has a route there, so the writer asks VPP to remove one without
+knowing:
+
+| Question | Answer |
+|----------|--------|
+| Which prefixes | Each one whose source has the priority of `ze-fib-vpp` or a lower number, or is unknown to Ze. A source behind `ze-fib-vpp` forwards only where Ze has no route |
+| When | After the known leftovers of the same network instance. A route this run adds or removes first is spared |
+| What it costs VPP | No walk beyond the one of each table that the known leftovers need. VPP sends Ze every route it has instead of Ze's alone. A removal does not stop forwarding |
+| What it costs the writer | One request for each prefix: a few for each interface address, and as many as Linux copies when a full table is typed or `static` there. They go 256 at a time. The writer's lock is free in between, and routes that wait are sent first |
+| When VPP has no route of Ze there | Success, `NO_SUCH_ENTRY` and `NO_SUCH_FIB` all mean that nothing is left |
+| When VPP refuses or does not answer | One error in the log and one doctor finding, with the number of prefixes and no prefix named, because nobody knows of a leftover there |
+
+Such a prefix is not a known leftover. `show fib vpp` does not list it, the log does not
+count it, and the drift check does not leave it out: a route of Ze that comes to light
+there before the sweep is `extra`.
+<!-- source: internal/plugins/fib/vpp/routesource.go -- readLeftovers, canHide, sweepHiddenRoutes, sweepHiddenChunk, hiddenFailures -->
+<!-- test: internal/plugins/fib/vpp/rfc4724_hidden_leftover_test.go TestVPPHiddenLeftoverGoesWithItsInstance, TestVPPMarksTheLeftoversAnotherSourceHides, TestVPPHiddenRemovalAnswers, TestVPPHiddenMarksNeedAWholeDump, TestVPPAdoptedWriterSweepsHiddenLeftovers, TestVPPHiddenSweepLetsRoutesThrough -->
+<!-- test: internal/plugins/fib/vpp/hidden_leftover_deployment_integration_linux_test.go TestVPPHiddenLeftoverDeployment -->
 
 The sweep ends when the connection to VPP is gone. The leftovers it did not reach
-are reported with the ones it could not remove.
+are reported with the ones it could not remove. The next writer takes the hidden
+prefixes over, or reads VPP again.
 <!-- source: internal/plugins/fib/vpp/routesource.go -- sendRoute, claim, sweepInstanceRoutes, sweepTables, markStale, markStaleKeys -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- snapshotAdoptedMarks, newSweepSchedule, settleRoutes, recoveryPending -->
 <!-- source: internal/component/sysrib/stalesweep/schedule.go -- Schedule -->
@@ -159,6 +182,7 @@ reports under `doctor-fib-vpp-stale-route` (error):
 |---------|-----|
 | A route a previous run left that VPP refused to remove or did not answer for, with the error, until this run installs or removes the prefix | a restart of Ze |
 | IP tables the writer could not read when it opened | a restart of Ze |
+| The number of prefixes where VPP did not carry out the removal of a leftover that another source can hide | a restart of Ze |
 | A writer that could not open because VPP gave it no FIB source | a VPP release serving `fib_source_add` and `ip_route_add_del_v2`, then a restart of Ze |
 
 The finding's fix words the restart for this process (`staleRouteFix`, which is
@@ -505,6 +529,8 @@ still fail and record `routeFailures` when VPP refuses a missing table.
 | GoVPP's binding of VPP's FIB path carries a table id (`FibPath.TableID`, wire name `table_id`). | vendor/go.fd.io/govpp/binapi/fib_types/fib_types.ba.go FibPath | verified: the field was read in the vendored binding | 2026-12-21 |
 | VPP looks a path's next hop up in the IP table the path's `table_id` names only when the path names no interface (`sw_if_index` is all ones), and it refuses a table it does not hold. A path that names an interface leaves by that interface, and VPP does not consult its `table_id`. | https://github.com/FDio/vpp v26.06 src/vnet/fib/fib_api.c fib_api_path_decode | verified: read in the VPP v26.06 source, not run | 2026-12-21 |
 | `ip_route_v2_dump` with `src` set does not list a prefix that another source forwards, even when `src` has a route for it. | internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftDeployment | verified: run on VPP v26.06 in `ze-vpp-deployment:latest`. Ze's route for `198.51.100.0/24`, which was also connected, was accepted and not listed | 2027-01-01 |
+| `ip_route_v2_dump` with `src` 0 lists each prefix of the table once, and names the source that forwards it. | internal/plugins/fib/vpp/hidden_leftover_deployment_integration_linux_test.go TestVPPHiddenLeftoverDeployment | verified: passed on VPP v26.06 on 2027-01-01 | 2027-01-01 |
+| `ip_route_add_del_v2` with `is_add` 0 and a `src` that has no route for the prefix changes nothing of the other sources. | internal/plugins/fib/vpp/hidden_leftover_deployment_integration_linux_test.go TestVPPHiddenLeftoverDeployment | verified: passed on VPP v26.06 on 2027-01-01, where VPP answered success for a prefix Ze had no route for | 2027-01-01 |
 | When two paths of one route have the same gateway, interface and preference and different labels, VPP pushes the labels of the first path only. The second path forwards as plain IP, with no label, and `ip_route_v2_dump` gives it back without labels. | internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftDeployment | verified: run on VPP v26.06 in `ze-vpp-deployment:latest` with the stacks 420 520 and 410 510. `show ip fib` listed one label extension and two buckets: one pushed 420 520, the other was `ipv4 via 192.0.2.2 pg0` | 2027-01-01 |
 | A route dump never gives back that a label is uniform: `is_uniform` is 0 in each answer where Ze sent 1. `ip_route_v2_dump` and `mpls_route_dump` both do so. | internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftDeployment | verified: run on VPP v26.06 in `ze-vpp-deployment:latest`, each labeled path of the run | 2027-01-01 |
 | `mpls_route_dump` gives no label for a path without a gateway that was sent with the single label Implicit NULL (3), at both values of the S bit. It gives label 3 back for a path with a gateway. | internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftDeployment | verified: run on VPP v26.06 in `ze-vpp-deployment:latest`, four egress pops and one penultimate pop | 2027-01-01 |

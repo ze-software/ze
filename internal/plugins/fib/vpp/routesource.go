@@ -17,15 +17,18 @@
 // nothing about who installed a route. fib-vpp therefore registers a source of
 // its own, named fibSourceName, with fib_source_add, and installs and removes
 // every IP route under it with ip_route_add_del_v2. A writer that opens dumps
-// each IP table with ip_route_v2_dump filtered on that source (VPP lists only the
-// prefixes it forwards by this source, so a route that another source hides is not
-// marked), and once a network instance is due (stalesweep) removes every one
-// listed that this run has not installed or removed since. A delete names the
+// each IP table with ip_route_v2_dump, and once a network instance is due
+// (stalesweep) removes every route of its source that this run has not installed
+// or removed since. VPP lists a prefix once, under the source that forwards it, so
+// the dump does not say whether this source has a route under another one. The
+// writer therefore asks VPP to remove its route there too. A delete names the
 // source, so it takes away only fib-vpp's contribution: an interface, DHCP, CLI
 // or other API client's route for the same prefix stays.
 package fibvpp
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -56,6 +59,14 @@ const fibSourceName = "ze-fib-vpp"
 // steering of its prefix and the traffic would lose its SRv6 header.
 const fibSourcePriority = 0x10
 
+// everySource in a route dump asks VPP for each prefix it holds, whichever source
+// forwards it. It costs VPP the one walk of the table that the dump of a single
+// source costs.
+const everySource = 0
+
+// hiddenSweepChunk bounds the removals sent under one hold of the writer's lock.
+const hiddenSweepChunk = 256
+
 // errFibSource marks a writer that could not find or register its FIB
 // source: it could then mark no route as its own, so it installs none.
 var errFibSource = errors.New("fib-vpp: VPP FIB source unavailable")
@@ -66,9 +77,14 @@ type ipRouteKey struct {
 	prefix netip.Prefix
 }
 
+// compare orders the routes by table, then prefix.
+func (k ipRouteKey) compare(other ipRouteKey) int {
+	return cmp.Or(cmp.Compare(k.table, other.table), k.prefix.Compare(other.prefix))
+}
+
 // routeSource is the FIB source every fib-vpp IP route is installed under,
 // and the record of the routes a previous writer left under it. Safe for
-// concurrent use: mu guards the stale set and the failures.
+// concurrent use: mu guards the stale and hidden sets and the failures.
 type routeSource struct {
 	ch            api.Channel
 	id            uint8
@@ -77,6 +93,9 @@ type routeSource struct {
 	// source an older Ze registered keeps the older one until VPP restarts. Set
 	// when the source is opened, then read only.
 	priority uint8
+	// priorities is the priority of each source VPP held when this one was opened,
+	// by id. Read only.
+	priorities map[uint8]uint8
 
 	mu sync.Mutex
 	// stale holds the routes the source carried when this writer opened, less
@@ -87,6 +106,11 @@ type routeSource struct {
 	// IP tables could not be read, for the doctor check.
 	failures map[ipRouteKey]error
 	dumpErr  error
+	// hidden holds the prefixes another source forwarded when this writer opened,
+	// less every one this run has since added or removed. VPP does not say whether
+	// this source has a route there too, so none of them is known to be a leftover.
+	// The error is why VPP did not carry a removal out, nil until one failed.
+	hidden map[ipRouteKey]error
 
 	// sent is what VPP acknowledged of the IP routes and labeled pushes of this
 	// run, and sentLabels of its label routes, which have no source in VPP. The
@@ -105,41 +129,24 @@ type routeSource struct {
 // the routes under the first would be nobody's to sweep. An error wraps
 // errFibSource.
 func openRouteSource(ch api.Channel) (*routeSource, error) {
-	source, found, err := findFibSource(ch, fibSourceName)
+	sources, err := listFibSources(ch)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errFibSource, err)
 	}
-	if found {
-		return &routeSource{ch: ch, id: source.ID, priority: source.Priority}, nil
+	priorities := sourcePriorities(sources)
+	if source, found := fibSourceNamed(sources, fibSourceName); found {
+		return &routeSource{ch: ch, id: source.ID, priority: source.Priority, priorities: priorities}, nil
 	}
 	id, err := addFibSource(ch)
 	if err != nil {
 		return nil, err
 	}
-	return &routeSource{ch: ch, id: id, priority: fibSourcePriority}, nil
+	return &routeSource{ch: ch, id: id, priority: fibSourcePriority, priorities: priorities}, nil
 }
 
-// findFibSource looks the source called name up in fib_source_dump.
-func findFibSource(ch api.Channel, name string) (source fib.FibSource, found bool, err error) {
-	dump := ch.SendMultiRequest(&fib.FibSourceDump{})
-	for {
-		details := &fib.FibSourceDetails{}
-		last, err := dump.ReceiveReply(details)
-		if err != nil {
-			return fib.FibSource{}, false, fmt.Errorf("fib_source_dump: %w", err)
-		}
-		if last {
-			return source, found, nil
-		}
-		if details.Src.Name == name {
-			source, found = details.Src, true
-		}
-	}
-}
-
-// fibSourcePriorities reads the priority of each source in fib_source_dump, by id.
-func fibSourcePriorities(ch api.Channel) (map[uint8]uint8, error) {
-	priorities := make(map[uint8]uint8)
+// listFibSources lists VPP's FIB sources.
+func listFibSources(ch api.Channel) ([]fib.FibSource, error) {
+	var sources []fib.FibSource
 	dump := ch.SendMultiRequest(&fib.FibSourceDump{})
 	for {
 		details := &fib.FibSourceDetails{}
@@ -148,10 +155,62 @@ func fibSourcePriorities(ch api.Channel) (map[uint8]uint8, error) {
 			return nil, fmt.Errorf("fib_source_dump: %w", err)
 		}
 		if last {
-			return priorities, nil
+			return sources, nil
 		}
-		priorities[details.Src.ID] = details.Src.Priority
+		sources = append(sources, details.Src)
 	}
+}
+
+// fibSourceNamed finds the source called name, the one registered last when
+// several carry it.
+func fibSourceNamed(sources []fib.FibSource, name string) (source fib.FibSource, found bool) {
+	for i := range sources {
+		if sources[i].Name == name {
+			source, found = sources[i], true
+		}
+	}
+	return source, found
+}
+
+// findFibSource looks the source called name up in fib_source_dump.
+func findFibSource(ch api.Channel, name string) (source fib.FibSource, found bool, err error) {
+	sources, err := listFibSources(ch)
+	if err != nil {
+		return fib.FibSource{}, false, err
+	}
+	source, found = fibSourceNamed(sources, name)
+	return source, found, nil
+}
+
+// sourcePriorities is the priority of each source, by id.
+func sourcePriorities(sources []fib.FibSource) map[uint8]uint8 {
+	priorities := make(map[uint8]uint8, len(sources))
+	for i := range sources {
+		priorities[sources[i].ID] = sources[i].Priority
+	}
+	return priorities
+}
+
+// fibSourcePriorities reads the priority of each source in fib_source_dump, by id.
+func fibSourcePriorities(ch api.Channel) (map[uint8]uint8, error) {
+	sources, err := listFibSources(ch)
+	if err != nil {
+		return nil, err
+	}
+	return sourcePriorities(sources), nil
+}
+
+// canHide reports whether the source id can forward a prefix for which this source
+// has a route too. VPP forwards by the lowest priority, so a source behind this one
+// proves that there is no such route. A source VPP registered after this one was
+// opened proves nothing.
+func (s *routeSource) canHide(id uint8) bool {
+	priority, known := s.priorities[id]
+	// refuse-by-default: guards readLeftovers -- an unknown source can hide a leftover, and a removal where there is none changes nothing
+	if !known {
+		return true
+	}
+	return priority <= s.priority
 }
 
 // addFibSource registers fibSourceName with fib_source_add.
@@ -282,7 +341,8 @@ func (s *routeSource) leftover(key ipRouteKey) bool {
 }
 
 // claim takes key out of the leftovers, because this run decides the route now,
-// and reports whether a previous run had left it in VPP.
+// and reports whether VPP can hold a route of a previous run there: one that it
+// listed, or one that another source can hide.
 func (s *routeSource) claim(key ipRouteKey) bool {
 	if s == nil {
 		return false
@@ -292,9 +352,11 @@ func (s *routeSource) claim(key ipRouteKey) bool {
 	defer s.mu.Unlock()
 	_, stale := s.stale[key]
 	_, failed := s.failures[key]
+	_, hidden := s.hidden[key]
 	delete(s.stale, key)
 	delete(s.failures, key)
-	return stale || failed
+	delete(s.hidden, key)
+	return stale || failed || hidden
 }
 
 // purgeTable removes every leftover, sweep-failure and sent-route entry tracked
@@ -316,35 +378,53 @@ func (s *routeSource) purgeTable(table uint32) {
 			delete(s.failures, k)
 		}
 	}
+	for k := range s.hidden {
+		if k.table == table {
+			delete(s.hidden, k)
+		}
+	}
 }
 
-// markStale records every IP route this source holds in VPP. The writer
-// calls it when it opens, before it asks sysrib and the label sources for a
-// replay: at that point no route under the source is this run's. When a
-// table cannot be read nothing is marked and the cause is kept for the
-// doctor check: a partial mark would let the sweep act on part of what a
-// previous run left and report the rest as gone.
+// markStale records every IP route VPP forwards by this source, and every prefix
+// under which another source can hide one. The writer calls it when it opens, before
+// it asks sysrib and the label sources for a replay: at that point no route under
+// the source is this run's. When a table cannot be read nothing is marked and the
+// cause is kept for the doctor check: a partial mark would let the sweep act on part
+// of what a previous run left and report the rest as gone.
 func (s *routeSource) markStale() {
 	if s.beginLongRead != nil {
 		end := s.beginLongRead("fib-vpp-mark-stale")
 		defer end()
 	}
-	keys, err := s.dumpRoutes()
+	stale, hidden, err := s.readLeftovers()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.stale, s.hidden, s.dumpErr = stale, hidden, err
 	if err != nil {
-		s.dumpErr = err
-		s.stale = nil
 		logger().Error("fib-vpp: VPP's IP tables could not be read, so IP routes a previous run left in VPP "+
 			"are not removed; run 'ze show doctor' for the fix", "error", err, "code", codeStaleRoute)
 		return
 	}
-	s.dumpErr = nil
-	s.stale = make(map[ipRouteKey]struct{}, len(keys))
-	for _, k := range keys {
-		s.stale[k] = struct{}{}
-	}
 	logger().Info("fib-vpp: IP routes left in VPP by a previous run", "count", len(s.stale))
+}
+
+// readLeftovers lists the routes VPP forwards by this source, and the prefixes it
+// forwards by a source that can hide one of them.
+func (s *routeSource) readLeftovers() (stale map[ipRouteKey]struct{}, hidden map[ipRouteKey]error, err error) {
+	stale, hidden = make(map[ipRouteKey]struct{}), make(map[ipRouteKey]error)
+	err = dumpSourceRoutes(s.ch, everySource, func(key ipRouteKey, route *ip.IPRouteV2) {
+		if route.Src == s.id {
+			stale[key] = struct{}{}
+			return
+		}
+		if s.canHide(route.Src) {
+			hidden[key] = nil
+		}
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return stale, hidden, nil
 }
 
 // markStaleKeys seeds stale IP routes directly from the retired writer's
@@ -360,23 +440,73 @@ func (s *routeSource) markStaleKeys(keys []ipRouteKey) {
 	logger().Info("fib-vpp: IP routes retained from previous writer for adoption", "count", len(s.stale))
 }
 
-// dumpRoutes lists every route VPP forwards by this source, in every IPv4
-// and IPv6 table it holds.
-func (s *routeSource) dumpRoutes() ([]ipRouteKey, error) {
-	var keys []ipRouteKey
-	err := dumpSourceRoutes(s.ch, s.id, func(key ipRouteKey, _ *ip.IPRouteV2) {
-		keys = append(keys, key)
-	})
-	if err != nil {
-		return nil, err
+// markHiddenKeys takes over the prefixes under which the retired writer could not
+// rule a leftover out and had not swept yet. Without them an adopted VPP would keep
+// such a route, because the adopting writer does not read VPP.
+func (s *routeSource) markHiddenKeys(keys []ipRouteKey) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hidden = make(map[ipRouteKey]error, len(keys))
+	for _, k := range keys {
+		s.hidden[k] = nil
 	}
-	return keys, nil
 }
 
-// dumpSourceRoutes calls each with every route of the source id, in every IPv4 and
-// IPv6 table VPP holds. VPP leaves out a prefix that another source forwards, even
-// when id has a route for it too. VPP sends the routes of that source only, so a
-// large FIB costs Ze nothing. VPP itself still walks each table once.
+// hiddenKeys lists, sorted by table then prefix, the marked prefixes that another
+// source forwards, in the VPP tables that owned accepts.
+func (s *routeSource) hiddenKeys(owned func(vppTable uint32) bool) []ipRouteKey {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	keys := make([]ipRouteKey, 0, len(s.hidden))
+	for k := range s.hidden {
+		if owned(k.table) {
+			keys = append(keys, k)
+		}
+	}
+	slices.SortFunc(keys, ipRouteKey.compare)
+	return keys
+}
+
+// isHidden reports whether key is still marked: no change of this run and no purge
+// of its table took it out.
+func (s *routeSource) isHidden(key ipRouteKey) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, marked := s.hidden[key]
+	return marked
+}
+
+// keepHidden keeps err, why VPP did not remove the route this source may have at
+// key, for the doctor check.
+func (s *routeSource) keepHidden(key ipRouteKey, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hidden[key] = err
+}
+
+// hiddenFailures counts the prefixes where VPP did not carry a removal out, and
+// answers the error of the first one in order of table and prefix.
+func (s *routeSource) hiddenFailures() (count int, first error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var at ipRouteKey
+	for key, err := range s.hidden {
+		if err == nil {
+			continue
+		}
+		count++
+		if first == nil || key.compare(at) < 0 {
+			at, first = key, err
+		}
+	}
+	return count, first
+}
+
+// dumpSourceRoutes calls each with every route of the source id, or of all of them
+// for everySource, in every IPv4 and IPv6 table VPP holds. VPP leaves out a prefix
+// that another source forwards, even when id has a route for it too. For one source
+// VPP sends the routes of that source only, so a large FIB costs Ze nothing. VPP
+// itself still walks each table once.
 func dumpSourceRoutes(ch api.Channel, id uint8, each func(key ipRouteKey, route *ip.IPRouteV2)) error {
 	tables, err := listIPTables(ch)
 	if err != nil {
@@ -518,6 +648,89 @@ func (f *fibVPP) sweepInstanceRoutes(owned func(routeTable uint32) bool) {
 	})
 }
 
+// sweepHiddenRoutes asks VPP to remove the route of this source under each prefix
+// that another source forwarded when the writer opened and that this run has not
+// installed or removed since, in the route tables that owned accepts. A removal where
+// this source has no route changes nothing. The prefixes can be many, when Linux
+// copies a full table into VPP, so the writer's lock is free between two chunks, and
+// the routes that arrived meanwhile are sent first. The caller MUST be the goroutine
+// that runs the sweeps, and MUST NOT hold f.mu.
+//
+// RFC 4724 Section 4.1: "After the BGP speaker performs route selection, the
+// forwarding state of the speaker MUST be updated and any previously marked stale
+// information MUST be removed."
+func (f *fibVPP) sweepHiddenRoutes(ctx context.Context, owned func(routeTable uint32) bool) {
+	routes := f.routes
+	// A writer over a mock backend holds no VPP.
+	if routes == nil {
+		return
+	}
+	keys := routes.hiddenKeys(func(vppTable uint32) bool {
+		return owned(routeTableOf(vppTable, f.srv6TableID))
+	})
+	failed := 0
+	for len(keys) > 0 {
+		handled, unremoved := f.sweepHiddenChunk(keys[:min(len(keys), hiddenSweepChunk)])
+		failed += unremoved
+		if handled == 0 {
+			break // retired, or without a connection: the next writer takes the marks over or reads VPP again
+		}
+		keys = keys[handled:]
+		if !f.settleRoutes(ctx) {
+			break
+		}
+	}
+	if failed > 0 {
+		logger().Error("fib-vpp: VPP did not carry every removal out under the prefixes that another VPP source "+
+			"forwards, so Ze cannot tell whether an IP route of a previous run stays there; run 'ze show doctor' for the fix",
+			"prefixes", failed, "code", codeStaleRoute)
+	}
+}
+
+// sweepHiddenChunk sends the removals of keys under one hold of f.mu. handled is how
+// many of keys are settled, zero when the writer can send nothing any more. It ends
+// early at a removal VPP did not answer, because each such wait holds the lock for
+// the whole reply bound. failed counts the removals VPP did not carry out.
+func (f *fibVPP) sweepHiddenChunk(keys []ipRouteKey) (handled, failed int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.retired {
+		return 0, 0
+	}
+	for i, key := range keys {
+		// This run decided the route, or its table went, since the keys were listed.
+		if !f.routes.isHidden(key) {
+			continue
+		}
+		err := f.routes.sendRoute("ip_route_add_del_v2 hidden stale del", false, key, nil)
+		if err == nil {
+			continue
+		}
+		if errors.Is(err, errConnectionLost) {
+			return 0, failed
+		}
+		if noRouteThere(err) {
+			f.routes.claim(key)
+			continue
+		}
+		f.routes.keepHidden(key, err)
+		failed++
+		if errors.Is(err, errVPPMutationUncertain) {
+			return i + 1, failed
+		}
+	}
+	return len(keys), failed
+}
+
+// noRouteThere reports whether err, the error of a removal, says that VPP holds no
+// such route, or not even its table.
+func noRouteThere(err error) bool {
+	if errors.Is(err, api.NO_SUCH_ENTRY) {
+		return true
+	}
+	return isNoSuchFIB(err)
+}
+
 // recordFailure logs a leftover that could not be removed, and keeps it for the
 // doctor check.
 func (s *routeSource) recordFailure(k ipRouteKey, err error) {
@@ -548,15 +761,7 @@ func (s *routeSource) staleFailures() (keys []ipRouteKey, errs map[ipRouteKey]er
 		keys = append(keys, k)
 		errs[k] = err
 	}
-	slices.SortFunc(keys, func(a, b ipRouteKey) int {
-		if a.table != b.table {
-			if a.table < b.table {
-				return -1
-			}
-			return 1
-		}
-		return a.prefix.Compare(b.prefix)
-	})
+	slices.SortFunc(keys, ipRouteKey.compare)
 	return keys, errs, s.dumpErr
 }
 

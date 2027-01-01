@@ -653,6 +653,7 @@ func openFibVPPWriterOnWithMarks(ch *writerChannel, table uint32, store srv6Stat
 	}
 	if marks != nil {
 		routes.markStaleKeys(marks.ipKeys)
+		routes.markHiddenKeys(marks.hidden)
 	} else {
 		// Read what the source holds before any route is installed or any replay
 		// asked for: everything under it now is a previous run's.
