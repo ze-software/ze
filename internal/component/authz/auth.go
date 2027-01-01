@@ -9,8 +9,6 @@ import (
 	"crypto/subtle"
 	"fmt"
 
-	"golang.org/x/crypto/bcrypt"
-
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/core/passhash"
 )
@@ -112,7 +110,7 @@ func (a *LocalAuthenticator) Authenticate(request aaa.AuthRequest) (AuthResult, 
 	}
 	if !found {
 		// Timing-safe: always run bcrypt even for unknown users.
-		bcrypt.CompareHashAndPassword(dummyHash, []byte(password)) //nolint:errcheck // result intentionally ignored
+		passhash.Verify(string(dummyHash), password)
 	}
 	return AuthResult{Source: aaa.SourceLocal}, ErrAuthRejected
 }
@@ -174,7 +172,7 @@ func authenticateUser(users []UserConfig, username, credential string, allowHash
 	}
 	if !found {
 		// Timing-safe: always run bcrypt even for unknown users.
-		bcrypt.CompareHashAndPassword(dummyHash, []byte(credential)) //nolint:errcheck // result intentionally ignored
+		passhash.Verify(string(dummyHash), credential)
 	}
 	return false
 }

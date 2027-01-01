@@ -79,6 +79,10 @@ type TacacsClientConfig struct {
 	Clock   clock.Clock // times the checks of a server that is down; nil means the system clock
 }
 
+// loginsAtOnce is how many logins may wait for a server at a time. The others wait
+// for a place.
+const loginsAtOnce = 4
+
 // TacacsClient is a TACACS+ client that connects to servers in order.
 //
 // When a server supports single-connect (RFC 8907 Section 4.3, flag 0x04 echoed
@@ -102,6 +106,12 @@ type TacacsClient struct {
 	closed   bool                   // set by Close(); new pool inserts close the conn instead of storing
 	bufs     *bufpool.Pool          // pre-allocated wire buffers; used for every read path
 
+	// loggingIn holds a place for each login that waits for a server or talks to
+	// one. Requests to a server go one at a time, in turn, and anybody can ask for
+	// a login, so without it a crowd of logins would stand before the command
+	// authorization of an operator who is in.
+	loggingIn chan struct{}
+
 	servers *aaa.ServerMonitor // which servers are down, and their checks (server_down.go)
 }
 
@@ -119,7 +129,9 @@ func NewTacacsClient(cfg TacacsClientConfig) *TacacsClient {
 		logger:   logger,
 		pool:     make(map[string]net.Conn),
 		serverMu: make(map[string]*sync.Mutex),
-		bufs:     bufpool.New(poolBufs, poolBufSize, "tacacs"),
+
+		loggingIn: make(chan struct{}, loginsAtOnce),
+		bufs:      bufpool.New(poolBufs, poolBufSize, "tacacs"),
 	}
 	c.servers = c.newServerMonitor()
 	return c
@@ -178,6 +190,9 @@ func (c *TacacsClient) Authenticate(username, password, port, remAddr string) (*
 func (c *TacacsClient) authenticateWith(username, password, port, remAddr string, choice aaa.ServerChoice) (reply *AuthenReply, err error) {
 	// RFC 8907 Section 5.4.3
 	defer requestTask.Contain(containRequest("authentication", &err))
+
+	c.loggingIn <- struct{}{}
+	defer func() { <-c.loggingIn }()
 
 	start := NewPAPAuthenStart(username, password, port, remAddr)
 	defer clear(start.Data)

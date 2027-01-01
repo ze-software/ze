@@ -11,12 +11,16 @@ package passhash
 
 import (
 	"errors"
+	"runtime"
 
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/shacrypt"
 )
+
+// verifying holds a place for each verification that runs.
+var verifying = make(chan struct{}, max(1, runtime.NumCPU()/2))
 
 // ErrNotPasswordHash reports a value in none of the accepted formats, such as a
 // plaintext password written where the hash belongs.
@@ -46,7 +50,13 @@ func Check(stored string) error {
 // its cost, a SHA-crypt hash at its rounds. A caller that hides whether an
 // account exists cannot do it by timing for an account whose hash costs a
 // different time than the caller's dummy comparison.
+//
+// At most half the processors verify at a time, and the other callers wait. A
+// verification is made to be expensive and anybody can ask for a login, so many
+// of them at once would otherwise keep the processors from everything else.
 func Verify(stored, password string) bool {
+	verifying <- struct{}{}
+	defer func() { <-verifying }()
 	parsed, err := shacrypt.Parse(stored)
 	if errors.Is(err, shacrypt.ErrNotSHACrypt) {
 		return bcrypt.CompareHashAndPassword([]byte(stored), []byte(password)) == nil
