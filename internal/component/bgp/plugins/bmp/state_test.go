@@ -278,3 +278,30 @@ func TestShowBMPPeersNamesTheRIBKey(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: the peers of all monitored routers are bounded, and a known one can
+// still come up again.
+// PREVENTS: one router that invents Peer Distinguishers filling the memory.
+func TestMonitoredPeersAreBounded(t *testing.T) {
+	s := newBMPState()
+	peer := func(distinguisher uint64) PeerHeader {
+		ph := testPeerHeader()
+		ph.Distinguisher = distinguisher
+		return ph
+	}
+	for i := range uint64(monitoredPeersMax) {
+		if !s.peerUp("10.0.0.1:12345", peer(i), nil, nil) {
+			t.Fatalf("peer %d is refused below the bound", i)
+		}
+	}
+	if s.peerUp("10.0.0.1:12345", peer(monitoredPeersMax), nil, nil) {
+		t.Error("a peer past the bound was recorded")
+	}
+	if !s.peerUp("10.0.0.1:12345", peer(0), nil, nil) {
+		t.Error("a known peer cannot come up again at the bound")
+	}
+	s.removeRouter("10.0.0.1:12345")
+	if !s.peerUp("10.0.0.2:12345", peer(1), nil, nil) {
+		t.Error("the places of a router that left did not come back")
+	}
+}

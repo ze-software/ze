@@ -168,10 +168,16 @@ func (s *bmpState) removeRouter(remote string) {
 // peerUp records a peer as up, with the address families its Peer Up OPEN
 // advertised (RFC 9069 Section 6.1.1), and takes ownership of its String TLVs.
 // The caller MUST NOT modify messages after this call.
-func (s *bmpState) peerUp(remote string, ph PeerHeader, families []family.Family, messages []string) {
+//
+// It answers false, and records nothing, when the routers together have
+// monitoredPeersMax peers and this one is new.
+func (s *bmpState) peerUp(remote string, ph PeerHeader, families []family.Family, messages []string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := peerStateKey(remote, ph)
+	if _, known := s.peers[key]; !known && len(s.peers) >= monitoredPeersMax {
+		return false
+	}
 	var b textbuf.Buffer
 	names := make([]string, 0, len(families))
 	for _, fam := range families {
@@ -187,7 +193,12 @@ func (s *bmpState) peerUp(remote string, ph PeerHeader, families []family.Family
 		Families:      names,
 		PeerUpStrings: messages,
 	}
+	return true
 }
+
+// monitoredPeersMax bounds the peers of all monitored routers together. BMP has no
+// login, and a Peer Up with a new Peer Distinguisher is a new peer.
+const monitoredPeersMax = 50_000
 
 // recordFeed notes that a Route Monitoring message of the stream ph names
 // reached the RIB for its peer, so `show bmp | peers` lists that stream's key.

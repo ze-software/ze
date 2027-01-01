@@ -1141,7 +1141,11 @@ func (bp *bmpPlugin) processPeerUp(remote string, m *PeerUp) {
 			messages = append(messages, string(tlv.Value))
 		}
 	}
-	bp.state.peerUp(remote, m.Peer, families, messages)
+	if !bp.state.peerUp(remote, m.Peer, families, messages) {
+		bp.reportMalformedMessage(remote, "too-many-peers",
+			"the monitored routers together report more than 50000 peers, which is the most Ze keeps")
+		return
+	}
 	logger().Info("bmp: peer up",
 		"remote", remote,
 		"peer-as", m.Peer.PeerAS,
