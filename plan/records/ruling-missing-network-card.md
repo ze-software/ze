@@ -47,7 +47,16 @@ Neither says whether the commit warns.
 
 ## For the design
 
-- An entry that names a card by its device name, with no MAC address, has only that name
-  to recognise the card by. Thomas has not been asked about it.
+- An entry that names a card by its device name alone. Asked about it on 1 January 2027,
+  Thomas answered (voice-transcribed): "The way we match currently hardware to presence is
+  via the MAC address. So we don't have the name of the card, we have it by MAC. We cannot
+  have a situation where MAC address and port are moved, for example swap [...] we must be
+  deterministic. And the only way to be deterministic is either to have an hardware ID we
+  can link to the interface, which we don't have. So I think the Mac is the only thing we
+  can link to. do you agree?"
+  The main session agrees, and reads it so: a device name never decides which card gets a
+  configuration. What Ze does with an entry that gives only the name of a real card (refuse
+  the commit, and name the `mac match` to set) is the proposal of the spec, which he has not
+  answered yet.
 - A cable that is unplugged is not a missing card. The proposal is that its configuration
   stays.
