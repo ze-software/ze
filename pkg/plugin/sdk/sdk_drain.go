@@ -45,7 +45,7 @@ func (p *Plugin) OnDrain(fn DrainHandler) {
 func (p *Plugin) drainCallbackWorker(ctx context.Context, _ func(error)) asyncCallbackWorker {
 	worker, stop := p.startDrainWorker(ctx)
 	return asyncCallbackWorker{stop: stop, failure: func() error { return nil },
-		admit: func(params json.RawMessage, answer asyncCallbackAnswer) error {
+		admit: func(params json.RawMessage, _ <-chan struct{}, answer asyncCallbackAnswer) error {
 			var input rpc.DrainInput
 			if err := json.Unmarshal(params, &input); err != nil {
 				return fmt.Errorf("plugin %s: unmarshal drain: %w", p.name, err)

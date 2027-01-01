@@ -1730,7 +1730,11 @@ Three places expose VPP state through ze:
    `set system diagnostics drift-interval 0` stops the background runs. Other commands
    run the check too: see
    [Background checks](production-diagnostics.md#background-checks).
-<!-- source: internal/plugins/fib/vpp/drift.go -- checkDrift, compareWithVPP, hiddenRoute -->
+
+   A commit of `fib vpp` does not wait for a check that runs. A commit that removes a
+   network instance with routes needs an answer from VPP, which gives none while it lists
+   a table. It can then run out of time and change nothing: commit again.
+<!-- source: internal/plugins/fib/vpp/drift.go -- checkDriftWhile, compareWithVPP, hiddenRoute -->
 <!-- source: internal/plugins/fib/vpp/drift_record.go -- routeForm, appendPath -->
 4. **The `show vpp` commands.** `show vpp` reports structured VPP lifecycle
    and stats-segment telemetry status across CLI, SSH, web, REST, gRPC, and

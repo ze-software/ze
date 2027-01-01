@@ -253,7 +253,8 @@ func (p *Plugin) handleBridgeExecuteCommand(req rpc.ExecuteCommandRequest) (err 
 // Reads from bridge callback channels instead of engineMux.Requests().
 // Ordinary callbacks are serial, as on the pipe loop; registered independent
 // workers can wait while those callbacks continue. A queued callback runs even
-// when its caller stopped waiting, unless onlyForCaller holds its method.
+// when its caller stopped waiting, unless onlyForCaller holds its method. A
+// worker gets CallerGone with the request and decides for its own callback.
 func (p *Plugin) bridgeEventLoop(ctx context.Context) error {
 	workers := p.startAsyncCallbacks(ctx, func(err error) {
 		p.failBridgeCallbacks(fmt.Errorf("%w: %w", rpc.ErrBridgeFailed, err))
@@ -271,7 +272,7 @@ func (p *Plugin) bridgeEventLoop(ctx context.Context) error {
 			// and its eventual answer never block this event loop.
 			if worker, registered := workers[cb.Method]; registered {
 				result := cb.Result
-				if err := worker.admit(cb.Params, func(_ time.Time, receipt json.RawMessage, err error) {
+				if err := worker.admit(cb.Params, cb.CallerGone, func(_ time.Time, receipt json.RawMessage, err error) {
 					result <- rpc.BridgeCallbackResult{Data: receipt, Err: err}
 				}); err != nil {
 					result <- rpc.BridgeCallbackResult{Err: err}
@@ -349,7 +350,7 @@ func (p *Plugin) eventLoop(ctx context.Context) error {
 		// handler completes, while this loop applies later events.
 		if worker, registered := workers[req.Method]; registered {
 			id := req.ID
-			if err := worker.admit(req.Params, func(deadline time.Time, receipt json.RawMessage, err error) {
+			if err := worker.admit(req.Params, nil, func(deadline time.Time, receipt json.RawMessage, err error) {
 				p.answerAsyncCallback(ctx, id, deadline, receipt, err)
 			}); err != nil {
 				if sendErr := p.sendCallbackError(ctx, id, err.Error()); sendErr != nil {

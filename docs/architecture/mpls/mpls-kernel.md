@@ -708,7 +708,11 @@ Three rules keep the check from reporting a healthy router:
 - **A change during the read is left to the next check.** The kernel is read without
   `f.mu`. An entry written or withdrawn since the check started is dropped. When
   anything was written in that time, the kernel is asked once more before an entry
-  nobody wants is reported. The IP routes follow the same rule.
+  nobody wants is reported. The IP routes follow the same rule. A commit can be that
+  change, because the check runs beside the other callbacks of the plugin and no commit
+  waits for it. The routes of a network instance that the commit retires leave
+  `f.installed`, and the ones a rollback installs again get a new epoch. A removal of the
+  plugin waits for the listing that runs, and the check starts no other one.
 - **No MPLS in the kernel is not an empty table.** The listing answers
   `errMPLSNotSupported` when the kernel refuses the family, or lists nothing while
   `net.mpls.platform_labels` is absent. With no label entry wanted, the result of
@@ -747,7 +751,8 @@ compared:
 A nexthop object that the kernel does not list, or whose encapsulation does not decode,
 is named as unreadable in `actual`. It never passes for a path without labels.
 
-<!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift, checkRouteDrift, unmovedRoutes, compareRoute -->
+<!-- source: internal/plugins/fib/kernel/drift.go -- checkDriftWhile, checkRouteDrift, unmovedRoutes, compareRoute -->
+<!-- test: internal/plugins/fib/kernel/drift_beside_commit_test.go TestFIBKernelCommitDoesNotWaitForTheDriftCheck, TestFIBKernelDriftCheckBesideARetire, TestFIBKernelDriftCheckStops -->
 <!-- source: internal/plugins/fib/kernel/routepaths.go -- wantedForwarding, pathForwarding, joinPathForwarding -->
 <!-- source: internal/plugins/fib/kernel/backend_linux.go -- listZeRoutes, listedForwarding -->
 <!-- source: internal/plugins/fib/kernel/nexthop_object_linux.go -- enrichListedRoutesWithNexthops, nexthopForwarding -->

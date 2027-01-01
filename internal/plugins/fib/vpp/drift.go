@@ -15,6 +15,7 @@ package fibvpp
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -41,18 +42,21 @@ const (
 	hiddenLookupsMax = 1024
 )
 
-// answerDriftCheck answers the drift check of f, the current writer, or says why
-// there is nothing to compare. unreachable is why there is no writer. The caller
+// answerDriftCheckWhile answers the drift check of f, the current writer, or says
+// why there is nothing to compare. unreachable is why there is no writer. The caller
 // MUST run one check at a time, whatever the writer: two would each stop VPP. The
-// SDK does, because it calls the OnDriftCheck handler for one request after another.
-func answerDriftCheck(f *fibVPP, unreachable error) rpc.DriftCheckOutput {
+// SDK does, because its drift-check worker serves one request after another.
+//
+// It runs beside every other callback of the plugin, so the caller MUST NOT hold the
+// lifecycle lock. It holds no lock of f while it waits for VPP.
+func answerDriftCheckWhile(ctx context.Context, f *fibVPP, unreachable error) rpc.DriftCheckOutput {
 	if f == nil {
 		if unreachable != nil {
 			return driftUnavailable(unreachable.Error())
 		}
 		return driftUnavailable("fib-vpp has not opened its VPP writer yet")
 	}
-	return f.checkDrift()
+	return f.checkDriftWhile(ctx)
 }
 
 // driftUnavailable answers that nothing was compared, and why.
@@ -65,11 +69,54 @@ func driftUnavailable(why string) rpc.DriftCheckOutput {
 	}
 }
 
-// checkDrift compares the routes and labels VPP holds with what it acknowledged.
-// It reads VPP through a channel of its own, so route programming goes on
-// meanwhile: the writer's channel carries one request at a time. The caller MUST
-// run one check at a time (answerDriftCheck).
-func (f *fibVPP) checkDrift() rpc.DriftCheckOutput {
+// checkChannel is the channel of one check. It sends nothing once stopped answers
+// an error. NOT safe for concurrent use.
+type checkChannel struct {
+	api.Channel
+	stopped func() error
+}
+
+// SendRequest sends msg, or answers why the check stopped.
+func (c checkChannel) SendRequest(msg api.Message) api.RequestCtx {
+	if err := c.stopped(); err != nil {
+		return stoppedRequest{err: err}
+	}
+	return c.Channel.SendRequest(msg)
+}
+
+// SendMultiRequest is SendRequest for a dump.
+func (c checkChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
+	if err := c.stopped(); err != nil {
+		return stoppedDump{err: err}
+	}
+	return c.Channel.SendMultiRequest(msg)
+}
+
+// stoppedRequest answers a request that a stopped check did not send.
+type stoppedRequest struct{ err error }
+
+func (r stoppedRequest) ReceiveReply(api.Message) error { return r.err }
+
+// stoppedDump answers a dump that a stopped check did not send.
+type stoppedDump struct{ err error }
+
+func (d stoppedDump) ReceiveReply(api.Message) (bool, error) { return false, d.err }
+
+// checkDriftWhile compares the routes and labels VPP holds with what it
+// acknowledged. It reads VPP through a channel of its own, so route programming
+// goes on meanwhile: the writer's channel carries one request at a time. The caller
+// MUST run one check at a time (answerDriftCheckWhile).
+//
+// A commit beside it is no drift. The record follows what VPP acknowledged and not
+// the configuration, a route is noted as moving before it is sent, and a table that
+// retireTables takes out makes the answer unavailable. A writer that is replaced is
+// retired before the next one opens, so this record never judges the routes of the
+// next one.
+//
+// It sends no further request once ctx has ended, and answers error then. The answer
+// to a request that VPP has is read to its end: GoVPP logs an error for each reply
+// to a closed channel, and VPP serves nobody else before the dump is done.
+func (f *fibVPP) checkDriftWhile(ctx context.Context) rpc.DriftCheckOutput {
 	// A writer over a mock backend holds no VPP to read.
 	if f.openCheckChannel == nil {
 		return driftUnavailable("the fib-vpp writer holds no VPP connection")
@@ -92,10 +139,11 @@ func (f *fibVPP) checkDrift() rpc.DriftCheckOutput {
 	}
 
 	found := driftFindings{}
-	checked, settled, err := f.compareWithVPP(ch, &found)
+	reader := checkChannel{Channel: ch, stopped: ctx.Err}
+	checked, settled, err := f.compareWithVPP(reader, &found)
 	var named []rpc.DriftFinding
 	if err == nil {
-		named, err = found.named(ch)
+		named, err = found.named(reader)
 	}
 	if ch.lost() {
 		return driftUnavailable("the connection to VPP was lost during the check")

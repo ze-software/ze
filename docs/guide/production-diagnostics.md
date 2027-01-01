@@ -1375,7 +1375,7 @@ show audit | limit operation <id>
 | `ipsec` | The Child SAs of each connected IPsec peer. A Child SA that should exist and does not is a finding. An old one beside it is not, because a rekey holds both for a moment |
 <!-- source: internal/component/plugin/server/drift.go -- listPluginDriftSubsystems, collectPluginDrift -->
 <!-- source: internal/component/ike/engine/drift_check.go -- answerDriftCheck -->
-<!-- source: internal/plugins/fib/vpp/drift.go -- checkDrift -->
+<!-- source: internal/plugins/fib/vpp/drift.go -- checkDriftWhile -->
 
 ```
 show system drift
@@ -1392,7 +1392,7 @@ With `firewall backend vpp`, the `firewall` check answers `unavailable` once tab
 <!-- source: internal/plugins/firewall/vpp/backend_linux.go -- backend.ReadbackUnavailable -->
 
 The `fib-kernel` check compares every route table. For a route, it compares the metric and, for each path, the next hop and the MPLS labels pushed on it. A route with labels is shown as `192.0.2.1 push 16001/24001`, and one with several paths as `192.0.2.1; 192.0.2.2`. A finding names a route of the main table by its prefix alone, and any other route by its prefix and table, such as `10.0.0.0/8 table 1001`. It names a label as `mpls label 1001`. `checked` counts routes and labels together, and the 64 findings cover both, routes first.
-<!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift -->
+<!-- source: internal/plugins/fib/kernel/drift.go -- checkDriftWhile -->
 <!-- source: internal/plugins/fib/kernel/mplsdrift.go -- checkLabelDrift -->
 <!-- source: internal/plugins/fib/kernel/routepaths.go -- wantedForwarding, pathForwarding -->
 <!-- source: internal/plugins/fib/kernel/routekey.go -- routeKey.String -->
@@ -1434,7 +1434,7 @@ off:
 | `show doctor`, and `show system diagnostics`, which includes it | Do not run them from a script that repeats |
 | The MCP resource `ze://diagnostics`, which is the answer of `show system diagnostics` | Do not let a client poll it |
 | `request support archive`, in its `drift` module | Run it when a stop is acceptable, or name the other modules |
-<!-- source: internal/plugins/fib/vpp/drift.go -- checkDrift, compareWithVPP -->
+<!-- source: internal/plugins/fib/vpp/drift.go -- checkDriftWhile, compareWithVPP -->
 <!-- source: internal/component/cmd/show/diagnostics.go -- diagnosticsDoctor -->
 <!-- source: internal/component/mcp/resources.go -- readDiagnosticsResource -->
 <!-- source: internal/component/support/runtime_collectors.go -- collectDrift -->

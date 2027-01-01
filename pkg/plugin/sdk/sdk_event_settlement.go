@@ -32,11 +32,17 @@ func (p *Plugin) OnEventSettlement(handler EventSettlementHandler) {
 		worker := newEventSettlementWorker(p.name, handler, abort)
 		workerCtx, cancel := context.WithCancel(ctx)
 		go worker.run(workerCtx)
-		return asyncCallbackWorker{admit: worker.admit, failure: worker.failure, stop: func() {
-			cancel()
-			<-worker.done
-			worker.refuseQueued(errEventSettlementStopped)
-		}}
+		return asyncCallbackWorker{
+			admit: func(params json.RawMessage, _ <-chan struct{}, answer asyncCallbackAnswer) error {
+				return worker.admit(params, answer)
+			},
+			failure: worker.failure,
+			stop: func() {
+				cancel()
+				<-worker.done
+				worker.refuseQueued(errEventSettlementStopped)
+			},
+		}
 	})
 }
 

@@ -1627,14 +1627,28 @@ subsystems per plugin, each 1..64 ASCII `[a-z0-9-]+` characters, with no
 duplicates within a plugin or across running plugins. On `show system drift` and
 the runtime `dataplane-drift` doctor check, `Server.collectPluginDrift` queries
 live plugins via `ze-plugin-callback:drift-check` (`DriftCheckInput` ->
-`DriftCheckOutput`, answered via `sdk.OnDriftCheck` over `DirectBridge` and TLS
+`DriftCheckOutput`, answered over `DirectBridge` and TLS
 `MuxConn`). One check has 15 seconds (`drift.CheckTimeout`), and all the checks of
 one run have 30 (`drift.SweepTimeout`). A plugin that lets one check run out of time
 is not asked again in that run, so the others keep their time.
 
-The handler runs for one check at a time on both transports, because ordinary
-callbacks are serial. What happens to a check that waits in the plugin's queue when
-its caller stops waiting depends on the transport:
+A plugin registers its check in one of two ways, and the last registration counts:
+
+| Registration | Where the check runs | For |
+|--------------|----------------------|-----|
+| `sdk.OnDriftCheck` | On the event loop, so no other ordinary callback of the plugin runs beside it, and each of them waits for it | A check that ends well inside the plugin's `verify-budget` and `apply-budget` |
+| `sdk.OnConcurrentDriftCheck` | On a worker of its own, beside the other callbacks | A check that can take longer, such as that of `fib-vpp` and `fib-kernel` with a full table |
+
+On the event loop, a check that outlasts the budget of the plugin makes a commit fail: the
+verify is refused, or the apply is rolled back. On the worker it does not. In return, the
+handler has to report no drift for what a config callback changes while it reads, because
+a commit can be half applied around it. The stop of the plugin cancels the context of the
+handler and waits for it to return. What it returns after that is discarded, and its caller
+gets an error.
+
+The handler runs for one check at a time in both cases and on both transports. What
+happens to a check that waits in the plugin's queue when its caller stops waiting depends
+on the transport:
 
 | Transport | A queued check whose caller stopped waiting |
 |-----------|---------------------------------------------|
@@ -1646,6 +1660,8 @@ its caller stops waiting depends on the transport:
 <!-- test: internal/component/plugin/server/drift_test.go TestDriftHungPluginLeavesTheOthersTheirTime -->
 <!-- source: pkg/plugin/rpc/types.go -- DeclareRegistrationInput, DriftCheckInput, DriftCheckOutput, DriftFinding -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnDriftCheck -->
+<!-- source: pkg/plugin/sdk/sdk_drift_check.go -- OnConcurrentDriftCheck, driftCheckWorker -->
+<!-- test: pkg/plugin/sdk/sdk_drift_check_test.go TestConcurrentDriftCheckHoldsNoConfigCallback, TestConcurrentDriftCheckEndsWithThePlugin, TestDriftCheckLastRegistrationCounts -->
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- callbackDriftCheck -->
 <!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateDriftSubsystemDecls -->
 <!-- source: internal/component/plugin/server/drift.go -- registerPluginDriftSubsystems, collectPluginDrift, queryPluginDrift -->
@@ -3488,7 +3504,7 @@ produced no operation for is applied through `config-apply` rather than
 
 **doctor-check:** Engine invokes a plugin's declared doctor check by name, and the plugin returns diagnostics (`code`, `severity`, `message`, optional `fix`).
 A plugin declares these checks during Stage 1 through `doctor-checks` in `declare-registration`.
-On `show doctor`, `RunDoctorChecks` runs plugins concurrently through per-generation `doctorWorker` workers and runs one plugin's checks serially in `(order, name)` order.
+On `show doctor`, `RunDoctorChecks` runs plugins concurrently through per-generation `doctorWorker` workers and runs one plugin's checks serially in `(order, name)` order. One check has 5 s and all the checks of one plugin 10 s. After one check gets no answer in time, the later ones are not sent.
 Local `ze doctor` asks the running daemon for `show doctor | raw` over SSH first.
 When no daemon answers, `ze doctor` runs local config-phase checks and adds `doctor-runtime-not-checked`.
 
@@ -6794,9 +6810,10 @@ not just a goroutine waiting for an uncancelled writer.
 callback registry (`map[string]callbackHandler`). Each `On*` method registers a typed
 wrapper in the map. Adding a new callback requires only one `On*` method -- zero changes
 to the dispatch or event loop code. See `rules/plugin-design.md` "SDK Is Generic".
-Callbacks that wait for later events register an asynchronous worker factory.
-Both loops use the same factory map for stop `drain`, `source-policy` and
-`event-settlement`; adding a worker changes no method list in either loop.
+Callbacks that wait for later events, or that take longer than the others can wait,
+register an asynchronous worker factory. Both loops use the same factory map for stop
+`drain`, `source-policy`, `event-settlement` and, when the plugin asks for it,
+`drift-check`; adding a worker changes no method list in either loop.
 Each worker owns its queue, execution and stop/join obligations.
 <!-- source: pkg/plugin/sdk/sdk_async_callback.go -- setAsyncCallback, startAsyncCallbacks -->
 Current-selection and original admission lookup use registered ingress lanes
@@ -6812,8 +6829,12 @@ ends, and a callback that is still queued stays in the queue. It runs when its t
 comes and its result is discarded, because a change that is dropped without a word is
 worse than a late one. A callback that only reads can be the exception: its method is
 in `Plugin.onlyForCaller`, and the loop leaves it out when `BridgeCallback.CallerGone`
-is closed. Today that is `drift-check` alone. A callback that already runs is never
-stopped.
+is closed. Today that is `drift-check` alone. A callback on a worker of its own is not
+looked up there: the loop hands `CallerGone` to the worker with the request, and the
+drift-check worker looks at it just before it runs the check. Every other worker ignores
+it. A caller that stops waiting never stops a callback that already runs.
+<!-- source: pkg/plugin/sdk/sdk_drift_check.go -- driftCheckWorker.serve -->
+<!-- test: pkg/plugin/sdk/sdk_drift_check_test.go TestConcurrentDriftCheckDropsAbandoned -->
 <!-- source: pkg/plugin/rpc/bridge.go -- SendCallback, BridgeCallback -->
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- handleBridgeCallback -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- initCallbackDefaults -->

@@ -242,7 +242,7 @@ type fibKernel struct {
 	// forwarding owns the complete last successful FIB description for reassertion.
 	forwarding map[routeKey]incomingChange
 	// routeEpoch advances on each route or label write and on each monitor
-	// reassertion, so recoverMissingRoutes and checkDrift skip entries written
+	// reassertion, so recoverMissingRoutes and checkDriftWhile skip entries written
 	// after their kernel dump began.
 	routeEpoch      uint64
 	forwardingEpoch map[routeKey]uint64

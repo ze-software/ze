@@ -163,7 +163,7 @@ the ones that Ze cannot remove, under `doctor-fib-sweep-incomplete`.
 
 On a kernel without MPLS, the check covers the IP routes. If Ze has label entries
 there, the status is `unavailable` and `error` gives the reason.
-<!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift, compareRoute -->
+<!-- source: internal/plugins/fib/kernel/drift.go -- checkDriftWhile, compareRoute -->
 <!-- source: internal/plugins/fib/kernel/routepaths.go -- wantedForwarding, pathForwarding -->
 <!-- source: internal/plugins/fib/kernel/mplsdrift.go -- checkLabelDrift, mplsDifferences -->
 

@@ -635,7 +635,7 @@ func TestFIBKernelDriftMPLSCap(t *testing.T) {
 // PREVENTS: a label audit that passes its unit tests and that `ze show system
 // drift` never reaches.
 //
-// Red when runFIBKernelPluginObserved does not register OnDriftCheck (the SDK then
+// Red when runFIBKernelPluginObserved does not register the drift check (the SDK then
 // answers unavailable), or when checkDrift leaves the labels out.
 func TestFIBKernelDriftMPLSAndIPWiring(t *testing.T) {
 	t.Run("declares the subsystem", func(t *testing.T) {

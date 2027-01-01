@@ -266,7 +266,8 @@ disconnected transport, or non-Go binary), `Server.InspectPlugin` never sends
 intent-vs-actual dataplane drift checks bounded in time ("The limits of a check")
 and to `64` findings per subsystem (`MaxFindingsPerSubsystem`). On `Server.StartWithContext`,
 `plugin/server` wires `collectPluginDrift` and `listPluginDriftSubsystems` into
-`internal/core/drift` and fans out `ze-plugin-callback:drift-check` (`sdk.OnDriftCheck`)
+`internal/core/drift` and fans out `ze-plugin-callback:drift-check` (`sdk.OnDriftCheck`,
+or `sdk.OnConcurrentDriftCheck` for the two FIB plugins, whose check runs beside a commit)
 across both internal (`DirectBridge`) and forked (`MuxConn`) plugins declaring
 Stage 1 `drift-subsystems` (`firewall`, `fib-kernel`, `fib-vpp`, `interface`,
 `ipsec`). The two FIB subsystems cover IP routes and MPLS entries.
@@ -281,19 +282,21 @@ dataplane nor the report bus. The background monitor below raises the warnings.
 
 #### The limits of a check
 
-`internal/core/drift` declares both limits, and every other limit is longer than what
-it waits for:
+`internal/core/drift` declares the first two limits, and every other limit is longer
+than what it waits for:
 
 | Limit | Value | Why |
 |-------|-------|-----|
 | One check (`drift.CheckTimeout`) | 15 s | VPP takes 4.5 s to list 1,000,000 IPv4 routes, so about 6 s for a full table of both families. The rest is for a slower router |
 | All the checks of one run (`drift.SweepTimeout`), which `CheckAll` applies for each caller | 30 s | The checks run one after another. A plugin that hangs uses up one limit, and a full table still has the other |
-| `show system drift`, `show doctor` and `show system diagnostics` in the daemon (`dispatch.DefaultHandlerTimeout`) | 60 s | `show doctor` waits up to 10 s for the checks of the plugins, then for the sweep |
-| `ze doctor` asking the daemon (`daemonDoctorTimeout`) | 52 s | The sweep, and 22 s for the connection and the checks of the plugins |
+| `show system drift`, `show doctor` and `show system diagnostics` in the daemon (`dispatch.DefaultHandlerTimeout`) | 60 s | `show doctor` waits up to 15 s for the doctor checks of the plugins (`plugin.DoctorPluginsTimeout`): 5 s in the queue, then 10 s for all the checks of one plugin, and the plugins run at the same time. The sweep takes 30 s more. That is 45 s, and 15 s are left for the other checks |
+| `ze doctor` asking the daemon (`daemonDoctorTimeout`) | 67 s | 20 s for the connection and the login (`sshclient.ConnectTimeout`), those 45 s, and 2 s of margin |
 
 The support archive and the background monitor have no limit of their own. A plugin
 that lets one check run out of time is not asked again in the same run: it answers one
-request at a time, so its other subsystems would each take a limit too.
+request at a time, so its other subsystems would each take a limit too. When the time
+of the whole run ends first, each subsystem that is left says so, and no plugin is
+said to hang.
 
 A check that is queued in a plugin inside the daemon does not run when its caller
 stopped waiting, so a caller that tries again does not add one more stop of
@@ -303,7 +306,10 @@ forwarding ([process-protocol.md](../api/process-protocol.md), "A late callback"
 <!-- source: internal/component/doctor/local_route.go -- daemonDoctorTimeout -->
 <!-- source: internal/component/support/runtime_collectors.go -- collectDrift -->
 <!-- test: internal/core/drift/limits_test.go TestDriftLimitsFitAFullTable, TestDriftCheckAllBoundsItself -->
+<!-- source: internal/component/plugin/doctor_limits.go -- DoctorPluginsTimeout -->
 <!-- test: internal/component/doctor/cmd/drift_limit_test.go TestDoctorHasTimeForTheDriftSweep -->
+<!-- test: internal/component/doctor/cmd/show_unchecked_test.go TestDoctorLimitsCountEveryCheckOfAPlugin -->
+<!-- test: internal/component/plugin/server/doctor_batch_limit_test.go TestDriftSweepOutOfTimeBlamesNoPlugin -->
 <!-- test: internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftFullTableDeployment -->
 
 #### Background drift monitor
@@ -354,6 +360,12 @@ counts no finding is published as `1`, never as `0`.
 <!-- source: internal/core/drift/monitor.go -- Start, Stop, SetInterval, Interval, sweep, expireAbsent, withdraw -->
 <!-- source: internal/core/drift/monitor_metrics.go -- SetMetricsRegistry -->
 
+With `firewall backend vpp`, the `firewall` check answers `unavailable` once tables are
+applied, because Ze does not read the firewall back from VPP. The answer names the
+`vppctl` commands that show what VPP holds.
+<!-- source: internal/component/firewall/drift.go -- checkFirewallDrift -->
+<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- backend.ReadbackUnavailable -->
+
 The `fib-kernel` check compares routes by route table, prefix, and metric, in
 every route table. It retains every Ze route listed for each prefix and table,
 and reports missing routes, mismatches, and any extra Ze routes
@@ -368,7 +380,7 @@ a finding is the prefix alone for a route of the main table, the prefix with its
 table for any other, such as `10.0.0.0/8 table 1001`, and `mpls label 1001` for a
 label. Routes and labels that a previous run left are not reported while the
 startup sweep still owns them.
-<!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift, checkRouteDrift, compareRoute -->
+<!-- source: internal/plugins/fib/kernel/drift.go -- checkDriftWhile, checkRouteDrift, compareRoute -->
 <!-- source: internal/plugins/fib/kernel/routepaths.go -- wantedForwarding -->
 <!-- source: internal/plugins/fib/kernel/mplsdrift.go -- checkLabelDrift, mplsLabelSubject -->
 <!-- source: internal/plugins/fib/kernel/routekey.go -- routeKey.String -->

@@ -280,5 +280,11 @@ func (p *Plugin) startSourcePolicyWorker(ctx context.Context, abort func(error))
 // receipts behind the same registered dispatch path on both transports.
 func (p *Plugin) sourcePolicyCallbackWorker(ctx context.Context, abort func(error)) asyncCallbackWorker {
 	worker, stop := p.startSourcePolicyWorker(ctx, abort)
-	return asyncCallbackWorker{admit: worker.admit, failure: worker.failure, stop: stop}
+	return asyncCallbackWorker{
+		admit: func(params json.RawMessage, _ <-chan struct{}, answer asyncCallbackAnswer) error {
+			return worker.admit(params, answer)
+		},
+		failure: worker.failure,
+		stop:    stop,
+	}
 }

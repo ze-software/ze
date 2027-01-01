@@ -20,8 +20,12 @@ type asyncCallbackAnswer func(time.Time, json.RawMessage, error)
 
 // asyncCallbackWorker is one connection-owned worker and its adapters. The
 // event loop MUST call stop before returning; stop MUST cancel and join it.
+//
+// callerGone of admit is BridgeCallback.CallerGone, and nil on the pipe, which
+// cannot tell. A worker whose callback only reads looks at it just before it runs
+// a queued request. Every other worker ignores it, so a change is never dropped.
 type asyncCallbackWorker struct {
-	admit   func(json.RawMessage, asyncCallbackAnswer) error
+	admit   func(params json.RawMessage, callerGone <-chan struct{}, answer asyncCallbackAnswer) error
 	failure func() error
 	stop    func()
 }

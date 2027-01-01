@@ -80,7 +80,7 @@ func TestEventSettlementCancellationJoinsHandler(t *testing.T) {
 	})
 	workers := p.startAsyncCallbacks(ctx, func(error) { t.Error("unexpected abort") })
 	result := make(chan error, 1)
-	if err := workers[rpc.MethodEventSettlement].admit(eventSettlementTestParams(t), func(_ time.Time, body json.RawMessage, err error) {
+	if err := workers[rpc.MethodEventSettlement].admit(eventSettlementTestParams(t), nil, func(_ time.Time, body json.RawMessage, err error) {
 		if err != nil {
 			result <- err
 			return

@@ -454,11 +454,13 @@ func runFibVPPWithOpeners(conn net.Conn, openWriter writerOpener, openAdopted ad
 		return answerDoctorCheck(name, f, cause)
 	})
 
-	p.OnDriftCheck(func(_ string) (rpc.DriftCheckOutput, error) {
+	// Beside the other callbacks, because VPP takes longer to list a full table than
+	// the one second a commit has.
+	p.OnConcurrentDriftCheck(func(ctx context.Context, _ string) (rpc.DriftCheckOutput, error) {
 		fibMu.Lock()
 		f, cause := fib, unreachable
 		fibMu.Unlock()
-		return answerDriftCheck(f, cause), nil
+		return answerDriftCheckWhile(ctx, f, cause), nil
 	})
 
 	ctx, cancel := sdk.SignalContext()

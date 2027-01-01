@@ -1532,8 +1532,11 @@ without knowing which callbacks exist.
 | Bye is the only special case | It ends the loop, checked by method name rather than by handler signature |
 | A new callback is one `On*` method | `sdk_dispatch.go` and the event-loop code do not change |
 | A callback that only reads can say so | Its method goes into `onlyForCaller` beside the defaults. The bridge loop looks the method up there and does not run it for a caller that stopped waiting ([process-protocol.md](../api/process-protocol.md), "A late callback") |
+| A callback that takes long can leave the loop | Its `On*` method registers a worker (`setAsyncCallback`) in place of a handler, in a file of its own. The plugin asks for it where there is a choice, as with `OnConcurrentDriftCheck`, because the serial loop is what keeps a callback out of a half-applied commit ([process-protocol.md](../api/process-protocol.md), "Dataplane Drift Declaration") |
 
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- On* registration -->
+<!-- source: pkg/plugin/sdk/sdk_async_callback.go -- setAsyncCallback -->
+<!-- source: pkg/plugin/sdk/sdk_drift_check.go -- OnConcurrentDriftCheck -->
 
 ## Proximity
 

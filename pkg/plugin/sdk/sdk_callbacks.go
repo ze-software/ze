@@ -1106,30 +1106,22 @@ func defaultDriftCheck(params json.RawMessage) (json.RawMessage, error) {
 // output. If no handler is registered (or fn is nil), drift-check returns
 // status "unavailable" with empty findings. The handler runs for one request at a
 // time. In a plugin that runs inside the daemon, it does not run for a request
-// whose caller stopped waiting before its turn came. Safe for concurrent use.
+// whose caller stopped waiting before its turn came.
+//
+// It runs on the event loop, so every other ordinary callback of the plugin waits
+// for it, those of a commit too. A check that can take longer than the plugin's
+// VerifyBudget or ApplyBudget MUST use OnConcurrentDriftCheck instead. The last
+// registration of the two counts. Safe for concurrent use.
 func (p *Plugin) OnDriftCheck(fn func(subsystem string) (rpc.DriftCheckOutput, error)) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.setAsyncCallback(callbackDriftCheck, nil)
 	if fn == nil {
 		p.callbacks[callbackDriftCheck] = defaultDriftCheck
 		return
 	}
 	p.callbacks[callbackDriftCheck] = func(params json.RawMessage) (json.RawMessage, error) {
-		var input rpc.DriftCheckInput
-		if err := json.Unmarshal(params, &input); err != nil {
-			return nil, fmt.Errorf("unmarshal drift-check: %w", err)
-		}
-		out, err := fn(input.Subsystem)
-		if err != nil {
-			return nil, err
-		}
-		if out.Subsystem == "" {
-			out.Subsystem = input.Subsystem
-		}
-		if out.Findings == nil {
-			out.Findings = []rpc.DriftFinding{}
-		}
-		return json.Marshal(&out)
+		return runDriftCheck(params, fn)
 	}
 }
 

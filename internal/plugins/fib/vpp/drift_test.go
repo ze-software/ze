@@ -824,7 +824,7 @@ func TestFibVPPDriftChangeDuringTheDump(t *testing.T) {
 }
 
 // TestFibVPPDriftLongRead counts the long reads that a check declares. That one
-// check runs at a time is the work of the SDK (TestDriftChecksRunOneAtATime).
+// check runs at a time is the work of the SDK (TestConcurrentDriftCheckHoldsNoConfigCallback).
 //
 // VALIDATES: a check declares one long read, which covers its dumps and ends.
 // PREVENTS: VPP taken for lost while it lists a full table.
@@ -883,7 +883,7 @@ func TestFibVPPDriftCap(t *testing.T) {
 // the subsystem, and the drift-check callback reaches the current writer.
 // PREVENTS: a check nothing calls.
 // Red when: engineRegistration drops DriftSubsystems or the runner registers no
-// OnDriftCheck.
+// OnConcurrentDriftCheck.
 func TestFibVPPDriftCheckWiring(t *testing.T) {
 	assert.Equal(t, []string{driftSubsystem}, engineRegistration().DriftSubsystems)
 

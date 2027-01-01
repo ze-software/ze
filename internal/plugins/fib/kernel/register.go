@@ -560,7 +560,9 @@ func runFIBKernelPluginObserved(conn net.Conn, onStart func(*fibKernel)) int {
 		)
 	})
 
-	p.OnDriftCheck(func(subsystem string) (rpc.DriftCheckOutput, error) {
+	// Beside the other callbacks, because a full table takes longer to list than the
+	// one second a commit has. Run waits for it, so the backend is still open.
+	p.OnConcurrentDriftCheck(func(ctx context.Context, _ string) (rpc.DriftCheckOutput, error) {
 		f := fibPtr.Load()
 		if f == nil {
 			return rpc.DriftCheckOutput{
@@ -570,7 +572,7 @@ func runFIBKernelPluginObserved(conn net.Conn, onStart func(*fibKernel)) int {
 				Findings:  []rpc.DriftFinding{},
 			}, nil
 		}
-		return f.handleDriftCheck(subsystem)
+		return f.checkDriftWhile(ctx), nil
 	})
 
 	err := p.Run(ctx, &sdk.Registration{

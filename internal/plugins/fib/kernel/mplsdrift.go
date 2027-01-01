@@ -1,5 +1,5 @@
 // Design: docs/architecture/mpls/mpls-kernel.md -- the AF_MPLS half of the fib-kernel drift check
-// Overview: drift.go -- checkDrift, which runs this after the IP routes
+// Overview: drift.go -- checkDriftWhile, which runs this after the IP routes
 // Related: mplsentry.go -- the label entries recordMPLSSwapLocked remembers
 // Related: mplsentry_linux.go -- the kernel listings of mplsListBackend
 // Related: mplsstale.go -- mplsListBackend, and the leftovers this leaves out
@@ -13,6 +13,7 @@
 package fibkernel
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -101,7 +102,7 @@ func forwardingOfEntry(e *mplsfibevents.Entry) mplsForwarding {
 }
 
 // recordMPLSSwapLocked records that the kernel accepted e. It MUST be called for
-// every AF_MPLS write that succeeded, a replacement included, because checkDrift
+// every AF_MPLS write that succeeded, a replacement included, because checkDriftWhile
 // compares the kernel with what is recorded here. Caller MUST hold f.mu.
 func (f *fibKernel) recordMPLSSwapLocked(e *mplsfibevents.Entry) {
 	f.routeEpoch++
@@ -112,7 +113,10 @@ func (f *fibKernel) recordMPLSSwapLocked(e *mplsfibevents.Entry) {
 // and the ones the kernel lists, and answers how many entries it checked. With no
 // MPLS in the kernel it has nothing to check when Ze wants no entry, and answers
 // errMPLSNotSupported when Ze wants one.
-func (f *fibKernel) checkLabelDrift(backend routeBackend, rec *driftRecorder) (int, error) {
+func (f *fibKernel) checkLabelDrift(ctx context.Context, backend routeBackend, rec *driftRecorder) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	f.mu.RLock()
 	want := labelIntent{swaps: maps.Clone(f.mplsSwaps), stale: maps.Clone(f.staleMPLS), epoch: f.routeEpoch}
 	f.mu.RUnlock()
@@ -161,6 +165,9 @@ func (f *fibKernel) checkLabelDrift(backend routeBackend, rec *driftRecorder) (i
 	if written && len(unwanted) > 0 {
 		// An entry written and withdrawn while the kernel was read is in neither
 		// view of the intent, as in checkRouteDrift. A real leftover is still there.
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		kernel, err = readKernelLabels(backend)
 		if err != nil {
 			return 0, err

@@ -394,9 +394,36 @@ worker barrier for its whole run. A measured 1,000,000 IPv4 routes and 600 table
 "Facts"). Everything that runs the check has this cost: the command, `show doctor`,
 and the background sweep of `system diagnostics drift-interval`. The declared long
 read keeps the alive test from taking the silence for a loss. It does not shorten it.
-The plugin answers one callback at a time, so a commit also waits for the check, and two
-checks never run together. A check has 15 seconds. One that still waits for its turn when
-its caller stops waiting does not run, so a caller that tries again adds no further stop.
+Two checks never run together. A check has 15 seconds. One that still waits for its turn
+when its caller stops waiting does not run, so a caller that tries again adds no further
+stop.
+
+**A commit does not wait for the check.** The check runs on a worker of its own, beside the
+other callbacks of the plugin (`OnConcurrentDriftCheck`), because a commit has one second.
+It takes no lock of the writer for longer than it needs to copy state. What needs an
+answer of VPP still waits for VPP, which answers nothing while it lists a table:
+
+| Callback | While VPP lists a full table |
+|----------|------------------------------|
+| Verify, apply, rollback and commit of `fib vpp` | Answered at once |
+| The retirement of a network instance that has routes | Waits for VPP to take out the routes, so for the rest of that table. This can outlast the time the commit has, and the commit is then rolled back |
+| `show fib vpp` and the doctor checks | Answered at once, unless a route change waits for VPP and holds the writer's lock, or the check asks VPP itself |
+| The removal of `fib-vpp` | Acknowledged at once. The plugin ends when VPP has listed the table it is at, and the check asks for no other one. A removal in the middle of a table of 1,000,000 routes takes up to about 4 seconds |
+
+Nothing that such a callback changes is drift:
+
+| What happens beside the check | Why it gives no finding |
+|-------------------------------|-------------------------|
+| A commit of `fib vpp` | It sends VPP no route. The record holds what VPP acknowledged, not the configuration |
+| A network instance is retired | The table leaves the record, so the answer is `unavailable` |
+| A rollback asks for a replay | Each route is noted as moving before it is sent, and is not judged |
+| The writer is replaced or adopted | The old writer is retired before the next one opens, and the answer of a retired writer is `unavailable` |
+| The connection is lost | `unavailable` |
+| The plugin stops | The caller gets an error and no result |
+<!-- source: internal/plugins/fib/vpp/drift.go -- checkDriftWhile, checkChannel -->
+<!-- source: internal/plugins/fib/vpp/drift_record.go -- sentRecord.moving, sentRecord.forget -->
+<!-- source: pkg/plugin/sdk/sdk_drift_check.go -- OnConcurrentDriftCheck -->
+<!-- test: internal/plugins/fib/vpp/drift_beside_commit_test.go TestFibVPPCommitDoesNotWaitForTheDriftCheck, TestFibVPPRetireBesideTheDriftCheck, TestFibVPPDriftCheckStops -->
 
 **What is compared.** `sendRoute` and `sendLabelRoute` record the paths of every add
 VPP acknowledged, as they were sent, and drop the record when VPP acknowledges the
@@ -456,10 +483,9 @@ judged. More than 65,536 of them, or a table that leaves VPP, make the answer
 
 Findings are in order of table and prefix, then of label. 64 are listed, and
 `drifted-count` counts all.
-<!-- source: pkg/plugin/sdk/sdk_dispatch.go -- handleBridgeCallback -->
-<!-- test: pkg/plugin/sdk/abandoned_callback_test.go TestBridgeDropsAbandonedDriftCheck, TestDriftChecksRunOneAtATime -->
+<!-- test: pkg/plugin/sdk/sdk_drift_check_test.go TestConcurrentDriftCheckHoldsNoConfigCallback, TestConcurrentDriftCheckDropsAbandoned -->
 <!-- test: internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftFullTableDeployment -->
-<!-- source: internal/plugins/fib/vpp/drift.go -- answerDriftCheck, checkDrift, beginDriftCheck, compareWithVPP, judgeUnlisted, hiddenRoute, driftFindings -->
+<!-- source: internal/plugins/fib/vpp/drift.go -- answerDriftCheckWhile, checkDriftWhile, beginDriftCheck, compareWithVPP, judgeUnlisted, hiddenRoute, driftFindings -->
 <!-- source: internal/plugins/fib/vpp/drift_record.go -- sentRecord, routeForm, appendPath, describeForm -->
 <!-- source: internal/plugins/fib/vpp/routesource.go -- sendRoute, dumpSourceRoutes, leftover -->
 <!-- source: internal/plugins/fib/vpp/register.go -- runFibVPPWithOpeners, engineRegistration, checkChannelOpener -->

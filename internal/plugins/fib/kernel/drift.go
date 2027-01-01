@@ -2,12 +2,13 @@
 // Detail: mplsdrift.go -- the AF_MPLS half of the check
 // Detail: routepaths.go -- the gateway and labels of each path, as compared and shown
 // Related: fibkernel.go -- fibKernel installed route state
-// Related: register.go -- plugin engine registration of OnDriftCheck
+// Related: register.go -- plugin engine registration of OnConcurrentDriftCheck
 
 package fibkernel
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"maps"
 	"slices"
@@ -48,10 +49,6 @@ type routeIntent struct {
 	epoch      uint64
 }
 
-func (f *fibKernel) handleDriftCheck(_ string) (rpc.DriftCheckOutput, error) {
-	return f.checkDrift(), nil
-}
-
 func expectedRouteMetric(forwarding map[routeKey]incomingChange, key routeKey) (uint32, bool) {
 	change, ok := forwarding[key]
 	if !ok {
@@ -70,16 +67,24 @@ func driftMetricDetail(metric uint32) string {
 	return tb.String()
 }
 
-// checkDrift compares what Ze wants in the kernel with what the kernel lists:
+// checkDriftWhile compares what Ze wants in the kernel with what the kernel lists:
 // the IPv4 and IPv6 routes of every table first, then the AF_MPLS label entries.
 // It changes neither the kernel nor the plugin. f.mu is never held while the
 // kernel is read, so a change can land during the read; such a route or label is
 // left to the next check rather than reported (unmovedRoutes, unmovedLabels).
 //
+// It runs beside every other callback of the plugin, so a commit can be one of
+// those changes. A table that retireTables takes out needs no epoch of its own: its
+// routes leave f.installed, which drops them from the routes that differ, and a
+// route that a rollback puts back gets a new epoch as it is installed.
+//
 // When the routes were read and the labels were not, the status tells the labels'
 // outcome (unavailable or error), and the report still carries the route findings,
-// so a route that drifted is not lost behind it. Safe for concurrent use.
-func (f *fibKernel) checkDrift() rpc.DriftCheckOutput {
+// so a route that drifted is not lost behind it.
+//
+// It starts no further listing once ctx has ended, and answers error then. A
+// listing that runs is not cut short. Safe for concurrent use.
+func (f *fibKernel) checkDriftWhile(ctx context.Context) rpc.DriftCheckOutput {
 	f.mu.RLock()
 	backend := f.backend
 	f.mu.RUnlock()
@@ -91,13 +96,13 @@ func (f *fibKernel) checkDrift() rpc.DriftCheckOutput {
 	}
 
 	rec := &driftRecorder{findings: []rpc.DriftFinding{}}
-	routes, err := f.checkRouteDrift(backend, rec)
+	routes, err := f.checkRouteDrift(ctx, backend, rec)
 	if err != nil {
 		out.Status = string(drift.StatusError)
 		out.Error = err.Error()
 		return out
 	}
-	labels, labelErr := f.checkLabelDrift(backend, rec)
+	labels, labelErr := f.checkLabelDrift(ctx, backend, rec)
 
 	out.Checked = routes + labels
 	out.Drifted = rec.drifted
@@ -121,7 +126,10 @@ func (f *fibKernel) checkDrift() rpc.DriftCheckOutput {
 // checkRouteDrift records every difference between the IP routes Ze wants and
 // the ones the kernel lists, and answers how many routes it checked. Findings
 // for wanted routes come first, then the routes nobody wants, each in key order.
-func (f *fibKernel) checkRouteDrift(backend routeBackend, rec *driftRecorder) (int, error) {
+func (f *fibKernel) checkRouteDrift(ctx context.Context, backend routeBackend, rec *driftRecorder) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	f.mu.RLock()
 	want := routeIntent{
 		installed:  maps.Clone(f.installed),
@@ -165,6 +173,9 @@ func (f *fibKernel) checkRouteDrift(backend routeBackend, rec *driftRecorder) (i
 		// withdrawn since then is in neither view of the intent, and looks like
 		// a route nobody wants. Only the kernel can tell: a real leftover is
 		// still there.
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		actual, err = listRoutesByKey(backend)
 		if err != nil {
 			return 0, err
