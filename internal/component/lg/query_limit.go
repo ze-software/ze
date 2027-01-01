@@ -26,14 +26,21 @@ var errQueriesBusy = errors.New("lg server: too many looking glass queries at on
 // querying holds a place for each query that runs.
 var querying = make(chan struct{}, queriesAtOnce)
 
-// beginQuery waits for a place among the running queries. The caller MUST call
-// release when its query ends.
+// beginQuery takes a place among the running queries, and waits for one only when
+// every place is taken. The caller MUST call release when its query ends.
 func beginQuery(ctx context.Context) (release func(), err error) {
+	// The free place comes first: a select with the wait picks one at random when
+	// the client already left, so the same request had two different ends.
+	select {
+	case querying <- struct{}{}:
+		return endQuery, nil
+	default:
+	}
 	wait, cancel := context.WithTimeout(ctx, queryWait)
 	defer cancel()
 	select {
 	case querying <- struct{}{}:
-		return func() { <-querying }, nil
+		return endQuery, nil
 	case <-wait.Done():
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("lg server: the client left: %w", ctx.Err())
@@ -41,3 +48,6 @@ func beginQuery(ctx context.Context) (release func(), err error) {
 		return nil, errQueriesBusy
 	}
 }
+
+// endQuery gives back the place that beginQuery took.
+func endQuery() { <-querying }
