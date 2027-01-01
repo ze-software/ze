@@ -184,7 +184,8 @@ func viewerRequest(t *testing.T, pattern, account string) *http.Request {
 		target = AuditExportPath + "?" + url.Values{paramFormat: {auditFormatCSV}}.Encode()
 	case actionPattern:
 		target = devicesActionAddress(table)
-		form.Set(devicesFieldAction, "diagnostic-health")
+		form.Set(devicesFieldAction, devicesActionDiagnostic)
+		form.Set(devicesFieldTool, "system-version")
 	case consolePattern:
 		target = consolePath + viewerDevice(account) + "/"
 		form.Set(consoleField, "show version")

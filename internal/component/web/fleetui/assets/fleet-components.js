@@ -256,13 +256,7 @@
     return dialog.querySelector('[data-confirm-slot="' + name + '"]');
   }
 
-  // The text a destructive confirmation asks for may hold {count}, the number
-  // of selected rows of the control's form: what its selection row shows,
-  // which is the total while every match is selected.
-  function expectedText(control) {
-    var expect = control.getAttribute('data-confirm-expect') || '';
-    if (expect.indexOf('{count}') < 0) return expect;
-
+  function selectedCountText(control) {
     var formId = control.form ? control.form.id : control.getAttribute('form');
     var count = '0';
     document.querySelectorAll('[data-fleet-selection]').forEach(function(selection) {
@@ -271,7 +265,19 @@
       if (shown) count = shown.textContent;
     });
 
-    return expect.split('{count}').join(count);
+    return count;
+  }
+
+  // The text a destructive confirmation asks for may hold {count}, the number
+  // of selected rows of the control's form: what its selection row shows,
+  // which is the total while every match is selected.
+  function substituteCount(control, text) {
+    if (!text || text.indexOf('{count}') < 0) return text;
+    return text.split('{count}').join(selectedCountText(control));
+  }
+
+  function expectedText(control) {
+    return substituteCount(control, control.getAttribute('data-confirm-expect') || '');
   }
 
   // CONFIRM_REASON is the id the detail of the dialog carries while it holds the
@@ -291,6 +297,46 @@
     dialog.removeAttribute('aria-describedby');
   }
 
+  function updateDiagnosticCommand(dialog) {
+    var toolSelect = slot(dialog, 'tool');
+    var commandSlot = slot(dialog, 'tool-command');
+    if (!commandSlot) return;
+    if (!toolSelect || toolSelect.selectedIndex < 0) {
+      commandSlot.textContent = '';
+      return;
+    }
+    var option = toolSelect.options[toolSelect.selectedIndex];
+    commandSlot.textContent = option ? (option.dataset.command || '') : '';
+  }
+
+  function populateDiagnosticTools(dialog, control) {
+    var toolSelect = slot(dialog, 'tool');
+    if (!toolSelect) return;
+    toolSelect.textContent = '';
+    var raw = control.getAttribute('data-confirm-tools') || '';
+    if (raw === '') {
+      updateDiagnosticCommand(dialog);
+      return;
+    }
+    var tools = [];
+    try {
+      tools = JSON.parse(raw) || [];
+    } catch (e) {
+      tools = [];
+    }
+    tools.forEach(function(tool) {
+      var option = document.createElement('option');
+      option.value = tool.id || '';
+      option.textContent = tool.label || tool.id || '';
+      option.dataset.command = tool.command || '';
+      toolSelect.appendChild(option);
+    });
+    if (toolSelect.options.length > 0) {
+      toolSelect.selectedIndex = 0;
+    }
+    updateDiagnosticCommand(dialog);
+  }
+
   function confirmInputsValid(dialog) {
     var expect = slot(dialog, 'expect').textContent;
     if (expect !== '' && slot(dialog, 'input').value.trim() !== expect) return false;
@@ -303,6 +349,10 @@
         var valueInput = slot(dialog, 'label-value');
         if (!valueInput || valueInput.value.trim() === '') return false;
       }
+    }
+    if (labelMode === 'diagnostic') {
+      var toolSelect = slot(dialog, 'tool');
+      if (!toolSelect || toolSelect.value.trim() === '') return false;
     }
     return true;
   }
@@ -322,9 +372,10 @@
 
     var labelMode = missing === '' ? (control.getAttribute('data-confirm-input') || '') : '';
     dialog.dataset.confirmInputMode = labelMode;
+    dialog.dataset.confirmDevice = labelMode === 'diagnostic' ? (control.getAttribute('data-confirm-device') || '') : '';
 
     slot(dialog, 'action').textContent = control.getAttribute('data-confirm-action') || '';
-    slot(dialog, 'targets').textContent = control.getAttribute('data-confirm-targets') || '';
+    slot(dialog, 'targets').textContent = substituteCount(control, control.getAttribute('data-confirm-targets') || '');
     slot(dialog, 'detail').textContent = missing || control.getAttribute('data-confirm-detail') || '';
     slot(dialog, 'detail').className =
       ('fleet-confirm-detail ' + (control.getAttribute('data-confirm-missing-class') || '')).trim();
@@ -339,17 +390,29 @@
     if (labelKey) labelKey.value = '';
     if (labelValue) labelValue.value = '';
 
+    var diagBlock = slot(dialog, 'diagnostic-block');
+    var toolSelect = slot(dialog, 'tool');
+    if (diagBlock) diagBlock.hidden = labelMode !== 'diagnostic';
+    if (labelMode === 'diagnostic') {
+      populateDiagnosticTools(dialog, control);
+    } else if (toolSelect) {
+      toolSelect.textContent = '';
+      updateDiagnosticCommand(dialog);
+    }
+
     slot(dialog, 'expect').textContent = expect;
     slot(dialog, 'expect-block').hidden = expect === '';
     slot(dialog, 'input').value = '';
-    slot(dialog, 'confirm').disabled = expect !== '' || missing !== '' || labelMode !== '';
+    slot(dialog, 'confirm').disabled = missing !== '' || !confirmInputsValid(dialog);
     dialog.classList.toggle('fleet-confirm--destructive', destructive);
     dialog.returnValue = '';
 
     confirming = control;
     dialog.showModal();
-    if (labelMode !== '' && labelKey) {
+    if ((labelMode === 'label-add' || labelMode === 'label-remove') && labelKey) {
       labelKey.focus();
+    } else if (labelMode === 'diagnostic' && toolSelect) {
+      toolSelect.focus();
     } else if (expect !== '') {
       slot(dialog, 'input').focus();
     }
@@ -361,6 +424,9 @@
     var dialog = closest(input, '#fleet-confirm');
     if (!dialog) return;
 
+    if (input.matches && input.matches('[data-confirm-slot="tool"]')) {
+      updateDiagnosticCommand(dialog);
+    }
     slot(dialog, 'confirm').disabled = !confirmInputsValid(dialog);
   }
 
@@ -451,13 +517,22 @@
     if (targetForm) {
       var keyField = targetForm.querySelector('[data-fleet-label-key]');
       var valueField = targetForm.querySelector('[data-fleet-label-value]');
+      var toolField = targetForm.querySelector('[data-fleet-tool]');
+      var deviceField = targetForm.querySelector('[data-fleet-device]');
       var keyInput = slot(dialog, 'label-key');
       var valueInput = slot(dialog, 'label-value');
+      var toolSelect = slot(dialog, 'tool');
       if (keyField) {
         keyField.value = (labelMode === 'label-add' || labelMode === 'label-remove') && keyInput ? keyInput.value.trim() : '';
       }
       if (valueField) {
         valueField.value = labelMode === 'label-add' && valueInput ? valueInput.value.trim() : '';
+      }
+      if (toolField) {
+        toolField.value = labelMode === 'diagnostic' && toolSelect ? toolSelect.value.trim() : '';
+      }
+      if (deviceField) {
+        deviceField.value = labelMode === 'diagnostic' ? (dialog.dataset.confirmDevice || '') : '';
       }
     }
 
@@ -536,6 +611,11 @@
       return;
     }
 
+    if (target.matches('[data-confirm-slot="tool"]')) {
+      onConfirmInput(target);
+      return;
+    }
+
     if (target.matches('[data-fleet-submit]') && target.form) {
       target.form.requestSubmit();
     }
@@ -545,7 +625,8 @@
     var target = event.target;
     if (target.matches && (target.matches('[data-confirm-slot="input"]') ||
         target.matches('[data-confirm-slot="label-key"]') ||
-        target.matches('[data-confirm-slot="label-value"]'))) {
+        target.matches('[data-confirm-slot="label-value"]') ||
+        target.matches('[data-confirm-slot="tool"]'))) {
       onConfirmInput(target);
     }
   }

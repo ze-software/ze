@@ -191,6 +191,12 @@ templ actionControl(v ActionView, look string) {
 				if v.Confirm.Input != "" {
 					data-confirm-input={ v.Confirm.Input }
 				}
+				if v.Confirm.Device != "" {
+					data-confirm-device={ v.Confirm.Device }
+				}
+				if len(v.Confirm.Tools) > 0 {
+					data-confirm-tools={ confirmToolsJSON(v.Confirm.Tools) }
+				}
 				if v.Confirm.Missing != nil {
 					data-confirm-missing={ v.Confirm.missingWords() }
 					data-confirm-missing-class={ strings.TrimSpace(v.Confirm.Missing.partClass()) }

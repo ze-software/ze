@@ -19,6 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -34,6 +35,8 @@ const (
 	devicesFieldUntold     = "untold"
 	devicesFieldLabelKey   = "label_key"
 	devicesFieldLabelValue = "label_value"
+	devicesFieldTool       = "tool"
+	devicesFieldDevice     = "device"
 	// devicesAllMatches is the value of devicesFieldAll while the selection
 	// is every match.
 	devicesAllMatches = "1"
@@ -59,7 +62,10 @@ const devicesActionName = "devices"
 const (
 	devicesActionFilterSave = "filter-save"
 	devicesActionPushConfig = "config-push"
+	devicesActionDiagnostic = "diagnostic"
 )
+
+const devicesDiagnosticLimit = 200
 
 const (
 	devicesFilterNameField = "filter_name"
@@ -107,7 +113,7 @@ type devicesAction struct {
 }
 
 // devicesActions are the actions of a selection, in the order the table
-// lists them. The three diagnostics are read-only sample tools.
+// lists them.
 var devicesActions = []devicesAction{
 	{key: confirmInputLabelAdd, label: "Add label", icon: glyphPlus, detail: devicesLabelDetail, place: devicesPlaceBar, labelEdit: true},
 	{key: confirmInputLabelRemove, label: "Remove label", icon: glyphClose, detail: devicesLabelDetail, place: devicesPlaceBar, labelEdit: true},
@@ -115,15 +121,7 @@ var devicesActions = []devicesAction{
 		key: devicesActionPushConfig, label: devicesWordPushConfig, icon: iconAdmin, place: devicesPlaceBar, noConfirm: true,
 	},
 	{
-		key: "diagnostic-version", label: "Run diagnostic: show version", icon: glyphTerminal,
-		detail: devicesDiagnosticDetail, place: devicesPlaceMore,
-	},
-	{
-		key: "diagnostic-health", label: "Run diagnostic: show health", icon: glyphTerminal,
-		detail: devicesDiagnosticDetail, place: devicesPlaceMore,
-	},
-	{
-		key: "diagnostic-peers", label: "Run diagnostic: show bgp", icon: glyphTerminal,
+		key: devicesActionDiagnostic, label: devicesWordDiagnostic, icon: glyphTerminal,
 		detail: devicesDiagnosticDetail, place: devicesPlaceMore,
 	},
 }
@@ -155,9 +153,18 @@ func (action *devicesAction) view(source *Parts) ActionView {
 	}
 }
 
+func devicesScopeNames(scope []DeviceView) []string {
+	names := make([]string, len(scope))
+	for i := range scope {
+		names[i] = scope[i].Device.Name
+	}
+
+	return names
+}
+
 // devicesActionViews answers the actions the table draws at place for request,
 // omitting controls the viewer's authorization profile cannot run.
-func devicesActionViews(request *PageRequest, place devicesPlace) ([]ActionView, error) {
+func devicesActionViews(ctx context.Context, request *PageRequest, place devicesPlace, scope []DeviceView) ([]ActionView, error) {
 	views := make([]ActionView, 0, len(devicesActions))
 	for index := range devicesActions {
 		action := &devicesActions[index]
@@ -179,10 +186,57 @@ func devicesActionViews(request *PageRequest, place devicesPlace) ([]ActionView,
 				continue
 			}
 		}
-		views = append(views, action.view(request.Source))
+		view := action.view(request.Source)
+		if action.key == devicesActionDiagnostic {
+			tools, missing := request.diagnosticToolsFor(ctx, devicesScopeNames(scope))
+			if missing == nil && len(tools) == 0 {
+				continue
+			}
+			input := confirmInputDiagnostic
+			if missing != nil {
+				input = ""
+			}
+			view.Confirm = &ConfirmView{
+				Action:  action.label,
+				Targets: "{count} selected devices",
+				Detail:  action.detail,
+				Input:   input,
+				Tools:   tools,
+				Missing: missing,
+			}
+		}
+		views = append(views, view)
 	}
 
 	return views, nil
+}
+
+func devicesSingleDiagnosticAction(ctx context.Context, request *PageRequest, name string) (ActionView, bool) {
+	tools, missing := request.diagnosticToolsFor(ctx, []string{name})
+	if missing == nil && len(tools) == 0 {
+		return ActionView{}, false
+	}
+	input := confirmInputDiagnostic
+	if missing != nil {
+		input = ""
+	}
+
+	return ActionView{
+		Label: devicesWordDiagnostic,
+		Icon:  iconTasks,
+		Form:  devicesFormID,
+		Name:  devicesFieldAction,
+		Value: devicesActionDiagnostic,
+		Confirm: &ConfirmView{
+			Action:  devicesWordDiagnostic,
+			Targets: name,
+			Detail:  devicesDiagnosticDetail,
+			Input:   input,
+			Device:  name,
+			Tools:   tools,
+			Missing: missing,
+		},
+	}, true
 }
 
 // devicesActionAddress answers the address the bulk form of the table at
@@ -243,6 +297,10 @@ func devicesActionToast(ctx context.Context, request *PageRequest, form url.Valu
 		return ToastView{}, err
 	}
 
+	if action.key == devicesActionDiagnostic {
+		return devicesDiagnosticToast(ctx, request, scope, form)
+	}
+
 	if form.Get(devicesFieldAll) == devicesAllMatches {
 		if err := devicesGroupAsDrawn(request, form[devicesFieldUntold]); err != nil {
 			return ToastView{}, err
@@ -285,6 +343,127 @@ func devicesActionToast(ctx context.Context, request *PageRequest, form url.Valu
 		Level: ToastInformational, Message: devicesPrototypeWord, Detail: detail.Slice(),
 		SelectionDone: true,
 	}, nil
+}
+
+func deviceInScope(scope []DeviceView, name string) bool {
+	for i := range scope {
+		if scope[i].Device.Name == name {
+			return true
+		}
+	}
+
+	return false
+}
+
+func devicesDiagnosticToast(ctx context.Context, request *PageRequest, scope []DeviceView, form url.Values) (ToastView, error) {
+	tool := strings.TrimSpace(form.Get(devicesFieldTool))
+	if tool == "" {
+		return ToastView{}, devicesNoToolPosted()
+	}
+
+	single := strings.TrimSpace(form.Get(devicesFieldDevice))
+	var (
+		targets      []string
+		tableSkipped []string
+		err          error
+	)
+	if single == "" {
+		if form.Get(devicesFieldAll) == devicesAllMatches {
+			if err := devicesGroupAsDrawn(request, form[devicesFieldUntold]); err != nil {
+				return ToastView{}, err
+			}
+		}
+		targets, tableSkipped, err = devicesTargets(request.Snapshot, scope, form)
+		if err != nil {
+			return ToastView{}, err
+		}
+		if len(targets) == 0 {
+			return ToastView{
+				Level:   ToastWarning,
+				Message: "No device was selected.",
+				Detail:  "Select at least one row, then choose " + devicesWordDiagnostic + " again.",
+			}, nil
+		}
+	} else {
+		if !deviceInScope(scope, single) {
+			return ToastView{
+				Level:   ToastWarning,
+				Message: "The device " + echoText(single) + " is no longer in this table.",
+				Detail:  "Reload the page and try again.",
+			}, nil
+		}
+		targets = []string{single}
+	}
+
+	runnable := make([]string, 0, len(targets))
+	var unquotable []string
+	for _, dev := range targets {
+		if configtext.QuoteCommandWord(dev) != dev {
+			unquotable = append(unquotable, dev)
+			continue
+		}
+		runnable = append(runnable, dev)
+	}
+	if len(runnable) == 0 {
+		detail := textbuf.New().Str("Skipped, because the device name holds whitespace or requires quoting (run in terminal: request fleet command device <name> run \"<line>\"): ")
+		devicesNames(detail, unquotable)
+		detail.Byte('.')
+		return ToastView{
+			Level:   ToastWarning,
+			Message: "No runnable device was selected.",
+			Detail:  detail.Slice(),
+		}, nil
+	}
+	if len(runnable) > devicesDiagnosticLimit {
+		return ToastView{}, devicesDiagnosticTooMany(len(runnable))
+	}
+	if request.Source.ActivityPart == nil {
+		return ToastView{}, partNotAvailable("Running diagnostics")
+	}
+
+	task, err := request.Source.ActivityPart.RunDiagnostic(ctx, tool, runnable)
+	if err != nil {
+		return ToastView{}, err
+	}
+
+	detail := textbuf.New().Str("Started ").Str(echoText(tool)).Str(" on ").Str(devicesCount(len(runnable))).Str(": ")
+	devicesNames(detail, runnable)
+	detail.Byte('.')
+	if len(tableSkipped) > 0 {
+		detail.Str(" Skipped, because no longer in this table: ")
+		devicesNames(detail, tableSkipped)
+		detail.Byte('.')
+	}
+	if len(unquotable) > 0 {
+		detail.Str(" Skipped, because the name requires quoting (run in terminal with request fleet command device <name> run \"<line>\"): ")
+		devicesNames(detail, unquotable)
+		detail.Byte('.')
+	}
+
+	taskView := linkView(request)
+	taskView.Row = task.ID
+	link := &LinkView{Label: wordOpenTask, Href: Address{Kind: ObjectTasks, View: taskView}.String()}
+
+	return ToastView{
+		Level:         ToastSuccess,
+		Message:       "Started task " + task.ID + ".",
+		Detail:        detail.Slice(),
+		Link:          link,
+		SelectionDone: single == "",
+	}, nil
+}
+
+func devicesNoToolPosted() error {
+	return opererr.New("No diagnostic tool was chosen.",
+		"Run diagnostic requires choosing one registered read-only diagnostic tool.",
+		"open Run diagnostic, choose a tool, and confirm")
+}
+
+func devicesDiagnosticTooMany(count int) error {
+	return opererr.New(
+		textbuf.New().Str("The selection holds ").Int(int64(count)).Str(" devices, more than the 200 devices a diagnostic run takes.").Slice(),
+		"A single diagnostic task targets at most 200 devices so authorization and audit bounds hold.",
+		"narrow the filter, select fewer devices, or run request fleet command label <label> run \"<line>\" in a terminal")
 }
 
 // devicesLabelToast stages a label addition or removal on a real hub via

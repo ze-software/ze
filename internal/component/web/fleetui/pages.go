@@ -21,6 +21,7 @@ import (
 
 	"github.com/a-h/templ"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/web"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -274,6 +275,79 @@ func (request *PageRequest) mayPushConfig() (bool, error) {
 	}
 
 	return request.viewer.MayRunMutating(rolloutPrepareCommand), nil
+}
+
+const (
+	scopeWordRequest = "request"
+	scopeWordFleet   = "fleet"
+)
+
+func mayRunLocalScope(viewer *Viewer, cmd string, args []string) bool {
+	if viewer == nil {
+		return true
+	}
+	if viewer.identity.Authorizer == nil {
+		return true
+	}
+	allowed, supported := aaa.AuthorizeLocalScope(viewer.identity.Authorizer, viewer.identity.Username, cmd, args, false)
+	if supported {
+		return allowed
+	}
+
+	return true
+}
+
+func mayRunDiagnosticOn(viewer *Viewer, device, command string) bool {
+	cmd, args, valid := aaa.FleetRelayClassTokens(device, aaa.FleetRelayClassRead)
+	// refuse-by-default: guards diagnosticToolsFor -- empty device name or invalid relay class fails closed
+	if !valid {
+		return false
+	}
+	if !mayRunLocalScope(viewer, cmd, args) {
+		return false
+	}
+
+	return mayRunLocalScope(viewer, scopeWordRequest, []string{scopeWordFleet, "command", alarmColumnDevice, device, "run", command})
+}
+
+func anyDeviceMayRunDiagnostic(viewer *Viewer, devices []string, command string) bool {
+	for _, dev := range devices {
+		if mayRunDiagnosticOn(viewer, dev, command) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// diagnosticToolsFor answers the registered diagnostic tools the viewer may
+// run against at least one device in devices per local profiles only, or the
+// unavailable state of ActivityPart when that part is absent or fails.
+func (request *PageRequest) diagnosticToolsFor(ctx context.Context, devices []string) ([]DiagnosticTool, *Shown) {
+	if len(devices) == 0 {
+		return nil, nil
+	}
+	fact := partFact(ctx, request.Source.ActivityPart, partActivity, ActivityPart.DiagnosticTools)
+	if missing := fact.missing(); missing != nil {
+		return nil, missing
+	}
+	tools, _ := fact.Value()
+	if len(tools) == 0 {
+		return nil, nil
+	}
+
+	allowed := make([]DiagnosticTool, 0, len(tools))
+	for _, tool := range tools {
+		if !mayRunLocalScope(request.viewer, scopeWordRequest, []string{scopeWordFleet, "tool", "id", tool.ID, "run"}) {
+			continue
+		}
+		if !anyDeviceMayRunDiagnostic(request.viewer, devices, tool.Command) {
+			continue
+		}
+		allowed = append(allowed, tool)
+	}
+
+	return allowed, nil
 }
 
 // PageBuilder builds one region of a page from a request. It answers the

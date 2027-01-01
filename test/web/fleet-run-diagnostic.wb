@@ -1,0 +1,57 @@
+# Test: Run diagnostic on a real hub with command relay and per-user relay authorization
+# VALIDATES: spec-fleet-ui-9 WP 15b (AC-33, AC-34, AC-37) -- pushing a relay-enabled
+#            non-BGP device config, opening Run diagnostic with a read-only tool select
+#            and no free-text input, running system-version over edge-01 and reading its
+#            answer on /fleet/tasks/, and refusing an unauthorized bgp-errors post by a
+#            second account without creating a second task.
+# PREVENTS: missing diagnostic picker, free-text command injection, dropped answers, or
+#           forged POSTs bypassing per-device authorization.
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=absent
+option=server:kind=fleet-hub
+option=auth:user=admin:password=ze-fleet-diag-admin:role=admin
+option=auth:user=restricted:password=ze-fleet-diag-restricted:role=fleet-no-bgp-errors
+option=timeout:value=180s
+option=viewport:width=1600:height=1000
+
+action=push-relay-config
+action=login:user=admin:password=ze-fleet-diag-admin
+
+action=open:path=/fleet/estate/devices/
+expect=html:id=fleet-content:contains=edge-01
+
+# Tick edge-01 and open More -> Run diagnostic; verify tool picker with no free-text input.
+action=click:text=Select edge-01
+action=click:text=button "More"
+action=click:text=button "Run diagnostic"
+expect=element:id=fleet-confirm-tool
+expect=html:id=fleet-confirm:contains=show version
+expect=element:not-text=Label key
+expect=element:not-text=to confirm
+
+action=select:id=fleet-confirm-tool:value=system-version
+action=click:text=button "Confirm"
+expect=html:id=fleet-toasts:contains=Started task 
+
+# Follow the task toast to /fleet/tasks/ and read edge-01's show version output.
+action=click:text=Open the task
+expect=url:contains=/fleet/tasks/
+expect=html:id=fleet-side-panel:contains=Succeeded
+expect=html:id=fleet-side-panel:contains=edge-01
+
+# Switch to restricted user (denied request fleet command device edge-01 run "show errors").
+action=click:text=Account menu
+action=click:text=button "Sign out"
+expect=url:contains=/login
+
+action=login:user=restricted:password=ze-fleet-diag-restricted
+action=open:path=/fleet/estate/devices/
+expect=html:id=fleet-content:contains=edge-01
+
+action=post:path=/fleet/action/devices/estate/devices/:body=action=diagnostic&tool=bgp-errors&device=edge-01
+expect=html:id=fleet-toasts:contains=diagnostic tool run refused
+
+action=open:path=/fleet/tasks/
+expect=html:id=fleet-content:not-contains=show errors
+expect=html:id=fleet-content:not-contains=bgp-errors

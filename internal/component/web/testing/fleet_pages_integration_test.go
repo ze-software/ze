@@ -416,6 +416,28 @@ func TestFleetPagesNarrowAndKeyboard(t *testing.T) {
 		if panelRep.PanelState != "open" || panelRep.PanelWidth < 890 {
 			t.Fatalf("open side panel at 900px = state:%q width:%d, want open width ~900", panelRep.PanelState, panelRep.PanelWidth)
 		}
+
+		// Open Run diagnostic confirm dialog at 900px and verify viewport fit.
+		if err := browser.Open("/fleet/estate/devices/"); err != nil {
+			t.Fatal(err)
+		}
+		if err := browser.Click("Select edge-lon-01"); err != nil {
+			t.Fatalf("select edge-lon-01 at 900px: %v", err)
+		}
+		if err := browser.Click(`button "More"`); err != nil {
+			t.Fatalf("open More menu at 900px: %v", err)
+		}
+		if err := browser.Click(`button "Run diagnostic"`); err != nil {
+			t.Fatalf("open Run diagnostic at 900px: %v", err)
+		}
+		diagRep, err := runNarrowCheck(browser)
+		if err != nil {
+			t.Fatalf("narrow check with Run diagnostic dialog: %v", err)
+		}
+		_ = diagRep
+		if err := browser.runAgent("press", "Escape"); err != nil {
+			t.Fatalf("close Run diagnostic dialog at 900px: %v", err)
+		}
 	})
 
 	t.Run("keyboard-1280px", func(t *testing.T) {
@@ -557,6 +579,38 @@ func TestFleetPagesNarrowAndKeyboard(t *testing.T) {
 		}
 		if !strings.Contains(panelState, "open") {
 			t.Fatalf("Enter on eye control did not open side panel: state=%s", panelState)
+		}
+
+		// Run diagnostic dialog keyboard interaction on /fleet/estate/devices/.
+		if err := browser.Open("/fleet/estate/devices/"); err != nil {
+			t.Fatal(err)
+		}
+		if err := browser.Click("Select edge-lon-01"); err != nil {
+			t.Fatalf("select edge-lon-01 at 1280px: %v", err)
+		}
+		if err := browser.Click(`button "More"`); err != nil {
+			t.Fatalf("open More menu at 1280px: %v", err)
+		}
+		if err := browser.Click(`button "Run diagnostic"`); err != nil {
+			t.Fatalf("open Run diagnostic dialog at 1280px: %v", err)
+		}
+		activeID, err := browser.runAgentOutput("eval", `document.activeElement ? document.activeElement.id : ''`)
+		if err != nil || !strings.Contains(activeID, "fleet-confirm-tool") {
+			t.Fatalf("Run diagnostic focused element = %q, want fleet-confirm-tool (err=%v)", activeID, err)
+		}
+		if err := browser.selectID("fleet-confirm-tool", "system-health"); err != nil {
+			t.Fatalf("select system-health in Run diagnostic dialog: %v", err)
+		}
+		cmdText, err := browser.runAgentOutput("eval", `document.querySelector('[data-confirm-slot="tool-command"]').textContent`)
+		if err != nil || !strings.Contains(cmdText, "show health") {
+			t.Fatalf("tool command text = %q, want show health (err=%v)", cmdText, err)
+		}
+		if err := browser.runAgent("press", "Escape"); err != nil {
+			t.Fatalf("Escape on Run diagnostic dialog: %v", err)
+		}
+		stillOpen, err := browser.runAgentOutput("eval", `Boolean(document.getElementById('fleet-confirm').open)`)
+		if err != nil || strings.TrimSpace(stillOpen) != "false" {
+			t.Fatalf("Run diagnostic dialog open after Escape = %q, want false (err=%v)", stillOpen, err)
 		}
 	})
 }

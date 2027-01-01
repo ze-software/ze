@@ -232,28 +232,31 @@ func postDevicesAction(t *testing.T, page string, form url.Values) *httptest.Res
 // nothing.
 func TestDevicesBulkPostAnswersPrototypeToast(t *testing.T) {
 	answer := postDevicesAction(t, "estate/devices/", url.Values{
-		devicesFieldAction: {"diagnostic-version"},
+		devicesFieldAction: {devicesActionDiagnostic},
+		devicesFieldTool:   {"system-version"},
 		devicesFieldRow:    {edgeLon01, coreLon01},
 	})
 	require.Equal(t, http.StatusOK, answer.Code)
 
 	body := answer.Body.String()
 	assert.Contains(t, body, `hx-swap-oob="beforeend"`)
-	assert.Contains(t, body, devicesPrototypeWord)
-	assert.Contains(t, body, "Run diagnostic: show version, 2 devices: "+edgeLon01+", "+coreLon01+".")
+	assert.Contains(t, body, "Started task T-test-diag.")
+	assert.Contains(t, body, "Started system-version on 2 devices: "+edgeLon01+", "+coreLon01+".")
+	assert.Contains(t, body, "/fleet/tasks/?id=T-test-diag")
 }
 
 // TestDevicesBulkEveryMatch checks that "every match" acts on every device
 // of the table the posted filter matches, not only the page's rows.
 func TestDevicesBulkEveryMatch(t *testing.T) {
 	answer := postDevicesAction(t, "group/site=par/devices/", url.Values{
-		devicesFieldAction: {"diagnostic-version"},
+		devicesFieldAction: {devicesActionDiagnostic},
+		devicesFieldTool:   {"system-version"},
 		devicesFieldAll:    {devicesAllMatches},
 		paramFilter:        {"role:cpe"},
 	})
 	require.Equal(t, http.StatusOK, answer.Code)
 
-	assert.Contains(t, answer.Body.String(), "Run diagnostic: show version, 113 devices: ")
+	assert.Contains(t, answer.Body.String(), "Started system-version on 113 devices: ")
 	assert.Contains(t, answer.Body.String(), ", and 108 more.")
 }
 
@@ -261,13 +264,14 @@ func TestDevicesBulkEveryMatch(t *testing.T) {
 // longer holds is skipped and reported, and the rest is acted on.
 func TestDevicesBulkSkipsAGoneRow(t *testing.T) {
 	answer := postDevicesAction(t, "estate/devices/", url.Values{
-		devicesFieldAction: {"diagnostic-version"},
+		devicesFieldAction: {devicesActionDiagnostic},
+		devicesFieldTool:   {"system-version"},
 		devicesFieldRow:    {edgeLon01, "gone-device"},
 	})
 	require.Equal(t, http.StatusOK, answer.Code)
 
 	body := answer.Body.String()
-	assert.Contains(t, body, "Run diagnostic: show version, 1 device: "+edgeLon01+".")
+	assert.Contains(t, body, "Started system-version on 1 device: "+edgeLon01+".")
 	assert.Contains(t, body, "Skipped, because no longer in this table: gone-device.")
 }
 
@@ -458,7 +462,7 @@ func TestDevicesActionsQuoteAtMostAnEcho(t *testing.T) {
 
 	for name, form := range map[string]url.Values{
 		"unknown action": {devicesFieldAction: {long}},
-		"skipped row":    {devicesFieldAction: {"diagnostic-version"}, devicesFieldRow: {edgeLon01, long}},
+		"skipped row":    {devicesFieldAction: {devicesActionDiagnostic}, devicesFieldTool: {"system-version"}, devicesFieldRow: {edgeLon01, long}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			answer := postDevicesAction(t, "estate/devices/", form)
@@ -517,7 +521,8 @@ func TestDevicesFilterSaveSaysNothingWasStored(t *testing.T) {
 // unticked by a refusal or a filter save, which lose what the operator chose.
 func TestDevicesBulkDoneClearsTheSelection(t *testing.T) {
 	done := postDevicesAction(t, "estate/devices/", url.Values{
-		devicesFieldAction: {"diagnostic-version"},
+		devicesFieldAction: {devicesActionDiagnostic},
+		devicesFieldTool:   {"system-version"},
 		devicesFieldRow:    {edgeLon01},
 	})
 	require.Equal(t, http.StatusOK, done.Code)
@@ -525,7 +530,7 @@ func TestDevicesBulkDoneClearsTheSelection(t *testing.T) {
 
 	for name, form := range map[string]url.Values{
 		"refused":     {devicesFieldAction: {"format-disk"}, devicesFieldRow: {edgeLon01}},
-		"no row":      {devicesFieldAction: {"diagnostic-version"}},
+		"no row":      {devicesFieldAction: {devicesActionDiagnostic}, devicesFieldTool: {"system-version"}},
 		"filter save": {devicesFieldAction: {devicesActionFilterSave}, paramFilter: {"role:cpe"}, devicesFieldRow: {edgeLon01}},
 	} {
 		answer := postDevicesAction(t, "estate/devices/", form)

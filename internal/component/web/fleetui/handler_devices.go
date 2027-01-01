@@ -309,7 +309,7 @@ func devicesTabView(ctx context.Context, request *PageRequest) (DevicesTabView, 
 		request.replaceURL = true
 	}
 
-	bulk, err := devicesBulk(request, effectiveView.Filter, &table)
+	bulk, err := devicesBulk(ctx, request, scope, effectiveView.Filter, &table)
 	if err != nil {
 		return DevicesTabView{}, err
 	}
@@ -319,7 +319,7 @@ func devicesTabView(ctx context.Context, request *PageRequest) (DevicesTabView, 
 		Query: devicesQueryRow(request, saved, scope, base, effectiveView.Filter, &table),
 		Bulk:  bulk,
 		Pager: devicesPager(request, base, &table),
-		Table: devicesTableView(request, scope, base, &table),
+		Table: devicesTableView(ctx, request, scope, base, &table),
 	}}, nil
 }
 
@@ -563,35 +563,40 @@ func devicesSavedMenu(request *PageRequest, saved Fact[[]SavedFilter], base View
 // the table shows in its place. The levels of the group nobody can tell go along
 // too: the action then sees whether the address still means the devices the
 // table was drawn over.
-func devicesBulk(request *PageRequest, effectiveFilter string, table *devicesTable) (*BulkView, error) {
+func devicesBulk(ctx context.Context, request *PageRequest, scope []DeviceView, effectiveFilter string, table *devicesTable) (*BulkView, error) {
 	bulkFilter := request.Address.View.Filter
 	if bulkFilter == "" {
 		bulkFilter = effectiveFilter
 	}
 
-	actions, err := devicesActionViews(request, devicesPlaceBar)
+	actions, err := devicesActionViews(ctx, request, devicesPlaceBar, scope)
 	if err != nil {
 		return nil, err
 	}
-	moreItems, err := devicesActionViews(request, devicesPlaceMore)
+	moreItems, err := devicesActionViews(ctx, request, devicesPlaceMore, scope)
 	if err != nil {
 		return nil, err
+	}
+	var more *MenuView
+	if len(moreItems) > 0 {
+		more = &MenuView{
+			Label: "More",
+			Items: moreItems,
+		}
 	}
 
 	return &BulkView{
-		Form:        devicesFormID,
-		Action:      devicesActionAddress(request.Address),
-		Filter:      bulkFilter,
-		Refused:     table.filterRefused,
-		Untold:      untoldKeysIn(request.Snapshot, request.Snapshot.Views, request.Address.Group),
-		LabelFields: true,
-		Noun:        devicesSubject,
-		Actions:     actions,
-		More: &MenuView{
-			Label: "More",
-			Items: moreItems,
-		},
-		Total: table.answer.Page.Total,
+		Form:             devicesFormID,
+		Action:           devicesActionAddress(request.Address),
+		Filter:           bulkFilter,
+		Refused:          table.filterRefused,
+		Untold:           untoldKeysIn(request.Snapshot, request.Snapshot.Views, request.Address.Group),
+		LabelFields:      true,
+		DiagnosticFields: true,
+		Noun:             devicesSubject,
+		Actions:          actions,
+		More:             more,
+		Total:            table.answer.Page.Total,
 	}, nil
 }
 
@@ -626,10 +631,10 @@ func devicesPageLink(request *PageRequest, base ViewParams, number int) string {
 // devicesTableView fills the table: its headers, one row per device of the
 // page, and the state it shows when no device matches. scope is the devices of
 // the object, which tell the headers what became of each part.
-func devicesTableView(request *PageRequest, scope []DeviceView, base ViewParams, table *devicesTable) TableView {
+func devicesTableView(ctx context.Context, request *PageRequest, scope []DeviceView, base ViewParams, table *devicesTable) TableView {
 	rows := make([]RowView, 0, len(table.answer.Rows))
 	for index := range table.answer.Rows {
-		rows = append(rows, devicesRow(request, base, &table.answer.Rows[index]))
+		rows = append(rows, devicesRow(ctx, request, base, &table.answer.Rows[index]))
 	}
 
 	return TableView{
@@ -705,7 +710,7 @@ func devicesHeaders(request *PageRequest, scope []DeviceView, base ViewParams) [
 // devicesRow fills the row of one device. Its eye opens the device in the
 // side panel by naming it in the address, and the address that shows it
 // marks it opened.
-func devicesRow(request *PageRequest, base ViewParams, view *DeviceView) RowView {
+func devicesRow(ctx context.Context, request *PageRequest, base ViewParams, view *DeviceView) RowView {
 	name := view.Device.Name
 	opened := base
 	opened.Row = name
@@ -715,7 +720,7 @@ func devicesRow(request *PageRequest, base ViewParams, view *DeviceView) RowView
 		Name:    name,
 		EyeHref: devicesLink(request, opened),
 		Cells:   devicesCells(request, view),
-		Menu:    devicesMenu(request, name),
+		Menu:    devicesMenu(ctx, request, name),
 		Opened:  request.Address.View.Row == name,
 	}
 }
@@ -851,24 +856,27 @@ func devicesTabLink(request *PageRequest, name, tab string) string {
 	return target.String()
 }
 
-// devicesMenu is the Actions menu of a row and of the side panel: each item
-// opens the device page where the action is taken.
-func devicesMenu(request *PageRequest, name string) *MenuView {
+// devicesMenu is the Actions menu of a row and of the side panel.
+func devicesMenu(ctx context.Context, request *PageRequest, name string) *MenuView {
+	items := []ActionView{
+		{Label: devicesWordOpenDevice, Icon: iconOpen, Href: deviceAddress(request, name).String()},
+		{Label: devicesWordOpenConsole, Icon: glyphTerminal, Href: devicesTabLink(request, name, devicesConsoleTab)},
+	}
+	if diag, ok := devicesSingleDiagnosticAction(ctx, request, name); ok {
+		items = append(items, diag)
+	}
+	items = append(items, ActionView{Label: devicesWordPushConfig, Icon: iconAdmin, Href: devicesTabLink(request, name, devicesConfigTab)})
+
 	return &MenuView{
 		Label: actionsMenuWord + " for " + name,
-		Items: []ActionView{
-			{Label: devicesWordOpenDevice, Icon: iconOpen, Href: deviceAddress(request, name).String()},
-			{Label: devicesWordOpenConsole, Icon: glyphTerminal, Href: devicesTabLink(request, name, devicesConsoleTab)},
-			{Label: devicesWordDiagnostic, Icon: iconTasks, Href: devicesTabLink(request, name, activityTabTasks)},
-			{Label: devicesWordPushConfig, Icon: iconAdmin, Href: devicesTabLink(request, name, devicesConfigTab)},
-		},
+		Items: items,
 	}
 }
 
 // devicesPanel builds the side panel of the row the address names. A row
 // that names no device of the table answers the device's not-found error,
 // which the panel shows as its state.
-func devicesPanel(_ context.Context, request *PageRequest) (templ.Component, error) {
+func devicesPanel(ctx context.Context, request *PageRequest) (templ.Component, error) {
 	scope, err := devicesScope(request)
 	if err != nil {
 		return nil, err
@@ -879,11 +887,11 @@ func devicesPanel(_ context.Context, request *PageRequest) (templ.Component, err
 		return nil, err
 	}
 
-	return PanelContent(devicesPanelView(request, view)), nil
+	return PanelContent(devicesPanelView(ctx, request, view)), nil
 }
 
 // devicesPanelView fills the side panel of one device.
-func devicesPanelView(request *PageRequest, view *DeviceView) PanelView {
+func devicesPanelView(ctx context.Context, request *PageRequest, view *DeviceView) PanelView {
 	name := view.Device.Name
 	closed := request.Address
 	closed.View.Row = ""
@@ -898,7 +906,7 @@ func devicesPanelView(request *PageRequest, view *DeviceView) PanelView {
 		},
 		// The panel is 22rem wide: two actions and the menu hold one row, so
 		// running a diagnostic and the rest stay in the menu, which lists them.
-		Menu: devicesMenu(request, name),
+		Menu: devicesMenu(ctx, request, name),
 		Cards: []PanelCardView{
 			{Title: "Identity", Rows: devicesIdentityRows(view)},
 			{Title: devicesWordLabels, Rows: []ValueView{{Label: devicesWordLabels, Whole: true, Text: Own(""), Tags: devicesTags(&view.Device)}}},

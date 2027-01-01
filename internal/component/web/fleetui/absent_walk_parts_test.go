@@ -321,20 +321,21 @@ func walkRotated[F any](facts map[string]F, read func(F) string) map[string]stri
 // address or the shape of a page holds them. A list of one of these types
 // keeps its rows, and any other list with items becomes empty.
 var walkKept = map[reflect.Type][]string{
-	reflect.TypeFor[fleetui.Alarm]():         {"ID", "HiddenBehindID"},
-	reflect.TypeFor[fleetui.AlarmPage]():     {"HasMore", "Cursor"},
-	reflect.TypeFor[fleetui.Task]():          {"ID"},
-	reflect.TypeFor[fleetui.AuditEntry]():    {"ID"},
-	reflect.TypeFor[fleetui.Rollout]():       {"Name"},
-	reflect.TypeFor[fleetui.Template]():      {"Name"},
-	reflect.TypeFor[fleetui.Interface]():     {"Name"},
-	reflect.TypeFor[fleetui.Peer]():          {"Name"},
-	reflect.TypeFor[fleetui.ConfigVersion](): {"Version"},
-	reflect.TypeFor[fleetui.TreeView]():      {"Name", "Levels"},
-	reflect.TypeFor[fleetui.SavedFilter]():   {"Name", "Default"},
-	reflect.TypeFor[fleetui.Series]():        {"Metric"},
-	reflect.TypeFor[fleetui.DeviceConfig]():  {"Device"},
-	reflect.TypeFor[fleetui.Divergence]():    {"Device"},
+	reflect.TypeFor[fleetui.Alarm]():          {"ID", "HiddenBehindID"},
+	reflect.TypeFor[fleetui.AlarmPage]():      {"HasMore", "Cursor"},
+	reflect.TypeFor[fleetui.Task]():           {"ID"},
+	reflect.TypeFor[fleetui.AuditEntry]():     {"ID"},
+	reflect.TypeFor[fleetui.Rollout]():        {"Name"},
+	reflect.TypeFor[fleetui.Template]():       {"Name"},
+	reflect.TypeFor[fleetui.Interface]():      {"Name"},
+	reflect.TypeFor[fleetui.Peer]():           {"Name"},
+	reflect.TypeFor[fleetui.ConfigVersion]():  {"Version"},
+	reflect.TypeFor[fleetui.TreeView]():       {"Name", "Levels"},
+	reflect.TypeFor[fleetui.SavedFilter]():    {"Name", "Default"},
+	reflect.TypeFor[fleetui.Series]():         {"Metric"},
+	reflect.TypeFor[fleetui.DeviceConfig]():   {"Device"},
+	reflect.TypeFor[fleetui.Divergence]():     {"Device"},
+	reflect.TypeFor[fleetui.DiagnosticTool](): {"ID"},
 }
 
 // walkArrived reports whether a field says that a report arrived. A changed

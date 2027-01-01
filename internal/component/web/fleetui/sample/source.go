@@ -479,18 +479,46 @@ func (*estate) DiagnosticTools(context.Context) ([]fleetui.DiagnosticTool, error
 
 // RunDiagnostic starts a demonstrative diagnostic task in the sample build.
 func (source *estate) RunDiagnostic(_ context.Context, tool string, devices []string) (fleetui.Task, error) {
-	return fleetui.Task{
-		ID:        "T-sample-tool",
-		Kind:      kindDiagnostic,
-		KindWords: sampleTaskKindWords(kindDiagnostic),
-		Actor:     actorThomas,
-		Target:    tool,
-		Devices:   append([]string(nil), devices...),
-		State:     fleetui.TaskStateRunning,
-		CanCancel: true,
-		Started:   source.clock(),
-	}, nil
+	selected, ok := sampleDiagnosticTool(tool)
+	if !ok {
+		return fleetui.Task{}, opererr.New("Unknown diagnostic tool "+tool+".",
+			"No read-only diagnostic tool carries that identifier in the sample estate.",
+			"choose a listed diagnostic tool")
+	}
+	if len(devices) == 0 {
+		return fleetui.Task{}, opererr.New("Select at least one device.",
+			"A diagnostic run needs at least one target device.",
+			"tick one or more devices and run the diagnostic again")
+	}
+	if len(devices) > sampleDiagnosticLimit {
+		return fleetui.Task{}, opererr.New("Cannot target more than 200 devices at once.",
+			"Diagnostic runs target at most 200 devices per task.",
+			"narrow the filter or selection before starting the diagnostic")
+	}
+
+	source.mu.Lock()
+	defer source.mu.Unlock()
+
+	now := source.clock()
+	created := source.script.appendTask(scriptTask{
+		kind:    kindDiagnostic,
+		target:  selected.Command,
+		devices: slices.Clone(devices),
+		started: now,
+		state:   fleetui.TaskStateRunning,
+	})
+	task := scriptedTask(created).Task
+	source.feed.Publish(fleetui.Event{
+		Kind:    fleetui.EventTaskCreated,
+		At:      now,
+		Devices: slices.Clone(devices),
+		Subject: task.ID,
+	})
+
+	return task, nil
 }
+
+const sampleDiagnosticLimit = 200
 
 // DeviceConfig answers the configuration the sample hub holds for a device.
 func (*estate) DeviceConfig(_ context.Context, device string) (fleetui.DeviceConfig, error) {

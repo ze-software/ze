@@ -284,11 +284,11 @@ func requireTermRefused(t *testing.T, missing *unansweredPart, parts *Parts, ter
 		assert.Contains(t, groupBody, "3 devices, unfiltered")
 
 		_, toast := postActionOver(t, parts, "/fleet/action/devices/estate/devices/", url.Values{
-			devicesFieldAction: {"diagnostic-version"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {filter},
+			devicesFieldAction: {devicesActionDiagnostic}, devicesFieldTool: {"system-version"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {filter},
 		})
 		assert.Contains(t, toast, problem, "the bulk action over %s", filter)
 		assert.Contains(t, toast, fix)
-		assert.NotContains(t, toast, "Run diagnostic: show version, ", "the toast names no device it acted on")
+		assert.NotContains(t, toast, "Started system-version on ", "the toast names no device it acted on")
 
 		requireTargetRefused(t, parts, filter, problem, fix)
 	}
@@ -433,8 +433,8 @@ func TestBulkActionOnAbsentPartFilterRefused(t *testing.T) {
 	}
 
 	// Not a label action: this source is no sample, and refuses one of its own.
-	done, toast := post(t, partsOf(newTestSource()), url.Values{devicesFieldAction: {"diagnostic-version"}, devicesFieldAll: {devicesAllMatches}})
-	require.Contains(t, toast, devicesPrototypeWord, "the action goes ahead while the part answers")
+	done, toast := post(t, partsOf(newTestSource()), url.Values{devicesFieldAction: {devicesActionDiagnostic}, devicesFieldTool: {"system-version"}, devicesFieldAll: {devicesAllMatches}})
+	require.Contains(t, toast, "Started task ", "the action goes ahead while the part answers")
 	require.NotEmpty(t, done.Header().Get(actionSelectionDoneHeader))
 
 	cases := unansweredParts()
@@ -447,10 +447,13 @@ func TestBulkActionOnAbsentPartFilterRefused(t *testing.T) {
 			parts := missing.parts()
 			forms := []url.Values{{devicesFieldAction: {devicesActionFilterSave}}}
 			for _, action := range actions {
-				forms = append(forms,
-					url.Values{devicesFieldAction: {action}, devicesFieldAll: {devicesAllMatches}},
-					url.Values{devicesFieldAction: {action}, devicesFieldRow: {edgeLon01, coreLon01}},
-				)
+				allForm := url.Values{devicesFieldAction: {action}, devicesFieldAll: {devicesAllMatches}}
+				rowForm := url.Values{devicesFieldAction: {action}, devicesFieldRow: {edgeLon01, coreLon01}}
+				if action == devicesActionDiagnostic {
+					allForm.Set(devicesFieldTool, "system-version")
+					rowForm.Set(devicesFieldTool, "system-version")
+				}
+				forms = append(forms, allForm, rowForm)
 			}
 			for _, form := range forms {
 				answer, toast := post(t, parts, form)
@@ -479,10 +482,10 @@ func TestBulkActionOnMalformedFilterRefused(t *testing.T) {
 	require.Len(t, posted, 2)
 
 	_, toast := postActionOver(t, parts, "/fleet/action/devices/estate/devices/", url.Values{
-		devicesFieldAction: {"diagnostic-version"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {html.UnescapeString(posted[1])},
+		devicesFieldAction: {devicesActionDiagnostic}, devicesFieldTool: {"system-version"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {html.UnescapeString(posted[1])},
 	})
 	assert.Contains(t, toast, `The filter term "color:red" names "color"`)
-	assert.NotContains(t, toast, devicesPrototypeWord)
+	assert.NotContains(t, toast, "Started task ")
 }
 
 // TestBulkActionOnEveryMatchNeedsAFilter posts every match by hand, without the
@@ -497,7 +500,7 @@ func TestBulkActionOnEveryMatchNeedsAFilter(t *testing.T) {
 
 	for _, target := range []string{action, action + "?q=" + url.QueryEscape("group:!edge")} {
 		answer, toast := postActionOver(t, parts, target, url.Values{
-			devicesFieldAction: {"diagnostic-version"}, devicesFieldAll: {devicesAllMatches},
+			devicesFieldAction: {devicesActionDiagnostic}, devicesFieldTool: {"system-version"}, devicesFieldAll: {devicesAllMatches},
 		})
 		assert.Contains(t, toast, "The action asks for every match, and names no filter.", "%s", target)
 		assert.Contains(t, toast, `post the filter as the field "q", empty for every device of the table`, "%s", target)
@@ -506,9 +509,9 @@ func TestBulkActionOnEveryMatchNeedsAFilter(t *testing.T) {
 	}
 
 	_, toast := postActionOver(t, parts, action, url.Values{
-		devicesFieldAction: {"diagnostic-version"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {""},
+		devicesFieldAction: {devicesActionDiagnostic}, devicesFieldTool: {"system-version"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {""},
 	})
-	assert.Contains(t, toast, "Run diagnostic: show version, 7 devices: ")
+	assert.Contains(t, toast, "Started system-version on 7 devices: ")
 }
 
 // failingAlarms is an activity part that fails for the alarms alone.

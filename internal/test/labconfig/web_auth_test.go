@@ -79,6 +79,39 @@ func TestWebDaemonAuthProfiles(t *testing.T) {
 			}
 		})
 	}
+
+	// Verify fleet-no-bgp-errors denies relay of show errors on edge-01 while allowing show version.
+	diagWorkflow, err := webtesting.ParseWBFile("option=server:kind=fleet-hub\n" +
+		"option=auth:user=restricted:password=restricted-fixture:role=fleet-no-bgp-errors\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagBody, err := labconfig.FleetHub(context.Background(), fleetHubTestPorts, diagWorkflow.Auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagTree, err := config.ParseTreeWithYANG(string(diagBody), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := infra.ValidateAuthzConfig(diagTree); err != nil {
+		t.Fatal(err)
+	}
+	diagPolicy, err := infra.ExtractAuthzStore(diagTree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagAuth := authz.LocalAuthenticator{Users: infra.ExtractAuthUsers(diagTree.GetContainer("system").ToMap())}
+	res, err := diagAuth.Authenticate(authz.AuthRequest{Username: "restricted", Password: "restricted-fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := diagPolicy.AuthorizeWithProfiles("restricted", res.Profiles, `request fleet command device edge-01 run "show errors"`, false); got != authz.Deny {
+		t.Errorf("show errors relay decision = %v, want deny", got)
+	}
+	if got := diagPolicy.AuthorizeWithProfiles("restricted", res.Profiles, `request fleet command device edge-01 run "show version"`, false); got != authz.Allow {
+		t.Errorf("show version relay decision = %v, want allow", got)
+	}
 }
 
 // TestWebDaemonAuthRejectsInvalidDeclarations refuses ambiguous identities and

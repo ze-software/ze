@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/web/fleetui"
 	"github.com/ze-software/ze/internal/core/configtext"
@@ -133,11 +134,124 @@ func (Part) RetryTask(ctx context.Context, id string) (fleetui.TaskActionResult,
 
 // DiagnosticTools answers the read-only diagnostic tools the viewer may run.
 func (Part) DiagnosticTools(ctx context.Context) ([]fleetui.DiagnosticTool, error) {
-	if _, err := fleetui.ViewerOf(ctx); err != nil {
+	viewer, err := fleetui.ViewerOf(ctx)
+	if err != nil {
 		return nil, err
 	}
 
-	return nil, nil
+	schema, err := config.YANGSchema()
+	if err != nil {
+		return nil, err
+	}
+
+	return diagnosticToolsFromSchema(schema, viewer.Identity()), nil
+}
+
+type schemaChildLister interface {
+	Children() []string
+	Get(string) config.Node
+}
+
+func isDeviceWideRelatedClass(class config.RelatedClass) bool {
+	return class == config.RelatedClassInspect || class == config.RelatedClassDiagnose
+}
+
+func diagnosticToolsFromSchema(root schemaChildLister, identity plugin.CallerIdentity) []fleetui.DiagnosticTool {
+	if root == nil {
+		return nil
+	}
+	byID := make(map[string]fleetui.DiagnosticTool)
+	conflicted := make(map[string]struct{})
+	visitDiagnosticSchemaChildren(root, byID, conflicted)
+
+	for id := range conflicted {
+		delete(byID, id)
+	}
+
+	tools := make([]fleetui.DiagnosticTool, 0, len(byID))
+	for _, tool := range byID {
+		if !mayRunTaskAction(identity, "fleet", "tool", "id", tool.ID, "run") {
+			continue
+		}
+		tools = append(tools, tool)
+	}
+	slices.SortFunc(tools, func(a, b fleetui.DiagnosticTool) int {
+		return strings.Compare(a.ID, b.ID)
+	})
+
+	return tools
+}
+
+func visitDiagnosticSchemaChildren(
+	lister schemaChildLister,
+	byID map[string]fleetui.DiagnosticTool,
+	conflicted map[string]struct{},
+) {
+	if lister == nil {
+		return
+	}
+	names := slices.Clone(lister.Children())
+	slices.Sort(names)
+	for _, name := range names {
+		child := lister.Get(name)
+		if child == nil {
+			continue
+		}
+		visitDiagnosticSchemaNode(child, byID, conflicted)
+	}
+}
+
+func visitDiagnosticSchemaNode(
+	node config.Node,
+	byID map[string]fleetui.DiagnosticTool,
+	conflicted map[string]struct{},
+) {
+	switch typed := node.(type) {
+	case *config.ContainerNode:
+		recordDiagnosticRelatedTools(typed.Related, byID, conflicted)
+		visitDiagnosticSchemaChildren(typed, byID, conflicted)
+	case *config.ListNode:
+		recordDiagnosticRelatedTools(typed.Related, byID, conflicted)
+		visitDiagnosticSchemaChildren(typed, byID, conflicted)
+	case *config.LeafNode:
+		recordDiagnosticRelatedTools(typed.Related, byID, conflicted)
+	}
+}
+
+func recordDiagnosticRelatedTools(
+	related []*config.RelatedTool,
+	byID map[string]fleetui.DiagnosticTool,
+	conflicted map[string]struct{},
+) {
+	for _, rt := range related {
+		if rt == nil {
+			continue
+		}
+		if !isDeviceWideRelatedClass(rt.Class) {
+			continue
+		}
+		if strings.Contains(rt.Command, "${") {
+			continue
+		}
+		if _, isConflict := conflicted[rt.ID]; isConflict {
+			continue
+		}
+		if existing, exists := byID[rt.ID]; exists {
+			if existing.Command != rt.Command {
+				conflicted[rt.ID] = struct{}{}
+			}
+			continue
+		}
+		label := rt.Label
+		if label == "" {
+			label = rt.ID
+		}
+		byID[rt.ID] = fleetui.DiagnosticTool{
+			ID:      rt.ID,
+			Label:   label,
+			Command: rt.Command,
+		}
+	}
 }
 
 // RunDiagnostic starts a diagnostic tool task over devices and returns it.
@@ -298,6 +412,16 @@ type taskRetryWire struct {
 	State   string                 `json:"state"`
 	Devices []string               `json:"devices"`
 	LeftOut []taskRetryLeftOutWire `json:"left-out"`
+}
+
+type toolRunWire struct {
+	ID                string   `json:"id"`
+	Tool              string   `json:"tool"`
+	Command           string   `json:"command"`
+	State             string   `json:"state"`
+	Targets           int      `json:"targets"`
+	Devices           []string `json:"devices"`
+	FailedWithoutRead []string `json:"failed-without-read"`
 }
 
 func alarmsFor(ctx context.Context, viewer activityViewer, cursor string) (fleetui.AlarmPage, error) {
@@ -696,12 +820,32 @@ func runDiagnosticFor(ctx context.Context, viewer activityViewer, tool string, d
 		return fleetui.Task{}, err
 	}
 
-	var doc taskRowWire
+	var doc toolRunWire
 	if err := json.Unmarshal([]byte(text), &doc); err != nil {
 		return fleetui.Task{}, answerUnreadable(line, err)
 	}
+	if doc.ID != "" {
+		if detail, err := taskFor(ctx, viewer, doc.ID, ""); err == nil {
+			return detail.Task, nil
+		}
+	}
+	state, ok := fleetui.ParseTaskState(doc.State)
+	if !ok {
+		return fleetui.Task{}, answerUnreadable(line, errors.New("unknown task state: "+doc.State))
+	}
+	target := doc.Tool
+	if doc.Command != "" {
+		target = doc.Command
+	}
 
-	return taskFromWire(line, &doc)
+	return fleetui.Task{
+		ID:        doc.ID,
+		Kind:      "diagnostic",
+		KindWords: "Run diagnostic",
+		Target:    target,
+		Devices:   slices.Clone(doc.Devices),
+		State:     state,
+	}, nil
 }
 
 func runCommand(ctx context.Context, viewer activityViewer, line string) (string, error) {

@@ -320,6 +320,20 @@ func (f *fleetHubStart) control(ctx context.Context, action string, _ map[string
 		return f.importConfig(ctx, f.hubDir, zeTestEnv(nil, fleetConfigDirEnv+f.hubDir), "client-"+labconfig.FleetDeviceName+".conf", labconfig.FleetDeviceServedUpdated())
 	case "push-rejected-config":
 		return f.importConfig(ctx, f.hubDir, zeTestEnv(nil, fleetConfigDirEnv+f.hubDir), "client-"+labconfig.FleetDeviceName+".conf", labconfig.FleetDeviceServedInvalid())
+	case "push-relay-config":
+		served := labconfig.FleetDeviceServedWithRelay()
+		if err := f.importConfig(ctx, f.hubDir, f.operator, "client-"+labconfig.FleetDeviceName+".conf", served); err != nil {
+			return err
+		}
+		limit := webtesting.Bound(ctx, fleetDeviceTimeout)
+		wantHash := fleet.VersionHash(served)
+		return f.await(ctx, "the device to apply the relay configuration", limit, func(ctx context.Context) error {
+			state, err := f.deviceState(ctx)
+			if err != nil {
+				return err
+			}
+			return state.applied(wantHash)
+		})
 	default:
 		return fmt.Errorf("unknown fleet-hub control action %q", action)
 	}

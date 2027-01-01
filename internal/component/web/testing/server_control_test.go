@@ -29,5 +29,6 @@ func TestServerControlActions(t *testing.T) {
 	require.NoError(t, executeAction(b, &WBAction{Kind: "start-device"}))
 	require.NoError(t, executeAction(b, &WBAction{Kind: "push-config"}))
 	require.NoError(t, executeAction(b, &WBAction{Kind: "push-rejected-config"}))
-	assert.Equal(t, []string{"stop-device:edge-01", "start-device:", "push-config:", "push-rejected-config:"}, called)
+	require.NoError(t, executeAction(b, &WBAction{Kind: "push-relay-config"}))
+	assert.Equal(t, []string{"stop-device:edge-01", "start-device:", "push-config:", "push-rejected-config:", "push-relay-config:"}, called)
 }

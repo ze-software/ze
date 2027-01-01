@@ -166,6 +166,30 @@ devices leave the estate when removed from hub configuration.
 <!-- test: internal/component/web/fleetui/handler_devices_test.go TestPushConfigTargetsOneStagedGroup, TestDevicesTableHasNoRemoveAction, TestBulkActionsHiddenWithoutRight -->
 <!-- test: internal/component/web/fleetui/estate/estate_test.go TestEstatePartAnswersStagedGroups -->
 
+## Run a Diagnostic
+
+Select one or more rows in the estate or group **Devices** table and choose
+**More -> Run diagnostic** (or open a device's row or side-panel menu and choose
+**Run diagnostic** for that device alone). The confirmation dialog lets you pick
+one registered read-only diagnostic tool (`system-version`, `system-health`, and
+BGP inspection tools when the hub is built with BGP) and shows the command it
+will run without offering any free-text command input.
+
+Confirming a bulk selection starts one hub diagnostic task covering up to 200
+devices, displays a success toast linking directly to the task, and clears the
+table selection; any refusal leaves the rows ticked. Selections over 200
+devices are refused with the `request fleet command label <label> run "<line>"`
+hint, and devices whose names contain whitespace (requiring shell quoting) are
+skipped and named with the `request fleet command device <name> run "<line>"`
+hint. Controls and tools are shown only when at least one tool applies and your
+local profile grants `request fleet tool id <tool> run`, the relay read class,
+and the tool's relayed command on at least one device of the table; every posted
+start is re-checked and accounted on the dispatcher path.
+<!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesDiagnosticToast, devicesSingleDiagnosticAction -->
+<!-- source: internal/component/web/fleetui/activity/source.go -- Part.DiagnosticTools, Part.RunDiagnostic -->
+<!-- test: internal/component/web/fleetui/activity_test.go TestRunDiagnosticStartsOneTask, TestTaskControlsHiddenWithoutRight -->
+<!-- test: test/web/fleet-run-diagnostic.wb -->
+
 ## Dashboards and charts
 
 The estate, group-node, and device dashboards share the **1 hour**, **1 day**,

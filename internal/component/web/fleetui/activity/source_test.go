@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/web/fleetui"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -312,6 +313,99 @@ func TestActivityPartSaysWhatIsMissing(t *testing.T) {
 		assert.False(t, mayRunTaskAction(id, "fleet", "task", "id", "task-1", "retry"))
 		assert.False(t, remoteCalled)
 	})
+
+	t.Run("diagnostic tools walk schema and filter locally and RunDiagnostic decodes tool run doc", func(t *testing.T) {
+		t.Parallel()
+
+		root := config.NewSchema()
+		sys := &config.ContainerNode{
+			Related: []*config.RelatedTool{
+				{ID: "system-version", Label: "Version", Command: "show version", Class: config.RelatedClassInspect},
+				{ID: "system-health", Label: "Health", Command: "show system health", Class: config.RelatedClassDiagnose},
+				{ID: "entity-only", Label: "Entity", Command: "show peer ${name}", Class: config.RelatedClassInspect},
+				{ID: "non-diag", Label: "Configure", Command: "set x", Class: config.RelatedClassDanger},
+				{ID: "conflict-id", Label: "One", Command: "show one", Class: config.RelatedClassInspect},
+			},
+		}
+		dup := &config.ContainerNode{
+			Related: []*config.RelatedTool{
+				{ID: "conflict-id", Label: "Two", Command: "show two", Class: config.RelatedClassInspect},
+				{ID: "system-version", Label: "Version", Command: "show version", Class: config.RelatedClassInspect},
+			},
+		}
+		root.Define("system", sys)
+		root.Define("routing", dup)
+
+		remoteCalled := false
+		authz := &localOnlyAuthz{
+			authorizeFn: func(_, _, _ string, _ bool) bool {
+				remoteCalled = true
+				return true
+			},
+		}
+		// Allow only system-health locally.
+		toolAuthz := &toolAllowAuthz{allowed: map[string]bool{"system-health": true}, fallback: authz}
+		tools := diagnosticToolsFromSchema(root, plugin.CallerIdentity{Username: "alice", Authorizer: toolAuthz})
+		require.Len(t, tools, 1)
+		assert.Equal(t, "system-health", tools[0].ID)
+		assert.Equal(t, "show system health", tools[0].Command)
+		assert.False(t, remoteCalled)
+
+		var seenLines []string
+		viewer := &stubViewer{
+			dispatch: func(_ context.Context, line string) (*plugin.Response, error) {
+				seenLines = append(seenLines, line)
+				if strings.HasPrefix(line, "request fleet tool ") {
+					return testJSONResponse(map[string]any{
+						"id":      "T-run-1",
+						"tool":    "system-version",
+						"command": "show version",
+						"state":   "running",
+						"targets": 2,
+						"devices": []string{"cpe-01", "cpe-02"},
+					}), nil
+				}
+				return testJSONResponse(map[string]any{
+					"id":         "T-run-1",
+					"kind":       "diagnostic",
+					"kind-label": "Run diagnostic",
+					"state":      "running",
+					"actor":      "alice",
+					"node":       "show version",
+					"can-cancel": true,
+					"devices":    []string{"cpe-01", "cpe-02"},
+					"counts":     map[string]any{"waiting": 2},
+					"results":    []any{},
+				}), nil
+			},
+		}
+		task, err := runDiagnosticFor(t.Context(), viewer, "system-version", []string{"cpe-01", "cpe-02"})
+		require.NoError(t, err)
+		assert.Equal(t, "T-run-1", task.ID)
+		assert.Equal(t, fleetui.TaskStateRunning, task.State)
+		assert.True(t, task.CanCancel)
+		assert.Equal(t, []string{"cpe-01", "cpe-02"}, task.Devices)
+		assert.Equal(t, []string{
+			`request fleet tool id system-version run "cpe-01 cpe-02"`,
+			`show fleet task | limit id T-run-1`,
+		}, seenLines)
+	})
+}
+
+type toolAllowAuthz struct {
+	allowed  map[string]bool
+	fallback *localOnlyAuthz
+}
+
+func (a *toolAllowAuthz) Authorize(username, remoteAddr, command string, isReadOnly bool) bool {
+	return a.fallback.Authorize(username, remoteAddr, command, isReadOnly)
+}
+
+func (a *toolAllowAuthz) AuthorizeLocalScope(_, cmd string, args []string, _ bool) bool {
+	if cmd == "request" && len(args) >= 5 && args[0] == "fleet" && args[1] == "tool" && args[2] == "id" && args[4] == "run" {
+		return a.allowed[args[3]]
+	}
+	return false
 }
 
 func jsonNumber(n int) string {

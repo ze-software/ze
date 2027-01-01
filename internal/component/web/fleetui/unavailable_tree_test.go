@@ -242,8 +242,8 @@ func TestAbsentLevelValueBulkAction(t *testing.T) {
 			action := "/fleet/action/devices" + level.valued("devices")[len("/fleet"):]
 
 			for _, form := range []url.Values{
-				{devicesFieldAction: {"diagnostic-version"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {""}},
-				{devicesFieldAction: {"diagnostic-version"}, devicesFieldRow: {edgeLon01, coreLon01}, paramFilter: {""}},
+				{devicesFieldAction: {devicesActionDiagnostic}, devicesFieldTool: {"system-version"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {""}},
+				{devicesFieldAction: {devicesActionDiagnostic}, devicesFieldTool: {"system-version"}, devicesFieldRow: {edgeLon01, coreLon01}, paramFilter: {""}},
 				{devicesFieldAction: {devicesActionFilterSave}, paramFilter: {"site:lon"}},
 			} {
 				answer, toast := postActionOver(t, parts, action, form)
@@ -258,8 +258,8 @@ func TestAbsentLevelValueBulkAction(t *testing.T) {
 			}
 
 			_, toast := postActionOver(t, parts, "/fleet/action/devices"+level.node("devices")[len("/fleet"):], everyMatchOf(t, parts, level.node("devices")))
-			assert.Contains(t, toast, devicesPrototypeWord)
-			assert.Contains(t, toast, "Run diagnostic: show version, 7 devices: ")
+			assert.Contains(t, toast, "Started task ")
+			assert.Contains(t, toast, "Started system-version on 7 devices: ")
 			assert.NotContains(t, toast, level.problem())
 		})
 	}
@@ -278,7 +278,7 @@ func everyMatchOf(t *testing.T, parts *Parts, target string) url.Values {
 	require.Len(t, filter, 2, "the bulk form of %s posts a filter", target)
 
 	form := url.Values{
-		devicesFieldAction: {"diagnostic-version"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {html.UnescapeString(filter[1])},
+		devicesFieldAction: {devicesActionDiagnostic}, devicesFieldTool: {"system-version"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {html.UnescapeString(filter[1])},
 	}
 	for _, found := range untoldPosted.FindAllStringSubmatch(page, -1) {
 		form.Add(devicesFieldUntold, html.UnescapeString(found[1]))
@@ -335,7 +335,7 @@ func TestAbsentLevelEveryMatchAsDrawn(t *testing.T) {
 					form  url.Values
 				}{{parts: whole, form: told}, {parts: untold, form: unsaid}} {
 					_, toast := postActionOver(t, same.parts, action, same.form)
-					assert.Contains(t, toast, devicesPrototypeWord, "%s", group.target)
+					assert.Contains(t, toast, "Started task ", "%s", group.target)
 				}
 
 				toast := requireEveryMatchRefused(t, untold, group.target, group.name, told)
@@ -345,9 +345,9 @@ func TestAbsentLevelEveryMatchAsDrawn(t *testing.T) {
 
 				for _, parts := range []*Parts{whole, untold} {
 					_, toast = postActionOver(t, parts, action, url.Values{
-						devicesFieldAction: {"diagnostic-version"}, devicesFieldRow: {cpe0200}, paramFilter: {""},
+						devicesFieldAction: {devicesActionDiagnostic}, devicesFieldTool: {"system-version"}, devicesFieldRow: {cpe0200}, paramFilter: {""},
 					})
-					assert.Contains(t, toast, "Run diagnostic: show version, 1 device: "+cpe0200+".", "%s: a row ticked by name", group.target)
+					assert.Contains(t, toast, "Started system-version on 1 device: "+cpe0200+".", "%s: a row ticked by name", group.target)
 				}
 			}
 		})
@@ -395,7 +395,7 @@ func TestTwoAbsentLevelsEveryMatchAsDrawn(t *testing.T) {
 				continue
 			}
 			_, toast := postActionOver(t, states[now].parts, "/fleet/action/devices"+target[len("/fleet"):], form)
-			assert.Contains(t, toast, devicesPrototypeWord, "%v", form)
+			assert.Contains(t, toast, "Started task ", "%v", form)
 		}
 	}
 }

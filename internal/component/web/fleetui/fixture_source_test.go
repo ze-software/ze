@@ -88,11 +88,15 @@ type testSource struct {
 	// from. A double that declares its own Devices MUST set it to that method.
 	facts func(context.Context) ([]Device, error)
 	// hardware is the hardware every device reported.
-	hardware        []HardwareItem
-	stagedGroups    []string
-	stagedGroupsErr error
-	hiddenGroups    map[string]bool
-	hiddenGroupsErr error
+	hardware          []HardwareItem
+	stagedGroups      []string
+	stagedGroupsErr   error
+	hiddenGroups      map[string]bool
+	hiddenGroupsErr   error
+	diagnosticTools   []DiagnosticTool
+	noDiagnosticTools bool
+	runDiagnostic     func(ctx context.Context, tool string, devices []string) (Task, error)
+	customDevices     []Device
 }
 
 // newTestSource answers a source over the test estate.
@@ -112,6 +116,10 @@ func (source *testSource) Estate(context.Context) (Estate, error) {
 }
 
 func (source *testSource) Devices(context.Context) ([]Device, error) {
+	if source.customDevices != nil {
+		return source.customDevices, nil
+	}
+
 	return testDevices(), nil
 }
 
@@ -289,12 +297,36 @@ func (*testSource) RetryTask(context.Context, string) (TaskActionResult, error) 
 	return TaskActionResult{}, partNotAvailable("Retrying a task")
 }
 
-func (*testSource) DiagnosticTools(context.Context) ([]DiagnosticTool, error) {
-	return nil, nil
+func (source *testSource) DiagnosticTools(context.Context) ([]DiagnosticTool, error) {
+	if source.noDiagnosticTools {
+		return nil, nil
+	}
+	if source.diagnosticTools != nil {
+		return source.diagnosticTools, nil
+	}
+
+	return []DiagnosticTool{
+		{ID: "system-version", Label: "Version", Command: "show version"},
+		{ID: "system-health", Label: "Health", Command: "show health"},
+	}, nil
 }
 
-func (*testSource) RunDiagnostic(context.Context, string, []string) (Task, error) {
-	return Task{}, partNotAvailable("Running diagnostics")
+func (source *testSource) RunDiagnostic(ctx context.Context, tool string, devices []string) (Task, error) {
+	if source.runDiagnostic != nil {
+		return source.runDiagnostic(ctx, tool, devices)
+	}
+
+	return Task{
+		ID:        "T-test-diag",
+		Kind:      "diagnostic",
+		KindWords: "Diagnostic run",
+		Actor:     testUser,
+		Target:    tool,
+		Devices:   append([]string(nil), devices...),
+		State:     TaskStateRunning,
+		CanCancel: true,
+		Started:   testNow,
+	}, nil
 }
 
 func (source *testSource) Subscribe(context.Context) (*Subscription, error) {

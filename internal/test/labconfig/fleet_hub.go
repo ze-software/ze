@@ -79,6 +79,16 @@ func FleetDeviceServedUpdated() []byte { return fleetDeviceConfig(fleetDeviceSer
 // edge-01 so the device refuses verification and opens a config-rejected alarm.
 func FleetDeviceServedInvalid() []byte { return fleetDeviceConfig("not-an-ip") }
 
+// FleetDeviceServedWithRelay answers a served device configuration for edge-01
+// granting command relay under the built-in read-only profile without BGP.
+func FleetDeviceServedWithRelay() []byte {
+	var body textbuf.Buffer
+	body.Str("bus {\n    hub {\n        client ").Str(FleetDeviceName).
+		Str(" { address 127.0.0.1; port 1791; secret \"").Str(fleetDeviceSecret).
+		Str("\"; source-address auto; relay-profile read-only; }\n    }\n}\n")
+	return []byte(body.String())
+}
+
 // FleetDeviceBoot is the configuration the device starts on. It differs from
 // the served one, so the device has a configuration to apply and acknowledge.
 func FleetDeviceBoot() []byte { return fleetDeviceConfig(fleetDeviceBootRouterID) }

@@ -1113,7 +1113,9 @@ func executeAction(b *Browser, a *WBAction) error {
 		return b.Screenshot(a.Values["file"])
 	case "login":
 		return b.Login(a.Values["user"], a.Values["password"])
-	case "stop-device", "start-device", "push-config", "push-rejected-config":
+	case "post":
+		return b.postForm(a.Values["path"], a.Values["body"])
+	case "stop-device", "start-device", "push-config", "push-rejected-config", "push-relay-config":
 		fn, _ := b.ctx.Value(serverControlKey{}).(ServerControlFunc)
 		if fn == nil {
 			return fmt.Errorf("action %q requires a server control hook", a.Kind)
@@ -1121,4 +1123,25 @@ func executeAction(b *Browser, a *WBAction) error {
 		return fn(b.ctx, a.Kind, a.Values)
 	}
 	return fmt.Errorf("unknown action kind %q", a.Kind)
+}
+
+func (b *Browser) postForm(path, body string) error {
+	if path == "" {
+		return errors.New("post requires path=")
+	}
+	script := `(() => fetch(` + strconv.Quote(path) + `, {` +
+		`method: "POST", ` +
+		`headers: {"Content-Type": "application/x-www-form-urlencoded", "HX-Request": "true"}, ` +
+		`body: ` + strconv.Quote(body) +
+		`}).then(r => r.text()).then(html => {` +
+		`const tmp = document.createElement("div");` +
+		`tmp.innerHTML = html;` +
+		`const toasts = document.getElementById("fleet-toasts");` +
+		`if (toasts) { tmp.querySelectorAll("[data-fleet-toast]").forEach(t => toasts.appendChild(t)); }` +
+		`return String(tmp.children.length);` +
+		`}))()`
+	if _, err := b.runAgentOutput("eval", script); err != nil {
+		return fmt.Errorf("post %s: %w", path, err)
+	}
+	return b.waitLoad()
 }

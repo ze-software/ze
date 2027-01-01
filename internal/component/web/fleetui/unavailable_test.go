@@ -45,6 +45,14 @@ func (part failingActivity) Task(context.Context, string, string) (TaskDetail, e
 	return TaskDetail{}, part.err()
 }
 
+func (part failingActivity) DiagnosticTools(context.Context) ([]DiagnosticTool, error) {
+	return nil, part.err()
+}
+
+func (part failingActivity) RunDiagnostic(context.Context, string, []string) (Task, error) {
+	return Task{}, part.err()
+}
+
 // refusedActivityWords is the problem refusingActivity answers.
 const refusedActivityWords = "Your authorization profile does not allow reading the alarms and the tasks."
 

@@ -25,6 +25,13 @@ const webAuthProfiles = `	authorization {
 				entry 5 { action allow; match "config enter"; }
 			}
 		}
+		profile wb-fleet-no-bgp-errors {
+			run { default-action allow }
+			edit {
+				default-action allow
+				entry 10 { action deny; match "^request fleet command device edge-01 run \"?show errors\"?( |$)"; regex true; }
+			}
+		}
 	}
 }
 `
@@ -92,8 +99,10 @@ func webAuthConfig(ctx context.Context, users []webtesting.WBAuthUser) ([]byte, 
 		case "", "admin":
 		case "read-only":
 			profile = "wb-reader"
+		case "fleet-no-bgp-errors":
+			profile = "wb-fleet-no-bgp-errors"
 		default:
-			return nil, fmt.Errorf("browser auth user %q has unknown role %q; declare role=admin or role=read-only", user.Name, user.Role)
+			return nil, fmt.Errorf("browser auth user %q has unknown role %q; declare role=admin, role=read-only, or role=fleet-no-bgp-errors", user.Name, user.Role)
 		}
 		hash, err := bcrypt.GenerateFromPassword([]byte(user.Password), bcrypt.MinCost)
 		if err != nil {

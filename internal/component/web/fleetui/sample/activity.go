@@ -708,7 +708,16 @@ func taskAt(snap *snapshot, id, cursor string) (fleetui.TaskDetail, error) {
 
 func sampleDiagnosticTools() []fleetui.DiagnosticTool {
 	return []fleetui.DiagnosticTool{
-		{ID: "system-version", Label: "System version", Command: "show version"},
-		{ID: "system-health", Label: "System health", Command: "show system health"},
+		{ID: "system-version", Label: "Version", Command: "show version"},
+		{ID: "system-health", Label: "Health", Command: "show health"},
 	}
+}
+
+func sampleDiagnosticTool(id string) (fleetui.DiagnosticTool, bool) {
+	for _, tool := range sampleDiagnosticTools() {
+		if tool.ID == id {
+			return tool, true
+		}
+	}
+	return fleetui.DiagnosticTool{}, false
 }

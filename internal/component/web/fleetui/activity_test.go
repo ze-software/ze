@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/web"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -369,6 +371,213 @@ func TestTaskControlsHiddenWithoutRight(t *testing.T) {
 	assert.NotContains(t, failedDenied, `value="retry t3"`)
 	retryRefusal := postAction(t, deniedRetry, "/fleet/action/task/tasks/", url.Values{paramItem: {"retry t3"}})
 	assert.Contains(t, retryRefusal, "fleet-toast--error")
+
+	renderDevicesWithAuth := func(src *activitySource, auth aaa.Authorizer) (tableHTML, panelHTML string) {
+		handler := newFleetHandler(partsOf(src))
+		protected := web.AccountMiddleware(testUser, withViewer(web.RouteDeps{Authorizer: auth}, http.HandlerFunc(handler.serveFragment)))
+		tableRec := getFleet(t, protected, "/fleet/fragment/content/estate/devices/?id="+edgeLon01)
+		require.Equal(t, http.StatusOK, tableRec.Code)
+		panelRec := getFleet(t, protected, "/fleet/fragment/panel/estate/devices/?id="+edgeLon01)
+		require.Equal(t, http.StatusOK, panelRec.Code)
+		return tableRec.Body.String(), panelRec.Body.String()
+	}
+
+	// No registered tools: omit Run diagnostic and empty More menu.
+	noTools := newActivitySource()
+	noTools.noDiagnosticTools = true
+	tableNoTools, panelNoTools := renderDevicesWithAuth(noTools, nil)
+	assert.NotContains(t, tableNoTools, `value="diagnostic"`)
+	assert.NotContains(t, tableNoTools, ">More<")
+	assert.NotContains(t, panelNoTools, `value="diagnostic"`)
+
+	// Local profile denies request fleet tool id <tool> run -> hidden, never calling remote Authorize.
+	denyToolAuthz := &activityDiagAuthz{denyTool: true}
+	tableDenyTool, panelDenyTool := renderDevicesWithAuth(newActivitySource(), denyToolAuthz)
+	assert.NotContains(t, tableDenyTool, `value="diagnostic"`)
+	assert.NotContains(t, panelDenyTool, `value="diagnostic"`)
+	assert.Zero(t, denyToolAuthz.remoteCalls)
+
+	// Local profile denies relay read class -> hidden, never calling remote Authorize.
+	denyRelayAuthz := &activityDiagAuthz{denyRelayRead: true}
+	tableDenyRelay, panelDenyRelay := renderDevicesWithAuth(newActivitySource(), denyRelayAuthz)
+	assert.NotContains(t, tableDenyRelay, `value="diagnostic"`)
+	assert.NotContains(t, panelDenyRelay, `value="diagnostic"`)
+	assert.Zero(t, denyRelayAuthz.remoteCalls)
+
+	// Local profile denies request fleet command device <dev> run <cmd> -> hidden, never calling remote Authorize.
+	denyCmdAuthz := &activityDiagAuthz{denyCmd: true}
+	tableDenyCmd, panelDenyCmd := renderDevicesWithAuth(newActivitySource(), denyCmdAuthz)
+	assert.NotContains(t, tableDenyCmd, `value="diagnostic"`)
+	assert.NotContains(t, panelDenyCmd, `value="diagnostic"`)
+	assert.Zero(t, denyCmdAuthz.remoteCalls)
+
+	// Allowed viewer renders Run diagnostic in More and row/panel devicesMenu without calling remote Authorize.
+	allowAllAuthz := &activityDiagAuthz{}
+	tableAllowed, panelAllowed := renderDevicesWithAuth(newActivitySource(), allowAllAuthz)
+	assert.Contains(t, tableAllowed, `value="diagnostic"`)
+	assert.Contains(t, panelAllowed, `value="diagnostic"`)
+	assert.Zero(t, allowAllAuthz.remoteCalls)
+}
+
+type activityDiagAuthz struct {
+	denyTool      bool
+	denyRelayRead bool
+	denyCmd       bool
+	remoteCalls   int
+}
+
+func (a *activityDiagAuthz) Authorize(_, _, command string, _ bool) bool {
+	if strings.HasPrefix(command, "request fleet ") || strings.HasPrefix(command, aaa.FleetRelayCommandBase) {
+		a.remoteCalls++
+		return false
+	}
+	return true
+}
+
+func (a *activityDiagAuthz) AuthorizeLocalScope(_, cmd string, args []string, _ bool) bool {
+	if cmd == aaa.FleetRelayCommandBase && len(args) == 2 && args[1] == "run" {
+		return !a.denyRelayRead
+	}
+	if cmd != "request" {
+		return true
+	}
+	if len(args) >= 4 && args[0] == "fleet" && args[1] == "tool" {
+		return !a.denyTool
+	}
+	if len(args) >= 5 && args[0] == "fleet" && args[1] == "command" && args[2] == "device" {
+		return !a.denyCmd
+	}
+	return true
+}
+
+var _ aaa.LocalScopeAuthorizer = (*activityDiagAuthz)(nil)
+
+// TestRunDiagnosticStartsOneTask verifies bulk and single-device diagnostic
+// submissions through POST /fleet/action/devices/... including tool-only input,
+// 200-device cap, QuoteCommandWord skipping, error handling, and selection state.
+func TestRunDiagnosticStartsOneTask(t *testing.T) {
+	src := newActivitySource()
+	var (
+		calls      int
+		gotTool    string
+		gotDevices []string
+		runErr     error
+	)
+	src.runDiagnostic = func(_ context.Context, tool string, devices []string) (Task, error) {
+		calls++
+		gotTool = tool
+		gotDevices = append([]string(nil), devices...)
+		if runErr != nil {
+			return Task{}, runErr
+		}
+		return Task{
+			ID:      "T-diag-99",
+			Kind:    "diagnostic",
+			Target:  tool,
+			Devices: devices,
+			State:   TaskStateRunning,
+		}, nil
+	}
+
+	post := func(form url.Values) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, actionPath+devicesActionName+"/estate/devices/", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		newActionHandler(partsOf(src)).ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Ticked rows start one task with tool ID only and clear selection.
+	rec := post(url.Values{
+		devicesFieldAction: {devicesActionDiagnostic},
+		devicesFieldTool:   {"system-version"},
+		devicesFieldRow:    {edgeLon01, coreLon01},
+		"command":          {"show should-be-ignored"},
+	})
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, 1, calls)
+	assert.Equal(t, "system-version", gotTool)
+	assert.Equal(t, []string{edgeLon01, coreLon01}, gotDevices)
+	assert.Contains(t, rec.Body.String(), "Started task T-diag-99.")
+	assert.Contains(t, rec.Body.String(), "/fleet/tasks/?id=T-diag-99")
+	assert.Equal(t, "true", rec.Header().Get(actionSelectionDoneHeader))
+
+	// 2. Single-device panel/row submission targets only device and keeps table rows ticked.
+	calls = 0
+	singleRec := post(url.Values{
+		devicesFieldAction: {devicesActionDiagnostic},
+		devicesFieldTool:   {"system-health"},
+		devicesFieldDevice: {edgeLon01},
+		devicesFieldRow:    {coreLon01},
+	})
+	require.Equal(t, http.StatusOK, singleRec.Code)
+	assert.Equal(t, 1, calls)
+	assert.Equal(t, "system-health", gotTool)
+	assert.Equal(t, []string{edgeLon01}, gotDevices)
+	assert.Contains(t, singleRec.Body.String(), "Started task T-diag-99.")
+	assert.Empty(t, singleRec.Header().Get(actionSelectionDoneHeader))
+
+	// 3. Error from ActivityPart keeps ticked rows.
+	calls = 0
+	runErr = opererr.New("relay denied", "hub refused show version", "request fleet command")
+	errRec := post(url.Values{
+		devicesFieldAction: {devicesActionDiagnostic},
+		devicesFieldTool:   {"system-version"},
+		devicesFieldRow:    {edgeLon01},
+	})
+	require.Equal(t, http.StatusOK, errRec.Code)
+	assert.Contains(t, errRec.Body.String(), "fleet-toast--error")
+	assert.Contains(t, errRec.Body.String(), "relay denied")
+	assert.Empty(t, errRec.Header().Get(actionSelectionDoneHeader))
+	runErr = nil
+
+	// 4. Device names requiring QuoteCommandWord are skipped and named.
+	baseDevices, _ := src.Devices(t.Context())
+	spacedDevices := append(append([]Device(nil), baseDevices...), testConnected("bad name", "1.4.2", 5, 5))
+	src.customDevices = spacedDevices
+
+	calls = 0
+	allSpaced := post(url.Values{
+		devicesFieldAction: {devicesActionDiagnostic},
+		devicesFieldTool:   {"system-version"},
+		devicesFieldRow:    {"bad name"},
+	})
+	require.Equal(t, http.StatusOK, allSpaced.Code)
+	assert.Zero(t, calls)
+	assert.Contains(t, allSpaced.Body.String(), "bad name")
+	assert.Contains(t, allSpaced.Body.String(), "request fleet command device")
+	assert.Empty(t, allSpaced.Header().Get(actionSelectionDoneHeader))
+
+	calls = 0
+	mixedSpaced := post(url.Values{
+		devicesFieldAction: {devicesActionDiagnostic},
+		devicesFieldTool:   {"system-version"},
+		devicesFieldRow:    {"bad name", edgeLon01},
+	})
+	require.Equal(t, http.StatusOK, mixedSpaced.Code)
+	assert.Equal(t, 1, calls)
+	assert.Equal(t, []string{edgeLon01}, gotDevices)
+	assert.Contains(t, mixedSpaced.Body.String(), "bad name")
+	assert.Equal(t, "true", mixedSpaced.Header().Get(actionSelectionDoneHeader))
+
+	// 5. >200 devices refused without dropping any target.
+	many := make([]Device, 0, 205)
+	for i := range 205 {
+		many = append(many, testConnected("dev-"+strings.ReplaceAll(time.Duration(i).String(), "ns", ""), "1.4.2", 5, 5))
+	}
+	src.customDevices = many
+	calls = 0
+	tooMany := post(url.Values{
+		devicesFieldAction: {devicesActionDiagnostic},
+		devicesFieldTool:   {"system-version"},
+		devicesFieldAll:    {devicesAllMatches},
+		paramFilter:        {""},
+	})
+	require.Equal(t, http.StatusOK, tooMany.Code)
+	assert.Zero(t, calls)
+	assert.Contains(t, tooMany.Body.String(), "205")
+	assert.Contains(t, tooMany.Body.String(), "request fleet command label")
+	assert.Empty(t, tooMany.Header().Get(actionSelectionDoneHeader))
 }
 
 // TestTaskActionRefusedByState asks to cancel a task that already ended.

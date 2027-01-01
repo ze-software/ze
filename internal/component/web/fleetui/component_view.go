@@ -5,6 +5,7 @@
 package fleetui
 
 import (
+	"encoding/json"
 	"strconv"
 	"time"
 
@@ -184,25 +185,53 @@ type LinkView struct {
 const (
 	confirmInputLabelAdd    = "label-add"
 	confirmInputLabelRemove = "label-remove"
+	confirmInputDiagnostic  = "diagnostic"
 )
 
 // ConfirmView is what the confirm dialog shows before an action runs. Expect
 // is the text the operator types before a destructive action is enabled: the
 // name of the target, or the count of targets. Input selects optional dialog
-// input fields (confirmInputLabelAdd or confirmInputLabelRemove). Missing is the
-// state of the part that carries the action out, or that says what the action
-// reaches, when that part gave no answer. It is shown in place of Detail, with
-// no way to confirm, and is nil when the part answered. Unknown is the sentence
-// before it, which says what the hub cannot tell. Empty shows the state alone.
+// input fields (confirmInputLabelAdd, confirmInputLabelRemove, or
+// confirmInputDiagnostic). Device names the single target device when a row or
+// panel menu opens the diagnostic dialog; Tools lists the registered
+// diagnostic tools shown in the picker. Missing is the state of the part that
+// carries the action out, or that says what the action reaches, when that part
+// gave no answer. It is shown in place of Detail, with no way to confirm, and
+// is nil when the part answered. Unknown is the sentence before it, which says
+// what the hub cannot tell. Empty shows the state alone.
 type ConfirmView struct {
 	Action      string
 	Targets     string
 	Detail      string
 	Expect      string
 	Input       string
+	Device      string
+	Tools       []DiagnosticTool
 	Missing     *Shown
 	Unknown     string
 	Destructive bool
+}
+
+type confirmToolJSON struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Command string `json:"command"`
+}
+
+func confirmToolsJSON(tools []DiagnosticTool) string {
+	if len(tools) == 0 {
+		return ""
+	}
+	wire := make([]confirmToolJSON, len(tools))
+	for i, tool := range tools {
+		wire[i] = confirmToolJSON(tool)
+	}
+	raw, err := json.Marshal(wire)
+	if err != nil {
+		panic("BUG: fleetui: confirmToolsJSON could not marshal string fields: " + err.Error())
+	}
+
+	return string(raw)
 }
 
 // missingWords answers what the dialog says while Missing is set.
