@@ -1363,7 +1363,7 @@ as_ze ze config list
 name=$(as_ze ze config list | grep -oE '[A-Za-z0-9._-]+[.]conf' | head -n 1)
 test -n "$name"
 as_ze ze config cat "$name" | sudo tee $conf >/dev/null
-echo 'vpp { enabled true; }' | sudo tee -a $conf >/dev/null
+echo 'vpp { enabled true; memory { hugepage-size default; main-heap 256M; buffers 16384; } stats { segment-size 32M; } }' | sudo tee -a $conf >/dev/null
 sudo systemctl stop ze.service
 as_ze ze config import --yes --name "$name" $conf
 sudo systemctl start ze.service
