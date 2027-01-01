@@ -1,19 +1,17 @@
 {
-  "note": "Independent source rejudgment 2026-11-25 against RFC 7950 Section 8.1 (rfc/full/rfc7950.txt): \"The running configuration datastore MUST always be valid.\" Verified all five tagged units after e0d8562d69, 2210546edb, 1f82b2727d, and the repair to cmd/ze/hub/rfc7950_web_commit_validation_test.go: rfc7950_datastore_test.go uses validRunningConfig with backend kernel (matching ze-iface-conf.yang) and bus/endpoint/p1 internal (matching ze-plugin-conf.yang ze:validate \"internal-plugin-name\"); rfc7950_reload_validation_test.go drives diskConfigLoaders and doReload with bus/endpoint/p1 internal and verifies ErrCustomValidation naming no-such-plugin-here while the reactor retains reload-valid-host; TestRFC7950WebCommitRefusesAConstraintViolation now targets bus/endpoint/p1 internal (previously retired plugin/internal/p1 use), so SetValue passes YANG string typing and CommitNow refuses via validateTransition/ValidateContent leaving the config file byte-identical. Residual unchanged: SSH session editor pre-commit and gNMI/API configValidationHook routes are not driven by a tagged unit. Verdict: enforced. Source rejudgment only; no test or gate executed.",
+  "note": "Re-judged 2027-01-01 by an auditor who wrote neither the tests nor the change; source reading only, nothing run. RFC 7950 Section 8.1: \"The running configuration datastore MUST always be valid.\" Valid means every constraint of Section 8.1 holds. The two negatives (LoadConfig, and a reload through diskConfigLoaders and doReload) each prove that one ze:validate violation under bus is refused and that no tree, or the earlier valid tree, results; both have a verified one-line mutant. They stay green while Ze runs an invalid config, so they do not prove \"always\". Three holes: (1) bgpMandatoryFailures and mandatoryFailures keep only ErrTypeMissing, so the load walk drops a cardinality or ze:validate failure under bgp and under every section outside validatedSections; for example bgp/pre-policy-rib/peer over max-elements 4096, which readPrePolicyConfig does not cap either. Owner: plan/release/fixes/spec-validation-walks-every-schema-section.md AC-1. (2) The walk evaluates no unique or choice exclusivity, which the rows RFC7950-8.1-1 and RFC7950-8.1-4 already record as a gap. Owner: plan/release/fixes/spec-config-yang-when-unique-choice.md. (3) Boot loads through ReadConfigForStart (cmd/ze/hub/main.go), which isolates failing blocks instead of refusing; no tagged unit drives it, and the file comment of rfc7950_datastore_test.go that names LoadConfig as the start route is out of date. The code does not meet the whole requirement, but the row carries no {gap} or {partial} annotation, so unimplemented and partial cannot be stamped; weak is the recordable finding until the row is annotated. This replaces enforced, which judged the refusals and not the constraints left out. The web commit unit no longer carries this id: it reads the config file only.",
   "requirement_sha": "ac895bc9c1082f2f",
   "tests": {
     "cmd/ze/hub/rfc7950_reload_validation_test.go::TestRFC7950ReloadInstallsAValidConfig": "c33b595396989765",
     "cmd/ze/hub/rfc7950_reload_validation_test.go::TestRFC7950ReloadRefusesAConstraintViolation": "c33b595396989765",
-    "cmd/ze/hub/rfc7950_web_commit_validation_test.go::TestRFC7950WebCommitRefusesAConstraintViolation": "5de0d20da5c1602c",
     "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreAcceptsAValidConfig": "b2af7db5141d35cf",
     "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreRefusesAViolationAfterParse": "b2af7db5141d35cf"
   },
   "units": {
     "cmd/ze/hub/rfc7950_reload_validation_test.go::TestRFC7950ReloadInstallsAValidConfig": "af342b5622e32205",
     "cmd/ze/hub/rfc7950_reload_validation_test.go::TestRFC7950ReloadRefusesAConstraintViolation": "b82555770f1f7bef",
-    "cmd/ze/hub/rfc7950_web_commit_validation_test.go::TestRFC7950WebCommitRefusesAConstraintViolation": "6b916de0671d0669",
     "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreAcceptsAValidConfig": "a4dd1bf5400ad5d7",
     "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreRefusesAViolationAfterParse": "7eb6d4af79b2f4c6"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

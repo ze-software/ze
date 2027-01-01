@@ -1,19 +1,19 @@
 {
-  "note": "Independent source rejudgment 2026-11-25 against RFC 7950 Section 8.3 (rfc/full/rfc7950.txt): \"For configuration data, there are three windows when constraints MUST be enforced: o during parsing of RPC payloads o during processing of the <edit-config> operation o during validation\". Verified all five tagged units after e0d8562d69, 1f82b2727d, and the repair to cmd/ze/hub/rfc7950_web_commit_validation_test.go: parse and whole-tree validation windows remain covered by LoadConfig in rfc7950_datastore_test.go (backend kernel, mtu 20 parse refusal, bus/endpoint/p1 internal whole-tree ErrCustomValidation refusal); the <edit-config> window is covered through newEditorFactory(ValidateContent) in TestRFC7950WebCommitWritesAValidEdit (system/host -> web-valid-host) and TestRFC7950WebCommitRefusesAConstraintViolation (now targeting live bus/endpoint/p1 internal -> no-such-plugin-here, passing SetValue type validation and refused at CommitNow with the config file byte-identical). Residual unchanged: SSH CLI editor and gNMI/API session commits are not driven by a tagged unit. Verdict: enforced. Source rejudgment only; no test or gate executed.",
+  "note": "Re-judged 2027-01-01 by an auditor who wrote neither the tests nor the change; source reading only, nothing run. RFC 7950 Section 8.3: \"For configuration data, there are three windows when constraints MUST be enforced\": parsing of RPC payloads, processing of the <edit-config> operation, validation. Parsing: TestRFC7950RunningDatastoreRefusesAViolationAtParse proves an out-of-range mtu is refused. Validation: LoadConfig and the web commit each refuse one ze:validate violation under bus. Edit-config processing: no tagged unit reaches it. Section 8.3.2 lists its errors (delete of absent data, create of existing data, insert beside an absent entry, change under a false when); the web commit unit sets a value that SetValue accepts and is refused at commit, which is the validation window of Section 8.3.3. The earlier verdict counted that unit as the edit-config window. RFC7950-8.3.2-1 records that window as a gap. The validation window is also incomplete: it evaluates no unique or choice exclusivity (plan/release/fixes/spec-config-yang-when-unique-choice.md), and the load walk drops cardinality and ze:validate failures under bgp and the unlisted sections (plan/release/fixes/spec-validation-walks-every-schema-section.md AC-1). The tagged units stay green over all of this. The recorded break of the web negative (CommitNow ignoring answer.refusal) turns only the assertion on the error text red: the commit is still not applied, so the record does not show that the unit notices a violating commit being written. The row carries no {gap} or {partial} annotation, so unimplemented and partial cannot be stamped; weak is the recordable finding until the row is annotated.",
   "requirement_sha": "a37c845b0879394f",
   "tests": {
-    "cmd/ze/hub/rfc7950_web_commit_validation_test.go::TestRFC7950WebCommitRefusesAConstraintViolation": "5de0d20da5c1602c",
-    "cmd/ze/hub/rfc7950_web_commit_validation_test.go::TestRFC7950WebCommitWritesAValidEdit": "5de0d20da5c1602c",
+    "cmd/ze/hub/rfc7950_web_commit_validation_test.go::TestRFC7950WebCommitRefusesAConstraintViolation": "a66bf081be3d29b3",
+    "cmd/ze/hub/rfc7950_web_commit_validation_test.go::TestRFC7950WebCommitWritesAValidEdit": "a66bf081be3d29b3",
     "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreAcceptsAValidConfig": "b2af7db5141d35cf",
     "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreRefusesAViolationAfterParse": "b2af7db5141d35cf",
     "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreRefusesAViolationAtParse": "b2af7db5141d35cf"
   },
   "units": {
-    "cmd/ze/hub/rfc7950_web_commit_validation_test.go::TestRFC7950WebCommitRefusesAConstraintViolation": "6b916de0671d0669",
+    "cmd/ze/hub/rfc7950_web_commit_validation_test.go::TestRFC7950WebCommitRefusesAConstraintViolation": "45f3c93cc2f27322",
     "cmd/ze/hub/rfc7950_web_commit_validation_test.go::TestRFC7950WebCommitWritesAValidEdit": "b7d267364e6c5988",
     "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreAcceptsAValidConfig": "a4dd1bf5400ad5d7",
     "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreRefusesAViolationAfterParse": "7eb6d4af79b2f4c6",
     "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreRefusesAViolationAtParse": "3001f99e2ab6c940"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

@@ -74,12 +74,13 @@ func TestRFC7950WebCommitWritesAValidEdit(t *testing.T) {
 // the config file keeps what it held. The edit passes the YANG type, so only the
 // whole-config validation the commit runs can see it.
 // PREVENTS: an edit-config window that writes a config the running datastore
-// would then load as invalid. The refusal comes from the commit's transition
-// validation (EditorManager.validateTransition, internal/component/web), which
-// runs the ConfigValidator the SSH editor's commit runs, before anything is staged.
+// would then load as invalid. Three checks of the commit refuse this value, so
+// the test stays green when one of them breaks: the transition validation
+// (EditorManager.validateTransition, internal/component/web) refuses it first,
+// then the check of the draft (Editor.SaveDraft, internal/component/cli), then
+// the check of the staged tree (Editor.validateStagedTree, same package).
 //
 // RFC requirement: RFC7950-8.3-1 negative -- through the web editor factory the daemon installs, setting bus/endpoint p1 internal to "no-such-plugin-here" and committing returns an error naming the value, and the config file is byte-identical to its content before the commit.
-// RFC requirement: RFC7950-8.1-2 negative -- the web editor commit of a config the internal-plugin-name ze:validate rule refuses writes nothing, so the config the daemon loads stays the valid one.
 func TestRFC7950WebCommitRefusesAConstraintViolation(t *testing.T) {
 	mgr, store, configPath := webCommitManager(t)
 	before := webCommittedConfig(t, store, configPath)
