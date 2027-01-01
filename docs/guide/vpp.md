@@ -548,7 +548,17 @@ the peer, keeps that access. When `remote-address` is a DNS name, give the DNS s
 entry too, or Ze cannot look up the name.
 
 **If you delete `vpn ipsec`, or choose another `backend`, while no Ze runs,** the old rules
-stay in VPP. [Restart VPP](#restarting-vpp-by-hand) to remove them.
+stay in VPP. The same happens when Ze starts without `vpn ipsec` because of a mistake in it.
+The rules go on judging every packet on the interface that they were made for. The traffic of
+the old tunnels does not leave in the clear, and other traffic there can be dropped.
+`ze show doctor` reports `doctor-ipsec-old-rules-kept`:
+
+| What you want | What to do |
+|---------------|------------|
+| The tunnels on VPP | Correct `vpn ipsec` and commit, or edit the file and run `ze signal reload`. Ze then takes the rules over. Do not restart Ze or VPP before that: it ends the rules, and the traffic of the tunnels can leave in the clear |
+| No IPsec on VPP | [Restart VPP](#restarting-vpp-by-hand) with the command of the finding. This removes the rules, and ends the traffic through VPP until it is back |
+<!-- source: internal/component/ike/dataplane/vpp_leftovers.go -- checkOldVPPRules -->
+<!-- test: internal/component/ike/dataplane/vpp_leftovers_test.go TestDoctorReportsRulesThatNobodyUses -->
 <!-- source: internal/component/ike/dataplane/vpp_takeover.go -- findOldRulesLocked, SettleOldRules -->
 <!-- source: internal/component/ike/dataplane/vpp_holds.go -- HoldTunnels, TunnelInForce -->
 <!-- source: internal/component/ike/engine/doctor_takeover.go -- takeoverFindings, holdFinding -->

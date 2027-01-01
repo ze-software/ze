@@ -14,6 +14,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -30,7 +31,8 @@ const (
 	vppMsgIPsecSPDAddDel  = "ipsec_spd_add_del"
 	vppMsgIPsecSPDBinding = "ipsec_interface_add_del_spd"
 
-	doctorIPsecSPDConflict = "doctor-ipsec-spd-interface-conflict"
+	doctorIPsecSPDConflict  = "doctor-ipsec-spd-interface-conflict"
+	doctorIPsecOldRulesKept = "doctor-ipsec-old-rules-kept"
 
 	vppTakeoverPollDelay = 250 * time.Millisecond
 )
@@ -40,44 +42,125 @@ const (
 // same VPP process, with the one SPD that the first ze made, and without taking it off the
 // WAN interface.
 func vppIPsecTakeoverDriver(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("vpp/vpp-ipsec-takeover", flag.ContinueOnError)
-	sshPort := fs.Int("ssh-port", 0, "SSH port of ze, for the policy view")
-	if err := fs.Parse(args); err != nil {
+	rig, err := newVPPTakeoverRig(ctx, "vpp/vpp-ipsec-takeover", args)
+	if err != nil {
 		return err
 	}
+	defer rig.end()
+	if err := rig.startAndKill(ctx); err != nil {
+		return err
+	}
+	next, err := rig.start(ctx, "ready-next")
+	if err != nil {
+		return err
+	}
+	if err := rig.awaitRules(ctx, next, "the next ze"); err != nil {
+		return err
+	}
+	if err := rig.sameVPP(); err != nil {
+		return err
+	}
+	entries, err := plugin16ReadVPPLog(rig.stubLog)
+	if err != nil {
+		return err
+	}
+	if err := judgeVPPTakeoverLog(entries, rig.killedAt); err != nil {
+		return err
+	}
+	if err := vppPollDoctorContains(ctx, rig.cliEnv, nil, []string{doctorIPsecSPDConflict, doctorIPsecOldRulesKept}); err != nil {
+		return err
+	}
+	return importSay("the next ze took the IPsec rules over, and VPP holds one SPD")
+}
+
+// vppIPsecUnwantedDriver starts ze with IPsec rules in VPP, kills ze alone, and starts it
+// again without `vpn ipsec`. The next ze MUST leave the rules in force in the same VPP process,
+// and its doctor MUST report them.
+func vppIPsecUnwantedDriver(ctx context.Context, args []string) error {
+	rig, err := newVPPTakeoverRig(ctx, "vpp/vpp-ipsec-takeover-unwanted", args)
+	if err != nil {
+		return err
+	}
+	defer rig.end()
+	if err := rig.startAndKill(ctx); err != nil {
+		return err
+	}
+	rig.config = rig.base
+	const nextReady = "ready-next"
+	next, err := rig.start(ctx, nextReady)
+	if err != nil {
+		return err
+	}
+	if !waitForFile(ctx, filepath.Join(rig.dir, nextReady), WaitAttempts(30, 100*time.Millisecond, 300), 100*time.Millisecond) {
+		return fmt.Errorf("the next ze did not finish its start: %s", next.output.String())
+	}
+	if err := vppPollDoctorContains(ctx, rig.cliEnv, []string{doctorIPsecOldRulesKept}, nil); err != nil {
+		return err
+	}
+	if err := rig.sameVPP(); err != nil {
+		return err
+	}
+	entries, err := plugin16ReadVPPLog(rig.stubLog)
+	if err != nil {
+		return err
+	}
+	if err := judgeVPPTakeoverLog(entries, rig.killedAt); err != nil {
+		return err
+	}
+	return importSay("the next ze left the IPsec rules in VPP, and its doctor reports them")
+}
+
+// newVPPTakeoverRig prepares a folder and a stand-in for VPP that outlives one ze. The caller
+// MUST call end.
+func newVPPTakeoverRig(ctx context.Context, name string, args []string) (*vppTakeoverRig, error) {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	sshPort := fs.Int("ssh-port", 0, "SSH port of ze, for the policy view")
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
 	if *sshPort == 0 {
-		return errors.New("vpp/vpp-ipsec-takeover requires --ssh-port")
+		return nil, fmt.Errorf("%s requires --ssh-port", name)
 	}
 	dir, socket, stubLog, err := vppWorkPaths("vpp-ipsec-takeover-")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer os.RemoveAll(dir) //nolint:errcheck // fixture scratch cleanup
-
+	rig := &vppTakeoverRig{base: vppTakeoverBaseConfig(*sshPort, socket), dir: dir, stubLog: stubLog}
+	rig.config = rig.base + vppTakeoverIPsecConfig
 	// The stand-in outlives one ze, so its own deadline lies past the whole test.
-	bundle, err := installVPPStubBundle(dir, socket, "", stubLog, 600, false)
-	if err != nil {
-		return err
+	if rig.bundle, err = installVPPStubBundle(dir, socket, "", stubLog, 600, false); err != nil {
+		rig.end()
+		return nil, err
 	}
-	defer bundle.stopRunningStub(false)
-	cliEnv, err := vppInitSSHCLI(ctx, dir, *sshPort)
-	if err != nil {
-		return err
+	if rig.cliEnv, err = vppInitSSHCLI(ctx, dir, *sshPort); err != nil {
+		rig.end()
+		return nil, err
 	}
-	rig := &vppTakeoverRig{
-		config: vppTakeoverConfig(*sshPort, socket), dir: dir, stubLog: stubLog, bundle: bundle, cliEnv: cliEnv,
-	}
+	return rig, nil
+}
 
+// end stops each ze, the newest first, and the stand-in, and removes the folder.
+func (rig *vppTakeoverRig) end() {
+	for _, ze := range slices.Backward(rig.started) {
+		stopVPPZeAndBundle(ze, rig.bundle)
+	}
+	if rig.bundle != nil {
+		rig.bundle.stopRunningStub(false)
+	}
+	os.RemoveAll(rig.dir) //nolint:errcheck // fixture scratch cleanup
+}
+
+// startAndKill starts the first ze, waits for its rules in VPP, and kills it alone.
+func (rig *vppTakeoverRig) startAndKill(ctx context.Context) error {
 	const firstReady = "ready-first"
 	first, err := rig.start(ctx, firstReady)
 	if err != nil {
 		return err
 	}
-	defer stopVPPZeAndBundle(first, bundle)
-	if !waitForFile(ctx, filepath.Join(dir, firstReady), WaitAttempts(30, 100*time.Millisecond, 300), 100*time.Millisecond) {
+	if !waitForFile(ctx, filepath.Join(rig.dir, firstReady), WaitAttempts(30, 100*time.Millisecond, 300), 100*time.Millisecond) {
 		return fmt.Errorf("the first ze did not finish its start: %s", first.output.String())
 	}
-	if rig.stubPID, err = waitStubPID(ctx, bundle.pidFile); err != nil {
+	if rig.stubPID, err = waitStubPID(ctx, rig.bundle.pidFile); err != nil {
 		return err
 	}
 	if err := rig.awaitRules(ctx, first, "the first ze"); err != nil {
@@ -93,42 +176,20 @@ func vppIPsecTakeoverDriver(ctx context.Context, args []string) error {
 	if !waitProcessExitedPID(ctx, zePID) {
 		return fmt.Errorf("the first ze (pid %d) still runs after SIGKILL", zePID)
 	}
-	atKill, err := plugin16ReadVPPLog(stubLog)
+	atKill, err := plugin16ReadVPPLog(rig.stubLog)
 	if err != nil {
 		return err
 	}
 	rig.killedAt = len(atKill)
-	if err := rig.sameVPP(); err != nil {
-		return err
-	}
-
-	next, err := rig.start(ctx, "ready-next")
-	if err != nil {
-		return err
-	}
-	defer stopVPPZeAndBundle(next, bundle)
-	if err := rig.awaitRules(ctx, next, "the next ze"); err != nil {
-		return err
-	}
-	if err := rig.sameVPP(); err != nil {
-		return err
-	}
-	entries, err := plugin16ReadVPPLog(stubLog)
-	if err != nil {
-		return err
-	}
-	if err := judgeVPPTakeoverLog(entries, rig.killedAt); err != nil {
-		return err
-	}
-	if err := vppPollDoctorContains(ctx, cliEnv, nil, []string{doctorIPsecSPDConflict}); err != nil {
-		return err
-	}
-	return importSay("the next ze took the IPsec rules over, and VPP holds one SPD")
+	return rig.sameVPP()
 }
 
-// vppTakeoverRig is what both ze share: one configuration, one folder and one VPP.
+// vppTakeoverRig is what both ze share: one folder and one VPP. base is the configuration
+// without `vpn ipsec`, and config the one that the next start gets.
 type vppTakeoverRig struct {
+	base     string
 	config   string
+	started  []*fixtureProcess
 	dir      string
 	stubLog  string
 	bundle   *vppStubBundle
@@ -137,19 +198,20 @@ type vppTakeoverRig struct {
 	killedAt int // How many lines the log of the stand-in had when ze was killed.
 }
 
-func vppTakeoverConfig(sshPort int, socket string) string {
+func vppTakeoverBaseConfig(sshPort int, socket string) string {
 	var tb textbuf.Buffer
 	appendVPPEnvAndSSHHeader(&tb, sshPort)
 	return tb.Str("bgp { router-id 10.0.0.1; session { asn { local 65533; } } }\n").
 		Str("vpp { enabled true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n").
 		Str("interface { backend vpp; dummy ").Str(vppTakeoverInterface).
-		Str(" { unit 0 { ipv4 { address [ 10.72.0.1/24 ]; } } } }\n").
-		Str("vpn { ipsec { backend vpp; interface ").Str(vppTakeoverInterface).
-		Str("; application-override allow; unmatched discard; } }\n").String()
+		Str(" { unit 0 { ipv4 { address [ 10.72.0.1/24 ]; } } } }\n").String()
 }
 
+const vppTakeoverIPsecConfig = "vpn { ipsec { backend vpp; interface " + vppTakeoverInterface +
+	"; application-override allow; unmatched discard; } }\n"
+
 func (rig *vppTakeoverRig) start(ctx context.Context, readyName string) (*fixtureProcess, error) {
-	return startVPPZe(ctx, rig.config, vppBundleZeEnv(rig.bundle, map[string]string{
+	ze, err := startVPPZe(ctx, rig.config, vppBundleZeEnv(rig.bundle, map[string]string{
 		envConfigDir:        rig.dir,
 		envReadyFile:        filepath.Join(rig.dir, readyName),
 		vppEnvXDGDataHome:   rig.dir,
@@ -158,6 +220,11 @@ func (rig *vppTakeoverRig) start(ctx context.Context, readyName string) (*fixtur
 		envLogStderrEnabled: valueTrue,
 		envLogDestination:   "",
 	}))
+	if err != nil {
+		return nil, err
+	}
+	rig.started = append(rig.started, ze)
+	return ze, nil
 }
 
 // sameVPP checks that the stand-in that the first ze started still runs, and that no

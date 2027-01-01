@@ -25,8 +25,9 @@ const (
 	// CodeDoctorIPsecXFRMRollbackFailed is the doctor diagnostic code "doctor-ipsec-xfrm-rollback-failed".
 	CodeDoctorIPsecXFRMRollbackFailed = "doctor-ipsec-xfrm-rollback-failed"
 	// CodeDoctorIPsecVPPRecovery is the doctor diagnostic code "doctor-ipsec-vpp-recovery".
-	CodeDoctorIPsecVPPRecovery = "doctor-ipsec-vpp-recovery"
-	exampleDoctorJSON          = "ze doctor '|' json"
+	CodeDoctorIPsecVPPRecovery  = "doctor-ipsec-vpp-recovery"
+	codeDoctorIPsecOldRulesKept = "doctor-ipsec-old-rules-kept"
+	exampleDoctorJSON           = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -215,6 +216,21 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"next restore attempt succeeds. Inspect VPP dataplane SAs and policies with " +
 			"`ze show vpn ipsec dataplane sa` and `ze doctor`.",
 		Examples: []string{exampleDoctorJSON, "ze show vpn ipsec dataplane sa", "ze show diagnostic doctor-ipsec-vpp-recovery"},
+	},
+	{
+		Code:  codeDoctorIPsecOldRulesKept,
+		Title: "VPP holds IPsec rules of Ze that no IPsec of this ze uses",
+		Description: "VPP runs on when ze is killed, and keeps the IPsec rules of that ze. The next ze takes " +
+			"them over when it runs `vpn ipsec` with `backend vpp`. Here it does not: `vpn ipsec` is absent, or " +
+			"names another backend, or this start left it out because of a mistake in it. Ze leaves the rules " +
+			"alone, because it cannot be certain that you want no tunnel any more. Meanwhile they judge every " +
+			"packet on the interface that they were made for. The traffic of the old tunnels does not leave in " +
+			"the clear, and other traffic there can be dropped. If you want the tunnels on VPP, correct " +
+			"`vpn ipsec` and commit, or edit the file and run `ze signal reload`: Ze then takes the rules over. " +
+			"Do not restart Ze or VPP before that. A stop of either ends the rules, and the traffic of the " +
+			"tunnels can leave in the clear. If you want no IPsec on VPP, restart VPP with the command that the " +
+			"finding gives. That removes the rules, and ends the traffic through VPP until it is back.",
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-old-rules-kept"},
 	},
 }
 

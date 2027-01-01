@@ -4,6 +4,7 @@
 // Related: vpp_readback.go -- SAD and SPD readback (ListSAs, ListPolicies)
 // Related: vpp_numbers.go -- the numbers of Ze's SPD and SAs
 // Related: vpp_takeover.go -- what an earlier ze left in VPP
+// Related: vpp_leftovers.go -- the doctor finding for it when no backend for VPP runs
 
 //go:build ze_vpp
 
@@ -221,6 +222,7 @@ func newVPPBackend() (Dataplane, error) {
 		b.logger().Warn("vpp: could not record initial VPP process lease; reconnect will reapply from scratch",
 			"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix, "error", err)
 	}
+	vppBackendLoaded.Store(true)
 	return b, nil
 }
 
@@ -771,6 +773,7 @@ func (b *vppBackend) Close() error {
 	if err := b.process.Close(); err != nil {
 		errs = append(errs, err)
 	}
+	vppBackendLoaded.Store(false)
 	return errors.Join(errs...)
 }
 

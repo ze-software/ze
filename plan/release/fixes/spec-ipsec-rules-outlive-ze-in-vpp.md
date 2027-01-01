@@ -160,7 +160,7 @@ The operator sees the finding `doctor-ipsec-spd-interface-conflict`. Its fix is 
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `ai/doors/system.md` | The core knows nothing, and everything registers | covering door | "Always-on code MUST NOT import a gated package." | agrees | The contract is declared in the ungated dataplane package. The VPP component asks each registered owner about its leftovers and names none |
+| `ai/doors/system.md` | The core knows nothing, and everything registers | covering door | "Always-on code MUST NOT import a gated package." | agrees | The contract is declared in the ungated dataplane package. The doctor check for leftovers registers itself from the dataplane package, and the VPP component names nobody |
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | SPD dispositions | `internal/component/ike/engine` | "not acting as an IPsec implementation then (owner decision 2026-10-20)." | agrees | Each exit that runs its cleanup still takes the rules out, on both backends. A killed ze runs none, and the next one takes over what it left |
 | `docs/guide/ipsec.md` | When the entry is not there | `internal/component/ike/engine` | "Before the first configuration is applied, and after the engine stops" | agrees | True as it is. The page gets a row of its own for a ze that was killed beside VPP |
 | `docs/guide/ipsec.md` | The catch-all entry | `internal/component/ike/engine` | "engine stops, every tunnel is torn down first, then your `policy` entries are" | agrees | The order at a stop is unchanged |
@@ -455,7 +455,11 @@ An old entry that drops and that the configuration does not ask for can also be 
 
 **What a hold costs, and the way out.** Until its tunnel is back, the traffic of that peer is dropped. In the clear, a hold stops nothing that the tunnel entry did not stop: VPP drops a clear packet that arrives for a tunnel (patch 0106). But a person who reached the router through that tunnel is out, and with a hold on `0.0.0.0/0` and `unmatched bypass` the router can be reached only past an operator entry with a lower `order`. The finding says so, and gives the command for the console of the router: delete the peer and commit. The guide shows the other way, a `bypass` for the management network with an `order` below the `policy-priority`.
 
-**Rules that nobody asks for.** The operator can delete `vpn ipsec`, or choose `backend kernel`, while no ze runs. Then no IPsec backend for VPP is loaded, and the old rules would block traffic for ever. So the dataplane package registers three things with the VPP component: the part of the configuration that it reads, whether that part uses IPsec on VPP, and how to remove its rules. Ze asks when it adopts a VPP, before it says that VPP is ready. When the answer is no, what has Ze's numbers goes: the bindings, the entries, the SPD and the SAs, in this order. An SPD with another number stays. When VPP refuses a step, Ze logs a warning under `doctor-ipsec-spd-undo-incomplete` with the restart of VPP as its fix, and uses VPP.
+**Rules that nobody asks for.** The operator can delete `vpn ipsec`, or choose `backend kernel`, while no ze runs. Then no IPsec backend for VPP is loaded, nobody takes the old rules over, and they judge packets until VPP ends.
+
+Ze leaves them alone and reports them. Thomas decided this on 1 January 2027. The design before it removed the rules when Ze was certain that nobody asks for IPsec. An independent review found starts in which Ze is wrong about that, while the operator still wants the tunnels: after a downgrade recovery, after a pushed configuration that was set aside, and after a reload that was refused once every plugin had committed. Option A was "Ze leaves them alone. `ze doctor` reports them and gives the command that removes them, which restarts VPP". His words: "1 A".
+
+The dataplane package registers one doctor check, `ipsec-old-rules`, with the code `doctor-ipsec-old-rules-kept`. It asks VPP when the doctor asks: VPP holds Ze's SPD, and no IPsec backend of this ze uses it. So it also covers a VPP that came late, and a switch or a deletion whose removal VPP refused. It waits at most 2 seconds, and says nothing when VPP does not answer. The finding has two readers. One wants the tunnels: he corrects `vpn ipsec` and commits, or runs `ze signal reload` for a file, and Ze takes the rules over. He must not restart Ze or VPP, because that ends the rules. The other wants no IPsec on VPP, and gets the command that restarts VPP.
 
 ### A dead binding while ze runs
 
@@ -584,7 +588,7 @@ Two values change: the numbers of Ze's SPD and SAs in the VPP messages, and one 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
 | `ze start` beside the VPP of a ze that was killed | → | Ze's numbers, takeover, settlement, peers | The check `ipsec-after-ze-killed` of `./le test deployment vpp scenario ipsec-wireguard-vpp-memory`, and `test/vpp/vpp-ipsec-takeover.ci` |
-| `ze start` without `vpn ipsec` beside such a VPP | → | The question to IPsec at the adoption, and the removal | `test/vpp/vpp-ipsec-takeover-unwanted.ci` |
+| `ze start` without `vpn ipsec` beside such a VPP | → | The doctor check `ipsec-old-rules` | `test/vpp/vpp-ipsec-takeover-unwanted.ci` |
 
 ## Acceptance Criteria
 
@@ -598,7 +602,7 @@ None of them depends on C-1. The number AC-14 is not used.
 | AC-4 | The new ze has settled the old rules | When the first IKE packet of the new ze leaves, VPP's list of SAs is free of those of the earlier ze. The operator's entries and the final entries are those of the configuration | An entry or SA that VPP refuses to delete, and an entry that Ze cannot read with the SA that it names. Each is named in `ze show doctor`, the peers start all the same, and the 10 second retry tries the refused ones again |
 | AC-5 | VPP holds an SPD with another number on the WAN interface, or a second SPD beside Ze's | `doctor-ipsec-spd-interface-conflict` names each SPD that is not Ze's, `vppctl show ipsec spd bindings`, which lists the interface of each, and `vppctl ipsec spd del` with the number of the SPD to remove. ze and its other services run. Every SPD keeps its entries and its interface. Once the other SPD is gone, the 10 second retry brings the tunnels up, without a restart of VPP | The other SPD stays in force until a person removes it, because Ze did not make it. Beside it, Ze's old rules stay in force too |
 | AC-6 | While no ze ran, the operator changed the WAN interface, `unmatched`, or the `policy` entries | After the start VPP holds the rules of the new configuration. The new interface is bound before the old one is released. The entry of a tunnel whose peer the operator removed goes without a hold | A deleted operator `discard` that overlaps a configured peer can go on as a hold for the traffic of that peer, until its tunnel is up, because VPP does not say whether it was a hold. Every other old rule goes: it would contradict the configuration |
-| AC-7 | While no ze ran, the operator deleted `vpn ipsec` or wrote `backend kernel` | When ze adopts VPP, it removes its SPD and the SAs of its range, and the log says so. Traffic on the former WAN interface passes again. With `backend kernel` the tunnels come up in the kernel | A VPP firewall, and an SPD with another number, stay in force, because they are not IPsec's |
+| AC-7 | While no ze ran, the operator deleted `vpn ipsec` or wrote `backend kernel` | Ze changes none of the old rules. `ze show doctor` reports `doctor-ipsec-old-rules-kept` with what the rules do, the way to take them over, and the command that restarts VPP with its condition beside it. The finding is absent while a backend of this ze uses the SPD and when VPP holds none, and a silent VPP holds the doctor up for 2 seconds at most. With `backend kernel` the tunnels come up in the kernel | The old rules and SAs, until Ze takes them over or VPP ends: Ze cannot be certain that nobody wants the tunnels (Thomas, 1 January 2027: "1 A") |
 | AC-8 | ze is killed at any step of a takeover | The next ze ends in the state of AC-4, and the tunnel comes up | None: a second SPD or an old SA would be the defect again |
 | AC-9 | VPP refuses a final entry during a takeover | The old final entry of that direction and family stays in force until the new one is in. `doctor-ipsec-spd-catch-all-missing` reports it, and the 10 second retry goes on | The old final entry, because without it unmatched packets pass |
 | AC-10 | A person made an entry in Ze's SPD, or an SA with a number of Ze's range, with `vppctl`, and ze starts beside that VPP | Both go in the settlement, as what an earlier ze left. The tunnels come up | An entry that drops and overlaps a configured peer, as in AC-6. An entry that Ze cannot read stays, is reported as `doctor-ipsec-spd-undo-incomplete`, and stops no takeover |
@@ -615,7 +619,7 @@ None of them depends on C-1. The number AC-14 is not used.
 | # | User does | Path through system | Test proving it works |
 |---|-----------|--------------------|-----------------------|
 | 1 | Nothing. ze crashes and systemd starts it again | Adoption, Ze's numbers, takeover, holds, new tunnels | `ipsec-after-ze-killed` |
-| 2 | Deletes `vpn ipsec` from the file while ze is down, and starts ze | Adoption, the question to IPsec, removal | `test/vpp/vpp-ipsec-takeover-unwanted.ci` |
+| 2 | Deletes `vpn ipsec` from the file while ze is down, and starts ze | Adoption, the rules stay, the doctor reports them with both ways out | `test/vpp/vpp-ipsec-takeover-unwanted.ci` |
 
 ## 🧪 TDD Test Plan
 
@@ -641,9 +645,10 @@ None of them depends on C-1. The number AC-14 is not used.
 | `TestKilledTakeoverIsRepeated` (`dataplane`) | AC-8: stops after each message in turn, and starts again | |
 | `TestRefusedFinalKeepsTheOldOne` (`dataplane`) | AC-9 | |
 | `TestOldRulesAreSettledBeforeThePeers` (`engine`) | AC-4: no peer before the settlement, also when the WAN interface appears later and the 10 second retry does the takeover. The peers start when VPP refuses to remove an old entry or SA | |
-| `TestUnwantedRulesAreRemoved` (`dataplane`) | AC-7, with an SPD of another number beside Ze's | |
-| `TestLeftoversAreAskedAboutAtAnAdoption` (`vpp`) | AC-7, AC-12: each registered owner is asked once after an adoption and before the ready event, and not for a VPP that Ze just started | |
-| `TestDeletedIPsecLeavesNothing` (`engine`) | A-6, AC-13: a deleted block, a switch, and an end of the engine, each after the settlement and before it | |
+| `TestDoctorReportsRulesThatNobodyUses` (`dataplane`) | AC-7: a deleted block, a switch that VPP did not follow, and a VPP that came late. Nothing in VPP changes, and the fix has both ways out | |
+| `TestDoctorReportsNoRulesInUse` (`dataplane`) | AC-7: no SPD, an SPD of another number, and a backend that is loaded while the doctor asks | |
+| `TestSilentVPPDoesNotHoldTheDoctorUp` (`dataplane`) | AC-7: no finding, and 2 seconds at most | |
+| `TestDeletedIPsecLeavesNothing` (`engine`) | A-6, AC-13: a deleted block and a switch, each after the settlement and before it. The end of the backend is `TestCloseRemovesTheOldRules` (`dataplane`) | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -655,7 +660,7 @@ None of them depends on C-1. The number AC-14 is not used.
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `vpp-ipsec-takeover` | `test/vpp/vpp-ipsec-takeover.ci` | The stand-in for VPP outlives a killed ze and refuses a second SPD, as VPP does. The next ze reports no conflict, and the stand-in holds one SPD | |
-| `vpp-ipsec-takeover-unwanted` | `test/vpp/vpp-ipsec-takeover-unwanted.ci` | The next ze has no `vpn ipsec`. The stand-in holds no SPD after the start | |
+| `vpp-ipsec-takeover-unwanted` | `test/vpp/vpp-ipsec-takeover-unwanted.ci` | The next ze has no `vpn ipsec`. The stand-in keeps its SPD and its binding, and `show doctor` reports them | |
 
 The stand-in does not behave as VPP does yet. It learns five things first: to refuse an SPD or SA number in use with -116, to refuse a second SPD on an interface with -12, to keep entries apart by their whole content, to answer `ipsec_spd_interface_dump`, and to answer `feature_is_enabled` for the IPsec features.
 
@@ -671,7 +676,7 @@ No message on the wire changes, so no run against another implementation is owed
 | `./le test qemu vpp-unit`, the guest with systemd | `internal/le/test/qemu/` | A peer in a network namespace of the guest | Check `ipsec-after-ze-killed-systemd`: AC-1 with systemd. ze is killed, systemd starts it again, VPP keeps its PID, and the tunnel is back | |
 
 ## Subsystems changed
-- `internal/component/ike/dataplane` - Ze's numbers, the takeover, the holds and their role, the question about a dead binding, and the removal of rules that nobody asks for
+- `internal/component/ike/dataplane` - Ze's numbers, the takeover, the holds and their role, the question about a dead binding, and the doctor check for rules that nobody asks for
 - `internal/component/ike/engine` - the holds before the operator entries, the settlement before the peers, the end of a hold, the doctor codes
 - `internal/component/ike/yang` - the description that names the roles
 - `internal/component/vpp` - the question to each registered owner at an adoption
@@ -707,7 +712,7 @@ No message on the wire changes, so no run against another implementation is owed
 | 9 | RFC behavior implemented, changed, or newly proven? | No | `standards/rfc/short/rfc4301.md` stays as it is. No row of it names a killed ze, and the gaps of `RFC4301-5-1`, `RFC4301-5.2-1` and `RFC4301-5.2-9` stay |
 | 10 | Test infrastructure changed? | No | New checks in two existing runs, and a stand-in that is closer to VPP |
 | 11 | Adds, completes or removes something a comparison with other router software lists? | No | See "Public Pages" |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` ("SPD dispositions": the takeover, beside "VPP recovery"), `docs/architecture/ike/ipsec-7-ikev2-engine.md` (the settlement between the first apply and the peers), `docs/architecture/vpp-direct-start.md` ("When a ze finds its VPP running": the question to the owners of leftovers) |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` ("SPD dispositions": the takeover, beside "VPP recovery"), `docs/architecture/ike/ipsec-7-ikev2-engine.md` (the settlement between the first apply and the peers) |
 | 13 | Route metadata keys added/changed? | No | - |
 | 14 | Prometheus counters added/changed? | No | - |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | - |
@@ -744,8 +749,7 @@ ze (killed)                 VPP (runs on)                  the next ze
 
 | Part of Ze | Role |
 |------------|------|
-| VPP component | Asks IPsec, when it adopts a VPP, whether the configuration still uses its rules |
-| VPP backend of IPsec | Gives the rules Ze's numbers, takes the old ones over, puts holds in |
+| VPP backend of IPsec | Gives the rules Ze's numbers, takes the old ones over, puts holds in. Its doctor check reports rules that no IPsec of this ze uses |
 | IPsec engine | Says when the first apply is done, and when a tunnel is up |
 
 ### Before and after
@@ -819,10 +823,10 @@ With (a), Ze puts the holds in and removes the SAs before the restart, and the n
    - Tests: `ipsec-after-ze-killed`, `vpp-ipsec-takeover`, `realVPPIPsecNumbers`, `TestZesNumbersInVPP`
    - Verify: the first two are red, because VPP refuses the second SPD, and after the numbers because VPP holds the SPD already. This settles A-1 and A-8
 2. **Phase: The takeover**. Find the old rules by their numbers, take the SPD over, holds, settlement, the refusals, and the dead binding at a start and while ze runs.
-   - Tests: the `dataplane` rows of the unit tests, apart from `TestUnwantedRulesAreRemoved`, and `TestOldRulesAreSettledBeforeThePeers`, `TestHoldEndsWithItsTunnelOrPeer`, `TestOverlappingPeersEachKeepTheirHold`, `TestCommitCheckCoversEveryHold`, `TestRemadeWANInterfaceIsBoundAgain`
+   - Tests: the `dataplane` rows of the unit tests, apart from the three of the doctor check (AC-7), and `TestOldRulesAreSettledBeforeThePeers`, `TestHoldEndsWithItsTunnelOrPeer`, `TestOverlappingPeersEachKeepTheirHold`, `TestCommitCheckCoversEveryHold`, `TestRemadeWANInterfaceIsBoundAgain`
    - Verify: the two tests of phase 1 get green. The run of R-9 is part of `ipsec-after-ze-killed`. When it alone is red, the patch to VPP becomes a phase of its own, before phase 3
-3. **Phase: Leftovers that nobody wants, and what the operator reads**. The question to IPsec at an adoption, the doctor codes, the pages. The known problem leaves `docs/guide/vpp.md`.
-   - Tests: `TestUnwantedRulesAreRemoved`, `TestLeftoversAreAskedAboutAtAnAdoption`, `TestDeletedIPsecLeavesNothing`, `vpp-ipsec-takeover-unwanted`, `ipsec-hold-shows-cleartext`, `ipsec-after-ze-killed-systemd`
+3. **Phase: Leftovers that nobody wants, and what the operator reads**. The doctor check for them, the doctor codes, the pages. The known problem leaves `docs/guide/vpp.md`.
+   - Tests: `TestDoctorReportsRulesThatNobodyUses`, `TestDoctorReportsNoRulesInUse`, `TestSilentVPPDoesNotHoldTheDoctorUp`, `TestDeletedIPsecLeavesNothing`, `vpp-ipsec-takeover-unwanted`, `ipsec-hold-shows-cleartext`, `ipsec-after-ze-killed-systemd`
    - Verify: the spec is complete. An end of the engine that runs its cleanup takes the rules and the SAs out
 
 ### Notes of the design judge, to build in
@@ -894,6 +898,7 @@ The judge approved the design on 1 January 2027 and gave these six points, which
 | The old rules are settled before the peers start | Settle when the new tunnels are up | The order is the same at each start, and no old key meets a new session |
 
 ## Known Limitations
+- **Rules that no IPsec of this ze uses stay until a person acts** (Thomas, 1 January 2027: "1 A"). The doctor reports them. They can drop traffic that nobody meant to drop, and the old keys stay in VPP.
 - **Between a kill and the next ze, VPP encrypts with the old SAs and without a lifetime.** VPP ends no SA by time (Facts of `ipsec-8-ikev2-child-xfrm.md`). If nobody starts ze again, the keys stay until VPP ends.
 - **A planned restart with systemd has a clear window.** ze takes the rules out, and VPP forwards until the next ze binds its own. It is the later part of C-1. Read, not run.
 - **At a stop, ze takes the rules out before VPP ends.** VPP can forward without them for that moment. Plugins stop in the reverse order of their dependencies (`StopByTier` in `internal/component/plugin/process/manager.go`), and `ike` names `vpp` as an optional one. Read, not run, and how long it lasts was not measured.
