@@ -26,6 +26,7 @@ import (
 	_ "github.com/ze-software/ze/internal/le/arch/exposedsurface"
 	_ "github.com/ze-software/ze/internal/le/arch/fspersistence"
 	_ "github.com/ze-software/ze/internal/le/arch/ifaceresolution"
+	_ "github.com/ze-software/ze/internal/le/arch/metricform"
 	_ "github.com/ze-software/ze/internal/le/arch/nameresolution"
 	_ "github.com/ze-software/ze/internal/le/arch/operatorerror"
 	_ "github.com/ze-software/ze/internal/le/arch/refusebydefault"

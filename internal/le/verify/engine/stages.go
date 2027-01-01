@@ -333,6 +333,9 @@ func fullStages() []Stage {
 		stage("arch iface-resolution"),
 		stage("arch name-resolution", "check"),
 		stage("arch exposed-surface", "check"),
+		// No metric of Ze is registered outside the one form, and the list of
+		// the names that still wait for it holds no name that is gone.
+		stage("arch metric-form", "check"),
 		stage("plugin boundary", "check"),
 		stage("config coercion", "check"),
 		stage("deps", "check"),

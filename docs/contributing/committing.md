@@ -561,6 +561,7 @@ pass. The checks registered today:
 | `arch doctor-coverage` | a `Warn` or `Error` log line or report-bus raise under `internal/component`, `internal/plugins` or `cmd/ze` that names no doctor code a registered doctor check declares, and a `diagnostic.Diagnostic` finding in shipped Go with no `Fix` | `docs/architecture/doctor-and-health-checks.md`, "Every problem site names a doctor code" |
 | `arch error-inventory` | a `plain` or `plain-names-command` message handed to a surface writer neither check above judges (a local `ze` stderr write or refusal, an MCP error result, a REST error body, a web `http.Error`, a gNMI or gRPC status error, an `./le` refusal or finding); a writer call on a line one of them names is theirs | `docs/contributing/error-inventory.md`, "The check and the commit gate" |
 | `arch error-wrap` | a newly added `fmt.Errorf` wrap whose `: `-separated prefix segment before `%w` is already carried by the wrapped error | `docs/contributing/go-style/errors.md`, "A wrap" |
+| `arch metric-form` | a metric registered by its whole name (`Counter`, `GaugeVec` and the other methods of `metrics.Registry`) that `docs/plugin-development/metric-names.tsv` has no row for, or whose name is no literal and no constant; a row that is new in that list; and a row whose registration the commit takes away. Every package the commit touches is compared on both sides, so the unfinished work of another session is not judged. It does not see a commit that carries the list alone and removes a row whose metric is still registered: the same check over the whole tree, a stage of the verification, does | `docs/plugin-development/metrics.md`, "Naming Policy" |
 | `arch operator-error` | a plain `errors.New` or `fmt.Errorf` returned from a registered command handler, RPC handler or config verifier, and a `plugin.StatusError` answer whose `Error` text the handler wrote rather than built with `plugin.OperatorErrorResponse` | `docs/architecture/cli/error-surface.md`, "The operator error" |
 | `arch refuse-by-default` | a newly added unannotated plausible default (unmatched switch returning nil error, miss answered as a hit, ADD-PATH ID compared with zero, state from a literal, or error dropped below WARN) | `docs/contributing/go-style/zero-values.md` |
 | `commit refusal-advice` | a newly added guard or gate refusal message advising banned commands, loose `tmp/` paths or retired scripts | `internal/le/commit/refusal_advice.go` |
@@ -573,6 +574,7 @@ pass. The checks registered today:
 
 <!-- source: internal/le/arch/compoundguard/change.go -- judgeChange -->
 <!-- source: internal/le/arch/errorwrap/change.go -- judgeChange -->
+<!-- source: internal/le/arch/metricform/metricform.go -- judgeChange, checkTree -->
 <!-- source: internal/le/arch/operatorerror/report.go -- judgeChange -->
 <!-- source: internal/le/arch/refusebydefault/change.go -- judgeChange -->
 <!-- source: internal/le/rfc/discriminate_commit.go -- judgeStaleRecords -->

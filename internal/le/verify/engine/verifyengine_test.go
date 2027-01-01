@@ -28,6 +28,7 @@ func TestFullStagesMatchesNativeActionPopulation(t *testing.T) {
 		"verify deps/unit-race-changed/part/1/of/3", "verify deps/unit-race-changed/part/2/of/3",
 		"verify deps/unit-race-changed/part/3/of/3", "test functional/gating",
 		"arch tier/check", "rfc/check", "arch iface-resolution", "arch name-resolution/check", "arch exposed-surface/check",
+		"arch metric-form/check",
 		"plugin boundary/check", "config coercion/check", "deps/check", "arch fs-persistence/check",
 		"cli stdio/check", "config ports/check", "go version-pin/check", "go patch-stamps/check", "config claims",
 		"test sensitivity/check", "cli grammar/check",

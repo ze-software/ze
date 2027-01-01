@@ -105,7 +105,7 @@ Ask the question from Bash instead
 | Attribute | **`ai/patterns/bgp-family.md`** (BLOCKING) | `docs/architecture/wire/attributes.md` | `docs/architecture/encoding-context.md` |
 | Functional test | `ai/patterns/functional-test.md` | `docs/architecture/testing/ci-format.md` | `ai/rules/testing.md` for format selection (.ci vs .et vs Go) |
 | Editor test | `ai/rules/testing.md` (Editor Tests section) | `test/editor/` existing examples | |
-| Add or change a Prometheus metric | `docs/plugin-development/metrics.md` ("Design decisions" and "Naming Policy", first), `docs/guide/monitoring.md` | `ai/digests/observation-telemetry.md` | Registration in loader_create.go |
+| Add or change a Prometheus metric | `docs/plugin-development/metrics.md` ("Design decisions" and "Naming Policy", first), `docs/guide/monitoring.md` | `ai/digests/observation-telemetry.md` | Registration in loader_create.go. `./le arch metric-form check` refuses a metric outside the form, and `report` lists the old names that still wait |
 | Observation feed, traffic observation, multi-subscriber fan-out | `docs/architecture/observation-feed.md` | `ai/digests/observation-telemetry.md` | `internal/core/observation/` (Feed, Observation); `iface/rate.go` (SubscribeCollectNotify) |
 | Debug flags for a plugin | `ai/patterns/debug-registration.md` | `internal/component/bgp/yang/register_debug.go` (example) | One file per plugin: `register_debug.go` in yang/ |
 | Diagnostic command | `docs/guide/production-diagnostics.md` | `internal/core/diagnostic/codes.go` | `ai/rules/repo-maintenance.md` |

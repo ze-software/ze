@@ -141,7 +141,9 @@ Three kinds of data cannot follow all of it:
 
 Metrics from before 1 January 2027 are named `ze_{scope}_{subject}_{detail}`, where the scope is
 the plugin or the area. They take the form when they are brought in line with "A Series Is Always
-Present". Do not add one. The tables below are for reading them.
+Present". Do not add one: `./le arch metric-form check` refuses it, at commit and in the
+verification. `./le arch metric-form report` lists those that still wait, from
+`metric-names.tsv`. The tables below are for reading them.
 
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- ze_rib_* metric names -->
 <!-- source: internal/component/bgp/plugins/gr/gr.go -- ze_gr_* metric names -->
