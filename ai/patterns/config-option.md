@@ -103,6 +103,8 @@ module ze-<name>-conf {
 
 ## Step 3: Environment Variable (if under `environment/`)
 
+**Put no new leaf under `environment/`.** The block is legacy and is to be removed (`docs/architecture/config/environment.md`, "Design decisions"). A leaf in its owning block takes its variable and its option from its path, and skips this step. The step serves the leaves that have not moved yet.
+
 **Rule (BLOCKING):** Every YANG `environment/<name>` leaf MUST have a matching env var.
 
 File: `internal/component/config/environment.go`

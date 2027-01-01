@@ -2,6 +2,12 @@
 
 ## TL;DR
 
+**This block is legacy and is to be removed** (Thomas, 2027-01-01,
+`plan/records/ruling-environment-block-is-legacy.md`). Add no setting to it. A new
+setting goes in the block that owns it, such as `system { ssh { ... } }`, and still
+takes an environment variable and an option from its path. This page describes what
+the block holds until those settings move.
+
 YANG container `environment { }` sets process options from the config file.
 `ze-hub-conf` defines the container. Service modules add their settings with
 YANG augments. `ze-api-conf` supplies `api-server` and its shared token.
@@ -48,8 +54,8 @@ Priority: **CLI option > OS env > config block > YANG default**.
 Normal configuration settings stay in their own blocks (such as
 `system { log { ... } }` and `system { dns { ... } }`) and accept
 `ze.<config-path>` environment overrides and matching `--<config-path>` CLI
-options rather than moving into `environment { ... }`. `environment { ... }`
-retains only environment-only / daemon-bootstrap settings.
+options. None of them moves into `environment { ... }`, and the settings still there
+move out before the block is removed.
 
 `backup/directory` selects the absolute parent of private backup uploads,
 editor workspaces and download snapshots. The `ze.backup.directory` OS override

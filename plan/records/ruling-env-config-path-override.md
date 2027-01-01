@@ -3,6 +3,7 @@
 - **Date:** 2026-12-24
 - **Owner:** Thomas Mangin
 - **Subject:** Referencing configuration leaves from environment variables by prepending `ze.`, separator precedence (dot over underscore), keeping `environment { ... }` for environment-only settings, and warning at boot on invalid `ze.*` variables.
+- **Superseded in part, 2027-01-01:** `environment { ... }` keeps no setting, and is to be removed (`plan/records/ruling-environment-block-is-legacy.md`). The path names, the separators and the warnings below stand.
 
 ## Ruling
 
